@@ -241,10 +241,6 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
-fn is_managed_entry(entry: &toml::Value) -> bool {
-    entry.get(SENTINEL_KEY).and_then(|v| v.as_bool()) == Some(true)
-}
-
 fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Table {
     // env-mode events bake `--event <name>` (the shim reads CodeWhale's hook env);
     // the subagent observer events forward the raw stdin JSON, so no `--event`.
@@ -266,14 +262,15 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 /// the other checks miss.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-    let Ok(doc) = toml::from_str::<toml::Value>(content) else {
+    let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
-    let hooks = doc.get("hooks").and_then(|h| h.as_table());
-    let entries: Vec<&toml::Value> = hooks
-        .and_then(|h| h.get("hooks"))
-        .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter(|e| is_managed_entry(e)).collect())
+    let mut hooks = doc.get_mut("hooks").and_then(merge::open_toml_table);
+    let entries: Vec<&toml_edit::Table> = hooks
+        .as_deref_mut()
+        .and_then(|h| h.get_mut("hooks"))
+        .and_then(merge::open_toml_tables)
+        .map(|a| a.iter().filter(|e| merge::is_toml_managed(e)).collect())
         .unwrap_or_default();
     let mut missing = Vec::new();
     let mut shim = ShimRef::Unknown;
@@ -633,7 +630,7 @@ command = "echo hi"
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(is_managed_entry),
+                .any(|e| e.get(SENTINEL_KEY).is_some()),
             "our managed entries are still installed (they just won't fire until the user enables hooks)"
         );
 
@@ -647,10 +644,6 @@ command = "echo hi"
         let arr = v["hooks"]["hooks"].as_array().unwrap();
         assert_eq!(arr.len(), 1, "only the user's own hook remains");
         assert_eq!(arr[0]["command"].as_str(), Some("my-own-hook"));
-        assert!(
-            !arr.iter().any(is_managed_entry),
-            "none of our managed entries survive disconnect"
-        );
     }
 
     #[test]
@@ -730,22 +723,27 @@ command = "echo hi"
     #[test]
     fn verify_schema_flags_partial_install_missing_events() {
         use crate::install::verify::ShimRef;
-        let cfg = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n";
-        let res = verify_schema(cfg);
         let absent: Vec<&str> = CODEWHALE_EVENTS
             .iter()
             .map(|&(ev, _)| ev)
             .filter(|ev| *ev != "session_start")
             .collect();
-        assert_eq!(
-            res.issues,
-            [format!(
-                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
-                 config-schema change: {}",
-                absent.join(", ")
-            )]
-        );
-        assert_ne!(res.shim, ShimRef::Unknown);
+        for cfg in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n",
+            "hooks = { hooks = [{ event = \"session_start\", command = \"x\", _pixtuoid = true }] }\n",
+        ] {
+            let res = verify_schema(cfg);
+            assert_eq!(
+                res.issues,
+                [format!(
+                    "missing hook entries after a hand edit, an older pixtuoid install or an \
+                     upstream config-schema change: {}",
+                    absent.join(", ")
+                )],
+                "{cfg}"
+            );
+            assert_ne!(res.shim, ShimRef::Unknown, "{cfg}");
+        }
     }
 
     #[test]

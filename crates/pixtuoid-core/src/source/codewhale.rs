@@ -10,7 +10,7 @@
 //! synthesizes this payload, stamped `_pixtuoid_source: "codewhale"`:
 //!
 //! ```json
-//! {"event":"tool_call_before","session_id":"sess_1a2b3c4d","cwd":"/repo","tool":"exec_shell","tool_args":"{\"command\":\"ls -la\"}","tool_call_id":"7f7a…"}
+//! {"event":"tool_call_before","session_id":"sess_1a2b3c4d","cwd":"/repo","tool":"bash","tool_args":"{\"command\":\"ls -la\"}","tool_call_id":"7f7a…"}
 //! ```
 //!
 //! - **Key on `session_id`.** Every event of one TUI session carries the same

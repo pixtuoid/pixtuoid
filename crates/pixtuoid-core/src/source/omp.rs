@@ -60,6 +60,9 @@ const TOOLS: Tools = Tools {
     ],
 };
 
+/// The subagent dispatch tool.
+const DISPATCH_TOOL: &str = "task";
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
@@ -952,11 +955,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
     }
 }
 
-/// omp's tool-detail dispatch. The subagent dispatch is the `task` tool,
-/// detected by NAME only: `arguments` are model-authored, so a hallucinated
-/// `subagent_type` key must not flip an ordinary tool to Delegating.
+/// omp's tool-detail dispatch. [`DISPATCH_TOOL`] is detected by NAME only:
+/// `arguments` are model-authored, so a hallucinated `subagent_type` key must not
+/// flip an ordinary tool to Delegating.
 fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> ToolDetail {
-    if tool == "task" {
+    if tool == DISPATCH_TOOL {
         return ToolDetail::Task;
     }
     // The intent sits LAST, below every concrete target — a path beats a
