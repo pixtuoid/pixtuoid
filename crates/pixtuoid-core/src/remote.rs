@@ -1277,14 +1277,7 @@ mod tests {
 
     #[test]
     fn a_device_reads_each_tool_kind_the_server_sent() {
-        for kind in [
-            ToolKind::Task,
-            ToolKind::Edit,
-            ToolKind::Read,
-            ToolKind::Shell,
-            ToolKind::Search,
-            ToolKind::Other,
-        ] {
+        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
             assert_eq!(ToolKind::from(Tool::from(kind)), kind);
         }
     }

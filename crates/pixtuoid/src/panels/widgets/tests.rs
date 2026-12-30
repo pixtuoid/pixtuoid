@@ -795,7 +795,6 @@ fn footer_tool_hue_reads_kind_field() {
             .for_kind(pixtuoid_core::state::ToolKind::Task),
     );
     assert_eq!(tool.style.fg, Some(expected), "hue from the typed kind");
-    assert_eq!(expected, to_color(theme.tool_glow.task), "the Task glow");
 }
 
 #[test]

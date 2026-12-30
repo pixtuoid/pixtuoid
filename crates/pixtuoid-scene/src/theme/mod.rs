@@ -204,7 +204,7 @@ pub struct ToolGlowColors {
     /// [`ToolKind::Shell`](pixtuoid_core::state::ToolKind::Shell)'s.
     pub(crate) shell: Rgb,
     /// [`ToolKind::Task`](pixtuoid_core::state::ToolKind::Task)'s.
-    pub task: Rgb,
+    pub(crate) task: Rgb,
     /// [`ToolKind::Search`](pixtuoid_core::state::ToolKind::Search)'s.
     pub(crate) search: Rgb,
     /// [`ToolKind::Other`](pixtuoid_core::state::ToolKind::Other)'s, and a turn's
