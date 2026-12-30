@@ -93,11 +93,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             // The `turn/end` of a turn cut by shutdown (SIGINT) is written only as
-            // the `agents` service unloads (`packages/core/agent-loop/src/index.ts:494-538`
-            // at `dsh-v0.2.2-rc.5`). Our plugin consumes that service, and a
-            // consumer unloads before its provider
-            // (`packages/session/session-persistence-jsonl/src/index.ts:1817-1819`,
-            // same tag), so the plugin never sees that end.
+            // `agentLoop` unloads (`packages/core/agent-loop/src/index.ts:204`,
+            // `:261-272` at `dsh-v0.4.0-rc.2`). cordis unloads a dependent before
+            // its provider (`vendor/cordis/src/fiber.ts:778-783`, same tag), but
+            // our plugin depends on `agents` alone, so it can be gone by then.
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

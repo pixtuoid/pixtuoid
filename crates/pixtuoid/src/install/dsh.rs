@@ -558,10 +558,8 @@ mod tests {
 
     #[test]
     fn the_plugin_forwards_parent_session_only_for_subagent_headers() {
-        // `parentSession` alone is upstream's seed-lineage field — an ordinary
-        // user branch (`ctx.sessions.fork()`) stamps it too (`dsh_plugin.mjs`'s
-        // `base` cites it); forwarded ungated, a branched conversation renders as a
-        // delegation child.
+        // Forwarded ungated, a side conversation or a rewind child renders as a
+        // delegation child (`dsh_plugin.mjs`'s `base` cites it).
         assert!(
             PLUGIN_TEMPLATE.contains(r#"header.origin === "subagent" && header.parentSession"#),
             "base() lost the subagent-discriminator gate on parentSession"
