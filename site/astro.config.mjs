@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import { rewriteCspMeta } from './config/csp-hashes.mjs';
+import { clipFiles } from './config/clip-sources.mjs';
 import rehypeCallouts from './config/rehype-callouts.mjs';
 import rehypeBeautifulMermaid from './config/rehype-beautiful-mermaid.mjs';
 import rehypeFigures from './config/rehype-figures.mjs';
@@ -42,7 +43,9 @@ if (scDefaults.length !== 1 || scDefaults[0].status !== 'live') {
 }
 const scIds = new Set();
 /** @type {{ file: string, owner: string }[]} */
-const requiredDemos = [];
+const requiredDemos = ['proof', 'proof-tall'].flatMap((clip) =>
+  clipFiles(clip).map((file) => ({ file, owner: 'ProofSplit.astro' }))
+);
 for (const c of showcase) {
   if (scIds.has(c.id)) throw new Error(`astro.config: showcase.json duplicate id "${c.id}"`);
   scIds.add(c.id);
@@ -56,7 +59,7 @@ for (const c of showcase) {
       throw new Error(
         `astro.config: showcase.json live clip "${c.id}" is missing the required "asset" field`
       );
-    for (const file of [`${c.asset}.webm`, `${c.asset}.mp4`, `${c.asset}-poster.png`])
+    for (const file of clipFiles(c.asset))
       requiredDemos.push({ file, owner: `live clip "${c.id}"` });
     if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
       throw new Error(
@@ -156,7 +159,7 @@ function demoAssets() {
     );
     if (missing.length)
       throw new Error(
-        `astro.config: showcase.json demos missing from public/demos/: ${missing.map(({ file, owner }) => `${file} (${owner})`).join(', ')} — run just site-demos (just gen-media --only site after a look change)`
+        `astro.config: demos missing from public/demos/: ${missing.map(({ file, owner }) => `${file} (${owner})`).join(', ')} — run just site-demos (just gen-media --only site after a look change)`
       );
   };
   return {

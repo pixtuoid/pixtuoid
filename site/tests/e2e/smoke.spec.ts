@@ -2031,7 +2031,7 @@ test('reduced motion stays on the still poster without errors', async ({ browser
   // The poster first: it auto-waits for the observers, so the source count below
   // is read AFTER they had their chance to hydrate.
   await expect(proofVid).toHaveAttribute('poster', /proof-poster/);
-  expect(await proofVid.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
+  expect(await proofVid.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => proofVid.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
   expect(errors()).toEqual([]);
   await context.close();
@@ -2652,6 +2652,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     /space_pantry\.png/
   );
   // Muted autoplay is gesture-free in chromium, so the clip plays inline.
+  // `paused` alone is false on a video no source of which decodes.
   await page.locator('button.mon[data-ch="agents"]').click();
   await page.evaluate(() =>
     document.getElementById('studio')!.scrollIntoView({ block: 'center', behavior: 'instant' })
@@ -2660,7 +2661,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     .poll(() =>
       page
         .locator('[data-stage="agents"] video')
-        .evaluate((v) => !(v as HTMLVideoElement).paused && !v.hasAttribute('controls'))
+        .evaluate((v) => (v as HTMLVideoElement).currentTime > 0 && !v.hasAttribute('controls'))
     )
     .toBe(true);
   const clipPaused = () =>
@@ -4020,7 +4021,10 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   );
   const vid = page.locator('.proof__video--wide');
   await expect(page.locator('.proof__video--tall')).toBeHidden();
-  await expect.poll(() => vid.evaluate((v) => !(v as HTMLVideoElement).paused)).toBe(true);
+  await expect
+    .poll(() => vid.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  expect(await vid.evaluate((v) => (v as HTMLVideoElement).currentSrc)).toMatch(/proof\.webm$/);
   const paused = () => vid.evaluate((v) => (v as HTMLVideoElement).paused);
   await page.evaluate(() =>
     document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: true } }))
@@ -4196,8 +4200,8 @@ test('proof split: narrow + reduced motion shows the tall poster, not a blank bo
   await expect(tall).toBeVisible();
   await expect(wide).toBeHidden();
   await expect(tall).toHaveAttribute('poster', /proof-tall-poster/);
-  expect(await tall.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
-  expect(await wide.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
+  expect(await tall.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
+  expect(await wide.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => tall.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
   await context.close();
 });

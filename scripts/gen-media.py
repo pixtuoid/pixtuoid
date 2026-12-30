@@ -251,55 +251,31 @@ def run_gif(job, out_dirs, work, intermediates):
 # `neighbor` keeps the art's hard pixel edges, where swscale's default is
 # bicubic.
 SCALE_EVEN = "scale=trunc(iw/2)*2:trunc(ih/2)*2:scaler=neighbor"
-# VP9 constant-quality knob (with `-b:v 0`, no target bitrate).
-VP9_CRF = "36"
-# Without it the muxers stamp every file with ffmpeg's version (MP4's `©too`
-# atom, Matroska's MuxingApp/WritingApp) and Matroska gives each track a random
-# TrackUID
-# (https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/movenc.c#L4854-L4857,
-# https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/matroskaenc.c#L2617-L2629,
-# https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/matroskaenc.c#L3597-L3600),
-# so a regen whose frames did not change still re-commits every clip.
-BITEXACT = ("-fflags", "+bitexact")
+# SVT-AV1's suggested starting CRF for 1080p, and the finest of the presets it
+# calls a reasonable trade-off
+# (https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/v4.3.0/Docs/Ffmpeg.md).
+AV1 = ("-c:v", "libsvtav1", "-crf", "30", "-preset", "4")
+# Every visitor without an AV1 decoder downloads this one, so it gives up encoding
+# time and a little likeness for size.
+H264 = ("-c:v", "libx264", "-crf", "26", "-preset", "slower")
 
 
 def encode_mp4_webm(frames_glob, fps, vf, out_stem):
     """Encode a FRAME_PATTERN sequence at `fps`, through the `vf` filter, to
     BOTH `{out_stem}.mp4` and `{out_stem}.webm`."""
-    ffmpeg(
-        "-framerate",
-        str(fps),
-        "-i",
-        frames_glob,
-        "-movflags",
-        "+faststart",
-        "-pix_fmt",
-        "yuv420p",
-        *BITEXACT,
-        "-vf",
-        vf,
-        f"{out_stem}.mp4",
-    )
-    ffmpeg(
-        "-framerate",
-        str(fps),
-        "-i",
-        frames_glob,
-        "-c:v",
-        "libvpx-vp9",
-        "-b:v",
-        "0",
-        "-crf",
-        VP9_CRF,
-        "-row-mt",
-        "1",
-        "-pix_fmt",
-        "yuv420p",
-        *BITEXACT,
-        "-vf",
-        vf,
-        f"{out_stem}.webm",
-    )
+    for ext, codec in (("mp4", (*H264, "-movflags", "+faststart")), ("webm", AV1)):
+        ffmpeg(
+            "-framerate",
+            str(fps),
+            "-i",
+            frames_glob,
+            *codec,
+            "-pix_fmt",
+            "yuv420p",
+            "-vf",
+            vf,
+            f"{out_stem}.{ext}",
+        )
 
 
 def poster_frame(frames_dir, job):
@@ -583,7 +559,7 @@ def main():
             if not targets:
                 continue
             # Clips/gif are presence-checked from the manifest, so don't waste
-            # minutes rendering + vp9-encoding them under --check.
+            # minutes rendering and encoding them under --check.
             if args.check and job["kind"] in ("gif", "clip"):
                 print(
                     f"· {job['id']} ({job['kind']}) → presence-only, skipped in --check"

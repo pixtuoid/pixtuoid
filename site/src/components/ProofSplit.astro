@@ -3,6 +3,7 @@
 // the typed session AND the real-renderer office — burned into a single clip,
 // so the halves can never desync. The tall clip is that same render composed
 // vertically.
+import ClipSources from './ClipSources.astro';
 import { asset } from '../consts';
 ---
 
@@ -28,10 +29,10 @@ import { asset } from '../consts';
       playsinline
       preload="none"
       data-poster={asset('demos/proof-poster.png')}
-      data-webm={asset('demos/proof.webm')}
-      data-mp4={asset('demos/proof.mp4')}
       aria-label="split screen: a Claude Code session types on the left; on the right the pixel office reacts — a sprite walks in, its monitor lights per tool call"
-    ></video>
+    >
+      <ClipSources clip="proof" deferred />
+    </video>
     <video
       class="proof__video proof__video--tall px"
       width="960"
@@ -42,10 +43,10 @@ import { asset } from '../consts';
       playsinline
       preload="none"
       data-poster={asset('demos/proof-tall-poster.png')}
-      data-webm={asset('demos/proof-tall.webm')}
-      data-mp4={asset('demos/proof-tall.mp4')}
       aria-label="the same replay stacked vertically: the session above, the office below"
-    ></video>
+    >
+      <ClipSources clip="proof-tall" deferred />
+    </video>
     <noscript>
       <img
         class="proof__video px"
@@ -86,18 +87,13 @@ import { asset } from '../consts';
       }
     }
     function hydrate(v) {
-      if (!v.dataset.mp4) return;
+      const sources = v.querySelectorAll('source[data-src]');
+      if (!sources.length) return;
       showPoster(v);
-      const sw = document.createElement('source');
-      sw.src = v.dataset.webm;
-      sw.type = 'video/webm';
-      v.appendChild(sw);
-      const sm = document.createElement('source');
-      sm.src = v.dataset.mp4;
-      sm.type = 'video/mp4';
-      v.appendChild(sm);
-      v.removeAttribute('data-webm');
-      v.removeAttribute('data-mp4');
+      sources.forEach(function (s) {
+        s.src = s.dataset.src;
+        s.removeAttribute('data-src');
+      });
       v.load();
     }
     function sync() {

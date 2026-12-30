@@ -115,7 +115,7 @@ export interface ShowcaseChannel {
   id: string; // slug; hash target #showcase-<id> — ALSO the features.json row's `channel` value
   label: string; // monitor label (channel number is derived from manifest order)
   kind: 'clip' | 'variant-set' | 'live';
-  asset?: string; // clip: demos/<asset>.mp4 [+ .webm] + <asset>-poster.png
+  asset?: string; // clip: demos/<asset> with each CLIP_SOURCES ext, + <asset>-poster.png
   // clip: intrinsic dims (CLS); live: the office's LAYOUT units — the vibing
   // "camera", where smaller = closer zoom. MUST match media.json's poster job
   // or the static poster and the live canvas reframe on the crossfade.

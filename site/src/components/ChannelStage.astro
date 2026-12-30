@@ -1,4 +1,5 @@
 ---
+import ClipSources from './ClipSources.astro';
 import {
   asset,
   type EnrichedShowcaseChannel,
@@ -52,7 +53,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     <span class="terminal__title" data-stage-title>{title}</span>
   </div>
   {/* No `autoplay`: it overrides preload="metadata" and eagerly downloads the
-      whole below-the-fold webm at page load, and Showcase.astro's
+      whole below-the-fold clip at page load, and Showcase.astro's
       IntersectionObserver already play()s the picked+visible clip. Trade-off: a
       no-JS visitor sees the poster instead of a playing clip — acceptable, the
       dial/OSD are JS-only anyway. */}
@@ -67,12 +68,9 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       preload={active ? 'metadata' : 'none'}
       poster={active ? asset(`demos/${c.asset}-poster.png`) : undefined}
       data-poster={active ? undefined : asset(`demos/${c.asset}-poster.png`)}
-      data-mp4={active ? undefined : asset(`demos/${c.asset}.mp4`)}
-      data-webm={active ? undefined : asset(`demos/${c.asset}.webm`)}
       aria-label={`pixtuoid demo: ${description}`}
     >
-      {active && <source src={asset(`demos/${c.asset}.webm`)} type="video/webm" />}
-      {active && <source src={asset(`demos/${c.asset}.mp4`)} type="video/mp4" />}
+      <ClipSources clip={c.asset!} deferred={!active} />
     </video>
   ) : isLive ? (
     <div class="vibing__screen">
