@@ -1,6 +1,6 @@
 //! The baseline a New finding is judged against: at each discriminator of the
 //! files a source's decoders read, hook payloads aside, the values they dropped,
-//! less those [`prune_unread`] leaves out.
+//! less those `prune_unread` leaves out.
 //! A hermetic recording writes it into its scenario's provenance ([`Dropped`]);
 //! a run that drops such a value its recording did not is New, a type the CLI
 //! added that no decoder reads.
@@ -118,7 +118,7 @@ fn blanked(
         for (r, k) in raw.iter().zip(kept) {
             let kept = string_set(k);
             let mut judged = r.clone();
-            prune_unread(named, at, &mut judged, k, "");
+            prune_unread(named, at, &mut judged, k);
             out.extend(
                 string_set(&judged)
                     .into_iter()
@@ -129,43 +129,30 @@ fn blanked(
     out
 }
 
-/// Take out of `v` each container no decoder reads for its enclosing object's
-/// discriminators: none holds a value a decoder names, and `kept`, `v` as the
-/// strip keeps it, holds nothing there. Only those discriminators are judged:
+/// Take out of `unit` each container no decoder reads for the unit's own
+/// discriminators: none holds a value a decoder names, and `kept`, the unit as
+/// the strip keeps it, holds nothing there. A type inside one is no New type:
 /// Claude Code's `api-request-blob` can hold a copy of a `user` line's
-/// `tool_result`. codex's `session_meta`, a type its decoders never name, holds
-/// a `payload` they read.
+/// `tool_result`. `kept` is asked too because codex's decoders read the
+/// `payload` of a `session_meta`, a type they never name.
 fn prune_unread(
     named: &BTreeSet<String>,
     at: &BTreeMap<String, BTreeSet<String>>,
-    v: &mut Value,
+    unit: &mut Value,
     kept: &Value,
-    here: &str,
 ) {
-    match v {
-        Value::Object(m) => {
-            let discriminators: Vec<&str> = m
-                .iter()
-                .filter(|(k, _)| at.contains_key(&child_pointer(here, k)))
-                .filter_map(|(_, x)| x.as_str())
-                .collect();
-            if !discriminators.is_empty() && !discriminators.iter().any(|d| named.contains(*d)) {
-                m.retain(|k, x| {
-                    !(x.is_object() || x.is_array()) || kept.get(k).and_then(blank_of).is_some()
-                });
-            }
-            for (k, x) in m {
-                let kept = kept.get(k).unwrap_or(&Value::Null);
-                prune_unread(named, at, x, kept, &child_pointer(here, k));
-            }
-        }
-        Value::Array(a) => {
-            for (i, x) in a.iter_mut().enumerate() {
-                let kept = kept.get(i).unwrap_or(&Value::Null);
-                prune_unread(named, at, x, kept, &format!("{here}/*"));
-            }
-        }
-        _ => {}
+    let Value::Object(m) = unit else {
+        return;
+    };
+    let discriminators: Vec<&str> = m
+        .iter()
+        .filter(|(k, _)| at.contains_key(&child_pointer("", k)))
+        .filter_map(|(_, x)| x.as_str())
+        .collect();
+    if !discriminators.is_empty() && !discriminators.iter().any(|d| named.contains(*d)) {
+        m.retain(|k, x| {
+            !(x.is_object() || x.is_array()) || kept.get(k).and_then(blank_of).is_some()
+        });
     }
 }
 
@@ -296,13 +283,12 @@ mod tests {
         );
     }
 
-    /// `raw` pruned against `kept`, with omp's discriminators and two of its
-    /// decoder's names.
+    /// `raw` pruned against `kept`, with two of omp's discriminators and one of
+    /// its decoder's names.
     fn pruned(mut raw: Value, kept: Value) -> Value {
-        let named = BTreeSet::from(["message", "assistant"].map(str::to_owned));
-        let at = ["/type", "/customType", "/message/role", "/message/*/role"]
-            .map(|p| (p.to_owned(), BTreeSet::new()));
-        prune_unread(&named, &BTreeMap::from(at), &mut raw, &kept, "");
+        let named = BTreeSet::from(["message".to_owned()]);
+        let at = ["/type", "/customType"].map(|p| (p.to_owned(), BTreeSet::new()));
+        prune_unread(&named, &BTreeMap::from(at), &mut raw, &kept);
         raw
     }
 
@@ -322,25 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unnamed_type_is_pruned_at_any_depth() {
-        let line = |message| json!({"type": "message", "message": message});
-        let message = |role| json!({"role": role, "content": [{"type": "zz"}]});
-        let bare = json!({"role": "user"});
-        assert_eq!(
-            pruned(line(message("user")), Value::Null),
-            line(bare.clone())
-        );
-        let assistant = line(message("assistant"));
-        assert_eq!(pruned(assistant.clone(), Value::Null), assistant);
-        assert_eq!(
-            pruned(line(json!([message("user")])), Value::Null),
-            line(json!([bare]))
-        );
-    }
-
-    /// A read found anywhere in a branch keeps it judged, below an array too.
-    #[test]
-    fn a_branch_the_strip_kept_is_judged_whatever_its_objects_type() {
+    fn a_container_the_strip_kept_is_judged_whatever_its_units_type() {
         let raw = json!({"type": "session_meta", "payload": {"cwd": "/w", "x": [{"y": "z"}]}});
         assert_eq!(
             pruned(raw.clone(), json!({"type": "", "payload": {"cwd": "/w"}})),
@@ -350,8 +318,6 @@ mod tests {
             pruned(raw, json!({"type": "", "payload": {}})),
             json!({"type": "session_meta"})
         );
-        let user = json!({"type": "message", "message": [{"role": "user", "content": ["c"]}]});
-        assert_eq!(pruned(user.clone(), user.clone()), user);
     }
 
     #[test]
