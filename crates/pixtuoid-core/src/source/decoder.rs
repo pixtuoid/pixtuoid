@@ -330,8 +330,8 @@ pub(crate) fn label_prefix_for(source: &str) -> &str {
 /// An argument a tool call's target is read from, by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TargetKey {
-    /// A path, shown by its last part: every row that shows a target cuts its
-    /// end off.
+    /// A path, shown by its last part, since a target too long to show loses
+    /// its end.
     Path(&'static str),
     /// Any other text, shown from its start.
     Text(&'static str),
@@ -344,7 +344,7 @@ impl TargetKey {
         }
     }
 
-    /// What a row shows of `value`, this key's.
+    /// The part of `value`, this key's, that a call's target holds.
     pub(crate) fn shown(self, value: &str) -> &str {
         match self {
             // `.`, `..` and `/` have no last part.
@@ -364,14 +364,13 @@ pub(crate) struct Tools {
     /// The tools whose call holds until a person answers, where no event the
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
-    /// The tools that write or edit a text file.
+    /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
-    /// The tools that read a text file.
+    /// The tools of kind [`ToolKind::Read`].
     pub(crate) read: &'static [&'static str],
-    /// The tools that search files, by name or by content.
+    /// The tools of kind [`ToolKind::Search`].
     pub(crate) search: &'static [&'static str],
-    /// The tools that run a shell command or a code-mode cell (codex's
-    /// `CODE_MODE_TOOL`), or talk to one running.
+    /// The tools of kind [`ToolKind::Bash`], codex's `CODE_MODE_TOOL` among them.
     pub(crate) shell: &'static [&'static str],
     /// The arguments a call's target is read from, in priority order: what
     /// tells two calls of a tool apart comes first, as a search's pattern does
@@ -1786,8 +1785,8 @@ mod tests {
         }
     }
 
-    /// A row cuts a target from its end, so a path in full would lose the one
-    /// part that tells it from its neighbours.
+    /// A target too long to show loses its end, so a path in full would lose
+    /// the one part that tells it from its neighbours.
     #[test]
     fn a_path_shows_its_last_part_and_a_text_its_start() {
         for (args, shown) in [
