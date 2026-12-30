@@ -45,8 +45,8 @@ done
 [[ -n "$tools_words" ]] || fail "no setup-tools/setup-cargo-just caller passes tools"
 unknown_tools="$(comm -23 <(sort -u <<<"$tools_words") <(sort <<<"$mise_keys"))"
 [[ -z "$unknown_tools" ]] || fail "tools: words that are no mise.toml [tools] key: $unknown_tools"
-# Each apt-install caller names its packages itself: one that mise.toml lacks
-# leaves a clone short of it.
+# A package an apt-install caller names but mise.toml lacks leaves a clone short
+# of it. A computed list is skipped: site.yml's is Chromium's, for its e2e.
 ci_packages="$(
     for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
         yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | endswith("/apt-install")) | .with.packages | select(contains("${{") | not) | splits(" +")' ||
