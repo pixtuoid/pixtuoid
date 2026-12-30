@@ -3,52 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: c1bd8145-7a90-4966-bcf2-b31db2a86056
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: c1bd8145-7a90-4966-bcf2-b31db2a86056
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: c1bd8145-7a90-4966-bcf2-b31db2a86056
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     turn:
-      Id: fee7fbaa-2c9f-4b49-8bd4-887f511d4d4d
+      Id: f5395cad-79bb-4335-bc59-3e1cac1c0736
 - Identity:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: c1bd8145-7a90-4966-bcf2-b31db2a86056
+    cwd: /tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 6830234365528250402
+    by: Answered
 - ToolUseStart:
-    agent_id: 2995806211901201735
-    tool_use_id: call_g3V2ZfZcqTmJnLkI
+    agent_id: 6830234365528250402
+    tool_use_id: call_M7wIxBBEp2rvn_Hf
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - Identity:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: c1bd8145-7a90-4966-bcf2-b31db2a86056
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 2995806211901201735
-    tool_use_id: call_g3V2ZfZcqTmJnLkI
+    agent_id: 6830234365528250402
+    tool_use_id: call_M7wIxBBEp2rvn_Hf
 - TurnEnd:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     turn:
-      Id: fee7fbaa-2c9f-4b49-8bd4-887f511d4d4d
-- TurnEnd:
-    agent_id: 2995806211901201735
+      Id: f5395cad-79bb-4335-bc59-3e1cac1c0736
 - SessionEnd:
-    agent_id: 2995806211901201735
+    agent_id: 6830234365528250402
     as_child: false
+- TurnEnd:
+    agent_id: 6830234365528250402

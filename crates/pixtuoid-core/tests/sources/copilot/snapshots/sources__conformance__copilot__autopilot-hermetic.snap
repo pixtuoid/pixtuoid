@@ -3,47 +3,54 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 6842383312903977255
+    agent_id: 4403905690124306781
     source: copilot
-    session_id: fa84c3e5-dc52-4e93-9422-d54385449df6
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 5d008862-7182-4a03-9d19-f20c4aeb9128
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Cwd:
+    agent_id: 4403905690124306781
+    cwd: /tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 6842383312903977255
+    agent_id: 4403905690124306781
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 6842383312903977255
-    fresh_tokens: 7277
-    reading_id: 5dbc231d-04ba-4611-b9dd-9636d62a47fc
+    agent_id: 4403905690124306781
+    fresh_tokens: 17125
+    reading_id: 2cdc1956-4157-4de4-937d-731923718c3f
 - ToolUseStart:
-    agent_id: 6842383312903977255
-    tool_use_id: call_Pb1KobR3IkyUb4EM
+    agent_id: 4403905690124306781
+    tool_use_id: call_RDLuACeVxpnK5SR8
     detail:
       Generic:
-        display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: view
+        target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
-    agent_id: 6842383312903977255
-    tool_use_id: call_Pb1KobR3IkyUb4EM
+    agent_id: 4403905690124306781
+    tool_use_id: call_RDLuACeVxpnK5SR8
 - ModelInfo:
-    agent_id: 6842383312903977255
+    agent_id: 4403905690124306781
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 6842383312903977255
-    fresh_tokens: 7271
-    reading_id: 83e67694-7649-4c64-b4ae-c464e50fddec
+    agent_id: 4403905690124306781
+    fresh_tokens: 17134
+    reading_id: c19bc397-c3e3-42db-a747-3df27d7575ac
 - ToolUseStart:
-    agent_id: 6842383312903977255
-    tool_use_id: call_h8pDwcSx8McoljMk
+    agent_id: 4403905690124306781
+    tool_use_id: call_jsNEmJyOMwILn9Ss
     detail:
       Generic:
-        display: task_complete
+        tool: task_complete
+        target: ~
+        kind: Other
 - ToolUseEnd:
-    agent_id: 6842383312903977255
-    tool_use_id: call_h8pDwcSx8McoljMk
+    agent_id: 4403905690124306781
+    tool_use_id: call_jsNEmJyOMwILn9Ss
 - TurnEnd:
-    agent_id: 6842383312903977255
+    agent_id: 4403905690124306781
 - SessionEnd:
-    agent_id: 6842383312903977255
+    agent_id: 4403905690124306781
     as_child: false

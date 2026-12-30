@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-use super::{SOURCE_NAME, cc_derive_label, claude_config_dir};
+use super::{SOURCE_NAME, cc_path_label, claude_config_dir};
 use crate::platform::NO_HOME;
-use crate::source::cc_probe::cc_sessions_dir;
 pub use crate::source::cc_probe::live_cc_session_ids;
+use crate::source::cc_probe::{cc_sessions_dir, pid_for_session};
 use crate::source::jsonl::JsonlWatcher;
 use crate::source::registry::{FocusProbe, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
@@ -91,7 +91,10 @@ impl Source for ClaudeCodeSource {
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: Some(super::cc_activity_recency),
     head_label: None,
-    derive_label: Some(cc_derive_label),
+    path_label: Some(cc_path_label),
+    // The project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
+    // <https://github.com/anthropics/claude-code/issues/19972>), so no folder
+    // reads back from it.
     cwd_derive: None,
 };
 
@@ -119,10 +122,6 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
 /// elsewhere yields `None`.
 pub fn registry_dir(projects_root: &Path) -> Option<PathBuf> {
     cc_sessions_dir(projects_root)
-}
-
-fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
-    live_cc_session_ids(sessions_dir)?.focus_pid(session_id)
 }
 
 #[cfg(test)]
@@ -199,38 +198,6 @@ mod tests {
                 assert_eq!(projects_root(), fallback, "empty CLAUDE_CONFIG_DIR");
             });
         });
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn pid_for_session_hits_misses_and_tolerates_garbage() {
-        let home = tempfile::tempdir().unwrap();
-        let sessions = home.path().join("sessions");
-        std::fs::create_dir_all(&sessions).unwrap();
-        // Our own pid is alive by construction.
-        std::fs::write(
-            sessions.join("self.json"),
-            serde_json::json!({
-                "pid": std::process::id(),
-                "sessionId": "focus-sess",
-                "startedAt": crate::source::proc_start::pid_start(std::process::id() as i32).map_or(0, |start| start.secs) * 1000,
-                "status": "idle"
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(sessions.join("junk.json"), "not json {{{").unwrap();
-
-        assert_eq!(
-            pid_for_session(&sessions, "focus-sess"),
-            Some(std::process::id() as i32),
-            "hit: the session's live registry pid"
-        );
-        assert_eq!(
-            pid_for_session(&sessions, "unknown-sess"),
-            None,
-            "miss: unknown session resolves nothing"
-        );
     }
 
     #[test]

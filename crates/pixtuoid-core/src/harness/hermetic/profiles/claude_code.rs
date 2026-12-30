@@ -16,19 +16,31 @@ const TUI: tui::Tui = tui::Tui {
             corners: None,
         },
     },
-    gates: &[tui::Gate {
-        shows: "Do you want to proceed?",
-        keys: &[tui::Key::Esc],
-        // Past the 6 s an unanswered dialog waits before it fires `Notification`
-        // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
-        // 150 ms it ignores keys for (`AM=150`).
-        dwell: std::time::Duration::from_secs(7),
-    }],
+    gates: &[GATE],
     // Esc interrupts the running turn, a subagent's with it
     // (`claude_code/fixtures/subagent-interrupt-hermetic`).
     cancel: &[tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
+};
+
+/// The dialog a Bash call raises, cancelled (`claude_code/screens/gate.txt`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Do you want to proceed?",
+    keys: &[tui::Key::Esc],
+    // Past the 6 s an unanswered dialog waits before it fires `Notification`
+    // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
+    // 150 ms it ignores keys for (`AM=150`).
+    dwell: std::time::Duration::from_secs(7),
+};
+
+/// [`TUI`] answering its dialog "Yes", the choice it opens on.
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
 };
 
 /// What every delegating run that returns fires of the hooks pixtuoid registers.
@@ -180,6 +192,18 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
+        // Its seed is the folder the session moves to, a trusted one's child.
+        Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            turn: Turn {
+                second: Some(Second::Prompt("/cd moved")),
+                seed: Some("move"),
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,
@@ -263,14 +287,41 @@ pub(crate) const PROFILE: Profile = Profile {
             ],
             turn: Turn::PROFILE,
         },
+        // Its `Notification` names the session alone, where its
+        // `PermissionRequest` names the subagent.
+        Scenario {
+            name: "subagent-permission",
+            shape: Shape::ChildPermission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "SubagentStart",
+                "PermissionRequest",
+                "Notification",
+                "PostToolUse",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
     ],
     script_vars: &[],
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A Workflow agent that fails, and a subagent's own dispatch, which no
-    // script reaches.
-    not_yet_literals: &["failed", "parentAgentId"],
+    // A Workflow agent that fails, a subagent's own dispatch, and the
+    // `Notification` types that change a slot but the recorded prompt's, which
+    // no script reaches.
+    not_yet_literals: &[
+        "failed",
+        "parentAgentId",
+        "elicitation_dialog",
+        "elicitation_url_dialog",
+        "elicitation_response",
+        "agent_needs_input",
+        "quota_auto_resume_stale",
+        "idle_prompt",
+    ],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

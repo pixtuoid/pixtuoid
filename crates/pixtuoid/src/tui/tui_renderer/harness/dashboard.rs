@@ -7,7 +7,7 @@ use crate::sources::Health;
 #[test]
 fn dashboard_popup_renders_labels_states_and_live_tool() {
     let mut r = build(120, 44, vec![]);
-    let mut a = running("/h/alpha.jsonl", 0, "Edit reducer.rs", t0());
+    let mut a = running("/h/alpha.jsonl", 0, "Edit: reducer.rs", t0());
     a.label = "cc\u{b7}alpha".into();
     let mut b = idle("/h/beta.jsonl", 1, t0());
     b.label = "cc\u{b7}beta".into();
@@ -15,18 +15,15 @@ fn dashboard_popup_renders_labels_states_and_live_tool() {
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let first = rows[0].agent_id;
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                selected: Some(first),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
+            selected: Some(first),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let text = frame_text(r.frame_buffer());
@@ -34,7 +31,7 @@ fn dashboard_popup_renders_labels_states_and_live_tool() {
     assert!(text.contains("cc\u{b7}alpha"), "alpha row missing:\n{text}");
     assert!(text.contains("cc\u{b7}beta"), "beta row missing:\n{text}");
     assert!(
-        text.contains("Edit reducer.rs"),
+        text.contains("Edit: reducer.rs"),
         "live tool detail missing:\n{text}"
     );
     assert!(text.contains("idle"), "idle state missing:\n{text}");
@@ -85,24 +82,21 @@ fn connection_panel_renders_both_facets_borderless() {
             },
         ),
     ];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("Sources"), "title missing:\n{text}");
-    assert!(text.contains("[cc]"), "cc badge missing:\n{text}");
-    assert!(text.contains("[ag]"), "ag badge missing:\n{text}");
+    assert!(text.contains("\u{258c}cc"), "cc tag missing:\n{text}");
+    assert!(text.contains("\u{258c}ag"), "ag tag missing:\n{text}");
     assert!(text.contains("2 agents"), "live count missing:\n{text}");
     assert!(text.contains("socket"), "socket line missing:\n{text}");
     assert!(
@@ -121,7 +115,7 @@ fn connection_panel_renders_both_facets_borderless() {
 }
 
 /// The Sources panel open on one row, `reasonix` in `state` with `health`.
-fn health_panel(state: ConnState, health: Health) -> String {
+fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buffer {
     use crate::panels::connection::{ConnectionRow, LiveInfo};
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
@@ -133,24 +127,41 @@ fn health_panel(state: ConnState, health: Health) -> String {
             state,
             config_path: Some(std::path::PathBuf::from("~/.reasonix/settings.json")),
             target: None,
-            health: Some(health),
+            health,
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
-    frame_text(r.frame_buffer())
+    r.frame_buffer().clone()
+}
+
+/// [`one_source`]'s text, with `health` to report.
+fn health_panel(state: ConnState, health: Health) -> String {
+    frame_text(&one_source(state, Some(health)))
+}
+
+/// A reversed blank shows its ink as a block, so the selected row's empty flag
+/// slot takes none of a warning's.
+#[test]
+fn a_healthy_selected_source_shows_no_warning() {
+    use ratatui::style::Modifier;
+    let frame = one_source(ConnState::Connected, None);
+    let mut selected = (frame.content().iter())
+        .filter(|c| c.modifier.contains(Modifier::REVERSED))
+        .peekable();
+    assert!(selected.peek().is_some(), "premise: a row is selected");
+    let ui = &pixtuoid_scene::theme::NORMAL.ui;
+    let warn = crate::panels::widgets::to_color(ui.label_warn);
+    assert!(selected.all(|c| c.fg != warn));
 }
 
 #[test]
@@ -228,18 +239,15 @@ fn connection_panel_armed_shows_confirm_prompt() {
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                confirm: Some(0),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            confirm: Some(0),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -266,18 +274,15 @@ fn connection_panel_disconnected_selected_shows_connect_hint() {
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -307,18 +312,15 @@ fn connection_panel_no_cli_selected_shows_not_detected_hint() {
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -348,23 +350,21 @@ fn connection_panel_connected_without_config_path_shows_connected() {
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
-    assert!(
-        text.contains("connected"),
-        "connected fallback detail missing:\n{text}"
+    assert_eq!(
+        text.matches("connected").count(),
+        2,
+        "the row and its detail line:\n{text}"
     );
     assert!(
         !text.contains("installed at"),
@@ -389,19 +389,16 @@ fn connection_panel_last_result_overrides_per_state_detail() {
         },
         LiveInfo::default(),
     )];
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                rows,
-                result: Some("X-RESULT-SENTINEL".to_string()),
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            rows,
+            result: Some("X-RESULT-SENTINEL".to_string()),
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -414,21 +411,75 @@ fn connection_panel_last_result_overrides_per_state_detail() {
     );
 }
 
+/// A failure of several lines, such as a config's parse error, never runs one
+/// into the next: each has its own row where the panel wraps it, a space parts
+/// them where it scrolls, and a last line break leaves no empty row.
+#[test]
+fn connection_panel_keeps_a_failures_lines_apart() {
+    use crate::panels::connection::{ConnectionRow, LiveInfo, SourceOp, format_failure};
+    let error = anyhow::anyhow!("no\nCaused by:\n  line 3\n");
+    let reason = crate::install::io::failure_reason(&error);
+    let row = ConnectionRow {
+        source_id: "codex",
+        label_prefix: "cx",
+        display_name: "Codex CLI",
+        state: ConnState::Disconnected,
+        config_path: None,
+        target: None,
+        health: None,
+    };
+    let scene = scene_with(vec![], 16);
+    let (mut wrapped, mut scrolled) = (false, false);
+    for h in 1..=44 {
+        let mut r = build(120, h, vec![]);
+        r.set_frames(RenderFrames {
+            connection: ConnectionFrame {
+                open: true,
+                rows: vec![(row.clone(), LiveInfo::default()); 15],
+                result: Some(format_failure(SourceOp::Connect, "Codex CLI", &reason)),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        r.render(&scene, t0()).unwrap();
+        let text = frame_text(r.frame_buffer());
+        let screen: Vec<&str> = text.lines().collect();
+        let Some(at) = screen
+            .iter()
+            .position(|row| row.contains("failed \u{2014} no"))
+        else {
+            continue;
+        };
+        if screen[at].contains("no Caused by:   line 3") {
+            scrolled = true;
+            continue;
+        }
+        wrapped = true;
+        for (below, words) in [(1, "Caused by:"), (2, "line 3"), (3, "j/k move")] {
+            assert!(
+                screen[at + below].contains(words),
+                "{h} rows, `{words}`:\n{text}"
+            );
+        }
+    }
+    assert!(
+        wrapped && scrolled,
+        "wrapped at some height: {wrapped}, scrolled: {scrolled}"
+    );
+}
+
 #[test]
 fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("Sources"), "title missing:\n{text}");
@@ -469,18 +520,15 @@ fn dashboard_collapsed_big_tree_shows_badge_and_hides_children() {
     let scene = scene_with(agents, 16);
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                selected: Some(root_id),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
+            selected: Some(root_id),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let text = frame_text(r.frame_buffer());
@@ -504,17 +552,14 @@ fn dashboard_closed_paints_no_popup() {
     let scene = scene_with(vec![idle("/h/a.jsonl", 0, t0())], 16);
     // Real rows, so only the `open` gate stands between them and an `Agents (1)` title.
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: false,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: false,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let text = frame_text(r.frame_buffer());
@@ -616,17 +661,14 @@ fn dashboard_renders_a_reasonless_requires_action_as_the_bare_state_words() {
     let scene = scene_with(vec![w], 16);
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
@@ -637,7 +679,7 @@ fn dashboard_renders_a_reasonless_requires_action_as_the_bare_state_words() {
 #[test]
 fn dashboard_shows_a_long_requires_action_reason_whole_on_an_unselected_row() {
     let mut r = build(120, 44, vec![]);
-    let mut a = running("/h/a.jsonl", 0, "Edit x", t0());
+    let mut a = running("/h/a.jsonl", 0, "Edit: x", t0());
     a.label = "cc\u{b7}act".into();
     let mut w = idle("/h/w.jsonl", 1, t0());
     w.label = "cc\u{b7}wait".into();
@@ -647,17 +689,14 @@ fn dashboard_shows_a_long_requires_action_reason_whole_on_an_unselected_row() {
     let scene = scene_with(vec![a, w], 16);
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     // The glyph and the tint name the state, so the reason takes the whole cell.
@@ -685,17 +724,14 @@ fn dashboard_renders_requires_action_reason_and_running_without_detail() {
     let scene = scene_with(vec![w, a], 16);
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
@@ -724,18 +760,15 @@ fn dashboard_scrolls_to_keep_a_deep_selection_visible() {
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let row18 = rows[18].agent_id;
     let mut r = build(120, 44, vec![]);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                selected: Some(row18),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
+            selected: Some(row18),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let buf = r.frame_buffer();
@@ -756,16 +789,13 @@ fn dashboard_scrolls_to_keep_a_deep_selection_visible() {
 fn dashboard_empty_scene_shows_placeholder() {
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     assert!(
         frame_text(r.frame_buffer()).contains("No agents"),
@@ -777,8 +807,8 @@ fn dashboard_empty_scene_shows_placeholder() {
 /// clamped by `PanelGeometry::compute` to `bounds.height - FOOTER_ROWS`, so
 /// `Panel::paint` windows the list into a viewport SMALLER than that cap — and the
 /// selection has to stay inside it. Reachable ONLY on the footer-only draw path: a
-/// terminal tall enough to lay out the office is also tall enough for `full_h` to
-/// saturate at the content height, so the viewport stays at the cap there.
+/// terminal tall enough to lay out the office is also tall enough for the whole
+/// panel, so the viewport stays at the cap there.
 #[test]
 fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
     let mut agents = Vec::new();
@@ -793,18 +823,15 @@ fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
 
     let painted = |rows: u16| -> (usize, String) {
         let mut r = build(80, rows, vec![]);
-        r.set_frames(
-            RenderFrames {
-                dashboard: DashboardFrame {
-                    open: true,
-                    rows: build_dashboard_rows(&scene, &DashboardFolds::default()),
-                    selected: Some(deep),
-                    ..Default::default()
-                },
+        r.set_frames(RenderFrames {
+            dashboard: DashboardFrame {
+                open: true,
+                rows: build_dashboard_rows(&scene, &DashboardFolds::default()),
+                selected: Some(deep),
                 ..Default::default()
             },
-            t0(),
-        );
+            ..Default::default()
+        });
         r.render(&scene, t0()).unwrap();
         // `dash_popup`, NOT `frame_text`: at a roomy height the OFFICE also renders
         // and paints agent name badges, which a whole-frame scan counts as rows.
@@ -836,7 +863,7 @@ fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
 }
 
 #[test]
-fn dashboard_badge_text_present_for_cc_and_cx() {
+fn dashboard_source_tags_present_for_cc_and_cx() {
     let mut r = build(120, 44, vec![]);
     let mut cc_slot = idle("/h/cc.jsonl", 0, t0());
     cc_slot.source = Arc::from("claude-code");
@@ -847,22 +874,19 @@ fn dashboard_badge_text_present_for_cc_and_cx() {
     let scene = scene_with(vec![cc_slot, cx_slot], 16);
 
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
-    assert!(popup.contains("[cc]"), "cc badge missing:\n{popup}");
-    assert!(popup.contains("[cx]"), "cx badge missing:\n{popup}");
+    assert!(popup.contains("\u{258c}cc"), "cc tag missing:\n{popup}");
+    assert!(popup.contains("\u{258c}cx"), "cx tag missing:\n{popup}");
 }
 
 #[test]
@@ -878,17 +902,14 @@ fn dashboard_overflow_cue_appears_below_when_more_than_viewport() {
     let scene = scene_with(agents, 32);
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let mut r = build(120, 44, vec![]);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
@@ -910,17 +931,14 @@ fn dashboard_overflow_cue_absent_when_all_visible() {
     let scene = scene_with(agents, 16);
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let mut r = build(120, 44, vec![]);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
@@ -944,18 +962,15 @@ fn dashboard_overflow_cue_keeps_a_bottom_navigated_selection_visible() {
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let row20 = rows[20].agent_id;
     let mut r = build(120, 44, vec![]);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                selected: Some(row20),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
+            selected: Some(row20),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let popup = dash_popup(r.frame_buffer());
     assert!(
@@ -983,18 +998,15 @@ fn dashboard_overflow_no_blank_line_when_selection_is_last_row() {
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     let last = rows[16].agent_id;
     let mut r = build(120, 44, vec![]);
-    r.set_frames(
-        RenderFrames {
-            dashboard: DashboardFrame {
-                open: true,
-                rows,
-                selected: Some(last),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        dashboard: DashboardFrame {
+            open: true,
+            rows,
+            selected: Some(last),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let popup = dash_popup(r.frame_buffer());
     assert!(

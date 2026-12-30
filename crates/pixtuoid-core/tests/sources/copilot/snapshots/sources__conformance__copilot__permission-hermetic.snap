@@ -3,43 +3,49 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14653693191930098719
+    agent_id: 11838990098454597893
     source: copilot
-    session_id: ea57347e-7721-4de2-a6e4-ddb2a4d45455
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 1a54b3e7-7a18-41a5-9320-703c6e2433f1
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Cwd:
+    agent_id: 11838990098454597893
+    cwd: /tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 11838990098454597893
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5665
-    reading_id: c5c5bf17-2185-4b12-963b-1a37f4325e6b
+    agent_id: 11838990098454597893
+    fresh_tokens: 14916
+    reading_id: 96361570-db80-4d05-ac6b-902c53df2497
 - ToolUseStart:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 11838990098454597893
+    tool_use_id: call_Ro97yS2wbVNxf-eY
     detail:
       Generic:
-        display: "bash: rm NOTE.txt"
+        tool: bash
+        target: rm NOTE.txt
+        kind: Shell
 - UserActionRequest:
-    agent_id: 14653693191930098719
+    agent_id: 11838990098454597893
     reason: "permission: shell"
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    tool_use_id: 923f2690-50e3-442f-b186-253dfdcb0a59
+    parent_tool_use_id: call_Ro97yS2wbVNxf-eY
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 11838990098454597893
+    tool_use_id: 923f2690-50e3-442f-b186-253dfdcb0a59
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 11838990098454597893
+    tool_use_id: call_Ro97yS2wbVNxf-eY
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 11838990098454597893
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5698
-    reading_id: de1de3b4-9022-40af-8f1c-f75f3401f213
+    agent_id: 11838990098454597893
+    fresh_tokens: 14964
+    reading_id: d2069569-4306-40ec-acbd-fe6cbb04717b
 - SessionEnd:
-    agent_id: 14653693191930098719
+    agent_id: 11838990098454597893
     as_child: false

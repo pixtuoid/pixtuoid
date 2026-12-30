@@ -19,12 +19,15 @@ const TUI: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2223-2229`).
         shows: "✕ Deny",
-        // `n` denies (`crates/tui/src/tui/approval/view.rs:602-608`); the band's `[d]`
-        // beside it toggles details (`:550-553`).
+        // `n` denies; the band's `[d]` beside it toggles details
+        // (`crates/tui/src/tui/approval/view.rs:671-677`, `:607-610` at `v0.10.6`).
         keys: &[tui::Key::Text("n")],
-        dwell: std::time::Duration::ZERO,
+        // `ENTER_ARMING_DELAY`, which `n` is ignored for once the band is the top
+        // view (`:39`, `:592-603`, `:772-776` at `v0.10.6`).
+        dwell: std::time::Duration::from_millis(750),
     }],
-    cancel: &[],
+    // `crates/tui/src/tui/composer_ui.rs:18-44`.
+    cancel: &[tui::Key::Esc],
     // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:244`,
     // `crates/tui/src/commands/groups/core/exit.rs:7-12`).
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
@@ -64,11 +67,13 @@ pub(crate) const PROFILE: Profile = Profile {
         ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
-    // Windows reads both under the home (`crates/runtime/src/config/paths.rs:156-188`).
+    // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`. On Windows both sit under
+    // `env.ProgramData` (`crates/paths/src/lib.rs:225-229` at `v0.10.6`), which
+    // the sandbox leaves unset.
     system_config: PerOs {
         unix: &[
-            HostConfig::Path("/etc/deepseek/managed_config.toml"),
-            HostConfig::Path("/etc/deepseek/requirements.toml"),
+            HostConfig::Path("/etc/codewhale/managed_config.toml"),
+            HostConfig::Path("/etc/codewhale/requirements.toml"),
         ],
         windows: &[],
     },
@@ -117,6 +122,7 @@ trust_level = "trusted"
                 "message_submit",
                 "tool_call_before",
                 "waiting_for_user",
+                "session_busy",
                 "tool_call_after",
                 "session_idle",
                 "session_end",
@@ -128,6 +134,24 @@ trust_level = "trusted"
         Scenario {
             name: "child-error",
             shape: Shape::ChildError,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[
+                "session_start",
+                "message_submit",
+                "tool_call_before",
+                "tool_call_after",
+                "subagent_spawn",
+                "subagent_complete",
+                "session_idle",
+                "session_end",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // Esc while the parent waits on its child: no `tool_call_after` ends
+        // that wait (`crates/tui/src/tui/ui.rs:1249-1264`).
+        Scenario {
+            name: "child-cancel",
+            shape: Shape::ChildCancel,
             surface: Surface::Tui { row: &TUI },
             expects: &[
                 "session_start",

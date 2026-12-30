@@ -20,8 +20,8 @@ pub struct PresenceExitWatch {
     inner: crate::source::exit_watch::ExitWatch,
     /// pid → the daemon instances to take Down when it dies. SET-valued so a
     /// transient A→B pid recycle binds BOTH: take-on-death ends all, and a
-    /// spurious cross-instance down self-heals on that instance's next presence
-    /// event. Last-writer-wins on a lone value would instead flip a still-live
+    /// spurious cross-instance down self-heals on that instance's next session or
+    /// turn. Last-writer-wins on a lone value would instead flip a still-live
     /// instance's binding.
     pids: Arc<Mutex<HashMap<i32, HashSet<DaemonInstanceKey>>>>,
 }
@@ -37,7 +37,7 @@ impl PresenceExitWatch {
 
 /// Spawn the shared gateway-pid exit watcher: pid deaths drain into
 /// instance-tagged `PidExited` on `presence_tx`. `None` where the platform has
-/// no exit-watch backend (then the `presence_ttl_ms` sweep is the only
+/// no exit-watch backend (then the `silence_ms` sweep is the only
 /// abrupt-down signal). Call in a tokio runtime.
 pub fn spawn_presence_exit_watch(presence_tx: PresenceSender) -> Option<PresenceExitWatch> {
     let pids: Arc<Mutex<HashMap<i32, HashSet<DaemonInstanceKey>>>> =

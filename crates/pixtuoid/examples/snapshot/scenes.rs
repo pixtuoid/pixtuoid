@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use pixtuoid_core::source::{AgentEvent, claude_code};
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, SlotLabel, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, Reducer, SceneState, Transport};
 use tokio::sync::{RwLock, mpsc};
 
@@ -96,12 +96,11 @@ pub(crate) fn sample_scene(now: SystemTime, max_desks: usize, n_agents: usize) -
 }
 
 /// Where team `team` works, cycled over [`pixtuoid_scene::DEMO_TEAMS`], and
-/// the label `source`'s decoder gives a session there.
-fn demo_repo(team: usize, source: &str) -> (Arc<Path>, String) {
+/// the label `source`'s session gets there.
+fn demo_repo(team: usize, source: &str) -> (Arc<Path>, SlotLabel) {
     let repo = pixtuoid_scene::DEMO_REPOS[team % pixtuoid_scene::DEMO_TEAMS];
     let cwd = PathBuf::from("/demo").join(repo);
-    // No transcript path: only a subagent's would name the label.
-    let label = claude_code::cc_derive_label(Path::new(""), source, &cwd);
+    let label = SlotLabel::from_cwd_or_prefix(source, &cwd);
     (Arc::from(cwd.as_path()), label)
 }
 
@@ -289,7 +288,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
                     detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Bash,
+                    kind: ToolKind::Shell,
                 }),
             },
             D::from_millis(140),
@@ -338,7 +337,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
                 source: std::sync::Arc::from(claude_code::SOURCE_NAME),
                 session_id: std::sync::Arc::from(format!("demo-{unique_key}").as_str()),
                 cwd,
-                label: label.as_str().into(),
+                label,
                 state: state.clone(),
                 state_started_at: now - *since_event,
                 created_at: now - *since_entry,
@@ -420,8 +419,8 @@ pub(crate) fn meeting_scene(
     // Candidate sweep over deterministic synthetic ids: the LOWEST cycle ≥1 whose
     // trip lands on a meeting slot. Cycle 0's 400ms back-date sits inside
     // ENTRY_ANIMATION_MS, where the door entry-walk override would hijack the
-    // staging. Reachability rides approach_point's fallback — a boxed-in
-    // seat degrades to an aimless amble, caught by the visual check at `just gen`.
+    // staging. A boxed-in seat degrades to
+    // an aimless amble (`resolve_wander_target`), caught by the visual check at `just gen`.
     let south_y_of_room = |room: usize| -> Option<u16> {
         l.waypoints
             .iter()
@@ -542,7 +541,7 @@ pub(crate) fn meeting_scene(
                 source: std::sync::Arc::from(claude_code::SOURCE_NAME),
                 session_id: std::sync::Arc::from(format!("meeting-{i}").as_str()),
                 cwd,
-                label: label.as_str().into(),
+                label,
                 state: ActivityState::Idle,
                 state_started_at: now - back_date,
                 created_at: now - back_date,
@@ -654,7 +653,7 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
         let id = AgentId::from_transcript_path(path);
         // A subagent works in its parent's repo, named for its type.
         let (cwd, label) = match (subagent, parent_id.and_then(|p| s.agents.get(&p))) {
-            (Some(name), Some(parent)) => (Arc::clone(&parent.cwd), name.to_string()),
+            (Some(name), Some(parent)) => (Arc::clone(&parent.cwd), SlotLabel::from(*name)),
             _ => demo_repo(*desk_index, source),
         };
         s.agents.insert(
@@ -664,7 +663,7 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
                 source: std::sync::Arc::from(*source),
                 session_id: std::sync::Arc::from(format!("demo-dash-{desk_index}").as_str()),
                 cwd,
-                label: label.as_str().into(),
+                label,
                 state: state.clone(),
                 state_started_at: now,
                 created_at: now - D::from_secs(*desk_index as u64),

@@ -1,8 +1,10 @@
 //! The [effects](crate::effects) riding on the display list's figures, drawn on the
 //! figure's own art grid: a look authored at [`LOOK_DENSITY`] where the figure
-//! is drawn there with a head to set it on or beside, the base art's z and requires-action
-//! mark beside its head, else its [shared look](crate::effects::look), a
-//! layout cell per art cell block. A look stays whole down to [`LOOK_SOLID`].
+//! is drawn there with a head to set it on or beside, the base art's z beside
+//! its head, else its [shared look](crate::effects::look), a layout cell per
+//! art cell block. A look stays whole down to [`LOOK_SOLID`].
+
+use std::collections::BTreeMap;
 
 use crate::sprite::format::Density;
 use crate::sprite::{HeadView, Rgb};
@@ -173,10 +175,10 @@ const REQUIRES_ACTION_MARK: Glyph = Glyph::new(&[
     "..##..", //
 ]);
 
-/// Art columns from the head mark to the west edge of what floats beside the
-/// head: clear of the hair, and of the badge centred over it.
+/// Art columns from the head mark to the west edge of the z beside the head:
+/// clear of the hair, and of the badge centred over it.
 const BESIDE_DX: i32 = 9;
-/// Art rows from the hair's top down to the bottom of what floats beside it.
+/// Art rows from the hair's top down to the bottom of the z beside it.
 const BESIDE_DY: i32 = 5;
 /// The opacity down to which a look stays whole: a dither through a glyph a
 /// stroke or two wide breaks it, so it dissolves only on its way out.
@@ -191,10 +193,10 @@ const DUST: Glyph = Glyph::new(&[
     "#.#.#.#", //
 ]);
 
-/// Columns from the base art's head to the west edge of what floats beside it:
-/// past the head, and the badge centred over it.
+/// Columns from the base art's head to the west edge of the z beside it: past
+/// the head, and the badge centred over it.
 const BESIDE_DX_1X: i32 = 5;
-/// Rows from the head's top down to the bottom of what floats beside it.
+/// Rows from the head's top down to the bottom of the z beside it.
 const BESIDE_DY_1X: i32 = 1;
 
 /// `e`'s look on the base art, from its rider's `head`, where the base art
@@ -221,17 +223,6 @@ fn base_look(
             }
             true
         }
-        EffectKind::RequiresActionMark => {
-            let top = head.y + BESIDE_DY_1X - i32::from(REQUIRES_ACTION_MARK_1X.height());
-            stamp(
-                REQUIRES_ACTION_MARK_1X,
-                head.x + BESIDE_DX_1X,
-                top,
-                emit,
-                (inks.requires_action, 1.0),
-            );
-            true
-        }
         _ => false,
     }
 }
@@ -255,15 +246,20 @@ fn dense_look(
             let coverage = (alpha / LOOK_SOLID).min(1.0);
             stamp(SLEEP_Z, x, top, emit, (inks.sleep_z, coverage));
         }
-        EffectKind::RequiresActionMark => {
-            let top = head.y + BESIDE_DY - i32::from(REQUIRES_ACTION_MARK.height());
-            stamp(
-                REQUIRES_ACTION_MARK,
-                head.x + BESIDE_DX,
-                top,
-                emit,
-                (inks.requires_action, 1.0),
-            );
+        EffectKind::RequiresActionMark { line } => {
+            let px = REQUIRES_ACTION_MARK
+                .inked()
+                .map(|(dx, dy)| ((i32::from(dx), i32::from(dy)), inks.requires_action))
+                .collect();
+            // Ringed, it stands at the foot of `REQUIRES_ACTION_MARK_1X`'s box: a
+            // terminal sets the badge in whole cells, which can reach below the
+            // anchor that the box's top is level with.
+            let foot = (i32::from(e.at.y) + i32::from(REQUIRES_ACTION_MARK_1X.height())) * d;
+            let at = |(dx, dy)| ArtPoint {
+                x: i32::from(e.at.x) * d + 1 + dx,
+                y: foot - 1 - i32::from(REQUIRES_ACTION_MARK.height()) + dy,
+            };
+            stamp_ringed(&px, line, at, emit);
         }
         EffectKind::WalkingDust => {
             let foot = walking_dust_foot(e.at, e.phase);
@@ -319,7 +315,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         HeadView::Side => (&CAP_CROWN, CAP_BAND),
         HeadView::Crown => (&CAP_DISC, 0),
     };
-    let mut px = std::collections::BTreeMap::new();
+    let mut px = BTreeMap::new();
     let rows = crown.iter().map(|&s| span(s));
     for (row, cols) in (0..).zip(rows.chain(std::iter::repeat_n(-west..=east, under))) {
         let (lo, hi) = (*cols.start(), *cols.end());
@@ -379,14 +375,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
             }
         }
     }
-    let bounds = px
-        .keys()
-        .fold(None, |b: Option<(i32, i32, i32, i32)>, &(dx, row)| {
-            Some(b.map_or((dx, dx, row, row), |(x0, x1, top, bottom)| {
-                (x0.min(dx), x1.max(dx), top.min(row), bottom.max(row))
-            }))
-        });
-    let Some((x0, x1, top, bottom)) = bounds else {
+    let Some(bottom) = px.keys().map(|&(_, row)| row).max() else {
         return;
     };
     let sign = if cap.flip { -1 } else { 1 };
@@ -394,11 +383,30 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         x: brow.at.x + sign * dx,
         y: brow.at.y - bottom + row,
     };
-    let around = (top - 1..=bottom + 1).flat_map(|row| (x0 - 1..=x1 + 1).map(move |dx| (dx, row)));
-    for cell in crate::character::outline(around, |dx, row| px.contains_key(&(dx, row))) {
-        emit(at(cell), 1, cap.line, 1.0);
+    stamp_ringed(&px, cap.line, at, emit);
+}
+
+/// Emit `px`, each cell where `at` puts it, ringed in `line`.
+fn stamp_ringed(
+    px: &BTreeMap<(i32, i32), Rgb>,
+    line: Rgb,
+    at: impl Fn((i32, i32)) -> ArtPoint,
+    emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32),
+) {
+    let around = |axis: fn(&(i32, i32)) -> i32| {
+        let ends = (i32::MAX, i32::MIN);
+        let (lo, hi) = px
+            .keys()
+            .map(axis)
+            .fold(ends, |(lo, hi), v| (lo.min(v), hi.max(v)));
+        lo - 1..=hi + 1
+    };
+    let cols = around(|&(dx, _)| dx);
+    let area = around(|&(_, row)| row).flat_map(|row| cols.clone().map(move |dx| (dx, row)));
+    for cell in crate::character::outline(area, |dx, row| px.contains_key(&(dx, row))) {
+        emit(at(cell), 1, line, 1.0);
     }
-    for (&cell, &c) in &px {
+    for (&cell, &c) in px {
         emit(at(cell), 1, c, 1.0);
     }
 }

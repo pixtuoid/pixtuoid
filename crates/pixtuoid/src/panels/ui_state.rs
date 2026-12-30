@@ -25,6 +25,8 @@ pub struct RenderFrames {
     pub appearance: AppearanceFrame,
     pub version_popup: VersionPopupFrame,
     pub help_open: bool,
+    /// The office's clock is held.
+    pub paused: bool,
     /// [`footer_warning`]'s.
     pub warning: Option<String>,
     pub dashboard: DashboardFrame,
@@ -58,33 +60,36 @@ pub struct VersionPopupFrame {
 }
 
 impl RenderFrames {
-    /// Its panels as `paint_overlays` draws them,
-    /// the version popup at `popup_scale` ([`popup_whole`] for a painter with
-    /// no animation of its own) and `host_keys` after the help's shared rows.
+    /// Every panel closed: a still's.
+    pub(crate) fn closed() -> &'static Self {
+        static CLOSED: std::sync::LazyLock<RenderFrames> =
+            std::sync::LazyLock::new(RenderFrames::default);
+        &CLOSED
+    }
+
+    /// Its panels as `paint_overlays` draws them, `host_keys` after the help's
+    /// shared rows.
     /// The one place a frame's panels become an
     /// [`OverlayFrame`](super::OverlayFrame).
-    pub fn overlays(
+    pub(crate) fn overlays(
         &self,
-        popup_scale: f32,
         host_keys: &'static [super::widgets::Shortcut],
     ) -> super::OverlayFrame<'_> {
         super::OverlayFrame {
             appearance: self.appearance,
             dashboard: &self.dashboard,
             connection: &self.connection,
-            popup_scale,
             version_popup: &self.version_popup,
             help_open: self.help_open,
             host_keys,
             onboarding: &self.onboarding,
         }
     }
-}
 
-/// The version popup's scale for a painter that draws it whole, with no
-/// animation of its own.
-pub fn popup_whole(open: bool) -> f32 {
-    if open { 1.0 } else { 0.0 }
+    /// Whether a panel is open, and so takes the keys.
+    pub(crate) fn any_open(&self) -> bool {
+        self.overlays(&[]).any_open()
+    }
 }
 
 /// The per-surface UI state. Fields stay `pub(crate)` where the loop's I/O arms
@@ -328,9 +333,18 @@ impl UiState {
     pub(crate) fn toggle_dashboard(&mut self, scene: &SceneState) {
         self.dashboard.open = !self.dashboard.open;
         if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
+            self.dashboard_rows(scene);
         }
+    }
+
+    /// The list's rows, its selection put on one of them: a fold or an exit can
+    /// take its row away, and the keys of one frame all read the list before
+    /// the next frame does.
+    fn dashboard_rows(&mut self, scene: &SceneState) -> Vec<dashboard::DashboardRow> {
+        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        self.dashboard.selected =
+            dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
+        rows
     }
 
     pub(crate) fn close_dashboard(&mut self) {
@@ -338,45 +352,38 @@ impl UiState {
     }
 
     pub(crate) fn dashboard_move(&mut self, scene: &SceneState, delta: i32) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         self.dashboard.selected = dashboard::move_selection(&rows, self.dashboard.selected, delta);
     }
 
-    /// `←/h`: on a child, collapse its parent and move the cursor up to the
-    /// (now collapsed) root so it stays visible; on a root, collapse it.
+    /// `←/h`: collapse the root the selection is under, or is.
     pub(crate) fn dashboard_fold_left(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && let Some(row) = rows.iter().find(|r| r.agent_id == sel)
+            && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
+            && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
         {
-            let root = row.parent_id.unwrap_or(sel);
-            self.dashboard.folds.fold_all([root]);
-            self.dashboard.selected = Some(root);
+            self.dashboard.folds.fold_all([root.agent_id]);
         }
     }
 
     /// `→/l`: only roots are collapsible; expand the selected one.
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && rows
-                .iter()
-                .any(|r| r.agent_id == sel && r.parent_id.is_none())
+            && rows.iter().any(|r| r.agent_id == sel && r.depth == 0)
         {
             self.dashboard.folds.unfold_all([sel]);
         }
     }
 
     /// [`keys::DASHBOARD_FOLD_ALL`](super::keys::DASHBOARD_FOLD_ALL): fold-all / unfold-all toggle
-    /// across every root.
+    /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-        let roots: Vec<_> = rows
-            .iter()
-            .filter(|r| r.parent_id.is_none())
-            .map(|r| r.agent_id)
-            .collect();
-        let any_expanded = rows.iter().any(|r| r.parent_id.is_none() && !r.collapsed);
+        let mut roots = self.dashboard_rows(scene);
+        roots.retain(|r| r.depth == 0 && r.child_count > 0);
+        let any_expanded = roots.iter().any(|r| !r.collapsed);
+        let roots = roots.iter().map(|r| r.agent_id);
         if any_expanded {
             self.dashboard.folds.fold_all(roots);
         } else {
@@ -387,10 +394,9 @@ impl UiState {
     /// `Enter`: close and return the selected agent's floor (if resolvable)
     /// for the loop to navigate to.
     pub(crate) fn dashboard_jump(&mut self, scene: &SceneState) -> Option<usize> {
-        let floor = self.dashboard.selected.and_then(|sel| {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            dashboard::resolve_floor(&rows, sel)
-        });
+        let rows = self.dashboard_rows(scene);
+        let selected = self.dashboard.selected;
+        let floor = selected.and_then(|sel| dashboard::resolve_floor(&rows, sel));
         self.dashboard.open = false;
         floor
     }
@@ -399,7 +405,8 @@ impl UiState {
     /// row's agent, for the focus-jump. The panel STAYS open — focusing a
     /// terminal is a glance-and-return action, unlike Enter's floor navigation
     /// which closes to show it.
-    pub(crate) fn dashboard_focus(&self) -> Option<pixtuoid_core::AgentId> {
+    pub(crate) fn dashboard_focus(&mut self, scene: &SceneState) -> Option<pixtuoid_core::AgentId> {
+        self.dashboard_rows(scene);
         self.dashboard.selected
     }
 
@@ -464,6 +471,19 @@ impl UiState {
             || self.connection.open
     }
 
+    /// Show every row of an onboarding card still typing them out; whether it
+    /// was. Until it has, the card names neither the CLIs a confirm connects
+    /// nor the key that confirms.
+    pub(crate) fn show_onboarding_rows(&mut self) -> bool {
+        let shown = super::widgets::rows_shown_after(self.onboarding_ui.rows.len());
+        let typing = |opened: &Instant| opened.elapsed() < shown;
+        let Some(opened) = self.onboarding_opened_at.filter(typing) else {
+            return false;
+        };
+        self.onboarding_opened_at = Some(Instant::now().checked_sub(shown).unwrap_or(opened));
+        true
+    }
+
     /// Confirm/skip both end the overlay the same way: card gone, close fade
     /// armed from the open ramp's current dim.
     pub(crate) fn close_onboarding(&mut self) {
@@ -483,6 +503,7 @@ impl UiState {
         now: SystemTime,
         scene: &SceneState,
         deaths: &[SourceDeath],
+        no_output: bool,
     ) -> RenderFrames {
         let unsaved: Vec<&str> = self
             .unsaved
@@ -490,12 +511,10 @@ impl UiState {
             .filter(|&(_, &failed)| failed)
             .map(|(setting, _)| setting.name())
             .collect();
-        let warning = footer_warning(deaths, &unsaved, &self.drift.prefixes());
+        let warning = footer_warning(deaths, &unsaved, no_output, &self.drift.prefixes());
 
-        // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
+            let rows = self.dashboard_rows(scene);
             self.dashboard.scroll = dashboard::clamp_scroll(
                 &rows,
                 self.dashboard.selected,
@@ -573,6 +592,7 @@ impl UiState {
                 upgraded: self.upgraded,
             },
             help_open: self.help_open,
+            paused: self.paused(),
             warning,
             dashboard: dashboard_frame,
             connection: connection_frame,
@@ -592,28 +612,28 @@ pub(crate) fn log_text(log: Option<&crate::run_log::LogLocation>) -> String {
     log.map(|at| at.read().0).unwrap_or_default()
 }
 
+/// What a dead source asks of the user, in the order that works: a restart
+/// alone meets a lasting cause again.
+const DEATH_STEPS: &str = " — see the log, then restart pixtuoid";
+
 /// The one footer warning every painter shows: a source's death (HIGHEST
-/// priority — the office is partially frozen), else each setting named
+/// priority: nothing restarts it), else each setting named
 /// `unsaved`, which the user just changed and which reverts at the next launch,
-/// else a passive decode-drift nudge naming each `drifted` source prefix.
+/// else that the sound found no output, else a passive decode-drift nudge naming
+/// each `drifted` source prefix.
 pub fn footer_warning(
     deaths: &[SourceDeath],
     unsaved: &[&str],
+    no_output: bool,
     drifted: &[&str],
 ) -> Option<String> {
     match deaths {
         [] => {}
         [d] => {
-            return Some(format!(
-                "{} source died — its agents are frozen; restart pixtuoid (see log)",
-                d.source
-            ));
+            return Some(format!("{} source died{DEATH_STEPS}", d.source));
         }
         many => {
-            return Some(format!(
-                "{} sources died — restart pixtuoid (see log)",
-                many.len()
-            ));
+            return Some(format!("{} sources died{DEATH_STEPS}", many.len()));
         }
     }
     if !unsaved.is_empty() {
@@ -621,6 +641,9 @@ pub fn footer_warning(
             "{} not saved — reverts at the next launch (see log)",
             unsaved.join(", ")
         ));
+    }
+    if no_output {
+        return Some("no sound output (see log)".into());
     }
     if drifted.is_empty() {
         return None;
@@ -635,9 +658,9 @@ pub fn footer_warning(
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 
-/// Whether this version's popup shows, stamping
-/// `current` as `last_seen_version` in the config at `config_path` at boot, so the popup
-/// shows at most once per upgrade however the run exits. The config's warnings
+/// Whether this version's popup shows: only once `current` is saved as
+/// `last_seen_version` in the config at `config_path`, at boot, so the popup shows
+/// at most once per upgrade however the run exits. The config's warnings
 /// are dropped: `main`'s pre-altscreen pass already surfaced them.
 fn resolve_version_popup(config_path: &std::path::Path, current: &semver::Version) -> bool {
     let cfg = crate::config::load(config_path, &mut Vec::new());
@@ -646,6 +669,7 @@ fn resolve_version_popup(config_path: &std::path::Path, current: &semver::Versio
         && let Err(e) = crate::config::save_version(config_path, &current.to_string())
     {
         tracing::warn!(error = ?e, "failed to persist version");
+        return false;
     }
     decision.should_show_popup
 }
@@ -661,31 +685,35 @@ mod tests {
         let died = |s: &str| SourceDeath::new(s, "boom");
         let drifted = ["cc", "cx"];
         assert_eq!(
-            footer_warning(&[died("claude-code")], &[], &drifted).as_deref(),
-            Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)")
+            footer_warning(&[died("claude-code")], &[], true, &drifted).as_deref(),
+            Some("claude-code source died — see the log, then restart pixtuoid")
         );
         assert_eq!(
-            footer_warning(&[died("claude-code"), died("codex")], &[], &drifted).as_deref(),
-            Some("2 sources died — restart pixtuoid (see log)")
+            footer_warning(&[died("claude-code"), died("codex")], &[], false, &drifted).as_deref(),
+            Some("2 sources died — see the log, then restart pixtuoid")
         );
         assert_eq!(
-            footer_warning(&[], &["appearance", "volume"], &drifted).as_deref(),
+            footer_warning(&[], &["appearance", "volume"], true, &drifted).as_deref(),
             Some("appearance, volume not saved — reverts at the next launch (see log)")
         );
         assert_eq!(
-            footer_warning(&[died("codex")], &["appearance"], &drifted),
-            footer_warning(&[died("codex")], &[], &[])
+            footer_warning(&[died("codex")], &["appearance"], false, &drifted),
+            footer_warning(&[died("codex")], &[], false, &[])
         );
-        let w = footer_warning(&[], &[], &drifted).unwrap();
+        let w = footer_warning(&[], &[], false, &drifted).unwrap();
         assert!(
             w.contains("cc·") && w.contains("cx·") && w.contains("doctor"),
             "{w}"
         );
         // An embedded glyph double-prints (`⚠ ⚠ …`).
         assert!(!w.contains('⚠'), "drift msg must not embed ⚠: {w}");
-        let dw = footer_warning(&[died("claude-code")], &[], &drifted).unwrap();
+        let dw = footer_warning(&[died("claude-code")], &[], false, &drifted).unwrap();
         assert!(!dw.contains('⚠'), "death msg must not embed ⚠: {dw}");
-        assert_eq!(footer_warning(&[], &[], &[]), None);
+        assert_eq!(
+            footer_warning(&[], &[], true, &drifted).as_deref(),
+            Some("no sound output (see log)")
+        );
+        assert_eq!(footer_warning(&[], &[], false, &[]), None);
     }
     use pixtuoid_scene::theme::ALL_THEMES;
 
@@ -806,7 +834,7 @@ mod tests {
         let (_, from) = ui.onboarding_closing_at.expect("the fade is armed");
         let faded = Duration::from_millis(welcome::DIM_FADE_OUT_MS);
         ui.onboarding_closing_at = Instant::now().checked_sub(faded).map(|at| (at, from));
-        ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[]);
+        ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[], false);
         assert!(!ui.overlay_moves(), "faded back");
         assert!(!self::ui().overlay_moves(), "no onboarding");
     }
@@ -855,7 +883,7 @@ mod tests {
         ui.close_onboarding();
         assert!(!ui.modal().onboarding_open);
         let scene = SceneState::new([4, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let frames = ui.build_frames(SystemTime::now(), &scene, &[]);
+        let frames = ui.build_frames(SystemTime::now(), &scene, &[], false);
         assert!(!frames.onboarding.open, "the card itself is gone");
         // Closed immediately, so the open ramp had barely dimmed.
         assert!(
@@ -931,6 +959,27 @@ mod tests {
         assert_eq!(stamped(&path).as_deref(), Some(env!("CARGO_PKG_VERSION")));
     }
 
+    /// A version the config can't take stays unseen, so its popup waits for a start
+    /// that saves it: shown now, it would come back at every start.
+    #[test]
+    fn a_version_that_cannot_be_saved_does_not_pop_up() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("config.toml");
+        crate::config::save_version(&path, "0.19.0").expect("seed an old version");
+        let pops_up = || {
+            let current = semver::Version::new(0, 20, 0);
+            boot_at(&path, WelcomeUi::from_detected(&[]), &current)
+                .modal()
+                .version_popup_open
+        };
+        // Refuses the save as a read-only folder does, and holds for root and on Windows.
+        let held = crate::install::io::lock_config(&path).expect("the config's lock");
+        assert!(!pops_up(), "the version could not be saved");
+        drop(held);
+        assert!(pops_up(), "the first start that saves it");
+        assert!(!pops_up(), "only once");
+    }
+
     /// The picker opens on the look the run started in.
     #[test]
     fn the_boot_hands_the_picker_the_runs_look() {
@@ -950,12 +999,12 @@ mod tests {
     #[test]
     fn a_press_on_the_link_opens_this_releases_page() {
         let mut ui = ui();
+        ui.open_version_popup();
         let screen = (120, 44);
         let bounds = ratatui::layout::Rect::new(0, 0, screen.0, screen.1);
-        let link = crate::panels::widgets::version_popup_url_rect(bounds, 1.0).expect("a link");
+        let link = crate::panels::widgets::version_popup_url_rect(bounds).expect("a link");
         let pressed = crate::panels::modal_mouse(
             &mut ui,
-            1.0,
             Some((link.x, link.y)),
             || Some(screen),
             crate::panels::noted::open,
@@ -978,7 +1027,7 @@ mod tests {
             }
             let mut ui = boot_at(&path, welcome, &semver::Version::new(0, 20, 0));
             ui.open_version_popup();
-            let frames = ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[]);
+            let frames = ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[], false);
             frames.version_popup.upgraded
         };
         assert!(upgraded(

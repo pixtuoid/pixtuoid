@@ -26,6 +26,17 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
+/// Enter locks the choice, and the last lock submits
+/// (`hermes_cli/cli_modal_mixin.py:1076-1091` at v1.1.1).
+const TUI_ASK: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Other (type your answer)",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::hermes::SOURCE_NAME,
     // Its build refuses a wheel (`setup.py:37`), so no index carries a
@@ -54,6 +65,10 @@ pub(crate) const PROFILE: Profile = Profile {
     // (`tests/e2e/core/security/test_approval_boundary.py:18`), and an answered
     // shared-metrics offer, one at upstream's `OFFER_VERSION`, never opens before
     // a chat (`hermes_cli/observability/shared_metrics_consent.py:54`, `:57-71`).
+    // At v1.0.8, `allow_lazy_installs` keeps out the default plugins, which a live
+    // catalog names and no pin holds (`hermes_cli/default_plugins.py:830-831`,
+    // `hermes_cli/plugin_catalog.py:47-50`), and `check` the remote lookup that
+    // `--version` waits for (`hermes_cli/source_check.py:656-659`).
     config: &[ConfigFile {
         home: "HERMES_HOME",
         path: "config.yaml",
@@ -68,6 +83,10 @@ telemetry:
   shared_metrics:
     enabled: false
     offer_version: 2
+security:
+  allow_lazy_installs: false
+updates:
+  check: false
 "#,
     }],
     scenarios: &[
@@ -112,7 +131,23 @@ telemetry:
             expects: &[
                 "on_session_start",
                 "pre_tool_call",
-                "pre_approval_request",
+                "on_human_input_request",
+                "on_human_input_resolved",
+                "post_tool_call",
+                "on_session_end",
+                "on_session_finalize",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[
+                "on_session_start",
+                "pre_tool_call",
+                "on_human_input_request",
+                "on_human_input_resolved",
                 "post_tool_call",
                 "on_session_end",
                 "on_session_finalize",

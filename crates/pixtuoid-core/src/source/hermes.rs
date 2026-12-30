@@ -24,14 +24,13 @@
 //! `HookDecoding::ClaimsAll`: it claims EVERY event.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
-    required, required_or_err,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize,
+    generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -42,11 +41,28 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
 
+/// <https://github.com/NousResearch/hermes-agent/tree/v1.1.2/tools>.
+const TOOLS: Tools = Tools {
+    // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
+    asking: &[],
+    edit: &["write_file", "patch"],
+    read: &["read_file"],
+    search: &["search_files"],
+    shell: &["terminal"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Hermes Agent",
     label_prefix: "hm",
-    verified_version: "1.0.3",
+    verified_version: "1.1.2",
     version_probe: Some(&["hermes", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -71,49 +87,148 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // own hooks keep the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
             // An interactive session's top-level delegation can return its handle
-            // while its children run on (`run_agent.py:1399-1402` at v0.23.3); a
-            // one-shot joins them. Either way each child's
-            // `subagent_stop` ends it (`tools/delegate_tool_results.py:361-391`,
-            // on the path a joined and a background run share,
-            // `tools/delegate_tool_dispatch.py:222-226`, both at v0.23.3).
+            // while its children run on (`run_agent.py:1444-1452` at v1.1.2); a
+            // one-shot joins them. Either way a `subagent_stop` ends each child
+            // that ran (`agent/subagents/batch.py:275`, same tag). One refused
+            // before it runs gets none (`:724-742` there), and idles out unless
+            // its parent ends sooner.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        tools: &TOOLS,
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
     },
     #[cfg(feature = "native")]
     native: crate::source::registry::Native {
-        root: Some(hermes_home),
+        root: Some(|| hermes_home().ok()),
         focus_probe: None,
     },
 };
 
 /// The Hermes home dir (`config.yaml` lives directly in it), mirroring hermes's
-/// own `get_process_hermes_home` (`hermes_constants.py:237-246`, `:46-58` at
-/// v0.22.5): `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
+/// own `get_process_hermes_home`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L299-L308>):
+/// `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
 /// by Python's `expanduser(expandvars(..))` — even for a dir that does not
 /// exist, unlike Codex's exists-check — else the PLATFORM-NATIVE default, which is
 /// `%LOCALAPPDATA%\hermes` on Windows and only elsewhere `<user_home>/.hermes`,
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
-/// (`website/docs/reference/environment-variables.md:894`).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L74-L82>).
 ///
-/// Hermes PROFILES are applied out-of-band and are deliberately not mirrored:
-/// each CLI's resolver is mirrored on its OWN axes, never a generic union.
-pub fn hermes_home() -> Option<PathBuf> {
+/// Then the profile a bare `hermes` command would run in: a connect both writes
+/// files here and runs such commands.
+///
+/// # Errors
+///
+/// As [`HermesHomeUnresolved`] says.
+pub fn hermes_home() -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
-    let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
+    let resolve =
+        |home| resolve_hermes_home(home, cfg!(windows), &|name: &str| std::env::var_os(name));
+    let root = resolve(raw).ok_or(HermesHomeUnresolved::NoHome)?;
+    let names_a_profile = from_env
+        && apply_parent_dirs(&root)
+            .parent()
+            .is_some_and(|p| p.ends_with(PROFILES_DIR));
+    let dir = if names_a_profile {
+        root
+    } else {
+        active_profile_home(root, resolve(None))?
+    };
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
     // from another of `hermes_home_inputs`, and naming an unset var as the cause
     // sends the reader chasing the wrong one (#881 review).
-    Some(if from_env {
+    Ok(if from_env {
         crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
         dir
     })
+}
+
+/// Why [`hermes_home`] resolves to no home.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum HermesHomeUnresolved {
+    /// None of [`hermes_home_inputs`] is set.
+    #[error("{}", crate::platform::NO_HOME)]
+    NoHome,
+    /// The name `hermes profile use` last chose, which no profile has: `hermes` refuses it
+    /// too, but for the few commands that recover from it
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L406-L434>).
+    #[error("the chosen profile {0:?} does not exist")]
+    NoProfile(String),
+}
+
+/// The home a bare `hermes` command started with `root` runs in: that of the
+/// profile `hermes profile use` last chose, or `root` with none chosen
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
+/// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
+fn active_profile_home(
+    root: PathBuf,
+    default_home: Option<PathBuf>,
+) -> std::result::Result<PathBuf, HermesHomeUnresolved> {
+    // A `root` inside the default home follows the choice saved in the default home
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L135-L143),
+    // but the profile of that name is looked for in `root`
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L2308-L2332).
+    let holds_root = |home: &PathBuf| {
+        let real = (root.canonicalize(), home.canonicalize());
+        matches!(real, (Ok(root), Ok(home)) if root.starts_with(&home))
+    };
+    let saved_in = default_home.filter(holds_root);
+    let saved_in = saved_in.as_ref().unwrap_or(&root);
+    let chosen = std::fs::read_to_string(saved_in.join("active_profile")).unwrap_or_default();
+    let name = chosen.strip_prefix('\u{feff}').unwrap_or(&chosen);
+    let name = name.trim().to_lowercase();
+    if name.is_empty() || name == "default" {
+        return Ok(root);
+    }
+    let home = root.join(PROFILES_DIR).join(&name);
+    // Two of the checks upstream refuses a profile by. They keep every write inside a profile
+    // that exists
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L444-L450,
+    // https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L521-L526).
+    // The `hermes` command that a connect runs makes upstream's other checks.
+    let is_id_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    if name.bytes().all(is_id_char) && home.is_dir() {
+        Ok(home)
+    } else {
+        Err(HermesHomeUnresolved::NoProfile(name))
+    }
+}
+
+const PROFILES_DIR: &str = "profiles";
+
+/// `path` with each `..` applied as upstream's `_apply_pardir` does
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>):
+/// by name, except that a `..` right after a symlink climbs from the link's target.
+/// Upstream skips this for a path with no `..`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L159-L163>),
+/// so such a path comes back as it is.
+fn apply_parent_dirs(path: &Path) -> PathBuf {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return path.to_path_buf();
+    }
+    // On Windows `absolute` applies each `..` itself, by name as upstream does there, unless
+    // the path starts with `\\?\`
+    // (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
+    let absolute = std::path::absolute(path).unwrap_or_default();
+    let mut applied = PathBuf::new();
+    for part in absolute.components() {
+        if part != Component::ParentDir {
+            applied.push(part);
+            continue;
+        }
+        if applied.is_symlink() {
+            applied = applied.canonicalize().unwrap_or(applied);
+        }
+        applied.pop();
+    }
+    applied
 }
 
 /// Pure precedence core, separated so the Windows arm is unit-testable on any
@@ -164,7 +279,8 @@ fn resolver_inputs(windows: bool) -> Vec<&'static str> {
 
 const ON_SESSION_START: &str = "on_session_start";
 const PRE_TOOL_CALL: &str = "pre_tool_call";
-const PRE_APPROVAL_REQUEST: &str = "pre_approval_request";
+const ON_HUMAN_INPUT_REQUEST: &str = "on_human_input_request";
+const ON_HUMAN_INPUT_RESOLVED: &str = "on_human_input_resolved";
 const POST_TOOL_CALL: &str = "post_tool_call";
 const ON_SESSION_END: &str = "on_session_end";
 const ON_SESSION_FINALIZE: &str = "on_session_finalize";
@@ -188,7 +304,8 @@ const DISPATCH_TOOL: &str = "delegate_task";
 pub const DECODED_EVENTS: &[&str] = &[
     ON_SESSION_START,
     PRE_TOOL_CALL,
-    PRE_APPROVAL_REQUEST,
+    ON_HUMAN_INPUT_REQUEST,
+    ON_HUMAN_INPUT_RESOLVED,
     POST_TOOL_CALL,
     ON_SESSION_END,
     ON_SESSION_FINALIZE,
@@ -219,19 +336,25 @@ pub const DECODED_FIELDS: &[&str] = &[
     "cwd",
     "tool_name",
     "tool_call_id",
-    "description",
+    "request_id",
+    "kind",
     "model",
     PARENT_SESSION_ID,
     CHILD_SESSION_ID,
 ];
 
-/// The `args` keys a tool's detail is read from.
-const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-
-/// [`KEYS`], for the plugin's pin.
+/// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: &[&str] = KEYS;
+pub const DETAIL_KEYS: [&str; TOOLS.targets.len()] = {
+    let mut names = [""; TOOLS.targets.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = TOOLS.targets[i].name();
+        i += 1;
+    }
+    names
+};
 
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
@@ -253,8 +376,19 @@ const ENVELOPE: Envelope = Envelope {
 ///
 /// If the payload lacks the session it keys on, `session_id` or a delegation's
 /// [`CHILD_SESSION_ID`], or a delegation's start lacks its [`PARENT_SESSION_ID`].
+/// An empty `session_id` on a human-input event decodes to nothing instead.
 pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
+    // "Hermes session id when known, else `""`"
+    // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1679>).
+    if matches!(event, ON_HUMAN_INPUT_REQUEST | ON_HUMAN_INPUT_RESOLVED)
+        && obj
+            .get(ENVELOPE.session_field.field)
+            .and_then(serde_json::Value::as_str)
+            == Some("")
+    {
+        return Ok(Some(vec![]));
+    }
     let named =
         |key: &'static str| required_or_err(SOURCE_NAME, Some(event), key, |k| field(obj, k));
     // A delegation's hooks are its child's.
@@ -274,15 +408,14 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
     };
     let identity =
         || AgentEvent::identity(agent_id, SOURCE_NAME, session_id, cwd.map(PathBuf::from));
-    // A call's start, its approval wait and its end each carry it
-    // (`_CallIds` at `model_tools.py:668`, `tools/approval_context.py:67` at v0.23.3),
-    // so a wait names the call whose end clears it.
     let tool_use_id = || field(obj, "tool_call_id").map(String::from);
+    let request_id = || required(SOURCE_NAME, event, "request_id", |k| field(obj, k));
 
     let mut evs = match event {
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
-            let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or("?");
+            let tool =
+                required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or_default();
             vec![
                 identity(),
                 AgentEvent::ToolUseStart {
@@ -291,7 +424,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), KEYS)
+                        generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))
                     }),
                     copy_id: None,
                 },
@@ -304,24 +437,29 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 tool_use_id: tool_use_id(),
             },
         ],
-        // The gate's WHY rides `description` (`website/docs/user-guide/features/hooks.md:490`
-        // at v0.23.3).
-        PRE_APPROVAL_REQUEST => {
-            let reason = field(obj, "description")
-                .map(|d| ellipsize(d, MAX_DECODED_FIELD_CHARS))
-                .unwrap_or_else(|| "permission".to_string());
+        // An MCP form's prompt fires it too, and an approval the auxiliary LLM
+        // decides doesn't
+        // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1658-L1666>).
+        // Nor does a secret's or a password manager's, though a person answers it
+        // (`#L1750` there).
+        ON_HUMAN_INPUT_REQUEST => {
+            let kind = required(SOURCE_NAME, event, "kind", |k| field(obj, k));
             vec![
                 identity(),
                 AgentEvent::user_action_request(
                     agent_id,
-                    Some(reason),
-                    RequestKeys {
-                        tool_use_id: tool_use_id(),
-                        ..RequestKeys::default()
-                    },
+                    kind.map(|k| ellipsize(k, MAX_DECODED_FIELD_CHARS)),
+                    RequestKeys::ended_by(request_id()),
                 ),
             ]
         }
+        ON_HUMAN_INPUT_RESOLVED => vec![
+            identity(),
+            AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: request_id().map(String::from),
+            },
+        ],
         // THE session end, as `on_session_end` is not: `finalize_session` closes the
         // Relay conversation under the same `session_id` (`hermes_cli/lifecycle.py:99-111`
         // at v0.23.3). The gateway fires it when a session's last viewer closes it
@@ -412,12 +550,41 @@ mod tests {
     #[test]
     fn a_payload_without_a_session_id_is_an_error_never_keyed_on_its_cwd() {
         for ev in DECODED_EVENTS {
-            for payload in [
-                json!({"hook_event_name": ev, "cwd": "/Users/dev/proj"}),
-                json!({"hook_event_name": ev, "session_id": "", "cwd": "/Users/dev/proj"}),
-            ] {
-                assert!(test_decode(SOURCE_NAME, &payload).is_err(), "{payload}");
+            let absent = json!({"hook_event_name": ev, "cwd": "/Users/dev/proj"});
+            assert!(test_decode(SOURCE_NAME, &absent).is_err(), "{absent}");
+            let empty = json!({"hook_event_name": ev, "session_id": "", "cwd": "/Users/dev/proj"});
+            let got = test_decode(SOURCE_NAME, &empty);
+            if [ON_HUMAN_INPUT_REQUEST, ON_HUMAN_INPUT_RESOLVED].contains(ev) {
+                assert_eq!(got.expect("a prompt no session asked"), [], "{empty}");
+            } else {
+                assert!(got.is_err(), "{empty}");
             }
+        }
+    }
+
+    /// Each kind of prompt waits under the id its end repeats, whatever its
+    /// outcome.
+    #[test]
+    fn a_prompt_waits_under_its_own_id_until_it_is_resolved() {
+        for kind in ["approval", "clarify", "elicitation", "sudo"] {
+            let prompt = |ev: &str| {
+                decode_all(
+                    json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
+                    "request_id": "r1", "kind": kind}),
+                )
+            };
+            let asked = prompt("on_human_input_request");
+            assert!(
+                matches!(&asked[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                    tool_use_id: Some(id), reason: Some(why), .. }] if id == "r1" && why == kind),
+                "{asked:?}"
+            );
+            let resolved = prompt("on_human_input_resolved");
+            assert!(
+                matches!(&resolved[..], [AgentEvent::Identity { .. },
+                    AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. }] if id == "r1"),
+                "{resolved:?}"
+            );
         }
     }
 
@@ -449,12 +616,12 @@ mod tests {
     }
 
     #[test]
-    fn a_calls_start_wait_and_end_name_it_and_its_start_names_the_tool() {
+    fn a_calls_start_and_end_name_it_and_its_start_names_the_tool() {
         let id = |ev: &str| {
             decode(
                 json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
                 "tool_name": "read_file", "tool_call_id": "call_1",
-                "args": {"path": "NOTE.txt"}, "description": "recursive delete"}),
+                "args": {"path": "NOTE.txt"}}),
             )
         };
         let start = id("pre_tool_call");
@@ -468,10 +635,6 @@ mod tests {
         };
         assert_eq!(tool_use_id.as_deref(), Some("call_1"));
         assert!(detail.display().contains("NOTE.txt"), "{detail:?}");
-        assert!(
-            matches!(id("pre_approval_request"), AgentEvent::UserActionRequest {
-            tool_use_id: Some(t), reason: Some(r), .. } if t == "call_1" && r == "recursive delete")
-        );
         assert!(matches!(id("post_tool_call"), AgentEvent::ToolUseEnd {
             tool_use_id: Some(t), .. } if t == "call_1"));
     }
@@ -593,7 +756,7 @@ mod tests {
     #[test]
     fn every_decoded_field_is_read() {
         let full = json!({"session_id": "s", "cwd": "/r", "tool_name": "terminal",
-            "tool_call_id": "c", "description": "why", "model": "m",
+            "tool_call_id": "c", "request_id": "r", "kind": "sudo", "model": "m",
             "parent_session_id": "p", "child_session_id": "k"});
         let decoded = |ev: &str, payload: &Value| {
             let mut payload = payload.clone();
@@ -651,11 +814,11 @@ mod tests {
         temp_env::with_vars(relative_home, || {
             let (quiet, got) = temp_env::with_var_unset("HERMES_HOME", || {
                 let mut got = None;
-                let logs = crate::test_capture::capture_logs(|| got = hermes_home());
+                let logs = crate::test_capture::capture_logs(|| got = Some(hermes_home()));
                 (logs, got)
             });
             assert!(
-                got.as_deref().is_some_and(std::path::Path::is_relative),
+                matches!(&got, Some(Ok(home)) if home.is_relative()),
                 "the fixture must reach a relative derived default, else this proves nothing: {got:?}"
             );
             assert!(
@@ -677,14 +840,15 @@ mod tests {
     }
 
     /// `hermes_home` must read through the TRIMMING twin: upstream applies
-    /// `os.environ.get(K, "").strip()` (`hermes_constants.py:245` at v0.22.5), so
-    /// a padded override IS the stripped path. Nothing else pins that binding — swap `path_env_trimmed` for
-    /// `path_env` in `hermes_home()` and every other test still passes.
+    /// `os.environ.get(K, "").strip()`
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L307>),
+    /// so a padded override IS the stripped path. Nothing else pins that binding: swap
+    /// `path_env_trimmed` for `path_env` in `hermes_home()` and every other test still passes.
     #[test]
     fn hermes_home_strips_a_padded_env_override_like_upstream() {
         let got = temp_env::with_var("HERMES_HOME", Some("  /custom/hm  "), hermes_home);
 
-        assert_eq!(got, Some(PathBuf::from("/custom/hm")));
+        assert_eq!(got, Ok(PathBuf::from("/custom/hm")));
     }
 
     fn home(raw: Option<&str>, windows: bool, pairs: &[(&str, &str)]) -> Option<PathBuf> {
@@ -693,6 +857,84 @@ mod tests {
             windows,
             &crate::platform::python::test_env(pairs),
         )
+    }
+
+    #[test]
+    fn hermes_home_is_the_active_profiles_as_a_hermes_command_resolves_it() {
+        let root = tempfile::tempdir().unwrap();
+        let coder = root.path().join("profiles").join("coder");
+        std::fs::create_dir_all(&coder).unwrap();
+        std::fs::create_dir(root.path().join("other")).unwrap();
+        let resolved =
+            |home: &std::path::Path| temp_env::with_var("HERMES_HOME", Some(home), hermes_home);
+        let at = |home: &std::path::Path| resolved(home).unwrap();
+        assert_eq!(at(root.path()), root.path(), "no profile was ever chosen");
+        for (active, home) in [
+            ("coder\n", coder.as_path()),
+            ("\u{feff} Coder ", &coder),
+            ("", root.path()),
+            ("Default", root.path()),
+        ] {
+            std::fs::write(root.path().join("active_profile"), active).unwrap();
+            assert_eq!(at(root.path()), home, "{active:?}");
+        }
+        for missing in ["gone", "../other"] {
+            std::fs::write(root.path().join("active_profile"), missing).unwrap();
+            let refused = Err(HermesHomeUnresolved::NoProfile(missing.to_owned()));
+            assert_eq!(resolved(root.path()), refused);
+        }
+        std::fs::write(root.path().join("active_profile"), "coder").unwrap();
+        let work = root.path().join("profiles").join("work");
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        // `hermes profile create --clone-all --clone-from default` copies the default's:
+        // none of its exclude lists names the file
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L56-L103).
+        std::fs::write(work.join("active_profile"), "coder").unwrap();
+        for home in [work.clone(), coder.join("../work"), work.join("sub/..")] {
+            assert_eq!(at(&home), home, "a home that is a profile's stands");
+        }
+        #[cfg(unix)]
+        {
+            let other = root.path().join("other");
+            std::fs::create_dir_all(other.join("work")).unwrap();
+            std::fs::write(other.join("work").join("active_profile"), "gone").unwrap();
+            std::fs::create_dir(other.join("deep")).unwrap();
+            let link = root.path().join("profiles").join("link");
+            std::os::unix::fs::symlink(other.join("deep"), &link).unwrap();
+            assert_eq!(
+                resolved(&link.join("../work")),
+                Err(HermesHomeUnresolved::NoProfile("gone".to_owned())),
+                "`..` climbs the link's target, which is no profiles dir"
+            );
+        }
+        let relative = Path::new("work");
+        assert_eq!(apply_parent_dirs(relative), relative, "no `..`, no change");
+    }
+
+    #[test]
+    fn a_home_inside_the_default_one_takes_the_choice_saved_there_and_its_own_profiles() {
+        let user = tempfile::tempdir().unwrap();
+        let default = user
+            .path()
+            .join(if cfg!(windows) { "hermes" } else { ".hermes" });
+        let inside = default.join("inside");
+        let coder = inside.join("profiles").join("coder");
+        std::fs::create_dir_all(&coder).unwrap();
+        std::fs::write(inside.join("active_profile"), "unread").unwrap();
+        let vars = [
+            ("HOME", Some(user.path())),
+            ("LOCALAPPDATA", Some(user.path())),
+            ("HERMES_DATA_DIR_SUFFIX", None),
+            ("HERMES_HOME", Some(&inside)),
+        ];
+        let resolved = || temp_env::with_vars(vars, hermes_home);
+        assert_eq!(resolved(), Ok(inside.clone()), "none was chosen");
+        std::fs::write(default.join("active_profile"), "coder").unwrap();
+        assert_eq!(resolved(), Ok(coder.clone()));
+        std::fs::remove_dir(&coder).unwrap();
+        std::fs::create_dir_all(default.join("profiles").join("coder")).unwrap();
+        let refused = Err(HermesHomeUnresolved::NoProfile("coder".to_owned()));
+        assert_eq!(resolved(), refused, "the default home's isn't looked for");
     }
 
     /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a

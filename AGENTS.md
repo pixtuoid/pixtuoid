@@ -48,7 +48,7 @@ The owner's bar: every change is best practice, the best architecture design and
 - **Review findings.** A finding's premise is checked against the item it names before it is accepted. A refuted finding produces a mechanism (a test, a compile-time constraint, a CI gate) or nothing. A fix lengthens prose only when its disposition names a reader who would act wrongly without the added words.
 - **Local review.** A session runs `/pixtuoid-dev:local-review` on its own work before a PR from the repo's own branches opens for review, and before a push to it, once open for review, carrying a change that neither answers a review thread, the owner's included, nor merges the base branch. The PR body names the head that review ended on, its last fold included, and such a change after that head is a finding; the rest is left to the [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml).
 - **Docs** change in the same commit as what they describe, and no new doc lands unless the owner asks.
-- **Git.** Never force-push and never skip hooks. A change reaches `main` only through a pull request and the org's Mergify queue, a release PR aside, which merges by hand. The session that opened a PR queues it (`@mergifyio queue`) once every finding has its disposition and the repo's must-run results are in the body; whoever queues a bot's PR reads it first. A PR is called queued only once Mergify's merge queue status comment says so.
+- **Git.** Never force-push and never skip hooks. A fork's code is only read, on the web or with `gh pr diff`; no session checks it out, applies it or runs it on the owner's machine unless the owner asks, in chat, for that PR by number, once its whole diff has been read, and then at the head that was read. A change reaches `main` only through a pull request and the org's Mergify queue, a release PR aside, which merges by hand. The session that opened a PR queues it (`@mergifyio queue`) once every finding has its disposition and the repo's must-run results are in the body; whoever queues a bot's PR reads it first. A PR is called queued only once Mergify's merge queue status comment says so.
 - **The [Roadmap](https://github.com/orgs/pixtuoid/projects/1) is the plan of record**, the owner's rule: every step (an item started or finished, a PR opened, merged or closed, a reorder) updates its item, the draft or the issue it tracks, in the same turn. Agents add Roadmap draft items, never issues.
 <!-- org-rules:end -->
 
@@ -70,7 +70,7 @@ crates/   DAG: pixtuoid-core ← pixtuoid-scene ← {pixtuoid, pixtuoid-web, pix
 ├── pixtuoid-web/    third painter — wasm canvas, publish=false; a site build input
 │                    (`just gen-wasm` → gitignored site/public/wasm/, built in CI)
 ├── pixtuoid-web-music/ the site's ♩ lofi in its own wasm, so the office's carries none
-└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — stdin JSON → socket/named pipe
+└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — hook payload → socket/named pipe
 scripts/  gen-media.py: the one driver for the README's committed media and the site's CI-rendered demos
           gen-art.py: the generated sprites, every @Nx plus the 1x pieces it owns
           each shipped plugin's selftest; in lib/, its harness and the openclaw tier
@@ -106,10 +106,9 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - For sprite work, verify visually: the snapshot example, then
   `scripts/crop-snapshot.py`, then read the PNG. The loop is in
   `.claude/skills/beautify-decoration/SKILL.md`.
-- A green preflight is not a green PR; CI is the gate. A PR's pushes run only
-  the light tier. The full tier runs on `main` and in the merge queue
-  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges), `ci.yml`'s
-  `tier` job).
+- A green preflight is not a green PR; CI is the gate. No gate before a merge
+  runs a real agent CLI: [the CI tiers](docs/CONTRIBUTING.md#the-ci-tiers) say
+  what runs when, and REVIEW.md's must-run what the author runs instead.
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
   `crashes-<target>` artifact, and `just fuzz <target> <file>` replays it.
@@ -136,8 +135,8 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - **The open-PR cap: at most 6 open PRs across the sessions**, bots' and
   outside contributors' aside. It is the owner's cap: the runners take
   [20 jobs at once](https://docs.github.com/en/actions/reference/limits), and
-  one light-tier push needs more, so each open PR past the first lengthens
-  every push's wait.
+  one light-tier push starts nearly that many, so each open PR past the first
+  lengthens every push's wait.
   - Until a slot frees, the branch stays pushed with no PR.
 - Open a PR once its branch is ready to merge and its local review is done,
   when one is due. Never open it as a draft.
@@ -178,7 +177,9 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
     unless each added line earns its place.
   - An intra-doc link to the authority also turns a rename into a `doc-check`
     red, private items included. `doc-check` never builds `#[cfg(test)]`
-    code, `tests/` or `benches/`, so grep those for a renamed item's links.
+    code, `tests/` or `benches/`, and misses some links around `#[doc(hidden)]`
+    (its comment in the `justfile` says which), so grep those for a renamed
+    item's links.
 - **DRY.** One implementation per piece of logic and one source per value: two
   copies are a latent drift bug.
 - **Magic numbers** (org rule): prefer a type (enum/newtype) for a related set.
@@ -188,14 +189,13 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
   panic.
 - **Visibility**: keep a layer-internal item `pub(crate)`.
   - `unreachable_pub` misses a `pub` other crates can reach. `just hawk`, a
-    full-tier gate, fails on one only where its
+    merge-tier gate, fails on one only where its
     [architecture doc](https://github.com/astral-sh/hawk/blob/main/docs/architecture.md)
     at the justfile's `HAWK_VERSION` says it reports one. No gate holds
     `pub(crate)` for the rest.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
-    out-of-workspace painter reads is one: the iOS App, which builds against
-    the published crates.
+    out-of-workspace painter, the iOS App, reads is one.
   - The binary's lib has one `pub mod`: the `#[doc(hidden)]` `pixtuoid::dev`
     facade its examples, tests and benches reach it through.
 - **Keep state updated as events arrive**; never derive it by scanning the
@@ -234,20 +234,20 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 2. **Agent events flow through one channel**, `mpsc::Sender<(Transport, AgentEvent)>`. Producers tag their own events; what the reducer reads the `Transport` tag for is `Transport`'s doc. Daemon presence rides a separate `AgentId`-free channel (`PresenceMsg { key: DaemonInstanceKey, delta }`) and never enters `Reducer::apply`.
 3. **The `Source` trait is the only seam** for a transcript-bearing CLI; per-source format knowledge lives in that source's decoder. The exceptions are hook-only CLIs (the registry rows with `transcript: None`): see [`CONTRIBUTING.md`](docs/CONTRIBUTING.md#adding-a-new-agent-cli) step 3.
 4. **Hook install writes through symlinks** (`resolve_symlink` in `install/io.rs`), which stow-managed configs depend on. Windows keeps the bounded rename-retry.
-5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms. Shim coverage is child-process level only.
-6. **The walkable mask is the ground footprint only.** Sprite size never moves a sim position: the sprite fit (`keep_sprite_inside`) adjusts only a placement's paint top-left (#912).
+5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms.
+6. **The walkable mask is the ground footprint only.** The sprite fit (`keep_sprite_inside`) moves a placement, never a sim position (#912).
 
 ## Ownership by crate
 
 - **core**: session lifecycle, identity and seating (registration, dedup,
   first-sight, the liveness ladder, subagent parenting, feature boundaries).
 - **scene**: look and motion (per-agent palette recolor, walk timing,
-  footprints, sky and light invariants, reachability).
+  footprints, sky and light invariants, reachability), and what a pointer hits.
 - **binary**: install and runtime wiring (config rewriting, publishing desk
   capacities, boot order, doctor, daemon announce-only).
-- **tui**: the flush (popup geometry, the office's hit-test ladder).
-- **panels**: what both painters' panels share (their key dispatch and mouse
-  ladder).
+- **tui**: the flush, and the office area under a terminal cell.
+- **panels**: what both painters' panels share (their geometry, key dispatch and
+  mouse ladder).
 
 Terminal cell aspect drives sprite design: the half-block ▀ technique assumes
 ~1:2 cells. Bundled base character poses fit `layout::CHARACTER_SPRITE_W` ×

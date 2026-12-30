@@ -7,7 +7,7 @@ use anyhow::Result;
 use notify::RecursiveMode;
 
 use super::{
-    SOURCE_NAME, omp_derive_label, omp_head_title, omp_id_from_path, omp_profile_sessions_dirs,
+    SOURCE_NAME, omp_head_title, omp_id_from_path, omp_path_label, omp_profile_sessions_dirs,
     omp_profiles_dir, omp_sessions_dir,
 };
 use crate::platform::NO_HOME;
@@ -241,7 +241,7 @@ fn omp_recognize(path: &Path) -> bool {
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: None,
     head_label: Some(omp_head_title),
-    derive_label: Some(omp_derive_label),
+    path_label: Some(omp_path_label),
     cwd_derive: None,
 };
 

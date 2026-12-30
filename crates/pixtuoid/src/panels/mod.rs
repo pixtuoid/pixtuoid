@@ -59,28 +59,15 @@ pub(crate) fn clip_widget_rect(rect: Rect, bounds: Rect) -> Option<Rect> {
 
 /// One frame's open panels, as `paint_overlays` draws them.
 #[derive(Debug, Clone, Copy)]
-pub struct OverlayFrame<'a> {
+pub(crate) struct OverlayFrame<'a> {
     pub(crate) appearance: ui_state::AppearanceFrame,
     pub(crate) dashboard: &'a crate::panels::dashboard::DashboardFrame,
     pub(crate) connection: &'a crate::panels::connection::ConnectionFrame,
-    /// The version popup's scale: 0.0 hidden, 1.0 whole.
-    pub(crate) popup_scale: f32,
-    /// What the version popup shows beside its release.
     pub(crate) version_popup: &'a ui_state::VersionPopupFrame,
     pub(crate) help_open: bool,
     /// Shortcuts the host adds to the help, after the shared ones.
     pub(crate) host_keys: &'a [widgets::Shortcut],
     pub(crate) onboarding: &'a crate::panels::welcome::OnboardingFrame,
-}
-
-impl OverlayFrame<'static> {
-    /// Every panel closed: a still's.
-    pub(crate) fn closed() -> Self {
-        use std::sync::LazyLock;
-        static CLOSED: LazyLock<crate::panels::ui_state::RenderFrames> =
-            LazyLock::new(Default::default);
-        CLOSED.overlays(0.0, &[])
-    }
 }
 
 impl OverlayFrame<'_> {
@@ -91,8 +78,7 @@ impl OverlayFrame<'_> {
             appearance,
             dashboard,
             connection,
-            popup_scale,
-            version_popup: _,
+            version_popup,
             help_open,
             host_keys: _,
             onboarding,
@@ -100,7 +86,7 @@ impl OverlayFrame<'_> {
         appearance.open
             || dashboard.open
             || connection.open
-            || popup_scale > 0.0
+            || version_popup.open
             || help_open
             || onboarding.open
     }
@@ -120,7 +106,6 @@ pub(crate) fn paint_overlays(
         appearance,
         dashboard,
         connection,
-        popup_scale,
         version_popup,
         help_open,
         host_keys,
@@ -135,15 +120,8 @@ pub(crate) fn paint_overlays(
     if connection.open {
         widgets::paint_connection_panel(f, connection, now, bounds, theme);
     }
-    if popup_scale > 0.0 {
-        widgets::paint_version_popup(
-            f,
-            env!("CARGO_PKG_VERSION"),
-            version_popup,
-            bounds,
-            theme,
-            popup_scale,
-        );
+    if version_popup.open {
+        widgets::paint_version_popup(f, env!("CARGO_PKG_VERSION"), version_popup, bounds, theme);
     }
     if help_open {
         widgets::paint_help_overlay(f, bounds, theme, host_keys, appearance.shown.look.is_some());
@@ -263,7 +241,7 @@ pub(crate) struct ClickCtx<'a> {
     pub(crate) scene: Option<&'a pixtuoid_core::state::SceneState>,
     /// Injected because the real `crate::focus::focus_slot` raises a terminal,
     /// so a test's click would drive the developer's desktop.
-    pub(crate) focus: fn(&AgentSlot),
+    pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Injected because the real `crate::open_url` launches a browser.
     pub(crate) open: fn(&str),
 }
@@ -276,7 +254,6 @@ pub(crate) struct ClickCtx<'a> {
 /// read for a press.
 pub(crate) fn mouse_ladder(
     ui: &mut ui_state::UiState,
-    popup_scale: f32,
     event: PointerEvent,
     at: Option<(u16, u16)>,
     screen: impl FnOnce() -> Option<(u16, u16)>,
@@ -284,7 +261,7 @@ pub(crate) fn mouse_ladder(
     cx: ClickCtx<'_>,
 ) -> ModalMouse {
     let left_down = at.filter(|_| event == PointerEvent::Press);
-    let modal = modal_mouse(ui, popup_scale, left_down, screen, cx.open);
+    let modal = modal_mouse(ui, left_down, screen, cx.open);
     match event {
         PointerEvent::Press => {
             if modal == ModalMouse::Office {
@@ -294,8 +271,10 @@ pub(crate) fn mouse_ladder(
         PointerEvent::Move => office.moved(),
         PointerEvent::Release => match office.release().filter(|_| modal == ModalMouse::Office) {
             Some(HitAction::Focus(id)) => {
-                if let Some(slot) = cx.scene.and_then(|scene| scene.agents.get(&id)) {
-                    (cx.focus)(slot);
+                if let Some(scene) = cx.scene
+                    && let Some(slot) = scene.agents.get(&id)
+                {
+                    (cx.focus)(scene, slot);
                 }
             }
             Some(HitAction::Pet(kind)) => office.pet(kind),
@@ -307,17 +286,14 @@ pub(crate) fn mouse_ladder(
 }
 
 /// The modal half of the mouse ladder, in order: the onboarding swallows
-/// everything, a left press closes the help (tested before the popup so it
-/// wins mid popup-dismiss), the version popup takes only its URL, and the
-/// picker, dashboard and Sources panel are inert BY DESIGN, closing only by
-/// key ([`dispatch_key`]). A click never leaks to the office behind a panel,
-/// where a coffee-machine or branding hit launches a browser. `left_down` is
-/// the cell a left press landed on; `popup_scale` the popup's painted scale;
-/// `screen` the surface's size in cells, read only for a press on the popup;
-/// `open` what launches the popup's URL.
+/// everything, a left press closes the help, the version popup takes only its
+/// URL, and every other panel is inert BY DESIGN, closing only by key
+/// ([`dispatch_key`]). A click never leaks to the office behind a panel, where
+/// a coffee-machine or branding hit launches a browser. `left_down` is the
+/// cell a left press landed on; `screen` the surface's size in cells, read
+/// only for a press on the popup; `open` what launches the popup's URL.
 fn modal_mouse(
     ui: &mut ui_state::UiState,
-    popup_scale: f32,
     left_down: Option<(u16, u16)>,
     screen: impl FnOnce() -> Option<(u16, u16)>,
     open: fn(&str),
@@ -332,9 +308,10 @@ fn modal_mouse(
         ui.close_help();
         return ModalMouse::Took;
     }
-    if popup_scale > 0.0 {
+    let modal = ui.modal();
+    if modal.version_popup_open {
         let on_url = left_down.is_some_and(|(col, row)| {
-            screen().is_some_and(|size| version_popup_url_clicked(col, row, popup_scale, size))
+            screen().is_some_and(|size| version_popup_url_clicked(col, row, size))
         });
         if !on_url {
             return ModalMouse::Inert;
@@ -342,18 +319,17 @@ fn modal_mouse(
         open(&widgets::release_url(env!("CARGO_PKG_VERSION")));
         return ModalMouse::Took;
     }
-    if ui.appearance.is_some() || ui.dashboard.open || ui.connection.open {
+    if modal.any_open() {
         return ModalMouse::Inert;
     }
     ModalMouse::Office
 }
 
 /// Whether a left-click at `(col, row)` landed on the version popup's URL, hit-tested
-/// against the full surface, not the scene rect. `scale` is the popup's last painted
-/// scale.
-fn version_popup_url_clicked(col: u16, row: u16, scale: f32, screen: (u16, u16)) -> bool {
+/// against the full surface, not the scene rect.
+fn version_popup_url_clicked(col: u16, row: u16, screen: (u16, u16)) -> bool {
     let bounds = Rect::new(0, 0, screen.0, screen.1);
-    widgets::version_popup_url_rect(bounds, scale)
+    widgets::version_popup_url_rect(bounds)
         .is_some_and(|rect| rect.contains(ratatui::layout::Position { x: col, y: row }))
 }
 
@@ -857,7 +833,7 @@ pub(crate) mod keys {
     pub(crate) const DASHBOARD: KeyCode = KeyCode::Tab;
     /// The dashboard's: focuses the selected agent's terminal.
     pub(crate) const DASHBOARD_FOCUS: KeyCode = KeyCode::Char('f');
-    /// The dashboard's: folds or unfolds every root.
+    /// The dashboard's: folds or unfolds every root that has subagents.
     pub(crate) const DASHBOARD_FOLD_ALL: KeyCode = KeyCode::Char('z');
     pub(crate) const SOURCES: KeyCode = KeyCode::Char('s');
     /// The Sources panel's: connects or disconnects the selected source.
@@ -922,6 +898,8 @@ pub(crate) fn dispatch_key(
             (KeyCode::Up, _) | (KeyCode::Char('k'), _) => KeyAction::OnboardingUp,
             (KeyCode::Down, _) | (KeyCode::Char('j'), _) => KeyAction::OnboardingDown,
             (keys::ONBOARDING_TOGGLE, _) => KeyAction::OnboardingToggle,
+            // The card's sound row names it.
+            (keys::MUTE, _) => KeyAction::ToggleAudioMute,
             (KeyCode::Enter, _) => KeyAction::OnboardingConfirm,
             (KeyCode::Esc, _) => KeyAction::OnboardingSkip,
             _ => KeyAction::None,
@@ -1039,11 +1017,11 @@ pub(crate) struct KeyCtx<'a, H: Host> {
     pub(crate) now: SystemTime,
     /// Injected because the real `crate::audio::respawn` opens an output device, so a
     /// test firing an audio arm would grab the machine's sound hardware.
-    pub(crate) respawn: fn(&crate::audio::AudioHandle, f32),
+    pub(crate) respawn: fn(&crate::audio::AudioHandle, u8),
     pub(crate) saves: &'a Saves,
     /// Injected because the real `crate::focus::focus_slot` raises a terminal,
     /// so a test's focus key would drive the developer's desktop.
-    pub(crate) focus: fn(&AgentSlot),
+    pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Where a started job sends its [`JobDone`] back to the loop.
     pub(crate) job_tx: &'a LandedTx,
     /// Injected because the real [`run_job`] runs host CLIs and rewrites
@@ -1126,10 +1104,10 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
         KeyAction::DashboardFocus => {
             if let Some(slot) = cx
                 .ui
-                .dashboard_focus()
+                .dashboard_focus(cx.snapshot)
                 .and_then(|id| cx.snapshot.agents.get(&id))
             {
-                (cx.focus)(slot);
+                (cx.focus)(cx.snapshot, slot);
             }
         }
         KeyAction::ToggleConnection => {
@@ -1217,6 +1195,9 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
         KeyAction::OnboardingDown => cx.ui.onboarding_ui.move_down(),
         KeyAction::OnboardingToggle => cx.ui.onboarding_ui.toggle_selected(),
         KeyAction::OnboardingConfirm => {
+            if cx.ui.show_onboarding_rows() {
+                return false;
+            }
             let checked = cx.ui.onboarding_ui.checked();
             if checked.is_empty() {
                 cx.ui.close_onboarding();
@@ -1288,6 +1269,7 @@ mod dispatch_tests {
                 "README.md",
                 format!("Press <kbd>{SOURCES}</kbd> and connect"),
             ),
+            ("README.md", format!("Sources panel (<kbd>{SOURCES}</kbd>)")),
             (
                 "README.md",
                 format!("<kbd>{DASHBOARD}</kbd> agent dashboard · <kbd>{APPEARANCE}</kbd> themes"),
@@ -1322,6 +1304,19 @@ mod dispatch_tests {
             current_floor: 1,
             in_transition: false,
         }
+    }
+
+    /// The card says to press the mute key "anytime".
+    #[test]
+    fn the_onboarding_takes_the_mute_key_it_offers() {
+        let open = ModalState {
+            onboarding_open: true,
+            ..modal()
+        };
+        assert_eq!(
+            dispatch_key(super::keys::MUTE, NONE, open, nav()),
+            KeyAction::ToggleAudioMute
+        );
     }
 
     /// A busy onboarding takes only a quit, or Esc, which hides it while its
@@ -2347,14 +2342,14 @@ impl Office for NotedOffice {
 pub(crate) mod noted {
     use std::cell::RefCell;
 
-    use pixtuoid_core::{AgentId, AgentSlot};
+    use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
     thread_local! {
         static FOCUSED: RefCell<Vec<AgentId>> = const { RefCell::new(Vec::new()) };
         static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(crate) fn focus(slot: &AgentSlot) {
+    pub(crate) fn focus(_: &SceneState, slot: &AgentSlot) {
         FOCUSED.with_borrow_mut(|focused| focused.push(slot.agent_id));
     }
 
@@ -2610,9 +2605,14 @@ mod mouse_tests {
     use pixtuoid_scene::pet::PetKind;
 
     fn ui() -> UiState {
+        ui_with(WelcomeUi::from_detected(&[]))
+    }
+
+    /// A run whose onboarding offers `roster`; an empty one opens none.
+    fn ui_with(roster: WelcomeUi) -> UiState {
         UiState::new(
             &pixtuoid_scene::theme::NORMAL,
-            WelcomeUi::from_detected(&[]),
+            roster,
             std::path::PathBuf::new(),
             None,
             crate::doctor::DriftSeen::default(),
@@ -2635,8 +2635,8 @@ mod mouse_tests {
         petted: Vec<PetKind>,
     }
 
-    /// `event` at cell (0, 0) through the ladder, with no popup, recording
-    /// what it carried out.
+    /// `event` at cell (0, 0) through the ladder, recording what it carried
+    /// out.
     fn send(
         ui: &mut UiState,
         office: &mut NotedOffice,
@@ -2646,7 +2646,6 @@ mod mouse_tests {
         let petted_before = office.petted.len();
         let modal = mouse_ladder(
             ui,
-            0.0,
             event,
             Some((0, 0)),
             no_screen,
@@ -2700,17 +2699,30 @@ mod mouse_tests {
     /// swallows it whole.
     #[test]
     fn only_a_closed_ladder_reaches_the_office() {
-        let mut ui = ui();
-        assert_eq!(
-            modal_mouse(&mut ui, 0.0, Some((0, 0)), no_screen, no_open),
-            ModalMouse::Office
-        );
-        ui.open_appearance();
-        assert_eq!(
-            modal_mouse(&mut ui, 0.0, Some((0, 0)), no_screen, no_open),
-            ModalMouse::Inert
-        );
-        assert!(ui.appearance.is_some(), "a click never closes the picker");
+        let press = |ui: &mut UiState| modal_mouse(ui, Some((0, 0)), no_screen, no_open);
+        assert_eq!(press(&mut ui()), ModalMouse::Office);
+        let after = |open: fn(&mut UiState)| {
+            let mut ui = ui();
+            open(&mut ui);
+            ui
+        };
+        for (panel, mut ui) in [
+            ("onboarding", ui_with(WelcomeUi::from_ids(&["codex"]))),
+            ("version popup", after(UiState::open_version_popup)),
+            ("picker", after(UiState::open_appearance)),
+            (
+                "dashboard",
+                after(|ui| ui.toggle_dashboard(&SceneState::uniform(1))),
+            ),
+            (
+                "Sources panel",
+                after(|ui| ui.open_connection(noted::rows(|_| false))),
+            ),
+        ] {
+            assert!(ui.modal().any_open(), "premise: the {panel} is open");
+            assert_eq!(press(&mut ui), ModalMouse::Inert, "the {panel}");
+            assert!(ui.modal().any_open(), "a click never closes the {panel}");
+        }
     }
 
     /// A panel opened mid-gesture withholds a press and a click from the
@@ -2828,47 +2840,31 @@ mod mouse_tests {
         let mut ui = ui();
         ui.toggle_help();
         assert_eq!(
-            modal_mouse(&mut ui, 0.0, None, no_screen, no_open),
+            modal_mouse(&mut ui, None, no_screen, no_open),
             ModalMouse::Inert
         );
         assert!(ui.help_open());
         assert_eq!(
-            modal_mouse(&mut ui, 1.0, Some((0, 0)), no_screen, no_open),
+            modal_mouse(&mut ui, Some((0, 0)), no_screen, no_open),
             ModalMouse::Took
         );
-        assert!(!ui.help_open(), "the help wins over the popup");
+        assert!(!ui.help_open());
     }
 
-    /// The popup swallows a press off its URL.
+    /// The popup swallows a press off its URL, the row above it included.
     #[test]
     fn the_popup_swallows_a_press_off_its_url() {
+        let screen = (120, 44);
+        let bounds = ratatui::layout::Rect::new(0, 0, screen.0, screen.1);
+        let link = super::widgets::version_popup_url_rect(bounds).expect("a link");
         let mut ui = ui();
-        assert_eq!(
-            modal_mouse(&mut ui, 1.0, Some((0, 0)), || Some((120, 44)), no_open),
-            ModalMouse::Inert
-        );
-    }
-
-    /// Ignoring `scale` would launch a browser where the popup is still animating.
-    #[test]
-    fn version_popup_url_clicked_respects_the_rect_and_the_scale() {
-        use crate::panels::widgets::version_popup_url_rect;
-        let term = (120u16, 44u16);
-        let bounds = ratatui::layout::Rect::new(0, 0, term.0, term.1);
-        let rect = version_popup_url_rect(bounds, 1.0)
-            .expect("a URL rect at scale 1.0, or the misses below pass vacuously");
-
-        assert!(
-            super::version_popup_url_clicked(rect.x, rect.y, 1.0, term),
-            "a click inside the URL rect at full scale must hit"
-        );
-        assert!(
-            !super::version_popup_url_clicked(rect.x, rect.y.saturating_sub(1), 1.0, term),
-            "a click one row above the URL must miss"
-        );
-        assert!(
-            !super::version_popup_url_clicked(rect.x, rect.y, 0.5, term),
-            "mid-animation (below the clickable scale) there is no rect, so no hit"
-        );
+        ui.open_version_popup();
+        for off in [(0, 0), (link.x, link.y - 1)] {
+            assert_eq!(
+                modal_mouse(&mut ui, Some(off), || Some(screen), no_open),
+                ModalMouse::Inert,
+                "{off:?}"
+            );
+        }
     }
 }

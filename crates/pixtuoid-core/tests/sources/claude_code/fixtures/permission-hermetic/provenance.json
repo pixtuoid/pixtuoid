@@ -1,17 +1,16 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.346 (Claude Code)",
-  "captured": "2026-12-12",
+  "version": "2.1.358 (Claude Code)",
+  "captured": "2026-12-30",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 224
+    "blanked": 225
   },
-  "aimock": "1.49.0",
+  "aimock": "1.61.0",
   "script": "tests/sources/claude_code/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/message/content/*/type": [
         "text"
@@ -24,6 +23,7 @@
         "atis-latch",
         "attachment",
         "cost-state",
+        "declined-call",
         "file-history-snapshot",
         "last-prompt",
         "mode",
@@ -34,7 +34,7 @@
     }
   },
   "sentinel_reads": {
-    "a34dcc8a-bb04-472a-9898-280077711f47.jsonl": [
+    "faf9b35f-26cb-4440-b6f5-b664840a49b7.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }

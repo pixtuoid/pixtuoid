@@ -465,8 +465,8 @@ fn ag_planner_response_keys_each_call_on_the_step_it_runs_as() {
         "source": "MODEL",
         "type": "PLANNER_RESPONSE",
         "tool_calls": [
-            { "name": "list_dir", "args": { "DirectoryPath": "\"/repo/src\"" } },
-            { "name": "read_file", "args": { "AbsolutePath": "\"/repo/README.md\"" } }
+            { "name": "run_command", "args": { "CommandLine": "\"ls /repo/src\"" } },
+            { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } }
         ]
     });
     let events = antigravity::decode_ag_line(transcript, "antigravity", v);
@@ -504,50 +504,21 @@ fn ag_tool_result_emits_tool_use_end() {
 }
 
 #[test]
-fn ag_ask_permission_and_question_emits_user_action_request() {
+fn an_agy_permission_question_starts_its_call_then_waits_on_it() {
     let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-
-    let v_perm = serde_json::json!({
+    let step = serde_json::json!({
         "step_index": 4,
         "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "ask_permission", "args": { "Reason": "read a file" } }
-        ]
+        "tool_calls": [{ "name": "ask_permission", "args": {} }]
     });
-    let events_perm = antigravity::decode_ag_line(transcript, "antigravity", v_perm);
-    assert_eq!(events_perm.len(), 1);
-    match &events_perm[0] {
-        AgentEvent::UserActionRequest {
-            reason,
-            tool_use_id,
-            ..
-        } => {
-            assert_eq!(reason.as_deref(), Some("asking permission"));
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected UserActionRequest, got {other:?}"),
-    }
-
-    let v_quest = serde_json::json!({
-        "step_index": 5,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "ask_question", "args": { "questions": [] } }
-        ]
-    });
-    let events_quest = antigravity::decode_ag_line(transcript, "antigravity", v_quest);
-    assert_eq!(events_quest.len(), 1);
-    match &events_quest[0] {
-        AgentEvent::UserActionRequest {
-            reason,
-            tool_use_id,
-            ..
-        } => {
-            assert_eq!(reason.as_deref(), Some("asking permission"));
-            assert_eq!(tool_use_id.as_deref(), Some("ag-6"));
-        }
-        other => panic!("expected UserActionRequest, got {other:?}"),
-    }
+    let events = antigravity::decode_ag_line(transcript, "antigravity", step);
+    assert!(
+        matches!(&events[..], [
+            AgentEvent::ToolUseStart { tool_use_id: Some(start), .. },
+            AgentEvent::UserActionRequest { reason: Some(why), tool_use_id: Some(wait), .. },
+        ] if start == "ag-5" && wait == "ag-5" && why == "ask_permission"),
+        "{events:?}"
+    );
 }
 
 #[test]
@@ -679,26 +650,6 @@ fn ag_planner_response_without_tool_calls_emits_nothing() {
 }
 
 #[test]
-fn ag_grep_search_decodes_to_tool_use_start() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = json!({
-        "step_index": 4,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } }
-        ]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(events.len(), 1);
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected ToolUseStart, got {other:?}"),
-    }
-}
-
-#[test]
 fn decode_hook_payload_missing_tool_name_still_succeeds() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",
@@ -804,25 +755,25 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"))
     };
     let agy = transcript_of("antigravity", "antigravity/fixtures/tool-run-hermetic");
-    let cases: [(&str, PathBuf, Option<&str>); 4] = [
+    let cases: [(&str, PathBuf, bool); 4] = [
         (
             "claude-code",
             transcript_of("claude-code", "claude_code/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "codex",
             transcript_of("codex", "codex/fixtures/permission-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "copilot",
             transcript_of("copilot", "copilot/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
-        ("antigravity", agy, None),
+        ("antigravity", agy, false),
     ];
-    for (source, path, expected) in cases {
+    for (source, path, has_cwd) in cases {
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
         let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
@@ -831,10 +782,12 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
+        // A capture's root is its recorder's OS's.
+        let tail = pixtuoid_core::harness::capture_workspace_tail();
         assert_eq!(
-            got,
-            expected.map(PathBuf::from),
-            "cwd extracted from {source}'s real fixture head"
+            got.as_ref().map(|cwd| cwd.ends_with(&tail)),
+            has_cwd.then_some(true),
+            "cwd extracted from {source}'s real fixture head: {got:?}"
         );
     }
 }

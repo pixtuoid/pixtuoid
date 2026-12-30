@@ -28,8 +28,8 @@ mod recorder {
     use pixtuoid_core::source::{AgentEvent, registry, resolved_source_root};
 
     use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
-    use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir};
-    use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
+    use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir, lifeline};
+    use pixtuoid_core::harness::plan::{Argv, CapturePlan, DaemonPlan, Invocation, Word};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
@@ -268,7 +268,7 @@ mod recorder {
             Invocation::Promote(run) => match promote_here(
                 &run,
                 &sources_root(),
-                &identity_needles(git_config, true),
+                |d| identity_needles(git_config, true, Some(d)),
                 today(),
                 &mut std::io::stderr(),
             ) {
@@ -300,6 +300,31 @@ mod recorder {
                  pixtuoid's own install ran the shim, so nothing is recorded"
             )
         })
+    }
+
+    /// The longest [`run`] may last from its daemon's start to the end of its last
+    /// turn.
+    fn reach(daemon: Option<&DaemonPlan>, second_turn: Option<&Argv<Word>>) -> Duration {
+        let boot = daemon.map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
+        let turn = *TURN_BUDGET.here();
+        let second = second_turn.map_or(Duration::ZERO, |_| Tap::LONGEST_SETTLE + turn);
+        boot + turn + second
+    }
+
+    /// How long a run that would start at `now` waits, so that no UTC midnight
+    /// falls within its `reach`. omp sends the new date in a message of its own
+    /// after the tool result (`can1357/oh-my-pi` v19.8.6,
+    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), and
+    /// aimock looks for the tool result a script line names only in the last
+    /// message (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`), so past
+    /// midnight no line of the script matches.
+    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
+        const DAY: Duration = Duration::from_hours(24);
+        let since = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
+        (left <= reach).then_some(left)
     }
 
     /// One capture, as `plan` spells it.
@@ -342,6 +367,15 @@ mod recorder {
             Some(Endpoint::at(plan.tee.as_path().to_path_buf())),
         )?;
 
+        // Asked again after each sleep, as the system clock isn't monotonic
+        // (https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html).
+        while let Some(hold) = midnight_hold(
+            SystemTime::now(),
+            reach(plan.daemon.as_ref(), plan.second_turn.as_ref()),
+        ) {
+            println!("holding for {hold:.0?}, until UTC midnight has passed");
+            std::thread::sleep(hold);
+        }
         println!("capturing {source}/{scenario}");
         let started = SystemTime::now();
         let wiring = CliWiring {
@@ -469,7 +503,7 @@ mod recorder {
     fn promote_here(
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
@@ -482,7 +516,7 @@ mod recorder {
         refusal: Option<&'static str>,
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
@@ -498,15 +532,15 @@ mod recorder {
     fn promote(
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> std::io::Result<()> {
         let manifest: Manifest =
             serde_json::from_str(&std::fs::read_to_string(run.join(MANIFEST))?)?;
         let named = format!("{}/{}", manifest.source, manifest.scenario);
-        let scenario = hermetic::profile(&manifest.source)
-            .and_then(|p| p.scenario(&manifest.scenario))
+        let (profile, scenario) = hermetic::profile(&manifest.source)
+            .and_then(|p| Some((p, p.scenario(&manifest.scenario)?)))
             .ok_or_else(|| std::io::Error::other(format!("{named}: no profiled scenario")))?;
         let hooks = run.join(HOOK_PAYLOADS);
         let text = match std::fs::read_to_string(&hooks) {
@@ -569,6 +603,8 @@ mod recorder {
             dropped,
             sentinel_reads,
         };
+        fresh.push(write_provenance(staged.path(), fresh_record.clone())?);
+        refuse_on_pii(run, staged.path(), &fresh, &needles(profile.descriptor()))?;
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
                 == (Recorded {
@@ -605,7 +641,6 @@ mod recorder {
                 }
             }
         }
-        let mut wrote = Vec::new();
         for staged_file in &fresh {
             let to = dest.join(
                 staged_file
@@ -616,10 +651,7 @@ mod recorder {
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::copy(staged_file, &to)?;
-            wrote.push(to);
         }
-        let record_path = write_provenance(&dest, fresh_record)?;
-        refuse_on_pii(&wrote, &record_path, needles)?;
         println!("recorded {named} into {}", dest.display());
         Ok(())
     }
@@ -900,7 +932,7 @@ mod recorder {
     struct RunningDaemon {
         child: std::process::Child,
         /// Its stdin's write end, held until it should stop.
-        lifeline: Option<std::process::ChildStdin>,
+        lifeline: Option<std::io::PipeWriter>,
         /// Its start, which names it.
         start: String,
         /// Its stdout and stderr, which say why it failed.
@@ -927,14 +959,15 @@ mod recorder {
             let log_path = own.join(DAEMON_LOG);
             let log = std::fs::File::create(&log_path)?;
             let (start, ready) = (daemon.start.strings(), daemon.ready.strings());
-            let mut child = wired(&start, ws, wiring, env)?
+            let (stdin, held) = lifeline(wiring.scratch)?;
+            let child = wired(&start, ws, wiring, env)?
                 .envs(daemon.env.iter())
-                .stdin(std::process::Stdio::piped())
+                .stdin(stdin)
                 .stdout(log.try_clone()?)
                 .stderr(log)
                 .spawn()?;
             let mut running = Self {
-                lifeline: child.stdin.take(),
+                lifeline: Some(held),
                 child,
                 start: start.join(" "),
                 log: log_path,
@@ -1066,7 +1099,14 @@ mod recorder {
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
     /// The `HOME` is the operator's own except in a sandbox, where it is a temp
     /// path of the run's.
-    fn identity_needles(git: impl Fn(&str) -> Option<String>, own_home: bool) -> BTreeSet<String> {
+    /// `descriptor` is the source whose capture a hit refuses: a git name that is a
+    /// whole word of its display name is no needle. `None` where a hit is only
+    /// redacted, which costs no recording.
+    fn identity_needles(
+        git: impl Fn(&str) -> Option<String>,
+        own_home: bool,
+        descriptor: Option<&registry::SourceDescriptor>,
+    ) -> BTreeSet<String> {
         let mut needles: BTreeSet<String> = BTreeSet::new();
         let vars: &[&str] = if own_home {
             &["HOME", "USER", "LOGNAME"]
@@ -1080,18 +1120,20 @@ mod recorder {
                 needles.insert(v);
             }
         }
-        for key in ["user.name", "user.email"] {
-            if let Some(v) = git(key).filter(|v| !v.is_empty()) {
-                needles.insert(v);
-            }
-        }
+        // A CLI may write its own name itself, so a word of it says nothing about
+        // the operator.
+        let by_the_cli = |v: &str| {
+            descriptor.is_some_and(|d| d.display_name.split_whitespace().any(|word| word == v))
+        };
+        needles.extend(git("user.name").filter(|v| !v.is_empty() && !by_the_cli(v)));
+        needles.extend(git("user.email").filter(|v| !v.is_empty()));
         needles
     }
 
     /// The identity a sandboxed run's logs may carry: [`identity_needles`] but
     /// for the `HOME`, which is the run's own there.
     fn operator_identity() -> BTreeSet<String> {
-        identity_needles(git_config, false)
+        identity_needles(git_config, false, None)
     }
 
     fn git_config(key: &str) -> Option<String> {
@@ -1121,44 +1163,47 @@ mod recorder {
             .collect()
     }
 
-    fn scan_for_pii(files: &[PathBuf], needles: &BTreeSet<String>) -> Vec<String> {
+    fn scan_for_pii(
+        staged: &Path,
+        files: &[PathBuf],
+        needles: &BTreeSet<String>,
+    ) -> std::io::Result<Vec<String>> {
         let mut found = Vec::new();
         for f in files {
-            let Ok(body) = std::fs::read_to_string(f) else {
-                continue;
-            };
-            let hits = pii_hits(&body, needles);
+            let hits = pii_hits(&std::fs::read_to_string(f)?, needles);
             if !hits.is_empty() {
-                found.push(format!("{}: {}", f.display(), hits.join(", ")));
+                found.push(format!(
+                    "{}: {}",
+                    slashed_under(staged, f)?,
+                    hits.join(", ")
+                ));
             }
         }
-        found
+        Ok(found)
     }
 
-    /// Refuses the capture when its `wire` or the `record` written beside it
-    /// embeds a needle: a record's `dropped` keeps text the strip took out of
-    /// the wire.
-    ///
-    /// A REFUSAL, not a warning. The old form printed to stderr and left the exit
-    /// code at 0 on a run that had already written into the repo tree, so the
-    /// capturer had to notice a line scrolling past — and twice did not.
+    /// Refuses `run` when one of its `staged` `files` embeds a needle, the record
+    /// included: its `dropped` keeps text the strip took out of the wire. Before
+    /// any reaches the fixture, or the next run's keep check would accept them as
+    /// the committed ones.
     fn refuse_on_pii(
-        wire: &[PathBuf],
-        record: &Path,
+        run: &Path,
+        staged: &Path,
+        files: &[PathBuf],
         needles: &BTreeSet<String>,
     ) -> std::io::Result<()> {
-        let files: Vec<PathBuf> = wire.iter().cloned().chain([record.to_path_buf()]).collect();
-        let found = scan_for_pii(&files, needles);
+        let found = scan_for_pii(staged, files, needles)?;
         if found.is_empty() {
             return Ok(());
         }
         for line in &found {
             eprintln!("PII: {line}");
         }
-        Err(std::io::Error::other(
-            "the capture embeds the recorder's own identity — redact those files, \
-             then re-run. The bytes are on disk; nothing was discarded.",
-        ))
+        Err(std::io::Error::other(format!(
+            "the capture embeds the recorder's own identity, so the fixture is as it was: \
+             redact {}, promote it again, and say so in its record's `note`",
+            run.display()
+        )))
     }
 
     fn count_units(source: &str, p: &Path) -> usize {
@@ -1203,7 +1248,6 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::plan::Argv;
         use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
@@ -1219,7 +1263,13 @@ mod recorder {
         }
 
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
-            promote(run, root, &needles(), captured(), &mut std::io::sink())
+            let raw = std::fs::read_to_string(run.join(MANIFEST))?;
+            let manifest: Manifest = serde_json::from_str(&raw)?;
+            let needles = |d: &registry::SourceDescriptor| {
+                assert_eq!(d.name, manifest.source, "the run's own source");
+                needles()
+            };
+            promote(run, root, needles, captured(), &mut std::io::sink())
         }
 
         #[test]
@@ -1325,7 +1375,7 @@ mod recorder {
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
                 "aimock": AIMOCK,
                 "script": "tests/sources/dsh/hermetic/tool-run.json",
-                "dropped": {"os": std::env::consts::OS, "at": {}},
+                "dropped": {"at": {}},
             });
             if let (Some(base), Some(over)) = (record.as_object_mut(), over.as_object()) {
                 base.extend(over.clone());
@@ -1428,7 +1478,6 @@ mod recorder {
             promoted(&run, &root).expect("promote");
             let record = Provenance::read(&dest.join(PROVENANCE)).expect("record");
             let json = serde_json::to_value(record.dropped()).expect("json");
-            assert_eq!(json["os"], std::env::consts::OS, "{json}");
             assert!(
                 json["at"]["/type"]
                     .as_array()
@@ -1445,7 +1494,7 @@ mod recorder {
             text.push_str("not json\n");
             std::fs::write(&raw, text).expect("write");
             let mut notices = Vec::new();
-            promote(&p.run, &p.root, &needles(), captured(), &mut notices).expect("promote");
+            promote(&p.run, &p.root, |_| needles(), captured(), &mut notices).expect("promote");
             let notices = String::from_utf8(notices).expect("text");
             let named = format!("not stripping {}:", p.dest.join(HOOK_PAYLOADS).display());
             assert!(
@@ -1459,15 +1508,15 @@ mod recorder {
         #[test]
         fn the_operator_in_the_written_record_is_refused_like_one_in_the_bytes() {
             let d = tempfile::tempdir().expect("tempdir");
-            let wire = d.path().join(HOOK_PAYLOADS);
-            std::fs::write(&wire, "{}\n").expect("wire");
+            let refusal =
+                |record: &Path| refuse_on_pii(d.path(), d.path(), &[record.into()], &needles());
             let record = d.path().join(PROVENANCE);
             let dropped =
                 serde_json::json!({"dropped": {"at": {"/title": [format!("{OPERATOR}'s note")]}}});
             std::fs::write(&record, dropped.to_string()).expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_err());
+            assert!(refusal(&record).is_err());
             std::fs::write(&record, "{}").expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_ok());
+            assert!(refusal(&record).is_ok());
         }
 
         #[test]
@@ -1475,10 +1524,17 @@ mod recorder {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |lines| {
                 lines[0]["cwd"] = format!("/Users/{OPERATOR}/proj").into();
             });
-            assert!(
-                promoted(&p.run, &p.root).is_err(),
-                "the operator's name is refused"
-            );
+            for turn in ["first", "second"] {
+                assert!(
+                    promoted(&p.run, &p.root).is_err(),
+                    "the {turn} promotion accepted the operator's name"
+                );
+                assert!(
+                    p.dest.join("old").join("old.jsonl").is_file()
+                        && !p.dest.join(HOOK_PAYLOADS).exists(),
+                    "the {turn} promotion left the fixture whole"
+                );
+            }
         }
 
         #[test]
@@ -1556,9 +1612,10 @@ mod recorder {
                 .replace("\"_shim_ts_ms\":1", "\"_shim_ts_ms\":2")
         }
 
-        /// dsh's committed `scenario`, under the record its run writes, then
-        /// `record`-edited, and a run of it whose bytes are those with every id
-        /// renamed, then `run`-edited, under the dsh and aimock versions given.
+        /// dsh's committed `scenario`, under its own record as a run here writes
+        /// it, then `record`-edited, and a run of it whose bytes are those with
+        /// every id renamed, then `run`-edited, under the dsh and aimock versions
+        /// given.
         fn rerun(
             scenario: &str,
             versions: (&str, &str),
@@ -1585,18 +1642,14 @@ mod recorder {
                     std::fs::write(to, text).expect("write");
                 }
             }
-            let mut over = serde_json::json!({
-                "origin": "recorded",
-                "version": dsh_version(),
-                "deidentified": {"method": "decoder-allowlist", "blanked": 0},
-                "aimock": AIMOCK,
-                "script": format!("tests/sources/dsh/hermetic/{scenario}.json"),
-                "dropped": {"os": std::env::consts::OS, "at": {}},
-            });
-            record(&mut over);
-            let committed_record: Provenance =
-                serde_json::from_value(complete_record(over)).expect("a record");
-            committed_record
+            let committed = Provenance::read(&sources_root().join(&fixture).join(PROVENANCE))
+                .expect("its record");
+            let mut staged = serde_json::to_value(committed).expect("json");
+            staged["version"] = dsh_version().into();
+            staged["aimock"] = AIMOCK.into();
+            record(&mut staged);
+            serde_json::from_value::<Provenance>(staged)
+                .expect("a record")
                 .write_to(&dest.join(PROVENANCE))
                 .expect("record");
             let manifest = Manifest {
@@ -1800,8 +1853,12 @@ mod recorder {
 
         #[test]
         fn a_re_record_that_renamed_only_ids_keeps_the_fixture_whole() {
-            let p = rerun("tool-run", (dsh_version(), AIMOCK), |_| {}, unchanged);
-            assert!(kept(&p), "only ids differ");
+            // The control for each test below that asserts a rewrite: a scenario
+            // rewritten with nothing edited would pass there whatever the edit.
+            for s in hermetic::profile("dsh").expect("dsh's profile").scenarios {
+                let p = rerun(s.name, (dsh_version(), AIMOCK), |_| {}, unchanged);
+                assert!(kept(&p), "{}: only ids differ", s.name);
+            }
         }
 
         #[test]
@@ -1841,7 +1898,12 @@ mod recorder {
             let p = rerun(
                 "tool-run",
                 (dsh_version(), AIMOCK),
-                |r| r["sentinel_reads"] = serde_json::json!({HOOK_PAYLOADS: ["1:/cwd"]}),
+                |r| {
+                    let reads = &mut r["sentinel_reads"][HOOK_PAYLOADS];
+                    let mut with = reads.as_array().cloned().unwrap_or_default();
+                    with.push("1:/cwd".into());
+                    *reads = with.into();
+                },
                 unchanged,
             );
             assert!(!kept(&p));
@@ -1866,28 +1928,23 @@ mod recorder {
 
         #[test]
         fn a_re_record_whose_baseline_differs_is_rewritten_whole() {
-            for committed in [
-                serde_json::json!({"os": "plan9", "at": {}}),
-                serde_json::json!({"os": std::env::consts::OS, "at": {"/type": ["never.ran"]}}),
-            ] {
-                let p = rerun(
-                    "tool-run",
-                    (dsh_version(), AIMOCK),
-                    |r| r["dropped"] = committed.clone(),
-                    unchanged,
-                );
-                assert!(!kept(&p), "{committed:?}: the bytes go with their baseline");
-                assert_ne!(
-                    std::fs::read_to_string(p.dest.join(HOOK_PAYLOADS)).expect("bytes"),
-                    std::fs::read_to_string(
-                        sources_root()
-                            .join("dsh/fixtures/tool-run-hermetic")
-                            .join(HOOK_PAYLOADS)
-                    )
-                    .expect("committed"),
-                    "{committed:?}: the run's renamed bytes replaced the committed ones"
-                );
-            }
+            let p = rerun(
+                "tool-run",
+                (dsh_version(), AIMOCK),
+                |r| r["dropped"] = serde_json::json!({"at": {"/type": ["never.ran"]}}),
+                unchanged,
+            );
+            assert!(!kept(&p), "the bytes go with their baseline");
+            assert_ne!(
+                std::fs::read_to_string(p.dest.join(HOOK_PAYLOADS)).expect("bytes"),
+                std::fs::read_to_string(
+                    sources_root()
+                        .join("dsh/fixtures/tool-run-hermetic")
+                        .join(HOOK_PAYLOADS)
+                )
+                .expect("committed"),
+                "the run's renamed bytes replaced the committed ones"
+            );
         }
 
         #[test]
@@ -1958,7 +2015,7 @@ mod recorder {
                 Some("not this host"),
                 &p.run,
                 &p.root,
-                &needles(),
+                |_| needles(),
                 captured(),
                 &mut std::io::sink(),
             );
@@ -1976,7 +2033,7 @@ mod recorder {
             let here = promote_here(
                 &p.run,
                 &p.root,
-                &needles(),
+                |_| needles(),
                 captured(),
                 &mut std::io::sink(),
             );
@@ -2141,10 +2198,11 @@ mod recorder {
                     _ => None,
                 },
                 true,
+                None,
             );
             assert!(needles.contains("Ada Lovelace"), "{needles:?}");
             assert!(needles.contains("ada@example.org"), "{needles:?}");
-            assert!(!identity_needles(|_| None, true).contains("Ada Lovelace"));
+            assert!(!identity_needles(|_| None, true, None).contains("Ada Lovelace"));
         }
 
         #[test]
@@ -2157,7 +2215,7 @@ mod recorder {
                         ("USER", Some("ada")),
                         ("LOGNAME", None),
                     ],
-                    || identity_needles(|_| None, own_home),
+                    || identity_needles(|_| None, own_home, None),
                 )
             };
             assert!(needles(true).contains(home));
@@ -2176,6 +2234,44 @@ mod recorder {
             let needles = BTreeSet::from(["Ada Lovelace".to_string()]);
             let body = r#"{"gitStatus":"Current branch: main\nGit user: Ada Lovelace"}"#;
             assert_eq!(pii_hits(body, &needles), vec!["Ada Lovelace".to_string()]);
+        }
+
+        #[test]
+        fn a_git_name_that_is_a_word_of_the_recorded_clis_name_is_no_needle() {
+            const HOME: &str = "/home/claude";
+            const EMAIL: &str = "claude@example.org";
+            const USER: &str = "Code";
+            let hits = |source: &str, name: &str, body: &str| {
+                let git =
+                    |key: &str| Some(if key == "user.name" { name } else { EMAIL }.to_string());
+                let descriptor = registry::descriptor_for(source);
+                assert!(descriptor.is_some(), "{source}");
+                temp_env::with_vars(
+                    [
+                        ("HOME", Some(HOME)),
+                        ("USER", Some(USER)),
+                        ("LOGNAME", None),
+                    ],
+                    || pii_hits(body, &identity_needles(git, true, descriptor)),
+                )
+            };
+            // `claude_code/fixtures/permission-hermetic`'s `Notification`.
+            let asks = r#"{"message":"Claude needs your permission"}"#;
+            assert!(hits("claude-code", "Claude", asks).is_empty());
+            assert_eq!(hits("dsh", "Claude", asks), ["Claude"], "another source's");
+            assert_eq!(
+                hits("claude-code", "Claud", asks),
+                ["Claud"],
+                "part of a word"
+            );
+            assert_eq!(
+                hits("claude-code", "claude", r#"{"cwd":"/x/.claude/p"}"#),
+                ["claude"],
+                "the word in another case"
+            );
+            for own in [HOME, EMAIL, USER] {
+                assert_eq!(hits("claude-code", "Claude", own), [own]);
+            }
         }
 
         #[test]
@@ -2766,6 +2862,7 @@ mod recorder {
         #[cfg(unix)]
         #[test]
         fn a_signal_that_ends_the_recorder_ends_its_turn() {
+            use pixtuoid_core::harness::BOOT;
             const TEST: &str = "a_signal_that_ends_the_recorder_ends_its_turn";
             if let Some(dir) = as_fake_turn(TEST) {
                 if std::env::args().any(|a| a == FAKE_RECORDER) {
@@ -2849,6 +2946,38 @@ mod recorder {
             let running = start_fake(TEST, dir.path(), SLOW * 3).expect("a slow probe answers");
             assert!(started.elapsed() >= SLOW, "{:?}", started.elapsed());
             running.stop(*DAEMON_STOP_GRACE.here()).expect("it stops");
+        }
+
+        #[test]
+        fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
+            let reach = Duration::from_secs(240);
+            for (now, hold) in [
+                ("12:00:00", None),
+                ("23:55:59", None),
+                // Midnight falls on the last moment the run may last to.
+                ("23:56:00", Some(240)),
+                ("23:59:56", Some(4)),
+                ("00:00:00", None),
+            ] {
+                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
+                assert_eq!(
+                    midnight_hold(at.try_into().expect("a system time"), reach),
+                    hold.map(Duration::from_secs),
+                    "{now}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_run_reaches_over_its_daemons_boot_every_turn_and_the_wait_between_two() {
+            let daemon = daemon_of(&["serve"], &["probe"], &[]);
+            let second = Argv::try_from(vec![Word::Session]).expect("a word");
+            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
+            let two = turn * 2 + Tap::LONGEST_SETTLE;
+            assert_eq!(reach(None, None), turn);
+            assert_eq!(reach(None, Some(&second)), two);
+            assert_eq!(reach(Some(&daemon), None), boot + turn);
+            assert_eq!(reach(Some(&daemon), Some(&second)), boot + two);
         }
 
         #[test]

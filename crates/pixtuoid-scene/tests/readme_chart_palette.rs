@@ -16,10 +16,6 @@ const PALETTE_PATH: &str = concat!(
     "/../../scripts/readme-palette.json"
 );
 
-fn hex(rgb: Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b)
-}
-
 /// Every field the renderer paints with, and the theme role it copies.
 fn roles(t: &Theme) -> [(&'static str, Rgb); 19] {
     [
@@ -68,7 +64,7 @@ fn readme_chart_palette_matches_the_named_themes_verbatim() {
                 .unwrap_or_else(|| panic!("variant {variant:?} has no `{field}`"));
             assert_eq!(
                 got,
-                hex(rgb),
+                rgb.to_string(),
                 "readme-palette.json {variant}.{field} drifted from theme {name:?}"
             );
             checked += 1;

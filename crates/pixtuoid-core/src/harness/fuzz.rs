@@ -10,7 +10,7 @@ use serde_json::{Number, Value};
 
 use super::{DEFAULT_NOW_EPOCH_SECS, DRIVEN_DESKS, Drive, Driven, WireBody, WireLine};
 use crate::remote::{self, Answer, Ask, Hello, PairLink, RemoteOffice, Reply};
-use crate::source::admit::{kind_of, lines, whole};
+use crate::source::admit::{kind_of, records};
 use crate::source::decoder::{HeadVerdict, PathKind};
 use crate::source::registry;
 #[cfg(feature = "native")]
@@ -74,10 +74,7 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
         return None;
     }
     let drive = Drive::transcript_at(source, Path::new(path))?.seeded();
-    let parsed: Vec<Value> = lines(whole(body))
-        .filter_map(Result::ok)
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
+    let parsed: Vec<Value> = records(body).flatten().collect();
     for line in &parsed {
         let _ = (row.cwd_extractor)(line);
         let _ = row.parent_extractor.map(|extract| extract(line));
@@ -93,9 +90,8 @@ fn native_reads(row: &Transcript, source: &str, path: &Path, body: &[u8], parsed
     let _ = native.activity_recency.map(|recency| recency(body));
     let head_cwd = parsed.iter().find_map(row.cwd_extractor);
     let cwd = head_cwd.or_else(|| native.cwd_derive.and_then(|derive| derive(path)));
-    let _ = native.derive_label.map(|label| {
-        label(path, source, cwd.as_deref().unwrap_or(Path::new("")));
-    });
+    let _ = crate::state::SlotLabel::from_cwd_or_prefix(source, &cwd.unwrap_or_default());
+    let _ = native.path_label.map(|label| label(path));
     if let Some(label) = native.head_label {
         parsed.iter().for_each(|line| drop(label(line)));
     }

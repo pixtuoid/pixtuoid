@@ -8,7 +8,7 @@ import { h, s } from 'hastscript';
 
 // The marker is still a `raw` node here: remark-rehype keeps HTML raw
 // (`allowDangerousHtml`), and Astro runs rehype-raw only after the site's
-// rehypePlugins (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.3.9/packages/markdown/remark/src/index.ts#L134-L170).
+// rehypePlugins (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.4.0/packages/markdown/remark/src/index.ts#L137-L173).
 const MARKER = /^<!--\s*figure:\s*([\w-]+)\s*-->$/;
 
 const isElement = (node, tagName) => node?.type === 'element' && node.tagName === tagName;

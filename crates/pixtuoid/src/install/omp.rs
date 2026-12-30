@@ -2,11 +2,11 @@
 //!
 //! omp has no config-level shell hook (its hooks are in-process TS extension
 //! modules), so pixtuoid drops an extension at
-//! `<omp-agent-dir>/extensions/pixtuoid.ts`, which omp auto-discovers at
-//! startup (`--no-extensions` opts out and leaves the transcript-only path).
-//! The extension forwards the lifecycle allowlist into the
-//! `pixtuoid-hook` shim; the shim's absolute path is baked in (JSON-escaped)
-//! at install time from the `omp_extension.ts` template.
+//! `<omp-agent-dir>/extensions/pixtuoid.ts`, which omp auto-discovers
+//! (`--no-extensions` opts out and leaves the transcript-only path).
+//! The extension forwards its allowlist into the `pixtuoid-hook` shim, whose
+//! absolute path is baked in (JSON-escaped) at install time from the
+//! `omp_extension.ts` template.
 //!
 //! The extension FILE is the target's owned primary, so install renders the
 //! whole file and a disconnect replaces it with a sentinel-free no-op stub.

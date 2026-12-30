@@ -1,7 +1,9 @@
 name: security audit
 
-# A dependency set that did not change still meets new advisories: this
-# judges each one daily, and a PR judges only the lockfiles it changes.
+# A dependency set that did not change still meets new advisories: this judges
+# the Rust graph daily, Dependabot alerts judge every lockfile
+# (https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts),
+# and a PR judges only the dependencies it changes (ci-lint's dependency review).
 on:
   schedule:
     - cron: "0 6 * * *"
@@ -19,24 +21,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The same mise.toml key ci-lint's deny job installs; each resolves its version at run time.
+      # The same mise.toml key ci-lint installs; each resolves its version at run time.
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
           tools: just cargo-deny
       - run: just deny-advisories
-
-  npm:
-    name: npm audit (${{ matrix.dir }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        dir: [site, integrations/raycast]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # `npm audit` reads the lockfile; nothing is installed or run.
-      - run: npm run audit
-        working-directory: ${{ matrix.dir }}

@@ -2,17 +2,19 @@
 //! timestamped backtrace to [`crate::run_log::crash_log_path`], and prints a
 //! pre-filled GitHub issue URL.
 
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+
 pub(crate) fn install_crash_hook() {
     // stderr's color rule, so a launcher reading the notice through a pipe gets
     // plain text.
     let color = crate::term::stderr_color();
     std::panic::set_hook(Box::new(move |info| {
+        // Held, or the painter's next frame, on a thread that has not panicked,
+        // lands on the restored shell.
+        let mut out = std::io::stdout().lock();
         // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
         // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
-        let _ = crate::tui::unwind_terminal_modes(
-            &mut std::io::stdout(),
-            crossterm::terminal::disable_raw_mode,
-        );
+        let _ = crate::tui::unwind_terminal_modes(&mut out, crossterm::terminal::disable_raw_mode);
 
         let version = env!("CARGO_PKG_VERSION");
         let crash_path = crate::run_log::crash_log_path();
@@ -45,8 +47,7 @@ pub(crate) fn install_crash_hook() {
         let saved = crate::run_log::open_private_append(&crash_path, std::fs::OpenOptions::new())
             .and_then(|mut f| std::io::Write::write_all(&mut f, report.as_bytes()));
 
-        let saved_to = saved.is_ok().then_some(crash_path.as_path());
-        let issue_url = build_issue_url(version, &panic_msg, &location, &bt_str, saved_to);
+        let issue_url = build_issue_url(version, &location, &bt_str);
 
         // The payload and the path are text we don't control, so stripped
         // before they reach the terminal; the URL is percent-encoded already.
@@ -65,7 +66,7 @@ pub(crate) fn install_crash_hook() {
         let saved_note = match saved {
             Ok(()) => format!(
                 "\x20 Full backtrace saved to {dim}{path}{off}\n\
-                 \x20 {dim}(attach if the reviewer asks — the link above only carries a truncated trace){off}\n\n"
+                 \x20 {dim}(attach it if asked, without the paths and names you'd rather not post){off}\n\n"
             ),
             Err(e) => format!(
                 "\x20 Couldn't save the full backtrace to {dim}{path}{off}: {}\n\n",
@@ -76,13 +77,19 @@ pub(crate) fn install_crash_hook() {
             "\n{red}pixtuoid v{version} crashed — sorry about that.{off}\n\n\
              \x20 {dim}{msg}{off}\n\
              \x20 {dim}at {location}{off}\n\n\
-             \x20 {bold}Help fix it{off} — open this link to file a pre-filled bug report\n\
-             \x20 (panic + backtrace already included, no typing needed):\n\n\
+             \x20 {bold}Help fix it{off} — open this link to start a bug report\n\
+             \x20 (the place in the code is filled in; say what you were doing, and add the\n\
+             \x20 message above if nothing in it is private):\n\n\
              \x20 {underline}{issue_url}{off}\n\n\
              {saved_note}"
         );
         // Not `eprintln!`: a panic inside the hook aborts the process.
         let _ = std::io::Write::write_all(&mut std::io::stderr(), notice.as_bytes());
+        // Released here, the lock lets a waiting frame out before the abort; an
+        // unwinding build goes on, and prints.
+        if cfg!(panic = "abort") {
+            std::mem::forget(out);
+        }
     }));
 }
 
@@ -96,88 +103,84 @@ fn extract_panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
     "unknown panic".to_string()
 }
 
-fn build_issue_url(
-    version: &str,
-    panic_msg: &str,
-    location: &str,
-    backtrace: &str,
-    saved_to: Option<&std::path::Path>,
-) -> String {
-    let os = std::env::consts::OS;
-    let arch = std::env::consts::ARCH;
+/// Low enough for a signed-out user, who reaches the form through a login link
+/// that encodes this one again: GitHub refuses a URL past a limit it doesn't state
+/// (<https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue#creating-an-issue-from-a-url-query>).
+const MAX_URL_LEN: usize = 4000;
 
-    const PANIC_TITLE_MAX_LEN: usize = 80;
-    let title_msg = if panic_msg.len() > PANIC_TITLE_MAX_LEN {
-        let cut = truncate_to_char_boundary(panic_msg, PANIC_TITLE_MAX_LEN);
-        format!("{}…", &panic_msg[..cut])
-    } else {
-        panic_msg.to_string()
-    };
-    let title = format!("Crash: {title_msg}");
+/// Ends a trace the link has no room for.
+const TRUNCATED: &str = "...truncated";
 
-    // Truncated so the URL stays under GitHub's limit, pinned by
-    // `build_issue_url_truncates_long_backtrace`.
-    const MAX_BT: usize = 1500;
-    let bt_body = if backtrace.len() > MAX_BT {
-        let cut = truncate_to_char_boundary(backtrace, MAX_BT);
-        // No pointer to a crash log the hook failed to write.
-        let see = saved_to.map_or_else(String::new, |p| {
-            format!(" — see {} for full trace", p.display())
-        });
-        format!("{}\n\n... truncated{see}", &backtrace[..cut])
-    } else {
-        backtrace.to_string()
-    };
-
-    let body = format!(
-        "## Environment\n\
-         - **Version:** {version}\n\
-         - **OS:** {os}/{arch}\n\n\
-         ## Panic\n\
-         ```\n{panic_msg}\n  at {location}\n```\n\n\
-         ## Backtrace\n\
-         ```\n{bt_body}\n```\n"
-    );
-
-    format!(
-        "{}/issues/new?title={}&body={}",
+/// The bug form's link, with what a public issue may show filled in. The panic
+/// message isn't: a formatted one can hold any path, name or text of the user's.
+fn build_issue_url(version: &str, location: &str, backtrace: &str) -> String {
+    let public = public_location(location);
+    // With blank issues off, a link that names no form opens the template picker
+    // and loses its text (https://github.com/orgs/community/discussions/148713).
+    let mut url = format!(
+        "{}/issues/new?template=bug_report.yml&title={}&version={}&logs={}",
         pixtuoid_scene::hit::REPO_URL,
-        percent_encode(&title),
-        percent_encode(&body),
-    )
+        percent_encode(&format!("Crash at {public}")),
+        percent_encode(version),
+        percent_encode(&format!(
+            "{}/{}\n{public}\n\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )),
+    );
+    // Left out: a development build's `at <file>` lines, which can hold the home
+    // folder, and the functions std has no name for, which on Windows is all of
+    // ours, since no release carries the symbol file.
+    let functions = backtrace
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("at ") && !line.ends_with("<unknown>"));
+    for function in functions {
+        let line = percent_encode(&format!("{function}\n"));
+        if url.len() + line.len() + TRUNCATED.len() > MAX_URL_LEN {
+            url.push_str(TRUNCATED);
+            break;
+        }
+        url.push_str(&line);
+    }
+    url
+}
+
+/// `location` without the folders of whoever built the binary: a dependency's is
+/// absolute, under their home folder, unless cargo trims it, which is off by
+/// default (<https://doc.rust-lang.org/cargo/reference/profiles.html#trim-paths>).
+/// An absolute path in neither layout below keeps no folder, since any of them
+/// could be the user's.
+fn public_location(location: &str) -> String {
+    let parts: Vec<&str> = location.split(['/', '\\']).collect();
+    let absolute = parts[0].is_empty() || parts[0].ends_with(':');
+    let first = match parts.as_slice() {
+        _ if !absolute => 0,
+        // `/rustc/<hash>/library/…`, the standard library.
+        ["", "rustc", _, _, ..] => 3,
+        // `registry/src/<registry>/<crate>/…`, a dependency.
+        _ => parts
+            .windows(2)
+            .rposition(|pair| pair == ["registry", "src"])
+            .map(|at| at + 3)
+            .filter(|&at| at < parts.len())
+            .unwrap_or(parts.len() - 1),
+    };
+    parts[first..].join("/")
 }
 
 fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 2);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => {
-                use std::fmt::Write;
-                let _ = write!(out, "%{b:02X}");
-            }
-        }
-    }
-    out
-}
-
-fn truncate_to_char_boundary(s: &str, max_bytes: usize) -> usize {
-    if max_bytes >= s.len() {
-        return s.len();
-    }
-    let mut cut = max_bytes;
-    while cut > 0 && !s.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    cut
+    /// All but the unreserved characters
+    /// (<https://www.rfc-editor.org/rfc/rfc3986#section-2.3>).
+    const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    utf8_percent_encode(s, ESCAPED).to_string()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
     /// `name`'s path as libtest's `--exact` reads it: the module path less the
@@ -309,8 +312,52 @@ mod tests {
         );
     }
 
-    /// The notice and the issue link point at the crash log only when it was
-    /// written; one that can't be is said to be unsaved, with why.
+    /// The painter runs on while the hook reports another thread's panic.
+    #[cfg(unix)]
+    #[test]
+    fn no_frame_lands_between_the_restore_and_the_notice() {
+        const CHILD: &str = "PIXTUOID_CRASH_HOOK_PAINTER_CHILD";
+        const FRAME: &str = "<frame>";
+        if std::env::var_os(CHILD).is_some() {
+            install_crash_hook();
+            let (painting, painted) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                loop {
+                    let _ = std::io::Write::write_all(&mut std::io::stdout(), FRAME.as_bytes());
+                    let _ = painting.send(());
+                }
+            });
+            painted.recv().unwrap();
+            panic!("deliberate panic: the crash-hook painter probe");
+        }
+        let state = tempfile::tempdir().unwrap();
+        // One pipe, so the two streams keep their order.
+        let (mut said, tx) = std::io::pipe().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                &this_test("no_frame_lands_between_the_restore_and_the_notice"),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .stdout(tx.try_clone().unwrap())
+            .stderr(tx);
+        let mut running = child.spawn().unwrap();
+        // It holds this process's ends of the pipe.
+        drop(child);
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut said, &mut out).unwrap();
+        running.wait().unwrap();
+        let out = String::from_utf8_lossy(&out);
+        let (_, after) = out.split_once(LEAVE_ALT_SCREEN).expect("the restore");
+        let (between, _) = after.split_once("crashed").expect("the notice");
+        assert!(!between.contains(FRAME), "{between:?}");
+    }
+
+    /// The notice points at the crash log only when it was written; one that
+    /// can't be is said to be unsaved, with why.
     #[cfg(unix)]
     #[test]
     fn the_hook_points_at_the_backtrace_only_when_it_saved_it() {
@@ -336,10 +383,7 @@ mod tests {
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
-            // The link cuts the trace, the case its pointer is for.
-            assert!(stderr.contains("truncated"), "{stderr:?}");
             assert_eq!(stderr.contains("saved to"), saved, "{stderr:?}");
-            assert_eq!(stderr.contains("for%20full%20trace"), saved, "{stderr:?}");
             assert_eq!(
                 stderr.contains("Couldn't save the full backtrace"),
                 !saved,
@@ -387,6 +431,11 @@ mod tests {
             !stderr.contains(PAYLOAD) && !stderr.contains('\u{202e}'),
             "{stderr:?}"
         );
+        // The payload is in the message and in the state dir's name.
+        let link = stderr.lines().find(|line| line.contains("/issues/new?"));
+        let link = link.expect("the notice has the link");
+        assert!(link.contains("title=Crash%20at%20"), "{link}");
+        assert!(!link.contains("pwned"), "{link}");
 
         // A reader-gone pipe, not a closed fd: std swallows EBADF on stderr.
         let (reader, writer) = std::io::pipe().unwrap();
@@ -404,63 +453,120 @@ mod tests {
     }
 
     #[test]
-    fn truncate_ascii() {
-        assert_eq!(truncate_to_char_boundary("hello world", 5), 5);
-        assert_eq!(
-            &"hello world"[..truncate_to_char_boundary("hello world", 5)],
-            "hello"
-        );
+    fn the_issue_link_names_the_bug_form_and_fills_only_its_text_fields() {
+        const FORM: &str = "bug_report.yml";
+        let yaml = crate::test_io::repo_file(&format!(".github/ISSUE_TEMPLATE/{FORM}"));
+        let form = crate::install::merge::single_yaml_doc(&yaml, FORM)
+            .unwrap()
+            .unwrap();
+        let text_fields: Vec<&str> = form["body"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|field| matches!(field["type"].as_str(), Some("input" | "textarea")))
+            .filter_map(|field| field.as_mapping_get("id")?.as_str())
+            .collect();
+
+        let url = build_issue_url("0.4.0", "file.rs:1:1", "bt");
+        let query = url
+            .strip_prefix(&format!("{}/issues/new?", pixtuoid_scene::hit::REPO_URL))
+            .unwrap();
+        let params: Vec<(&str, &str)> = query
+            .split('&')
+            .map(|param| param.split_once('=').unwrap())
+            .collect();
+        let logs = percent_encode(&format!(
+            "{}/{}\nfile.rs:1:1\n\nbt\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ));
+        let title = percent_encode("Crash at file.rs:1:1");
+        let fields = [("version", "0.4.0"), ("logs", &logs)];
+        assert_eq!(params[..2], [("template", FORM), ("title", &title)]);
+        assert_eq!(params[2..], fields);
+        for (name, _) in fields {
+            assert!(
+                text_fields.contains(&name),
+                "{FORM} has no text field `{name}`: {text_fields:?}"
+            );
+        }
     }
 
     #[test]
-    fn truncate_multibyte_boundary() {
-        let s = "café";
-        assert_eq!(s.len(), 5);
-        let cut = truncate_to_char_boundary(s, 4);
-        assert_eq!(cut, 3);
-        assert_eq!(&s[..cut], "caf");
+    fn the_issue_link_shortens_every_absolute_location() {
+        for (location, public) in [
+            ("crates/app/src/c.rs:1:2", "crates/app/src/c.rs:1:2"),
+            (
+                "/home/ada/.cargo/registry/src/index/dep-1.0.0/src/a/b.rs:1:2",
+                "dep-1.0.0/src/a/b.rs:1:2",
+            ),
+            (
+                "C:/Users/ada/.cargo/registry/src/index/dep-1.0.0/src/a/b.rs:1:2",
+                "dep-1.0.0/src/a/b.rs:1:2",
+            ),
+            (
+                "/rustc/20ddd0171/library/core/src/cell.rs:1:2",
+                "library/core/src/cell.rs:1:2",
+            ),
+            (
+                "/home/ada/.rustup/toolchains/t/lib/rustlib/src/rust/library/core/src/cell.rs:1:2",
+                "cell.rs:1:2",
+            ),
+            (
+                "/home/ada/.cargo/git/checkouts/dep-1a2b/3c4d/src/b.rs:1:2",
+                "b.rs:1:2",
+            ),
+            ("/home/ada/work/dep/src/b.rs:1:2", "b.rs:1:2"),
+            ("/home/ada/src/app/target/out/gen.rs:1:2", "gen.rs:1:2"),
+            ("/home/ada/registry/src/gen.rs:1:2", "gen.rs:1:2"),
+        ] {
+            let public = percent_encode(public);
+            for location in [location, &location.replace('/', "\\")] {
+                let url = build_issue_url("0.4.0", location, "bt");
+                for before in ["title=Crash%20at%20", "%0A"] {
+                    assert!(
+                        url.contains(&format!("{before}{public}")),
+                        "{location}: {url}"
+                    );
+                }
+                assert!(!url.contains("ada"), "{location}: {url}");
+            }
+        }
     }
 
     #[test]
-    fn truncate_beyond_length() {
-        assert_eq!(truncate_to_char_boundary("short", 100), 5);
+    fn the_issue_link_leaves_the_files_out_of_a_real_trace() {
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        assert!(trace.contains(".rs:"), "a test build names files: {trace}");
+        let url = build_issue_url("0.4.0", "file:1:1", &trace);
+        assert!(!url.contains(".rs"), "{url}");
+        assert!(url.contains("backtrace"), "the functions stay: {url}");
     }
 
     #[test]
-    fn percent_encode_ascii() {
-        assert_eq!(percent_encode("hello"), "hello");
-        assert_eq!(percent_encode("a b"), "a%20b");
+    fn the_issue_link_leaves_out_functions_without_a_name() {
+        let url = build_issue_url("0.4.0", "f.rs:1:1", "   0: <unknown>\n   1: main\n");
+        assert!(url.ends_with(&percent_encode("\n\n   1: main\n")), "{url}");
     }
 
     #[test]
-    fn percent_encode_special_chars() {
-        assert_eq!(percent_encode("#&="), "%23%26%3D");
-        assert_eq!(percent_encode("a\nb"), "a%0Ab");
+    fn the_issue_link_escapes_what_a_functions_name_holds() {
+        let frame = "1: a_b::run::<dyn Iterator<Item = &u8>>::{closure#0}\n";
+        let url = build_issue_url("0.4.0", "f.rs:1:1", frame);
+        let escaped = "%0A1%3A%20a_b%3A%3Arun%3A%3A%3Cdyn%20Iterator%3CItem%20%3D%20%26u8%3E%3E%3A%3A%7Bclosure%230%7D%0A";
+        assert!(url.ends_with(escaped), "{url}");
     }
 
     #[test]
-    fn build_issue_url_starts_with_github() {
-        let url = build_issue_url(
-            "0.4.0",
-            "test panic",
-            "file.rs:1:1",
-            "bt",
-            Some(Path::new("/tmp/x")),
-        );
-        assert!(url.starts_with(&format!("{}/issues/new?", pixtuoid_scene::hit::REPO_URL)));
-        assert!(url.contains("title="));
-        assert!(url.contains("body="));
-    }
-
-    #[test]
-    fn build_issue_url_truncates_long_backtrace() {
-        /// GitHub's limit on a URL, in bytes.
-        const GITHUB_URL_LIMIT: usize = 8191;
-        // A newline percent-encodes to three bytes, so untruncated this trace
-        // alone is three times the limit.
-        let long_bt = "\n".repeat(GITHUB_URL_LIMIT);
-        let url = build_issue_url("0.4.0", "msg", "loc", &long_bt, Some(Path::new("/tmp/x")));
-        assert!(url.len() < GITHUB_URL_LIMIT, "{}", url.len());
-        assert!(url.contains("truncated"));
+    fn the_issue_link_is_cut_at_a_whole_frame() {
+        const FRAME: &str = "  1: <T as Frame>::call\n";
+        let frame = percent_encode(FRAME);
+        // Every room the last frame can leave, the marker's own included.
+        for pad in 0..frame.len() {
+            let url = build_issue_url(&"0".repeat(pad), "f.rs:1:1", &FRAME.repeat(MAX_URL_LEN));
+            assert!(url.len() <= MAX_URL_LEN, "{}", url.len());
+            assert!(url.len() + frame.len() > MAX_URL_LEN, "{}", url.len());
+            assert!(url.ends_with(&format!("{frame}{TRUNCATED}")), "{url}");
+        }
     }
 }

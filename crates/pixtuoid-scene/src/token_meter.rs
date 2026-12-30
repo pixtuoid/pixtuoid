@@ -5,7 +5,7 @@
 //! The RAW counters live on the slot (`AgentSlot::{tokens_used, last_usage}`,
 //! core); ALL interpretation happens here. The meter reads FRESH tokens only
 //! (new input + cache writes + output; cache READS are excluded at decode):
-//! cumulative per session, monotone — no ceilings, no model→window tables.
+//! monotone — no ceilings, no model→window tables.
 
 use std::time::SystemTime;
 
@@ -41,9 +41,9 @@ pub fn token_tier(tokens_used: u64) -> u8 {
 /// The falling sheet's distance FALLEN (0..=[`SHEET_FALL_PX`]) at `now`, or
 /// `None` when no sheet is in the air (reading too small, too old, the clock
 /// went backwards, or under a `motion` whose sheets land as they drop). The
-/// ease-in is hand-rolled in integer math because `anim::eased_progress`'s
-/// clamped f32 curve cannot express the backward-clock `None`, and integers
-/// keep the goldens deterministic.
+/// ease-in is hand-rolled in integer math because `anim::eased_progress` eases
+/// out as well and reads a clock gone backward as 0, and integers keep the
+/// goldens deterministic.
 pub(crate) fn sheet_fall_dist(
     slot: &AgentSlot,
     motion: crate::anim::Motion,

@@ -9,18 +9,17 @@ use serde_json::Value;
 
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
-use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, ellipsize, extract_top_level_cwd,
-    make_tool_detail, non_empty, required,
-};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
+use crate::source::decoder::{
+    Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
+    extract_top_level_cwd, hook_identity, make_tool_detail, non_empty, required,
+};
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
     SourceKind, ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, CopyId};
+use crate::source::{AgentEvent, Asker, CopyId, RequestKeys, Resolution};
 
 #[cfg(feature = "native")]
 mod native;
@@ -30,11 +29,29 @@ pub use native::{ClaudeCodeSource, live_cc_session_ids, registry_dir};
 /// The Claude Code source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "claude-code";
 
+/// <https://code.claude.com/docs/en/tools-reference>.
+const TOOLS: Tools = Tools {
+    // `AskUserQuestion` and `ExitPlanMode` each fire a `PermissionRequest`
+    // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
+    asking: &[],
+    edit: &["Edit", "Write", "NotebookEdit"],
+    read: &["Read"],
+    search: &["Glob", "Grep"],
+    shell: &["Bash", "PowerShell", "Monitor"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Path("file_path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Claude Code",
     label_prefix: "cc",
-    verified_version: "2.1.346",
+    verified_version: "2.1.358",
     version_probe: Some(&["claude", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -52,9 +69,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         hook: Some(HookDecoding::Shared {
             tool_id_key: ToolIdKey::ToolUse,
-            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), and
+            // They swap the event's SUBJECT (child AgentId ≠ session AgentId),
             // mark a dispatch whose result runs on as background ahead of its end
-            // (`runs_on`), which the shared arms can't express.
+            // (`runs_on`), and read a `Notification` by its type, which the shared
+            // arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
         }),
@@ -64,7 +82,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             exits_can_go_unseen: true,
             // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
             // and its line, like a text reply's, decodes to no life
-            // (`decode_cc_line`): only a tool call's line re-registers a swept slot.
+            // (`decode_cc_line`): a turn without a tool call may re-register no
+            // swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -80,7 +99,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        tools: &TOOLS,
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]
@@ -121,11 +142,12 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// (<https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
 /// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
-/// past it.
+/// past it, and its `Notification` ([`notification`]).
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
         "SubagentStart" => subagent_start(hook, subagent_session).map(Some),
+        "Notification" => notification(hook).map(Some),
         // Its call's end, the one this post states too, must not end a child
         // its dispatch's result says runs on, whichever transport lands first.
         "PostToolUse" => {
@@ -149,6 +171,66 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
         }
         _ => subagent_fired(hook, subagent_session),
     }
+}
+
+/// Only some types ask somebody to act
+/// (<https://code.claude.com/docs/en/hooks#notification>).
+fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
+    let Some(kind) = required(hook.source, hook.event, "notification_type", |k| {
+        non_empty(hook.obj, k)
+    }) else {
+        return Ok(vec![]);
+    };
+    let session_id = match non_empty(hook.obj, SUBAGENT_ID) {
+        Some(agent) => subagent_session(agent),
+        None => hook.session()?.to_string(),
+    };
+    let agent_id = AgentId::from_parts(hook.source, &session_id);
+    let identity = || hook_identity(agent_id, hook.source, &session_id, hook.obj);
+    let wait = |asker, elicitation| {
+        AgentEvent::user_action_request(
+            agent_id,
+            non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
+            RequestKeys {
+                asker,
+                elicitation,
+                ..RequestKeys::default()
+            },
+        )
+    };
+    Ok(match kind {
+        // Some seconds after the `PermissionRequest` that names a subagent
+        // (<https://code.claude.com/docs/en/hooks#permissionrequest>), it names
+        // the session alone (`claude_code/fixtures/subagent-permission-hermetic`).
+        "permission_prompt" => vec![identity(), wait(Asker::NamedOrBelow, false)],
+        "elicitation_dialog" | "elicitation_url_dialog" => {
+            vec![identity(), wait(Asker::Named, true)]
+        }
+        "quota_auto_resume_stale" => vec![identity(), wait(Asker::Named, false)],
+        // Agent view sends it for another session's wait, so it registers none.
+        "agent_needs_input" => vec![wait(Asker::Named, false)],
+        "elicitation_response" => vec![
+            identity(),
+            AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Elicitation,
+            },
+        ],
+        // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
+        // turn is over.
+        "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
+        "auth_success"
+        | "auth_storage_failure"
+        | "elicitation_complete"
+        | "agent_completed"
+        | "quota_auto_resume_fired"
+        | "quota_auto_resume_disabled"
+        | "plugin_notification" => vec![],
+        other => {
+            crate::source::drift::unknown_event(hook.source, &format!("{}:{other}", hook.event));
+            vec![]
+        }
+    })
 }
 
 /// The Agent tool's status for a run that goes on past its call: a background
@@ -215,6 +297,10 @@ fn resolve_claude_config_dir(
 const ASSISTANT: &str = "assistant";
 const USER: &str = "user";
 const ATTACHMENT: &str = "attachment";
+/// The line written when `/cd` or an entered worktree takes the session to
+/// another folder, which its `relocatedCwd` names
+/// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
+const RELOCATED: &str = "relocated";
 const MESSAGE: &str = "message";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
@@ -331,6 +417,15 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.push(AgentEvent::Rename { agent_id, label });
     }
 
+    if ty == RELOCATED
+        && let Some(cwd) = required(source, RELOCATED, "relocatedCwd", |k| non_empty(obj, k))
+    {
+        out.push(AgentEvent::Cwd {
+            agent_id,
+            cwd: cwd.into(),
+        });
+    }
+
     if ty == ATTACHMENT
         && let Some(on) = attachment_ultracode(obj)
     {
@@ -374,8 +469,8 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                     continue;
                 }
                 let id = bobj.get("id").and_then(|s| s.as_str()).map(String::from);
-                let name =
-                    required(SOURCE_NAME, btype, "name", |k| bobj.get(k)?.as_str()).unwrap_or("?");
+                let name = required(SOURCE_NAME, btype, "name", |k| bobj.get(k)?.as_str())
+                    .unwrap_or_default();
                 out.push(AgentEvent::ToolUseStart {
                     agent_id,
                     copy_id: (id.as_deref())
@@ -402,14 +497,11 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                 if btype != "tool_result" {
                     continue;
                 }
-                let id = bobj
-                    .get("tool_use_id")
-                    .and_then(|s| s.as_str())
-                    .map(String::from);
-                out.push(AgentEvent::ToolUseEnd {
+                let call = required(source, btype, "tool_use_id", |k| non_empty(bobj, k));
+                out.extend(call.map(|call| AgentEvent::ToolUseEnd {
                     agent_id,
-                    tool_use_id: id,
-                });
+                    tool_use_id: Some(call.to_owned()),
+                }));
             }
         }
         _ => {}
@@ -663,18 +755,12 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     }
 }
 
-/// CC label: subagent paths → "subagent", else "cc·" + cwd basename. With `cwd`
-/// unknown, the bare prefix, which never replaces a label a hook gave: the
-/// project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
-/// <https://github.com/anthropics/claude-code/issues/19972>), so no basename reads
-/// back from it.
-pub fn cc_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
+/// A subagent's name until its transcript gives a better one.
+#[cfg(any(feature = "native", test))]
+pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
-    if crate::source::decoder::is_subagent_path(path) {
-        return "subagent".to_string();
-    }
-    crate::source::decoder::derive_prefixed_label(source, cwd)
+    crate::source::decoder::is_subagent_path(path).then(|| "subagent".to_string())
 }
 
 #[cfg(test)]
@@ -762,6 +848,7 @@ mod tests {
                     "transcript_path": format!("/h/.claude/projects/-repo/{sid}.jsonl"),
                     "agent_type": "general-purpose", "tool_name": "Read", "tool_use_id": "toolu_1",
                     "tool_input": {"file_path": "/repo/NOTE.txt"}, "message": "m",
+                    "notification_type": "permission_prompt",
                     "_pixtuoid_source": SOURCE_NAME,
                 });
                 if let Some(a) = agent_id {
@@ -785,6 +872,81 @@ mod tests {
                 assert!(main_thread.iter().all(|e| e.agent_id() == root), "{event}");
             }
         }
+    }
+
+    #[test]
+    fn a_waiting_notification_without_a_message_carries_no_reason() {
+        for message in [json!(null), json!("")] {
+            let evs = crate::source::decoder::decode_hook_payload(json!({
+                "hook_event_name": "Notification", "session_id": "s", "cwd": "/repo",
+                "message": message, "notification_type": "permission_prompt",
+                "_pixtuoid_source": SOURCE_NAME,
+            }))
+            .expect("decodes");
+            assert!(
+                matches!(
+                    &evs[..],
+                    [
+                        AgentEvent::Identity { .. },
+                        AgentEvent::UserActionRequest { reason: None, .. }
+                    ]
+                ),
+                "{evs:?}"
+            );
+        }
+    }
+
+    /// `drift::unknown_event` is undeduped on the hook plane, so a type CC
+    /// documents that asks nobody must decode in silence, and only a new one or
+    /// a renamed field alarm: either may hide a wait no arm raises.
+    #[test]
+    fn a_known_notification_type_is_silent_and_a_new_or_missing_one_alarms() {
+        let notify = |kind: &str| {
+            crate::test_capture::capture_logs(|| {
+                let evs = crate::source::decoder::decode_hook_payload(json!({
+                    "hook_event_name": "Notification", "session_id": "s", "cwd": "/repo",
+                    "message": "m", "notification_type": kind,
+                    "_pixtuoid_source": SOURCE_NAME,
+                }))
+                .expect("decodes");
+                assert!(evs.is_empty(), "{kind}: {evs:?}");
+            })
+        };
+        for known in [
+            "auth_success",
+            "auth_storage_failure",
+            "elicitation_complete",
+            "agent_completed",
+            "quota_auto_resume_fired",
+            "quota_auto_resume_disabled",
+            "plugin_notification",
+        ] {
+            let logs = notify(known);
+            assert!(
+                !logs.contains(crate::source::drift::TARGET),
+                "{known} breadcrumbs:\n{logs}"
+            );
+        }
+        let logs = notify("some_future_nudge");
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::UnknownEvent,
+                &[("name", "Notification:some_future_nudge")]
+            ),
+            "a new type went unreported:\n{logs}"
+        );
+        let logs = notify("");
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &[("event", "Notification"), ("field", "notification_type")]
+            ),
+            "a missing type went unreported:\n{logs}"
+        );
     }
 
     /// The half that still has to alarm: a RENAMED turn type. It is recognised
@@ -1570,57 +1732,11 @@ mod tests {
     }
 
     #[test]
-    fn label_prefers_cwd_basename_when_present() {
-        let path = Path::new("/x/.claude/projects/-Users-me-repo/abc.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/Users/me/work/myrepo")),
-            "cc·myrepo"
-        );
-    }
-
-    #[test]
-    fn label_marks_subagent_paths() {
-        let path = Path::new("/x/projects/proj/subagents/agent-1.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/repo")),
-            "subagent"
-        );
-    }
-
-    #[test]
-    fn label_does_not_false_positive_on_subagents_in_project_name() {
-        let path = Path::new("/Users/me/.claude/projects/-Users-me-subagents-paper/abc.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/Users/me/subagents-paper")),
-            "cc·subagents-paper"
-        );
-    }
-
-    /// A first read that names no cwd keeps the label a hook gave its session.
-    #[test]
-    fn an_unknown_cwd_never_relabels_a_hook_labelled_session() {
-        let path = Path::new("/Users/me/.claude/projects/-x-my-repo/sid.jsonl");
-        let agent_id = crate::AgentId::from_parts(SOURCE_NAME, "sid");
-        let (mut reducer, mut scene) = (crate::Reducer::new(), crate::SceneState::uniform(1));
-        let at = std::time::SystemTime::now();
-        let start = AgentEvent::SessionStart {
-            agent_id,
-            source: SOURCE_NAME.into(),
-            session_id: "sid".into(),
-            cwd: PathBuf::from("/x/my-repo"),
-            parent_id: None,
-        };
-        reducer.apply(&mut scene, start, at, crate::Transport::Hook);
-        let label = cc_derive_label(path, SOURCE_NAME, Path::new(""));
-        let rename = AgentEvent::Rename { agent_id, label };
-        reducer.apply(&mut scene, rename, at, crate::Transport::Jsonl);
-        assert_eq!(&*scene.agents[&agent_id].label, "cc·my-repo");
-    }
-
-    #[test]
-    fn an_unknown_cwd_labels_the_bare_prefix() {
-        let path = Path::new("/Users/me/.claude/projects/-Users-me-dotfiles/abc.jsonl");
-        assert_eq!(cc_derive_label(path, "claude-code", Path::new("")), "cc");
+    fn a_path_names_only_a_subagent() {
+        let child = Path::new("/x/projects/proj/subagents/agent-1.jsonl");
+        assert_eq!(cc_path_label(child).as_deref(), Some("subagent"));
+        let root = "/Users/me/.claude/projects/-Users-me-subagents-paper/abc.jsonl";
+        assert_eq!(cc_path_label(Path::new(root)), None);
     }
 
     // If the per-line decode ever keys differently from the registry row's
@@ -1799,26 +1915,41 @@ mod tests {
     }
 
     #[test]
-    fn user_content_skips_non_object_and_non_tool_result_blocks() {
-        let out = decode_cc_line(
-            "/x/.claude/projects/p/s.jsonl",
-            "claude-code",
-            json!({"type":"user","message":{"content":[
-                "str",
-                {"type":"text","text":"hi"},
-                {"type":"tool_result","tool_use_id":"tu"}
-            ]}}),
-        );
-        assert_eq!(
-            out.len(),
-            1,
-            "only the real tool_result block decodes; the string + text block are skipped: {out:?}"
-        );
+    fn user_content_skips_every_block_but_a_tool_result_naming_its_call() {
+        let ends = |content| {
+            let line = json!({"type":"user","message":{"content":content}});
+            decode_cc_line("/x/.claude/projects/p/s.jsonl", "claude-code", line)
+        };
+        let out = ends(json!([
+            "str",
+            {"type":"text","text":"hi"},
+            {"type":"tool_result","tool_use_id":"tu"}
+        ]));
+        assert_eq!(out.len(), 1, "{out:?}");
         match &out[0] {
             AgentEvent::ToolUseEnd { tool_use_id, .. } => {
                 assert_eq!(tool_use_id.as_deref(), Some("tu"));
             }
             other => panic!("expected ToolUseEnd, got {other:?}"),
+        }
+        for unnamed in [
+            json!({"type":"tool_result"}),
+            json!({"type":"tool_result","tool_use_id":""}),
+        ] {
+            let logs = crate::test_capture::capture_logs(|| {
+                let out = ends(json!([unnamed]));
+                assert!(out.is_empty(), "{unnamed}: {out:?}");
+            });
+            let fields = [("event", "tool_result"), ("field", "tool_use_id")];
+            assert!(
+                crate::source::drift::breadcrumbed(
+                    &logs,
+                    SOURCE_NAME,
+                    crate::source::drift::DriftKind::MissingField,
+                    &fields
+                ),
+                "{unnamed}: {logs}"
+            );
         }
     }
 }

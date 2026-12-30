@@ -286,11 +286,11 @@ mod tests {
     use crate::display::text::{advance, width};
 
     /// Every character the wall board and the floor indicator write as text:
-    /// each mood over two flap cycles, each gateway state, many floors.
+    /// each mood over two flap cycles, each gateway state, two floors.
     #[cfg(feature = "pixel-font")]
     fn signs() -> std::collections::BTreeSet<char> {
         use crate::anim::Motion;
-        use crate::neon_sign::build_board;
+        use crate::neon_sign::{BoardContext, build_board};
         use crate::tally::StateCounts;
         use pixtuoid_core::state::DaemonState;
         let written = |content: &crate::display::Content| match content {
@@ -343,10 +343,13 @@ mod tests {
                 let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms);
                 let board = build_board(
                     counts,
-                    3_700,
-                    Some((2, 3)),
-                    None,
-                    gateway,
+                    BoardContext {
+                        uptime_secs: 3_700,
+                        of_floors: Some((2, 3)),
+                        headline: None,
+                        gateway,
+                    },
+                    crate::layout::NEON_PANEL_INNER_W.into(),
                     Motion::Full,
                     now,
                 );

@@ -19,7 +19,7 @@ export const collections = {
       pattern: POST_PATTERN,
       base: `./${BLOG_DIR}`,
       // Astro's default is the frontmatter `slug`, else the name slugged
-      // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/content/loaders/glob.ts#L59-L78),
+      // (https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/content/loaders/glob.ts#L59-L78),
       // and what reads the directory (`postIds`) would then name another route.
       generateId: ({ entry }) => postId(entry),
     }),

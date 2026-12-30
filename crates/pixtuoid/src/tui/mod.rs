@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result};
 use crossterm::cursor::Show;
 use crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
-    MouseButton, MouseEventKind,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableFocusChange,
+    EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind, MouseButton, MouseEventKind,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -178,6 +178,17 @@ struct Held {
 const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
 const END_SYNC: &[u8] = b"\x1b[?2026l";
 
+/// What ratatui writes for a frame that changes no cell, read off ratatui.
+static UNCHANGED: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    use ratatui::backend::Backend as _;
+    let mut bytes = Vec::new();
+    let mut backend = CrosstermBackend::new(&mut bytes);
+    // Neither fails: a `Vec` takes every write.
+    let _ = backend.draw(std::iter::empty());
+    let _ = backend.hide_cursor();
+    bytes
+});
+
 impl FrameOut {
     /// `out`, a frame at a time; inside a synchronized update when `sync`.
     pub(crate) fn new(out: impl std::io::Write + Send + 'static, sync: bool) -> Self {
@@ -215,7 +226,8 @@ impl FrameOut {
         self.held().out = Box::new(std::io::sink());
     }
 
-    /// Write what was held since [`Self::begin`] in one write, and flush.
+    /// Write what was held since [`Self::begin`] in one write, and flush; a
+    /// frame that changes nothing isn't written.
     ///
     /// # Errors
     ///
@@ -223,7 +235,15 @@ impl FrameOut {
     pub(crate) fn present(&self) -> std::io::Result<()> {
         let mut held = self.held();
         held.holding = false;
-        if held.sync {
+        // Even one that changes no cell has the terminal draw its window again:
+        // kitty as its synchronized update ends
+        // (<https://github.com/kovidgoyal/kitty/blob/1dadc7931b7ccfa1b05d2fbe044e1c094e766862/kitty/screen.c#L4145-L4150>),
+        // Ghostty for any output
+        // (<https://github.com/ghostty-org/ghostty/blob/83fb95624b0439ee660c2679b43b38c8b63769cd/src/termio/Termio.zig#L714-L716>).
+        let drawn = held.frame.strip_prefix(BEGIN_SYNC).unwrap_or(&held.frame);
+        if drawn.is_empty() || drawn == UNCHANGED.as_slice() {
+            held.frame.clear();
+        } else if held.sync {
             held.frame.extend_from_slice(END_SYNC);
         }
         let Held { out, frame, .. } = &mut *held;
@@ -254,17 +274,24 @@ impl std::io::Write for FrameOut {
     }
 }
 
-/// Enters raw mode + the alternate screen ATOMICALLY: a failure after raw mode is on rolls
+/// Enters the terminal modes ATOMICALLY: a failure after raw mode is on rolls
 /// the terminal all the way back, or the error path strands the user's shell echo-less
-/// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too.
+/// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too
+/// (<https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/terminal/init.rs#L124>).
 /// `_armed` proves the quit arms came first, as a signal past this point killing the
 /// process would strand the shell the same way.
 ///
 /// # Errors
 ///
-/// If the Windows console lacks VT support, or enabling raw mode, the alternate screen or mouse capture fails, or the terminal size query fails.
-pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
+/// If the Windows console lacks VT support, or entering a terminal mode or the terminal size query fails.
+pub(crate) fn setup_terminal(
+    out: FrameOut,
+    plan: crate::graphics::Plan,
+    _armed: &QuitArms,
+) -> Result<Term> {
     // On the WinAPI fallback (no VT), crossterm maps Color::Rgb to console attribute 0
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/style/sys/windows.rs#L131-L132,
+    // https://github.com/crossterm-rs/crossterm/blob/0.29/src/style/sys/windows.rs#L163-L164)
     // and the office renders black-on-black invisible. Gate, don't degrade.
     #[cfg(windows)]
     if !crossterm::ansi_support::supports_ansi() {
@@ -276,8 +303,22 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     enable_raw_mode()?;
     let mut out = out;
     // Mouse capture drives the hover tooltip: terminals emit MouseEventKind::Moved on
-    // cursor motion only while it is on.
-    if let Err(e) = execute!(out, EnterAlternateScreen, EnableMouseCapture) {
+    // cursor motion only while it is on
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/event.rs#L328-L329).
+    let entered = execute!(out, EnterAlternateScreen, EnableMouseCapture);
+    // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
+    // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: on Windows
+    // crossterm still reads it as keys (<https://github.com/crossterm-rs/crossterm/issues/737>),
+    // and by default Windows Terminal stops warning before a multi-line one while the mode is on
+    // (<https://github.com/microsoft/terminal/blob/105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9/doc/cascadia/profiles.schema.json#L2523-L2525>).
+    #[cfg(unix)]
+    let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
+    let entered = if plan.cutaway().is_some_and(|c| c.route.tmux()) {
+        entered.and_then(|()| execute!(out, EnableFocusChange))
+    } else {
+        entered
+    };
+    if let Err(e) = entered {
         let _ = unwind_terminal_modes(&mut out, disable_raw_mode);
         return Err(e.into());
     }
@@ -301,7 +342,7 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
 ///
 /// # Errors
 ///
-/// If writing the graphics unwind, the mouse-capture, alternate-screen and cursor escapes, or `disable_raw` fails; every step still runs.
+/// If writing the graphics unwind or the mode and cursor escapes, or `disable_raw`, fails; every step still runs.
 pub(crate) fn unwind_terminal_modes<W: std::io::Write>(
     out: &mut W,
     disable_raw: impl FnOnce() -> std::io::Result<()>,
@@ -319,12 +360,20 @@ fn unwind_after<W: std::io::Write>(
     disable_raw: impl FnOnce() -> std::io::Result<()>,
 ) -> Result<()> {
     // A frame cut short may have left a synchronized update open, which
-    // would hold the screen after exit.
+    // would hold the screen after exit ([`BEGIN_SYNC`]).
     let images = out
         .write_all(END_SYNC)
         .and_then(|()| out.write_all(prelude));
-    let seq = execute!(out, DisableMouseCapture, LeaveAlternateScreen);
-    // Its own write: `execute!` stops at the first failed command.
+    let seq = execute!(
+        out,
+        DisableFocusChange,
+        DisableBracketedPaste,
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    );
+    // Its own write: `execute!` stops at the first failed command
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/macros.rs#L122, by
+    // https://github.com/crossterm-rs/crossterm/blob/0.29/src/macros.rs#L71-L73).
     let cursor = execute!(out, Show);
     let raw = disable_raw();
     images?;
@@ -430,7 +479,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
         _ => return,
     };
     let at = (m.column, m.row);
-    let popup_scale = renderer.last_popup_scale();
     let mut office = TuiOffice {
         renderer: &mut *renderer,
         at,
@@ -439,7 +487,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
     };
     mouse_ladder(
         ui,
-        popup_scale,
         event,
         Some(at),
         || crossterm::terminal::size().ok(),
@@ -470,7 +517,7 @@ fn paint_plan<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
     });
     let tiles = plan
         .cutaway()
-        .map(|c| cutaway::TileCutaway::new(c.fit, c.cell, c.route, Box::new(out.clone())));
+        .map(|c| cutaway::TileCutaway::new(c, Box::new(out.clone())));
     renderer.set_looks(motions, tiles, plan.start());
     if plan.start() == LookKind::Classic {
         tracing::info!(plan = ?plan, "painting classic");
@@ -506,9 +553,23 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     // Asked before raw mode is on: the query takes the terminal's own for
     // its reply.
     let out = FrameOut::new(stdout(), crate::term::query_sync_output());
-    let term = setup_terminal(out.clone(), &arms)?;
-    let quit = arms.signalled();
-    tokio::pin!(quit);
+    let term = setup_terminal(out.clone(), plan, &arms)?;
+    let (tell, mut quit) = tokio::sync::oneshot::channel();
+    // A task of its own: a terminal that reads no more holds the loop, and the
+    // restore after it, in a write for good
+    // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html).
+    let quitting = tokio::spawn(async move {
+        let signal = arms.signalled().await;
+        let _ = tell.send(signal);
+        // Unix only: elsewhere [`QuitSignal::reraise`] returns, and the loop's
+        // own restore would run after this one.
+        #[cfg(unix)]
+        {
+            tokio::time::sleep(crate::EXIT_WAIT).await;
+            let _ = unwind_terminal_modes(&mut std::io::sink(), disable_raw_mode);
+            signal.reraise();
+        }
+    });
     let mut renderer = TuiRenderer::new(term, theme, pets, pack);
     paint_plan(&mut renderer, (plan, motions), &out);
     renderer.present_through(out);
@@ -525,7 +586,8 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
         drift,
         look: plan.cutaway().map(|_| plan.start()),
     });
-    renderer.warm(&scene_rx.borrow().clone(), ui.now());
+    let boot = scene_rx.borrow().clone();
+    renderer.warm(&boot, ui.now());
     let mut cap_sweep = FloorCapacitySweep::new();
 
     let mut fired = None;
@@ -545,8 +607,10 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     now = ui.now();
                     snapshot = scene_rx.borrow_and_update().clone();
                     let deaths = deaths_rx.borrow_and_update().clone();
-                    let volume_flash = audio_ctl.tick(std::time::Instant::now());
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths), now);
+                    let at = std::time::Instant::now();
+                    let volume_flash = audio_ctl.tick(at);
+                    let no_output = audio_ctl.no_output(at);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths, no_output));
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 
@@ -595,10 +659,19 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                         },
                         now,
                     ),
+                    // Asked for only where tmux carries the tiles: under
+                    // `allow-passthrough on` it drops a hidden pane's
+                    // (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough),
+                    // and a terminal attached since holds none. It reports the
+                    // focus on an attach
+                    // (https://github.com/tmux/tmux/blob/3.8a/server-client.c#L454-L470),
+                    // and on a window switch with `focus-events on`
+                    // (https://github.com/tmux/tmux/blob/3.8a/session.c#L516-L520).
+                    Event::FocusGained => renderer.forget_frame(),
                     _ => {}
                 },
                 Some(arrived) = landed.recv() => crate::panels::land(&mut ui, arrived),
-                signal = &mut quit => {
+                Ok(signal) = &mut quit => {
                     fired = Some(signal);
                     break;
                 }
@@ -609,7 +682,9 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     .await;
 
     renderer.finish_pacing();
-    run_outcome(result, renderer.restore_terminal(), fired)
+    let restored = renderer.restore_terminal();
+    quitting.abort();
+    run_outcome(result, restored, fired)
 }
 
 /// A signal that ended the loop outranks a failed teardown, which a closed
@@ -752,6 +827,42 @@ mod frame_out_tests {
                 2,
                 "outside a frame: straight through"
             );
+        }
+    }
+
+    /// A frame that draws nothing, or changes no cell, never reaches the terminal
+    /// ([`FrameOut::present`] says why): not even the first one after a change.
+    /// Unix-only, as `a_failed_restore_leaves_ratatui_nothing_to_retry_on_drop`.
+    #[cfg(unix)]
+    #[test]
+    fn a_frame_that_changes_nothing_is_not_written() {
+        use ratatui::{
+            Terminal, TerminalOptions, Viewport, backend::CrosstermBackend, layout::Rect,
+        };
+        for sync in [true, false] {
+            let tty = Tty::default();
+            let out = FrameOut::new(tty.clone(), sync);
+            let mut term = Terminal::with_options(
+                CrosstermBackend::new(out.clone()),
+                TerminalOptions {
+                    viewport: Viewport::Fixed(Rect::new(0, 0, 4, 1)),
+                },
+            )
+            .expect("a fixed viewport needs no size query");
+            out.begin();
+            out.present().expect("presented");
+            assert_eq!(tty.seen().writes.len(), 0, "sync {sync}: nothing drawn");
+            let mut writes = |text: &str| {
+                out.begin();
+                term.draw(|f| f.render_widget(text, f.area()))
+                    .expect("drawn");
+                out.present().expect("presented");
+                std::mem::take(&mut tty.seen().writes).len()
+            };
+            assert_eq!(writes("a"), 1, "sync {sync}: the first frame");
+            assert_eq!(writes("a"), 0, "sync {sync}: nothing changed");
+            assert_eq!(writes("b"), 1, "sync {sync}: a change goes out");
+            assert_eq!(writes("b"), 0, "sync {sync}: nothing changed since");
         }
     }
 }
@@ -952,6 +1063,8 @@ mod teardown_tests {
     const LEAVE_ALT_SCREEN: &str = "\x1b[?1049l";
     #[cfg(unix)]
     const SHOW_CURSOR: &str = "\x1b[?25h";
+    #[cfg(unix)]
+    const RESET_BRACKETED_PASTE: &str = "\x1b[?2004l";
 
     #[cfg(unix)]
     #[test]
@@ -989,6 +1102,10 @@ mod teardown_tests {
         assert!(
             s.contains(LEAVE_ALT_SCREEN),
             "the unwind must reach the writer handed to it, not a fixed stream: {s:?}"
+        );
+        assert!(
+            s.contains(RESET_BRACKETED_PASTE),
+            "left set, the user's shell gets its pastes bracketed: {s:?}"
         );
         assert!(
             s.contains(SHOW_CURSOR),
@@ -1210,7 +1327,7 @@ mod apply_key_action_tests {
     use std::time::SystemTime;
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     struct Harness {
         ui: super::ui_state::UiState,
@@ -1254,7 +1371,7 @@ mod apply_key_action_tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: false,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,
@@ -1338,8 +1455,8 @@ mod apply_key_action_tests {
         /// The frame the loop paints next, a line of text per row.
         fn frame(&mut self) -> String {
             let now = SystemTime::UNIX_EPOCH;
-            let frames = self.ui.build_frames(now, &self.snapshot, &[]);
-            self.renderer.set_frames(frames, now);
+            let frames = self.ui.build_frames(now, &self.snapshot, &[], false);
+            self.renderer.set_frames(frames);
             self.renderer.render(&self.snapshot, now).expect("render");
             crate::tui::tui_renderer::harness::frame_text(self.renderer.frame_buffer())
         }
@@ -1392,6 +1509,28 @@ mod apply_key_action_tests {
         assert!(!h.connected.is_connected("codex"));
     }
 
+    /// Enter before the card has shown its rows only shows them, so it never
+    /// connects a CLI the card has not named; the next Enter connects them.
+    #[test]
+    fn enter_shows_the_onboardings_rows_before_it_connects_them() {
+        let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["codex"]));
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(
+            h.ui.running_job.is_none(),
+            "Enter connected a row the card had not shown"
+        );
+        let card = h.frame();
+        assert!(
+            card.contains(name("codex")) && card.contains("enter connect"),
+            "{card}"
+        );
+
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(h.ui.running_job.is_some(), "the rows it shows connect");
+        h.open_gate(false);
+        h.settle();
+    }
+
     #[test]
     fn confirming_onboarding_connects_the_checked_rows_and_opens_their_gate() {
         // A flag-only row: connecting a target-bearing source would install into the
@@ -1406,6 +1545,7 @@ mod apply_key_action_tests {
             selected: 0,
         });
         h.run_job = crate::panels::run_job;
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         h.settle();
         assert!(!h.ui.onboarding_open());
@@ -1429,6 +1569,7 @@ mod apply_key_action_tests {
                 let mut h =
                     Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["dsh"]));
                 h.run_job = crate::panels::run_job;
+                h.ui.show_onboarding_rows();
                 h.apply(KeyAction::OnboardingConfirm);
                 h.settle();
                 assert!(h.connected.is_connected("dsh"));
@@ -1658,6 +1799,7 @@ mod apply_key_action_tests {
         let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&[
             "codex", "kimi",
         ]));
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         assert!(h.ui.onboarding_open() && h.ui.modal().onboarding_busy);
         let frame = h.frame();
@@ -1754,7 +1896,7 @@ mod apply_key_action_tests {
         std::fs::write(&h.config_path, "not = [valid").unwrap();
         h.apply(KeyAction::AdjustVolume(false));
         let faded = std::time::Instant::now()
-            + std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+            + std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
         assert_eq!(h.audio_ctl.tick(faded), None, "the readout has faded");
         h.settle();
         let footer = h.footer();
@@ -1779,8 +1921,7 @@ mod apply_key_action_tests {
             }),
             ("the volume's flush", |h| {
                 h.apply(KeyAction::AdjustVolume(false));
-                let faded =
-                    std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+                let faded = std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
                 h.audio_ctl.tick(std::time::Instant::now() + faded);
             }),
         ];
@@ -1804,12 +1945,29 @@ mod apply_key_action_tests {
         }
     }
 
-    /// [`keys::VERSION`](crate::panels::keys::VERSION) reopens the popup.
+    /// The version popup is on the frame after
+    /// [`keys::VERSION`](crate::panels::keys::VERSION) and off the one after
+    /// its dismissal, the office's clock held or not.
     #[test]
-    fn v_reopens_the_popup() {
-        let mut h = Harness::new();
-        assert!(!h.apply(KeyAction::OpenVersionPopup));
-        assert!(h.ui.modal().version_popup_open);
+    fn the_popup_shows_and_goes_with_its_key() {
+        for paused in [false, true] {
+            let mut h = Harness::new();
+            if paused {
+                h.apply(KeyAction::TogglePause);
+            }
+            for (key, open) in [
+                (KeyAction::OpenVersionPopup, true),
+                (KeyAction::DismissVersionPopup, false),
+            ] {
+                assert!(!h.apply(key));
+                assert_eq!(h.ui.modal().version_popup_open, open);
+                assert_eq!(
+                    h.frame().contains("Enter to close"),
+                    open,
+                    "{key:?}, paused: {paused}"
+                );
+            }
+        }
     }
 
     /// The highest-blast-radius pair: `Quit` must be the ONLY action that ends
@@ -1866,6 +2024,42 @@ mod apply_key_action_tests {
             !h.audio_ctl.handle().is_muted(),
             "unpause must unmute in the same apply"
         );
+    }
+
+    /// Under a pause a floor key lands by the next frame: the slide runs on
+    /// the clock the pause holds.
+    #[test]
+    fn under_a_pause_a_floor_key_lands_at_once() {
+        for paused in [false, true] {
+            let mut h = Harness::new();
+            h.seed_agents(5);
+            h.frame();
+            if paused {
+                h.apply(KeyAction::TogglePause);
+            }
+            h.apply(KeyAction::NavigateFloor(1));
+            h.frame();
+            assert_eq!(h.renderer.current_floor(), usize::from(paused));
+        }
+    }
+
+    /// A paused office stands still as a hung one would, so the footer's pause
+    /// hint says what the key does next.
+    #[test]
+    fn a_paused_offices_footer_no_longer_offers_to_pause() {
+        let mut h = Harness::new();
+        let running = h.footer();
+        assert!(running.contains("[p]ause"), "{running}");
+
+        h.apply(KeyAction::TogglePause);
+        let paused = h.footer();
+        assert!(
+            paused.contains("[p]") && !paused.contains("[p]ause"),
+            "the way back, not a second pause: {paused}"
+        );
+
+        h.apply(KeyAction::TogglePause);
+        assert_eq!(h.footer(), running);
     }
 
     /// `delete -` on either `-1` makes Up behave as Down. The panels are

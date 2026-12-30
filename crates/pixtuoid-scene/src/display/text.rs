@@ -93,7 +93,7 @@ fn cluster_cells(cluster: &str) -> u16 {
 const HALFWIDTH_SOUND_MARKS: [char; 2] = ['\u{ff9e}', '\u{ff9f}'];
 
 /// Each grapheme cluster of `text` that takes a cell, and the cells it takes.
-pub(crate) fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
+pub fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
     text.graphemes(true)
         .map(|cluster| (cluster, cluster_cells(cluster)))
         .filter(|&(_, n)| n > 0)
@@ -111,6 +111,32 @@ pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// As many of `clusters`, from the first on, as `width` cells hold.
+pub fn fitting<'a>(
+    clusters: impl Iterator<Item = (&'a str, u16)>,
+    width: usize,
+) -> impl Iterator<Item = &'a str> {
+    clusters
+        .scan(0, |used, (cluster, n)| {
+            *used += usize::from(n);
+            Some((cluster, *used))
+        })
+        .take_while(move |&(_, used)| used <= width)
+        .map(|(cluster, _)| cluster)
+}
+
+/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
+/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
+pub fn truncate(s: &str, max: usize) -> String {
+    if usize::from(cells(s)) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
+}
+
 /// [`columns`] past all of `text`: where the run after it starts.
 pub(crate) fn advance(text: &str) -> ArtPx {
     columns(cells(text))
@@ -123,6 +149,11 @@ pub(crate) const LABEL_GAP: u16 = 2;
 /// cell row clear of the badge.
 const BUBBLE_LIFT: u16 = 2 * crate::layout::CELL_ROWS;
 
+/// How far the floor indicator's arrow with no floor its way sinks into the
+/// plate. The pixel painters draw it with the lit arrow's art, so ink alone
+/// tells the two apart.
+const UNLIT_ARROW: f32 = 0.5;
+
 /// What shows of a run's box `len` long on one axis, set to start at `start`
 /// and kept to `area` there: moved off the area's near edge, and cut at its
 /// far one, so it starts where the run is set and may end short, or empty.
@@ -131,20 +162,26 @@ pub(crate) fn kept(start: u16, len: u16, area: std::ops::Range<u16>) -> std::ops
     start..start.saturating_add(len).min(area.end).max(start)
 }
 
-/// One line of text a frame shows: its spans laid end to end, on `plate` if it
-/// has one. Its inks are resolved, so a painter reads no theme for it.
+/// One line of text a frame shows: its spans laid end to end. Its inks are
+/// resolved, so a painter reads no theme for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextRun {
     /// The logical point it is placed by, as `align` says.
     pub at: Point,
+    /// How many rows under `at`'s it lies, on the grid it is written on: with a
+    /// point each, the wall board's lines would round to that grid one by one,
+    /// and land on one row or skip one.
+    pub below: u16,
     /// Where `at` lies on its line.
     pub align: Align,
     /// The area it keeps to: inside the insets, open past a side none covers.
     pub within: Bounds,
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
-    /// The fill behind it, if any.
-    pub plate: Option<Rgb>,
+    /// The fill behind it. A wall board's line has the sign's color as the
+    /// frame draws it, since a terminal painter puts no image under a cell of
+    /// text.
+    pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,
     /// What it labels.
@@ -239,10 +276,11 @@ impl Badge {
     pub(crate) fn run(&self) -> TextRun {
         TextRun {
             at: self.at,
+            below: 0,
             align: Align::Over,
             within: self.within,
             spans: vec![self.name.clone()],
-            plate: Some(self.plate),
+            plate: self.plate,
             ring: Some(self.marker),
             role: TextRole::Badge(self.agent),
         }
@@ -250,7 +288,7 @@ impl Badge {
 
     /// The cells of `map` a line `w` cells wide takes over its anchor.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, Align::Over), w, map, self.within)
+        line_at((self.at, 0, Align::Over), w, map, self.within)
     }
 }
 
@@ -294,9 +332,9 @@ impl HostRuns {
 pub enum Align {
     /// Centred over it, `LABEL_GAP` rows above: a badge over a head.
     Over,
-    /// At its top-left.
+    /// At its top-left, no cell of it starting before.
     Left,
-    /// At its top-right.
+    /// At its top-right, no cell of it ending past.
     Right,
     /// At its top-centre.
     Centre,
@@ -321,8 +359,8 @@ pub enum TextRole {
 
 impl TextRun {
     /// Each of `runs` that is set, with where `place` sets it: a run yields
-    /// to one before it that it `meets` there, since on a grid wider than the
-    /// one the runs were laid out on the star would write over the brand
+    /// to one before it that it `meets` there, since where the sign holds few
+    /// cells the star would write over the brand
     /// (`no_run_overprints_another_on_its_line`). Each painter's grid brings
     /// its own `place` and `meets`.
     pub fn set_first<P>(
@@ -348,39 +386,43 @@ impl TextRun {
         floor: crate::floor::FloorPlace,
         theme: &Theme,
     ) -> Self {
+        let plate = crate::badge::badge_plate_colour(theme);
+        let lit = theme.ui.neon_brand;
+        let unlit = lit.mix(plate, UNLIT_ARROW);
         let door = layout.door;
         Self {
             at: Point {
                 x: door.x + crate::layout::ELEVATOR_W / 2,
                 y: crate::layout::floor_indicator_rows(door.y, layout.inner.y).start,
             },
+            below: 0,
             align: Align::Centre,
             within: layout.text_area(),
             spans: crate::layout::floor_indicator(floor)
                 .into_iter()
                 .map(|content| TextSpan {
                     ink: match content {
-                        Content::Icon(Icon::NoUp | Icon::NoDown) => theme.ui.tooltip_dim,
-                        _ => theme.ui.neon_brand,
+                        Content::Icon(Icon::NoUp | Icon::NoDown) => unlit,
+                        _ => lit,
                     },
                     content,
                 })
                 .collect(),
-            plate: Some(crate::badge::badge_plate_colour(theme)),
+            plate,
             ring: None,
             role: TextRole::Indicator,
         }
     }
 
-    /// The room's signs: `board`'s lines on `layout`'s, then the floor
-    /// indicator naming `floor` over its elevator.
+    /// The room's signs, written on `map`: `board`'s lines on `layout`'s, on
+    /// `fill`, then the floor indicator naming `floor` over its elevator.
     pub(crate) fn signs(
         board: &crate::neon_sign::BoardModel,
-        layout: &crate::layout::SceneLayout,
-        floor: crate::floor::FloorPlace,
+        (layout, map): (&crate::layout::SceneLayout, CellMap),
+        (floor, fill): (crate::floor::FloorPlace, Rgb),
         theme: &Theme,
     ) -> Vec<Self> {
-        let mut runs = board.runs(theme, layout.board(), layout.text_area());
+        let mut runs = board.runs(theme, (layout.board(), fill), (layout.text_area(), map));
         runs.push(Self::indicator(layout, floor, theme));
         runs
     }
@@ -397,10 +439,11 @@ impl TextRun {
                 x: at.x,
                 y: at.y.saturating_sub(BUBBLE_LIFT),
             },
+            below: 0,
             align: Align::Over,
             within,
             spans: vec![TextSpan::new(bubble.text, theme.ui.tooltip_text)],
-            plate: Some(theme.ui.tooltip_bg),
+            plate: theme.ui.tooltip_bg,
             ring: None,
             role: TextRole::Bubble(bubble.speaker),
         }
@@ -415,14 +458,27 @@ impl TextRun {
     /// it: the one placement every terminal painter and the star's hit test
     /// read.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, self.align), w, map, self.within)
+        line_at((self.at, self.below, self.align), w, map, self.within)
+    }
+
+    /// The point the pixel font sets it at: `at`, on the row it lies `below`.
+    pub(crate) fn point(&self) -> Point {
+        Point {
+            y: self.at.y + self.below * crate::layout::CELL_ROWS,
+            ..self.at
+        }
     }
 }
 
 /// The cells of `map` a line `w` cells wide takes, placed by `at` as `align`
-/// says, and [`kept`] to the cells wholly inside `within`: the row `at`'s cell
-/// lies in, `LABEL_GAP` rows up for [`Align::Over`].
-fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) -> CellRect {
+/// says, and [`kept`] to the cells wholly inside `within`: `below` rows under
+/// the one `at`'s cell lies in, `LABEL_GAP` rows up for [`Align::Over`].
+fn line_at(
+    (at, below, align): (Point, u16, Align),
+    w: u16,
+    map: CellMap,
+    within: Bounds,
+) -> CellRect {
     let anchor = match align {
         Align::Over => Point {
             y: at.y.saturating_sub(LABEL_GAP),
@@ -431,13 +487,21 @@ fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) ->
         Align::Left | Align::Right | Align::Centre => at,
     };
     let (col, row) = map.cell_of(anchor);
+    let [edge, _] = map.cells_inside(Bounds {
+        x: at.x,
+        y: at.y,
+        width: 0,
+        height: 0,
+    });
     let x = match align {
-        Align::Left => col,
-        Align::Right => col.saturating_sub(w),
+        // By the edge, since a cell rounded by its middle could lie past it,
+        // on the sign's frame.
+        Align::Left => edge.start,
+        Align::Right => edge.end.saturating_sub(w),
         Align::Over | Align::Centre => col.saturating_sub(w / 2),
     };
     let [cols, rows] = map.cells_inside(within);
-    let (cols, rows) = (kept(x, w, cols), kept(row, 1, rows));
+    let (cols, rows) = (kept(x, w, cols), kept(row + below, 1, rows));
     CellRect {
         x: cols.start,
         y: rows.start,
@@ -459,30 +523,44 @@ mod tests {
         assert_eq!(kept(25, 3, 5..20), 25..25, "wholly past");
     }
 
-    /// The indicator's arrow is hollow and dim where no floor is its way:
-    /// both lit between floors, the down arrow out on the ground floor, the up
-    /// one on the top.
+    /// The indicator's arrow is dim where no floor is its way: both lit
+    /// between floors, the down arrow out on the ground floor, the up one on
+    /// the top.
     #[test]
     fn an_arrow_with_no_floor_its_way_is_dim() {
-        let theme = &crate::theme::NORMAL;
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        /// Below this the unlit arrow reads at a glance as the colour beside it.
+        const MIN_UNLIT_CONTRAST: f32 = 2.0;
         let layout =
             crate::layout::SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0)
                 .expect("lays out");
-        let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
-            TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
-                .spans
-                .into_iter()
-                .filter_map(|s| match s.content {
-                    Content::Icon(icon) => Some((icon, s.ink)),
-                    Content::Text(_) => None,
-                })
-                .collect()
-        };
-        let (lit, dim) = (theme.ui.neon_brand, theme.ui.tooltip_dim);
-        assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
-        assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+        for theme in crate::theme::ALL_THEMES {
+            let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
+                TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
+                    .spans
+                    .into_iter()
+                    .filter_map(|s| match s.content {
+                        Content::Icon(icon) => Some((icon, s.ink)),
+                        Content::Text(_) => None,
+                    })
+                    .collect()
+            };
+            let lit = theme.ui.neon_brand;
+            let plate = crate::badge::badge_plate_colour(theme);
+            let dim = lit.mix(plate, UNLIT_ARROW);
+            assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
+            assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+            for (beside, colour) in [("lit one", lit), ("plate", plate)] {
+                let contrast = dim.srgb().relative_contrast(colour.srgb());
+                assert!(
+                    contrast >= MIN_UNLIT_CONTRAST,
+                    "{}: the unlit arrow is {contrast:.2}:1 from the {beside}",
+                    theme.name
+                );
+            }
+        }
     }
 
     #[test]

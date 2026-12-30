@@ -61,7 +61,7 @@ impl Cue {
             Cue::Presence { key, update, .. } => {
                 // What `Reducer::apply` does for exits: a delta landing late, in
                 // a catch-up, finds a Down entry removed as a live sweep would.
-                daemon::sweep_registered(scene, now, |_| true);
+                sweep_presence(scene, now);
                 daemon::apply_presence(scene, key, update.clone(), now);
             }
         }
@@ -197,14 +197,14 @@ impl Actor {
     pub fn spell(&self, at: Duration, calls: u32, tools: &[&str]) -> Vec<Cue> {
         (0..calls)
             .zip(tools.iter().cycle())
-            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, Self::generic(tool)))
+            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, self.tool(tool)))
             .collect()
     }
 
     /// A `tool` call parked on a permission prompt from `at` until it ends
     /// `held` later.
     pub fn wait(&self, at: Duration, held: Duration, tool: &str) -> [Cue; 3] {
-        let [start, end] = self.call(at, held, Self::generic(tool));
+        let [start, end] = self.call(at, held, self.tool(tool));
         let ask = self.cue(
             at,
             self.lifecycle,
@@ -217,8 +217,7 @@ impl Actor {
         [start, ask, end]
     }
 
-    /// A subagent dispatch running from `at` for `held`: the typed Task no
-    /// tool display can spell.
+    /// A subagent dispatch running from `at` for `held`.
     pub fn delegate(&self, at: Duration, held: Duration) -> [Cue; 2] {
         self.call(at, held, ToolDetail::Task)
     }
@@ -265,10 +264,8 @@ impl Actor {
         }
     }
 
-    fn generic(tool: &str) -> ToolDetail {
-        ToolDetail::Generic {
-            display: tool.to_owned(),
-        }
+    fn tool(&self, text: &str) -> ToolDetail {
+        ToolDetail::from_display(self.source, text)
     }
 
     /// One call from `at` for `held`, named by its start: one actor never
@@ -402,8 +399,13 @@ impl Playhead {
         }
         reducer.tick(scene, now);
         // A `Down` gateway otherwise lingers to its next `GatewayUp`.
-        daemon::sweep_registered(scene, now, |_| true);
+        sweep_presence(scene, now);
     }
+}
+
+/// Every source of a demo is connected, and no process is behind its gateways.
+fn sweep_presence(scene: &mut SceneState, now: SystemTime) {
+    daemon::sweep_registered(scene, now, |_| true, |_| false);
 }
 
 #[cfg(test)]

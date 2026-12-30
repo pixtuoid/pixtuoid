@@ -65,8 +65,7 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[
                 "gateway_start",
                 "session_start",
-                "before_agent_run",
-                "agent_end",
+                "lifecycle",
                 "gateway_stop",
                 "session_end",
             ],
@@ -79,8 +78,7 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[
                 "gateway_start",
                 "session_start",
-                "before_agent_run",
-                "agent_end",
+                "lifecycle",
                 "gateway_stop",
                 "session_end",
             ],

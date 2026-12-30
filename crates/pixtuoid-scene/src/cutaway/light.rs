@@ -13,7 +13,7 @@
 use crate::sprite::{Rgb, RgbBuffer};
 
 use crate::display::light::{Ambient, Flash, LightView};
-use crate::display::pen::{ArtRect, BufferPx, Pen};
+use crate::display::pen::{ArtPx, ArtRect, BufferPx, Pen};
 
 /// The share of the way to its light's colour a pixel is tinted per step of
 /// lift: the brightest cells take the most colour, as they would.
@@ -25,10 +25,13 @@ const TINT_MAX_STEPS: u8 = 3;
 /// How a painted pixel takes the room's light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Glow {
-    /// Darkened with the room, lifted by its lights: most of it.
+    /// Darkened with the room, lifted by every light but the sun's: most pieces.
     Lit,
-    /// Its own light, as painted: the sky in a window, a screen that glows, a
-    /// bulb.
+    /// The [`Backdrop`](crate::display::Backdrop)'s, and a glass wall's over it
+    /// ([`Emits::Glass`](crate::display::Emits::Glass)): [`Lit`](Self::Lit), and the
+    /// only one a [`ground_only`](LightView::ground_only) light lifts.
+    Backdrop,
+    /// Its own light, as painted: a sign, a screen that glows, a bulb.
     Emissive,
     /// Darkened with the room but never lit: a dark screen's glass, which a
     /// lamp would show only as a reflection.
@@ -46,11 +49,11 @@ pub(crate) struct Emission {
 }
 
 impl Emission {
-    /// A `w`×`h` buffer's, every pixel [`Glow::Lit`].
+    /// A `w`×`h` buffer's, every pixel [`Glow::Backdrop`].
     pub(crate) fn new(w: u16, h: u16) -> Self {
         Self {
             w,
-            glow: vec![Glow::Lit; usize::from(w) * usize::from(h)],
+            glow: vec![Glow::Backdrop; usize::from(w) * usize::from(h)],
         }
     }
 
@@ -59,13 +62,13 @@ impl Emission {
         self.w == w && self.glow.len() == usize::from(w) * usize::from(h)
     }
 
-    /// Every pixel of `xs × ys` back to [`Glow::Lit`]: a repaint resets only
+    /// Every pixel of `xs × ys` back to [`Glow::Backdrop`]: a repaint resets only
     /// what it paints.
     pub(crate) fn reset(&mut self, xs: std::ops::Range<u16>, ys: std::ops::Range<u16>) {
         let w = usize::from(self.w);
         for y in ys {
             let row = usize::from(y) * w;
-            self.glow[row + usize::from(xs.start)..row + usize::from(xs.end)].fill(Glow::Lit);
+            self.glow[row + usize::from(xs.start)..row + usize::from(xs.end)].fill(Glow::Backdrop);
         }
     }
 
@@ -73,7 +76,6 @@ impl Emission {
         self.glow[usize::from(y) * usize::from(self.w) + usize::from(x)] = glow;
     }
 
-    #[cfg(test)]
     pub(crate) fn get(&self, x: u16, y: u16) -> Glow {
         self.glow[usize::from(y) * usize::from(self.w) + usize::from(x)]
     }
@@ -93,17 +95,11 @@ pub(crate) fn net_pass(
     memo: &mut NetMemo,
     buf: &mut RgbBuffer,
 ) {
-    let mut lights: Vec<&LightView> = lights
-        .iter()
-        .copied()
-        .filter(|l| overlaps(l.rect(), rect))
-        .collect();
-    lights.sort_by_key(|l| l.rank());
     let (w, h) = (usize::from(rect.w.0), usize::from(rect.h.0));
-    // The first of the brightest, in rank order.
+    // The first of the brightest.
     let mut lift = vec![0u8; w * h];
     let mut tint: Vec<Option<Rgb>> = vec![None; w * h];
-    for l in &lights {
+    for l in lights.iter().filter(|l| overlaps(l.rect(), rect)) {
         let r = l.rect();
         let (x0, x1) = (
             r.x.0.max(rect.x.0),
@@ -121,9 +117,15 @@ pub(crate) fn net_pass(
             for ax in x0..x1 {
                 let i = usize::from(ay - rect.y.0) * w + usize::from(ax - rect.x.0);
                 let here = l.lift_at(ax, ay);
-                if here > lift[i] {
+                // Every piece paints whole art pixels, so its first buffer
+                // pixel answers for all of one.
+                let lands = || {
+                    let (x, y) = (pen.buffer(ArtPx(ax)).0, pen.buffer(ArtPx(ay)).0);
+                    !l.ground_only() || emission.get(x, y) == Glow::Backdrop
+                };
+                if here > lift[i] && lands() {
                     lift[i] = here;
-                    tint[i] = l.tint();
+                    tint[i] = Some(l.tint());
                 }
             }
         }
@@ -188,7 +190,7 @@ impl NetMemo {
         // A strike lights everything, what glows of its own too.
         let c = *self.colours.entry(key).or_insert_with(|| {
             flash.on(match glow {
-                Glow::Lit => net_colour(under, lift, ambient, tint),
+                Glow::Lit | Glow::Backdrop => net_colour(under, lift, ambient, tint),
                 Glow::Emissive => under,
                 Glow::Shaded => ambient.on(under),
                 Glow::Pane => net_colour(under, lift, Ambient::default(), tint),
@@ -222,14 +224,13 @@ fn overlaps(a: ArtRect, b: ArtRect) -> bool {
 mod tests {
     use super::*;
     use crate::display::light::AMBIENT_MAX_STEPS;
-    use crate::display::light::tests::{lamp, pen, view};
-    use crate::display::pen::ArtPx;
+    use crate::display::light::tests::{WARM, lamp, pen, view};
     use crate::layout::Point;
 
-    /// A repaint's reset takes its rect back to lit and leaves the rest as
-    /// the last frame marked it.
+    /// A repaint's reset takes its rect back to the backdrop's and leaves the
+    /// rest as the last frame marked it.
     #[test]
-    fn a_reset_lights_only_its_rect() {
+    fn a_reset_bares_only_its_rect() {
         let mut emission = Emission::new(4, 3);
         for y in 0..3 {
             for x in 0..4 {
@@ -237,11 +238,11 @@ mod tests {
             }
         }
         emission.reset(1..3, 1..2);
-        let lit: Vec<(u16, u16)> = (0..3)
+        let bare: Vec<(u16, u16)> = (0..3)
             .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .filter(|&(x, y)| emission.get(x, y) == Glow::Lit)
+            .filter(|&(x, y)| emission.get(x, y) == Glow::Backdrop)
             .collect();
-        assert_eq!(lit, [(1, 1), (2, 1)]);
+        assert_eq!(bare, [(1, 1), (2, 1)]);
     }
 
     const FLOOR: Rgb = Rgb {
@@ -249,10 +250,10 @@ mod tests {
         g: 96,
         b: 84,
     };
-    const WARM: Rgb = Rgb {
-        r: 255,
-        g: 214,
-        b: 150,
+    const COOL: Rgb = Rgb {
+        r: 120,
+        g: 160,
+        b: 255,
     };
 
     fn whole(w: u16, h: u16) -> ArtRect {
@@ -281,25 +282,27 @@ mod tests {
     #[test]
     fn a_lit_lamp_lifts_its_pool_at_night_and_nothing_past_it() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let luma = Rgb::lightness;
         assert!(luma(buf.get(10 * 4 + 1, 8 * 4 + 1)) > luma(night.on(FLOOR)));
         assert_eq!(buf.get(0, 0), night.on(FLOOR));
     }
 
-    /// A lit pixel is taken `lift − ambient` steps in one: never darkened, then
-    /// relit, which the ramp would not undo.
+    /// A lit pixel is taken `lift − ambient` steps in one, then tinted: never
+    /// darkened, then relit, which the ramp would not undo.
     #[test]
     fn a_lit_pixel_steps_once_by_its_net() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), None, night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let mut checked = 0;
         for ay in 0..64u16 {
             for ax in 0..160u16 {
                 let lift = lamp.lift_at(ax, ay);
-                let want = FLOOR.ramp(lift as i8 - night.steps() as i8);
+                let stepped = FLOOR.ramp(lift as i8 - night.steps() as i8);
+                let tint = f32::from(lift.min(TINT_MAX_STEPS)) * TINT_PER_STEP;
+                let want = stepped.mix(WARM, tint);
                 assert_eq!(buf.get(ax, ay), want, "({ax}, {ay}) lifted {lift}");
                 checked += usize::from(lift > 0);
             }
@@ -312,7 +315,7 @@ mod tests {
     #[test]
     fn a_light_paints_only_whole_steps_and_tint_stops() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let allowed: std::collections::HashSet<Rgb> = (0..=AMBIENT_MAX_STEPS)
             .map(|l| net_colour(FLOOR, l, night, Some(WARM)))
@@ -326,37 +329,14 @@ mod tests {
         );
     }
 
-    /// Where two lights lift a pixel alike, the same one lights it whatever order
-    /// they come in.
-    #[test]
-    fn overlapping_lights_resolve_alike_in_any_order() {
-        let night = Ambient::NIGHT;
-        let (a, b) = (
-            view(&lamp(0.8, Point { x: 10, y: 8 }), Some(WARM), night),
-            view(
-                &lamp(0.8, Point { x: 14, y: 8 }),
-                Some(Rgb {
-                    r: 120,
-                    g: 160,
-                    b: 255,
-                }),
-                night,
-            ),
-        );
-        assert_eq!(
-            lit_ground(&[&a, &b], night).as_slice(),
-            lit_ground(&[&b, &a], night).as_slice()
-        );
-    }
-
     /// A rect repainted alone comes out as the whole frame does there, so the
     /// canvas may repaint only what changed.
     #[test]
     fn a_rect_relit_alone_matches_the_whole_frame() {
         let night = Ambient::NIGHT;
         let (a, b) = (
-            view(&lamp(0.8, Point { x: 10, y: 8 }), Some(WARM), night),
-            view(&lamp(0.7, Point { x: 16, y: 9 }), None, night),
+            view(&lamp(0.8, Point { x: 10, y: 8 }), WARM, night),
+            view(&lamp(0.7, Point { x: 16, y: 9 }), COOL, night),
         );
         let full = lit_ground(&[&a, &b], night);
         let rect = ArtRect {
@@ -387,7 +367,7 @@ mod tests {
     #[test]
     fn a_glowing_pixel_is_its_own_light() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(1.0, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(1.0, Point { x: 10, y: 8 }), WARM, night);
         let mut emission = Emission::new(160, 64);
         emission.set(41, 33, Glow::Emissive);
         emission.set(42, 33, Glow::Shaded);

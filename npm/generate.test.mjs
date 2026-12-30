@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Tests for generate.mjs — the per-platform package generator — and the
-// launcher that runs what it packages; ci-lint.yml's `node-tests` job runs them via
-// `just npm-check`.
+// launcher that runs what it packages; ci-lint.yml runs them via `just npm-check`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +17,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { workspacePackageField } from "../site/config/workspace-package.mjs";
+import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "generate.mjs");
 
@@ -32,12 +31,19 @@ const TARGETS = [
 ];
 
 // A release archive's notices as `just stage-notices` lays them out.
-const NOTICE_FILES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+// Read from the recipe, so one it renames is one generate.mjs must leave out.
+const COMPILED_NOTICES = [
+  ...readFileSync(join(dirname(SCRIPT), "..", "justfile"), "utf8").matchAll(
+    /"\$1\/licenses\/([\w.-]+)"$/gm,
+  ),
+].map(([, name]) => join("licenses", name));
+const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
 
-// A stand-in binary: it records its argv and stdin where $RECORD names, and
-// fails, which the hook shim must not pass on.
+// A stand-in binary: it records its parent's pid and name, argv and stdin where
+// $RECORD names, and fails, which the hook shim must not pass on.
 const FAKE_STATUS = 3;
-const FAKE_BINARY = `#!/bin/sh\nprintf '%s\\n' "$*" > "$RECORD"\ncat >> "$RECORD"\nexit ${FAKE_STATUS}\n`;
+const FAKE_BINARY = `#!/bin/sh\nprintf '%s\\n' "$PPID" "$(ps -o comm= -p "$PPID")" "$*" > "$RECORD"\ncat >> "$RECORD"\nexit ${FAKE_STATUS}\n`;
 
 /**
  * @param {import("node:test").TestContext} t
@@ -55,9 +61,6 @@ function scaffold(t, { skip, skipNotices } = {}) {
       {
         name: "pixtuoid",
         version: "0.0.0",
-        license: "MIT",
-        repository: { type: "git", url: "git+https://example/x.git" },
-        homepage: "https://example/x",
         // A target since dropped: the generator owns the whole list.
         optionalDependencies: { "@pixtuoid/cli-retired": "0.0.0" },
       },
@@ -117,6 +120,20 @@ test("stamps launcher + every platform package", (t) => {
     workspacePackageField(cargoToml, "description"),
     "the launcher's description is the workspace's tagline",
   );
+  const homepage = workspacePackageField(cargoToml, "homepage");
+  assert.equal(launcher.homepage, homepage, "the launcher's homepage is the workspace's");
+  const repository = workspacePackageField(cargoToml, "repository");
+  assert.deepEqual(
+    launcher.repository,
+    { type: "git", url: `git+${repository}.git` },
+    "the launcher's repository is the workspace's",
+  );
+  const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
+  assert.equal(
+    launcher.license,
+    tableField(crateToml, "package", "license"),
+    "the launcher's license is the pixtuoid crate's",
+  );
   assert.deepEqual(
     Object.keys(launcher.optionalDependencies).sort(),
     TARGETS.map((tg) => `@pixtuoid/cli-${tg.pkg}`).sort(),
@@ -138,6 +155,9 @@ test("stamps launcher + every platform package", (t) => {
     assert.ok(existsSync(pkgPath), `${name} package.json written`);
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     assert.equal(pkg.version, "1.2.3");
+    assert.equal(pkg.homepage, homepage);
+    assert.deepEqual(pkg.repository, launcher.repository);
+    assert.equal(pkg.license, launcher.license);
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 
@@ -157,9 +177,18 @@ test("stamps launcher + every platform package", (t) => {
       );
     }
   }
-  for (const f of NOTICE_FILES) {
+  for (const f of LAUNCHER_NOTICES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
   }
+  assert.notEqual(COMPILED_NOTICES.length, 0, "the recipe stages none");
+  for (const f of COMPILED_NOTICES) {
+    assert.ok(!existsSync(join(npmDir, "pixtuoid", f)), `launcher has no binary for ${f}`);
+  }
+  assert.equal(
+    readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
+    readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),
+    "the launcher's npm page is the repository's README",
+  );
 });
 
 test("throws when a target's archive lacks the notices", (t) => {
@@ -229,18 +258,22 @@ test(
     cpSync(join(npmDir, pkg), join(modules, pkg), { recursive: true });
     // The launcher runs as on that host, whichever this one is: a `--require`
     // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
-    // platform and arch it names its package by.
+    // platform and arch it names its package by, and hides `process.execve` as
+    // a Node without it does.
     const host = join(dir, "host.cjs");
-    writeFileSync(
-      host,
+    const target =
       `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
-        `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`,
-    );
+      `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
 
-    for (const [shim, status] of /** @type {const} */ ([
-      ["pixtuoid", FAKE_STATUS],
-      ["pixtuoid-hook", 0],
+    // With execve the hook launcher leaves a shell, which the native shim's
+    // `cli_pid` looks past.
+    for (const [shim, execve, status, parent] of /** @type {const} */ ([
+      ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
+      ["pixtuoid-hook", true, 0, "a shell"],
+      ["pixtuoid", false, FAKE_STATUS, "the launcher"],
+      ["pixtuoid-hook", false, 0, "the launcher"],
     ])) {
+      writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
       const record = join(dir, `${shim}.record`);
       const r = spawnSync(
         process.execPath,
@@ -251,9 +284,18 @@ test(
           encoding: "utf8",
         },
       );
-      assert.equal(r.status, status, `${shim}: ${r.stderr}`);
-      assert.equal(r.stderr, "", `${shim} writes nothing of its own to stderr`);
-      assert.equal(readFileSync(record, "utf8"), "--source x\npayload", `${shim} forwards argv and stdin`);
+      const which = `${shim} ${execve ? "with" : "without"} execve`;
+      assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
+      assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
+      const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
+      // A shell in the launcher's place has its pid; one it started doesn't.
+      const found =
+        Number(pid) === process.pid ? "whoever ran the launcher"
+        : Number(pid) !== r.pid ? "a child of the launcher"
+        : /sh$/.test(name) ? "a shell"
+        : "the launcher";
+      assert.equal(found, parent, `${which}: the binary's parent, ${name}`);
+      assert.deepEqual(rest, ["--source x", "payload"], `${which} forwards argv and stdin`);
     }
   },
 );

@@ -125,7 +125,12 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: event,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    // The headless profile every scenario runs mounts no `tool-ask-user`:
+    // `packages/bundle/headless/cordis.patch.yml:18-30` adds two rows to
+    // `packages/bundle/base/cordis.patch.yml`, neither of them it, and the base
+    // has none, both at `dsh-v0.3.0-rc.4`.
+    // `exit_plan_mode` is a plan's approval, which no shape scripts.
+    not_yet_literals: &["ask_user_question", "exit_plan_mode"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

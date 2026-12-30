@@ -1143,10 +1143,8 @@ mod tests {
         };
         let busy = crate::neon_sign::build_board(
             counts,
-            60,
-            None,
-            None,
-            None,
+            crate::neon_sign::BoardContext::default(),
+            crate::layout::NEON_PANEL_INNER_W.into(),
             Motion::Full,
             Hovering::now(),
         );
@@ -1421,12 +1419,11 @@ mod tests {
             crate::floor::FloorSession::new(Arc::clone(&pack))
                 .with_floor_seed(floor_seed)
                 .step(
-                    crate::floor::FloorInputs {
-                        scene: &pixtuoid_core::SceneState::uniform(16),
-                        now: crate::localclock::at_hour(12),
-                        conditions: Conditions::default(),
-                        pets: crate::floor::PetInputs::default(),
-                    },
+                    crate::look::tests::inputs(
+                        &pixtuoid_core::SceneState::uniform(16),
+                        crate::localclock::at_hour(12),
+                    )
+                    .world,
                     viewport,
                 )
                 .expect("lays out")
@@ -1439,12 +1436,11 @@ mod tests {
             crate::floor::step_floor(
                 &mut crate::floor::PerFloor::new(Arc::clone(&pack)),
                 office.stores(),
-                crate::floor::FloorInputs {
-                    scene: &crate::floor::project_floor_scene(scene, floor),
-                    now: crate::localclock::at_hour(12),
-                    conditions: Conditions::default(),
-                    pets: crate::floor::PetInputs::default(),
-                },
+                crate::look::tests::inputs(
+                    &crate::floor::project_floor_scene(scene, floor),
+                    crate::localclock::at_hour(12),
+                )
+                .world,
                 viewport,
             )
             .expect("lays out")

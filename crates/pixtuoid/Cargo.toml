@@ -25,13 +25,23 @@ exclude                = [
 [lints]
 workspace = true
 
+# No benchmark lives in the library or the binary, and linking a test program of
+# each beside the benches' takes more memory than codspeed.yml's runner has:
+# `cargo codspeed build` passes `--benches`
+# (https://github.com/CodSpeedHQ/codspeed-rust/blob/v6.0.0/crates/cargo-codspeed/src/build.rs#L264),
+# which builds one for every target whose `bench` is on
+# (https://doc.rust-lang.org/cargo/commands/cargo-bench.html#target-selection).
+[lib]
+bench = false
+
 [[bin]]
-name = "pixtuoid"
-path = "src/main.rs"
+name  = "pixtuoid"
+path  = "src/main.rs"
+bench = false
 
 [dependencies]
-pixtuoid-core  = { path = "../pixtuoid-core", version = "0.23.0" }
-pixtuoid-scene = { path = "../pixtuoid-scene", version = "0.23.0" }
+pixtuoid-core  = { path = "../pixtuoid-core", version = "0.24.0" }
+pixtuoid-scene = { path = "../pixtuoid-scene", version = "0.24.0" }
 tokio              = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net", "fs", "io-util", "process"] }
 ratatui            = { workspace = true }
 # The base64 of kitty's transmits and of the probe's queries.
@@ -81,6 +91,8 @@ tempfile           = { workspace = true }
 # jiff turns on, the zone the office reads.
 jiff               = { workspace = true }
 open               = "5"
+# The crash link's query. winit brings it already on Linux.
+percent-encoding   = "2"
 semver             = { workspace = true }
 # What `panels::widgets::wrap_options` wraps, by display width. No line-break or
 # optimal-fit tables: first-fit at spaces is all a panel's short prose needs.
@@ -94,7 +106,7 @@ qrcode       = { version = "0.15", default-features = false, features = ["std"],
 # The name a served line gives this machine, each OS's own friendly one.
 whoami       = { version = "2.1", default-features = false, features = ["std"], optional = true }
 # The `pixtuoid floating` desktop window (binary-only — pixtuoid-core stays
-# window-free): winit is the always-on-top window + main-thread event
+# window-free): winit is the window + main-thread event
 # loop, wgpu draws each frame's layers into it (`floating/gpu.rs`).
 #
 # This is winit's own default set with ONE substitution, so dropping
@@ -110,8 +122,8 @@ winit = { version = "0.30", default-features = false, features = [
     "wayland-csd-adwaita-notitle",
 ] }
 # wgpu's default set minus `webgpu`, a browser backend a native window never
-# takes; `gles` is the old-driver and software fallback.
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan", "gles"] }
+# takes, and `gles`, which only the non-macOS Unix table below adds.
+wgpu = { workspace = true, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
 # Blocks on wgpu's async adapter and device requests, once at window creation.
 pollster = "1"
 clap_complete = "4.6.5"
@@ -156,6 +168,10 @@ objc2-app-kit = { version = "0.2.2", features = ["NSRunningApplication", "libc"]
 # versions and features wgpu-hal already builds, so they add no crate.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColorSpace"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "CAMetalLayer"] }
+# With stdin redirected the office reads its keys from /dev/tty, which kqueue,
+# crossterm's default here, can't watch
+# (https://github.com/crossterm-rs/crossterm/issues/500).
+crossterm = { workspace = true, features = ["use-dev-tty"] }
 
 # Focus-jump on Linux (focus/linux.rs): the EWMH _NET_ACTIVE_WINDOW protocol needs
 # an X11 client, and x11rb is already in-tree transitively via winit — so this MUST
@@ -169,10 +185,16 @@ x11rb = "0.13"
 # `serve`'s DNS-SD announcement through Avahi (serve/announce/avahi.rs), on the
 # caller's tokio runtime with no thread of its own.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-zbus = { version = "6.2", default-features = false, features = ["tokio", "proxy"], optional = true }
+zbus = { version = "6.9", default-features = false, features = ["tokio", "proxy"], optional = true }
+# `gles` draws the floating window where no Vulkan driver is installed. Windows
+# has a software adapter for that behind `dx12`
+# (https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp),
+# and there `gles` makes `pixtuoid.exe` import `opengl32.dll`, which Server Core
+# lacks (https://github.com/tangency-labs/solidcraft/issues/14971).
+wgpu = { workspace = true, features = ["gles"] }
 
-# GetShortPathNameW, to try a hook path's DOS 8.3 short form when cmd.exe /C or
-# grok's shell can't invoke the long one.
+# GetShortPathNameW, to try the DOS 8.3 short form of a hook path that grok would
+# otherwise hand a shell.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
@@ -186,10 +208,14 @@ windows-sys = { workspace = true, features = [
     "Win32_Foundation",
 ] }
 
+# tests/cli_packaging.rs reads its console's mode.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # `tests/wire_to_pixels.rs` drives real fixture bytes through the shared
 # `pixtuoid_core::harness` pipeline, which is behind core's dev-only feature.
-pixtuoid-core = { path = "../pixtuoid-core", version = "0.23.0", features = ["harness"] }
+pixtuoid-core = { path = "../pixtuoid-core", version = "0.24.0", features = ["harness"] }
 temp-env = { workspace = true }
 libm     = { workspace = true }
 # tests/text_coverage.rs parses the source of everything that renders text.

@@ -42,8 +42,6 @@ and `just site-e2e` runs the Playwright smoke suite. Use `just site-e2e`, not
 `npm run e2e`: it builds the wasm, renders the demos and builds the site
 first, and `npm run e2e` only previews the `dist/` already there.
 
-- **`audit` runs last** on purpose: it reads advisories live, so a stranger's
-  publish would otherwise stop every check after it.
 - **npm must be in the range `package.json`'s `engines.npm` names**, which
   `.npmrc`'s `engine-strict` enforces
   ([package.json](https://docs.npmjs.com/cli/v12/configuring-npm/package-json/#engines)).
@@ -53,9 +51,10 @@ first, and `npm run e2e` only previews the `dist/` already there.
   ([config](https://docs.npmjs.com/cli/v12/using-npm/config/#strict-allow-scripts)).
 
 In CI, `.github/workflows/site.yml` runs `verify`'s checks, the e2e and
-Lighthouse. It runs `audit` only when a PR changes `package.json` or
-`package-lock.json`; `audit.yml` runs it daily. `.github/workflows/pages.yml`
-deploys.
+Lighthouse. A PR's new dependencies are judged by ci-lint's dependency review,
+and
+[Dependabot alerts](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts)
+judge the rest. `.github/workflows/pages.yml` deploys.
 
 ## Design
 
@@ -133,9 +132,9 @@ with `features.json`, whenever Astro loads the config.
   targeting `site` for each asset it shows, which `just gen-media --only site`
   renders. A `clip` channel's job is `"kind": "clip"`, named by its `asset`.
   No component changes.
-- **A new theme** is one row in `src/themes.json` and
-  `just gen-media --only site`. The chips, the counts, the retint and the
-  renders all pick it up.
+- **A new theme** is its file in `crates/pixtuoid-scene/src/theme/`, listed in
+  that module's `ALL_THEMES`, and one row in `src/themes.json`, which the chips
+  and the retint read. It needs no render: the live office draws it.
 
 ## Domain and deploy
 

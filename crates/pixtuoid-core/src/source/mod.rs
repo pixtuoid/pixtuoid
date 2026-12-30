@@ -1,15 +1,18 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::id::AgentId;
-use crate::state::TurnKey;
+use crate::state::{ToolKind, TurnKey};
 
-/// The transcript watcher's poll backstop — also the cadence profile rescans
-/// ride, so "how often we look at the filesystem" has one authority. Ungated,
-/// because it also bounds how far a transcript lags its write for the state
-/// layer.
-pub(crate) const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+/// The transcript watcher's poll backstop, and the cadence profile rescans
+/// ride. Ungated, because it also bounds how far a transcript lags its write
+/// for the state layer. On Windows, a claimed transcript its writer holds open
+/// is looked at sooner, every `jsonl::HELD_OPEN_INTERVAL`.
+#[doc(hidden)]
+pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Which transport produced an event. The reducer reads it for:
 ///
@@ -18,9 +21,9 @@ pub(crate) const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duratio
 /// - whether an event counts as live work or as a replay;
 /// - which pending call a request binds by deduction: one seen on the
 ///   transport that raised it;
-/// - which start answers a request the wire gave no key: one on the
-///   transport that raised it, its call's first there or one naming no call;
-/// - whether a tool end naming no call answers a request: only a hook's does;
+/// - which start answers a request that names nothing and holds on no call: one
+///   on the transport that raised it, its call's first there or one naming no
+///   call;
 /// - whether an unnamed child's activity under its parent's key is dropped:
 ///   only a hook's is.
 ///
@@ -38,8 +41,8 @@ pub enum Transport {
     Jsonl,
 }
 
-/// Structured tool detail, so the reducer can pattern-match (instead of
-/// string-scanning) on semantic categories like Task-delegation.
+/// What a tool call runs, each part its own field, so a reader takes the tool,
+/// the target or the kind and never scans the text a row shows.
 ///
 /// `#[non_exhaustive]`: keeps adding a tool category non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,17 +53,62 @@ pub enum ToolDetail {
     Task,
     /// Any other tool.
     Generic {
-        /// The user-facing tool label (e.g. `"Bash: ls"`).
-        display: String,
+        /// The tool's name, as its CLI spells it; a placeholder where the line names
+        /// none.
+        #[serde(with = "crate::state::arc_str_serde")]
+        tool: Arc<str>,
+        /// What this call is on: a command, a file's name, a pattern.
+        #[serde(with = "crate::state::opt_arc_str_serde")]
+        target: Option<Arc<str>>,
+        /// The kind of work it does, by its CLI's own names.
+        kind: ToolKind,
     },
 }
 
 impl ToolDetail {
-    /// The user-facing label for this tool detail.
-    pub fn display(&self) -> &str {
+    /// The tool's name; a delegation's reads `Delegating`.
+    pub fn tool(&self) -> &str {
         match self {
             ToolDetail::Task => "Delegating",
-            ToolDetail::Generic { display } => display,
+            ToolDetail::Generic { tool, .. } => tool,
+        }
+    }
+    /// What the call is on, when its CLI says.
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            ToolDetail::Task => None,
+            ToolDetail::Generic { target, .. } => target.as_deref(),
+        }
+    }
+    /// The kind of work the desk shows. A tool that merely spells `Delegating`
+    /// is no [`ToolKind::Task`], whose stale window only a dispatch gets.
+    pub fn kind(&self) -> ToolKind {
+        match self {
+            ToolDetail::Task => ToolKind::Task,
+            ToolDetail::Generic { kind, .. } => *kind,
+        }
+    }
+    /// One row's text: the tool, and `: target` after it.
+    pub fn display(&self) -> Cow<'_, str> {
+        match self.target() {
+            Some(target) => format!("{}: {target}", self.tool()).into(),
+            None => self.tool().into(),
+        }
+    }
+    /// Parses a `Generic`'s [`Self::display`] text, for a scripted scene and a
+    /// test, `source` saying the kind of its own tools. Claude Code's dispatch
+    /// tool gives a `Task`, whose own text, `Delegating`, doesn't parse back.
+    pub fn from_display(source: &str, text: &str) -> Self {
+        if text == decoder::DISPATCH_TOOL {
+            return ToolDetail::Task;
+        }
+        let (tool, target) = text
+            .split_once(": ")
+            .map_or((text, None), |(t, on)| (t, Some(on)));
+        ToolDetail::Generic {
+            tool: tool.into(),
+            target: target.map(Into::into),
+            kind: decoder::tool_kind(source, tool),
         }
     }
     /// Whether this is the `Task` delegation category.
@@ -69,20 +117,10 @@ impl ToolDetail {
     }
 }
 
-/// Test-ergonomic conversion by tool NAME: `"Agent"` (CC's dispatch tool) maps
-/// to `Task`, so a test written as `Some("Agent".into())` exercises the real
-/// `is_task()` path instead of silently falling to `Generic`. Kept in lockstep
-/// with `decoder::make_tool_detail`'s known-name set — a test-only alias for a
-/// name production no longer recognizes would give false confidence.
+/// [`ToolDetail::from_display`] for a Claude Code call.
 impl From<&str> for ToolDetail {
-    fn from(s: &str) -> Self {
-        if s == "Agent" {
-            ToolDetail::Task
-        } else {
-            ToolDetail::Generic {
-                display: s.to_string(),
-            }
-        }
+    fn from(text: &str) -> Self {
+        Self::from_display(claude_code::SOURCE_NAME, text)
     }
 }
 
@@ -118,11 +156,11 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copy_id: Option<CopyId>,
     },
-    /// A tool call finished.
+    /// A tool call finished, or a wait keyed on a question's own id ended.
     ToolUseEnd {
         /// The acting agent.
         agent_id: AgentId,
-        /// The completing tool call's id (pairs with its `ToolUseStart`).
+        /// The id that ended: the call's, or the question's.
         tool_use_id: Option<String>,
     },
     /// A call about to run, named by its tool: a pending call a request can
@@ -137,7 +175,8 @@ pub enum AgentEvent {
         /// the wire carries none, which binds by no name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_name: Option<String>,
-        /// The turn the call runs in, when the wire names it.
+        /// The turn the wire names, which can be over: a codex cell's call names
+        /// the one that started the cell.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
@@ -158,7 +197,7 @@ pub enum AgentEvent {
         turn: Option<TurnKey>,
     },
     /// The turn a hook says its agent is in, which can arrive before the
-    /// watcher reads its transcript's earlier lines (a codex child's
+    /// watcher reads its transcript's earlier lines (codex's
     /// `UserPromptSubmit`): it opens, closes and supersedes no turn.
     TurnNamed {
         /// The agent the hook names the turn of.
@@ -166,43 +205,63 @@ pub enum AgentEvent {
         /// The turn.
         turn: TurnKey,
     },
-    /// The agent is blocked on a permission/input prompt — the slot goes RequiresAction.
+    /// An agent is blocked on a permission/input prompt: the one its [`Asker`] says
+    /// goes RequiresAction, unless its CLI's own reviewer decides (`reviewer_may_decide`).
     ///
     /// `#[non_exhaustive]`: keeps adding a field non-breaking
     /// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#enum-fields-new)).
     #[non_exhaustive]
     UserActionRequest {
-        /// The agent requiring action.
+        /// The agent the wire names, which may not be the one that asks (`asker`).
         agent_id: AgentId,
-        /// Why it requires action (the prompt/notification reason); `None` when
-        /// the wire carries none.
+        /// Why it requires action, in the wire's words or the decoder's own;
+        /// `None` where neither gives any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
-        /// The gated call's id, when the wire names one (omp
-        /// `tool_approval_requested`, kimi `tool_call_id`).
+        /// The id whose end answers it: the gated call's, when the wire names
+        /// one (omp `tool_approval_requested`, kimi `tool_call_id`), or the
+        /// question's own, when its answer names that (opencode
+        /// `permission.asked`, dsh `approval_asked`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_use_id: Option<String>,
         /// The gated tool's wire name, when the wire names one: a request
         /// naming no call holds that tool's pending calls.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_name: Option<String>,
-        /// The turn the request blocks, when the wire names it.
+        /// The turn the wire names, which can be over, as
+        /// [`ToolUsePending`](Self::ToolUsePending)'s can.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
-        /// The request's own id, where one call can wait more than once: a
-        /// request under an id its call never met waits again, and one under
-        /// an id it met is a replay (omp `tool_approval_requested`).
+        /// Which of its call's waits this is, where one call can wait more than
+        /// once: a request under an id its call never met waits again, and one
+        /// under an id it met is a replay (omp `tool_approval_requested`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<String>,
-        /// The call that dispatched the gated one, when the wire names it:
-        /// its end answers the request too (omp's eval-dispatched calls).
+        /// The call that dispatched the gated one (omp's eval-dispatched
+        /// calls), or that a question under its own id is about, when the wire
+        /// names it: its end answers the request too.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent_tool_use_id: Option<String>,
+        /// The wire leaves open whether the user or the CLI's own reviewer
+        /// decides: a [`Resolution::Reviewer`] of its turn says the reviewer
+        /// does (codex's `PermissionRequest`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reviewer_may_decide: bool,
+        /// An elicitation whose wire gives it no id (Claude Code's and grok's
+        /// `elicitation_dialog`): another prompt's answer is not its answer, since
+        /// one dialog can wait behind the other
+        /// (<https://code.claude.com/docs/en/hooks#notification>).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elicitation: bool,
+        /// Who asks, where that may not be `agent_id`.
+        #[serde(default, skip_serializing_if = "Asker::is_named")]
+        asker: Asker,
     },
-    /// A signal that answers the agent's standing request, if one stands; it
-    /// ends no item.
+    /// A signal that answers those of the agent's standing requests its
+    /// [`Resolution`] says; a [`Resolution::Reviewer`] answers its turn's later
+    /// approvals too. It ends no item.
     UserActionResolved {
-        /// The agent whose request this answers, if one stands.
+        /// The agent whose requests this answers.
         agent_id: AgentId,
         /// What answered it.
         by: Resolution,
@@ -215,14 +274,24 @@ pub enum AgentEvent {
         /// The new display label.
         label: String,
     },
-    /// The label a transcript last gave its session, for a slot nothing has
-    /// named since: a rename's name is never replaced, and an absent slot
-    /// stays absent.
+    /// The name a transcript, or else its path, last gave its session, for a slot
+    /// nothing has named since: a rename's name is never replaced, and an absent
+    /// slot stays absent.
     LabelHint {
         /// The agent the label names.
         agent_id: AgentId,
-        /// The label, minted as a [`Rename`](Self::Rename)'s is.
+        /// The name.
         label: String,
+    },
+    /// The folder a session works in by its transcript: its head's, its path's, or the
+    /// one it named since (a `/cd`, a resume elsewhere). A start that repeats never
+    /// replaces a slot's folder; this does, and the name the old folder gave it.
+    /// An absent slot stays absent.
+    Cwd {
+        /// The session's agent.
+        agent_id: AgentId,
+        /// The folder, which can be the one it was in.
+        cwd: PathBuf,
     },
     /// A parent's word that `agent_id` is its child and runs on past the
     /// dispatch that names it: that call's end is not its end, and a slot it
@@ -365,28 +434,71 @@ pub enum AgentEvent {
     },
 }
 
-/// What a [`AgentEvent::UserActionRequest`] names on the wire, each `None`
-/// where it names nothing.
+/// What a [`AgentEvent::UserActionRequest`] says beside its reason: the keys its
+/// wire names, each `None` where it names nothing, and who may decide it.
 ///
 /// `#[non_exhaustive]`: keeps adding a key non-breaking
 /// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#struct-add-public-field-when-no-private)).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestKeys {
-    /// The gated call's id.
+    /// The gated call's id, or the question's own where its answer names that.
     pub tool_use_id: Option<String>,
     /// The gated tool's wire name.
     pub tool_name: Option<String>,
-    /// The turn the request blocks.
+    /// The turn, which can be over, as [`AgentEvent::ToolUsePending`]'s can.
     pub turn: Option<TurnKey>,
-    /// The request's own id.
+    /// Which of its call's waits this is, where one call can wait more than once.
     pub(crate) request_id: Option<String>,
-    /// The call that dispatched the gated one.
+    /// The call that dispatched the gated one, or that the question is about.
     pub parent_tool_use_id: Option<String>,
+    /// Whether the CLI's own reviewer may decide it in the user's place.
+    pub(crate) reviewer_may_decide: bool,
+    /// Whether it is an elicitation whose wire gives it no id.
+    pub(crate) elicitation: bool,
+    /// Who asks.
+    pub(crate) asker: Asker,
 }
 
-/// What answered an agent's request: an approval of one call, or the whole
-/// turn it blocked.
+impl RequestKeys {
+    /// The keys of a request one id's end answers, or of one naming nothing.
+    pub(crate) fn ended_by(id: Option<&str>) -> Self {
+        Self {
+            tool_use_id: id.map(str::to_owned),
+            ..Self::default()
+        }
+    }
+}
+
+/// Who raises a [`AgentEvent::UserActionRequest`]: its wire can name a session
+/// for a request of one of that session's subagents. The decoder of a CLI named
+/// below cites the wire it reads.
+///
+/// `#[non_exhaustive]`: keeps adding an asker non-breaking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Asker {
+    /// The agent the event names.
+    #[default]
+    Named,
+    /// That agent, unless one below it waits on the user already: the wire can't
+    /// tell their requests apart (Claude Code's `permission_prompt`).
+    NamedOrBelow,
+    /// The only one, of that agent and those below it, whose last call to start
+    /// is in flight and was not answered since, about that call; that agent where
+    /// none or several have one. For a wire that asks about each call before it
+    /// announces the next (grok's `permission_prompt`).
+    SoleUnanswered,
+}
+
+impl Asker {
+    fn is_named(&self) -> bool {
+        *self == Self::Named
+    }
+}
+
+/// What answered an agent's request. The decoder of a CLI named below cites the
+/// wire it reads.
 ///
 /// `#[non_exhaustive]`: keeps adding a resolution non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,8 +507,22 @@ pub enum Resolution {
     /// The turn stopped with nothing left pending (codex's `Stop`).
     Turn(TurnKey),
     /// The user approved the call its wait named, which runs on (omp's
-    /// `tool_approval_resolved`, dsh's `approval_decided`).
+    /// `tool_approval_resolved`).
     Approved(String),
+    /// The CLI's own reviewer decides this turn's approvals, those still to
+    /// come included (codex's `turn_context`).
+    Reviewer(TurnKey),
+    /// The user answered what the agent asked, an elicitation aside, on a wire
+    /// that names no question (codewhale's `session_busy`, grok's next call).
+    Answered,
+    /// A subagent of the agent's started, on a wire that doesn't name its
+    /// dispatch (grok's `subagent_start`): [`Self::Approved`] for the agent's last
+    /// call to start, where that is a dispatch in flight, not answered since.
+    SubagentStarted,
+    /// The user answered the agent's oldest elicitation: its wire names none, and
+    /// the others wait behind the one on screen (Claude Code's
+    /// `elicitation_response`, <https://code.claude.com/docs/en/hooks#notification>).
+    Elicitation,
 }
 
 /// An id unique across every transcript of its source, so a line repeating it
@@ -553,7 +679,7 @@ impl AgentEvent {
     }
 
     /// A request for the user's action. THE constructor every site mints one
-    /// through, so a field it gains lands in ONE place: a key in
+    /// through, so a field it gains lands in ONE place: a field of
     /// [`RequestKeys`], which a keyless site leaves at its default.
     pub fn user_action_request(
         agent_id: AgentId,
@@ -566,6 +692,9 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
+            reviewer_may_decide,
+            elicitation,
+            asker,
         } = keys;
         AgentEvent::UserActionRequest {
             agent_id,
@@ -575,6 +704,9 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
+            reviewer_may_decide,
+            elicitation,
+            asker,
         }
     }
 
@@ -600,6 +732,7 @@ impl AgentEvent {
             AgentEvent::ModelInfo { agent_id, .. } => *agent_id,
             AgentEvent::ModelHint { agent_id, .. } => *agent_id,
             AgentEvent::Ultracode { agent_id, .. } => *agent_id,
+            AgentEvent::Cwd { agent_id, .. } => *agent_id,
             AgentEvent::Usage { agent_id, .. } => *agent_id,
             AgentEvent::Backlog { agent_id, .. } => *agent_id,
         }
@@ -630,6 +763,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Cwd { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Backlog { .. } => false,
         }
@@ -667,13 +801,19 @@ impl AgentEvent {
                 // Its call's record scopes it, under the call's own id.
                 request_id: _,
                 parent_tool_use_id,
+                reviewer_may_decide: _,
+                elicitation: _,
+                asker: _,
             } => {
                 parent = parent_tool_use_id.as_mut();
                 (tool_use_id.as_mut(), turn.as_mut())
             }
             AgentEvent::UserActionResolved { agent_id: _, by } => match by {
                 Resolution::Approved(id) => (Some(id), None),
-                Resolution::Turn(turn) => (None, Some(turn)),
+                Resolution::Turn(turn) | Resolution::Reviewer(turn) => (None, Some(turn)),
+                Resolution::Answered | Resolution::SubagentStarted | Resolution::Elicitation => {
+                    (None, None)
+                }
             },
             AgentEvent::TurnStart { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
@@ -699,6 +839,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Cwd { .. }
             | AgentEvent::Backlog { .. } => (None, None),
         };
         MergeKeysMut { id, turn, parent }

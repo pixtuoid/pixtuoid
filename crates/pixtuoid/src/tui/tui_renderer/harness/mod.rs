@@ -42,7 +42,10 @@ pub(super) fn slot(id: AgentId, floor: usize, desk: usize, started: SystemTime) 
 
 /// What a click reaches from a harness test: `focus` on `scene`'s agents,
 /// and no page, since a harness click names none.
-pub(super) fn click_cx(scene: &SceneState, focus: fn(&AgentSlot)) -> crate::panels::ClickCtx<'_> {
+pub(super) fn click_cx(
+    scene: &SceneState,
+    focus: fn(&SceneState, &AgentSlot),
+) -> crate::panels::ClickCtx<'_> {
     crate::panels::ClickCtx {
         scene: Some(scene),
         focus,
@@ -116,8 +119,8 @@ pub(super) fn running(id: &str, desk: usize, detail: &str, started: SystemTime) 
     s.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some(Arc::from("t")),
-            detail: Some(Arc::from(detail)),
-            kind: ToolKind::from_display(detail),
+            detail: Some(detail.into()),
+            kind: pixtuoid_core::ToolDetail::from(detail).kind(),
         }),
     };
     s.last_event_at = started;
@@ -258,7 +261,7 @@ impl Latency {
 }
 
 /// The terminal's side of a [`FrameOut`](crate::tui::FrameOut); set `fail` to
-/// make its writes fail as a terminal that left does, or `slow` to make a
+/// make its writes and flushes fail as a terminal that left does, or `slow` to make a
 /// flush land late.
 #[derive(Clone, Default)]
 pub(super) struct Wire {
@@ -276,6 +279,9 @@ impl std::io::Write for Wire {
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
+        if self.fail.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
         if let Some(latency) = &*self.slow.lock().expect("lock") {
             latency.land();
         }

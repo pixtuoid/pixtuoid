@@ -29,7 +29,8 @@ HOOK_PATH = "{{HOOK_PATH_JSON}}"
 FORWARD = (
     "on_session_start",
     "pre_tool_call",
-    "pre_approval_request",
+    "on_human_input_request",
+    "on_human_input_resolved",
     "post_tool_call",
     "on_session_end",
     "on_session_finalize",
@@ -45,12 +46,13 @@ FIELDS = (
     "session_id",
     "tool_name",
     "tool_call_id",
-    "description",
+    "request_id",
+    "kind",
     "model",
     "parent_session_id",
     "child_session_id",
 )
-ARGS = ("command", "file_path", "path", "pattern", "url")
+ARGS = ("command", "path", "pattern", "query", "url")
 
 
 def _payload(

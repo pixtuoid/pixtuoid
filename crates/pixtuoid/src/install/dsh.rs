@@ -385,21 +385,23 @@ mod tests {
     /// dsh expands a leading `~` (`expandHomePath`), and a relative home names no
     /// dir the probe can find.
     #[test]
-    fn dsh_home_expands_its_tilde_and_a_relative_one_is_no_install() {
+    fn dsh_home_is_the_env_override_tilde_expanded_else_dot_dsh() {
         let home = tempfile::tempdir().unwrap();
-        temp_env::with_vars(
-            [
-                ("DSH_HOME", Some(std::path::Path::new("~/dsh"))),
-                ("HOME", Some(home.path())),
-                ("USERPROFILE", Some(home.path())),
-            ],
-            || {
-                assert_eq!(
-                    default_config_path().unwrap(),
-                    home.path().join("dsh").join("cordis.patch.yml")
-                );
-            },
-        );
+        for (set, dir) in [(Some("~/dsh"), "dsh"), (None, ".dsh")] {
+            temp_env::with_vars(
+                [
+                    ("DSH_HOME", set.map(std::path::Path::new)),
+                    ("HOME", Some(home.path())),
+                    ("USERPROFILE", Some(home.path())),
+                ],
+                || {
+                    assert_eq!(
+                        default_config_path().unwrap(),
+                        home.path().join(dir).join("cordis.patch.yml")
+                    );
+                },
+            );
+        }
         // `.` exists wherever the probe runs, so only the probe's absolute-path check keeps it out.
         temp_env::with_var("DSH_HOME", Some("."), || assert!(!detect_installed()));
     }
@@ -477,8 +479,7 @@ mod tests {
             let payload = serde_json::json!({
                 SOURCE_STAMP: pixtuoid_core::source::dsh::SOURCE_NAME,
                 "type": ty, "sessionId": sid, "cwd": "/r",
-                "callId": "c1", "toolName": "bash",
-                "outcome": "allowed-once", "model": "m",
+                "id": "a1", "callId": "c1", "toolName": "bash", "model": "m",
                 "inputTokens": 1, "outputTokens": 1,
             });
             let evs = decode_hook_payload(payload)
@@ -557,10 +558,9 @@ mod tests {
 
     #[test]
     fn the_plugin_forwards_parent_session_only_for_subagent_headers() {
-        // `parentSession` alone is upstream's seed-lineage field — an ordinary
-        // user branch (`ctx.sessions.fork()`) stamps it too (`dsh_plugin.mjs`'s
-        // `base` cites it); forwarded ungated, a branched conversation renders as a
-        // delegation child.
+        // A side conversation and a rewind child carry `parentSession` too
+        // (`dsh_plugin.mjs`'s `base` cites upstream); forwarded ungated, each
+        // renders as a delegation child.
         assert!(
             PLUGIN_TEMPLATE.contains(r#"header.origin === "subagent" && header.parentSession"#),
             "base() lost the subagent-discriminator gate on parentSession"

@@ -1,7 +1,7 @@
 //! Runtime wiring: `RunConfig` (the startup inputs), how a command that arms its
 //! quit signals starts and ends its runtime ([`on_runtime`]), the boot-capacity math,
-//! and the headless summary formatter. The untestable async glue (reducer task, source spawn, Ctrl-C
-//! loop) lives in `driver.rs`, which is excluded from coverage.
+//! and the headless summary formatter. The async glue lives in `driver.rs`, over the
+//! tasks `pipeline.rs` spawns.
 
 pub(crate) mod driver;
 pub(crate) mod gate;
@@ -26,8 +26,8 @@ use crate::graphics::Plan;
 
 /// The scene feed of a painter (TUI, floating) or `serve`:
 /// [`SceneSink::Latest`](pipeline::SceneSink) publishes a fresh `Arc<SceneState>`
-/// after each change; the reader holds a `Receiver`, calls `borrow()` for an O(1)
-/// pointer read, and never blocks the writer.
+/// after each change. A reader clones the `Arc` out of `borrow()` before it uses
+/// the scene: a held borrow [blocks the writer](watch::Receiver::borrow).
 pub(crate) type SceneRx = watch::Receiver<Arc<SceneState>>;
 
 /// Fallback desk capacity when the terminal cannot be queried (e.g. headless mode).
@@ -79,7 +79,7 @@ pub(crate) struct RunConfig {
     /// first [`keys::MUTE`](crate::panels::keys::MUTE)), volume pre-clamped by
     /// `config::resolve_audio`. Headless ignores it.
     pub(crate) audio: crate::config::AudioConfig,
-    /// `--protocol` over `config::resolve_look`'s mode. Headless and `floating` ignore it.
+    /// Resolved by `config::resolve`. Headless and `floating` ignore it.
     pub(crate) look: crate::graphics::LookChoice,
     /// Resolved by `config::resolve_motion`; `auto` is what the TUI's graphics
     /// plan affords, and Full in the floating window.
@@ -152,33 +152,34 @@ pub(crate) fn resolve_boot_caps(
 // in its cell buffer).
 use crate::strip_control_chars as sanitize_line;
 use pixtuoid_scene::display::text::one_line;
+use pixtuoid_scene::footer::activity;
 
 fn summarize(scene: &SceneState) -> String {
     let agents: Vec<String> = scene
         .agents
         .values()
         .map(|a| {
-            let state = match &a.state {
-                ActivityState::Idle => "idle".to_string(),
-                ActivityState::Running {
+            let state = match activity(a) {
+                None => "exiting".to_string(),
+                Some(ActivityState::Idle) => "idle".to_string(),
+                Some(ActivityState::Running {
                     item:
                         Some(ToolUse {
                             detail: Some(detail),
                             ..
                         }),
-                } => {
-                    format!("running({})", sanitize_line(&one_line(detail)))
+                }) => {
+                    format!("running({})", sanitize_line(&one_line(&detail.display())))
                 }
-                ActivityState::Running {
-                    item: Some(ToolUse { detail: None, .. }),
-                }
-                | ActivityState::Running { item: None } => "running".to_string(),
-                ActivityState::RequiresAction {
+                Some(ActivityState::Running { .. }) => "running".to_string(),
+                Some(ActivityState::RequiresAction {
                     reason: Some(reason),
-                } => {
+                }) => {
                     format!("requires_action({})", sanitize_line(&one_line(reason)))
                 }
-                ActivityState::RequiresAction { reason: None } => "requires_action".to_string(),
+                Some(ActivityState::RequiresAction { reason: None }) => {
+                    "requires_action".to_string()
+                }
             };
             let desk = a.desk.map_or_else(
                 || "-".to_owned(),
@@ -666,6 +667,7 @@ mod tests {
             fit,
             route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
             cell,
+            window_cell: None,
             chosen: crate::graphics::Chosen::Answer,
         });
         let seed = resolve_boot_caps(None, Some(cutaway), || term(cols, rows));
@@ -699,6 +701,7 @@ mod tests {
                 fit,
                 route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
                 cell,
+                window_cell: None,
                 chosen: crate::graphics::Chosen::Answer,
             }),
         };
@@ -845,7 +848,19 @@ mod tests {
             Transport::Hook,
         );
 
+        // Walking out, whatever it last did.
+        let e = AgentId::from_transcript_path("/p/e.jsonl");
+        seat(&mut reducer, &mut scene, e);
+        reducer.apply(
+            &mut scene,
+            AgentEvent::tool_use_start(e, Some("t2".into()), Some("Bash: ls".into())),
+            now,
+            Transport::Hook,
+        );
+        scene.agents.get_mut(&e).expect("seated").exiting_at = Some(now);
+
         let summary = summarize(&scene);
+        assert!(summary.contains(":exiting"), "got: {summary}");
         let turn = summary
             .split(['[', ',', ']'])
             .find(|e| e.trim_start().starts_with("oc\u{b7}turn@"))
@@ -899,7 +914,7 @@ mod tests {
             &mut scene,
             AgentEvent::user_action_request(
                 asking,
-                Some("allow\r\nthis".into()),
+                Some("allow\r\nthis\tone".into()),
                 pixtuoid_core::source::RequestKeys::default(),
             ),
             now,
@@ -908,7 +923,10 @@ mod tests {
 
         let summary = summarize(&scene);
         assert!(summary.contains("running(Bash: cd a b c)"), "{summary}");
-        assert!(summary.contains("requires_action(allow this)"), "{summary}");
+        assert!(
+            summary.contains("requires_action(allow this one)"),
+            "{summary}"
+        );
     }
 
     /// A desk counts on from the floors below it; an unseated agent has none to

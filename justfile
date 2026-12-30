@@ -9,8 +9,8 @@
 #   gen      — regenerate + check committed artifacts
 #   release  — what release.yml builds: the cross builds, the notices they
 #              ship, the version read; plus the Node gates (npm-check)
-#   meta     — tooling setup, the local gate (preflight), the fixture
-#              gates, and the gates' selftests
+#   meta     — the local gate (preflight), the fixture gates, and the gates'
+#              selftests
 
 # One dialect on every platform: bash, strict. Git Bash is preinstalled on GHA
 # windows runners, so every recipe stays single-sourced cross-platform
@@ -30,8 +30,11 @@ _cargo_home := env('CARGO_HOME', '')
 
 # mise.toml's tools, ahead of ~/.cargo/bin (cargo resolves subcommands in PATH
 # order, and stale copies sit there). Directories, not shims: a shim errors
-# outside the repo, and the hermetic sandbox runs CLIs in temp dirs.
-_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --paths')
+# outside the repo, and the hermetic sandbox runs CLIs in temp dirs. `--yes`
+# trusts mise.toml, as `mise exec` does unasked
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#implicit-trust):
+# a recipe runs this checkout's code already.
+_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --yes --paths')
 export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\r?\n', PATH_VAR_SEP) + PATH_VAR_SEP }) + (if _cargo_home == '' { home_directory() / '.cargo' } else { _cargo_home }) / 'bin' + PATH_VAR_SEP + env('PATH')
 
 # ── variables ─────────────────────────────────────────────────────
@@ -106,9 +109,9 @@ default:
 
 # ── rust ──────────────────────────────────────────────────────────
 
-# just gives its formatter no cross-version guarantee, and `setup-tools` installs
-# the newest just, so a release that reformats fails this until `just --fmt`'s
-# output lands.
+# just gives its formatter no cross-version guarantee, and `mise bootstrap`
+# installs the newest just, so a release that reformats fails this until
+# `just --fmt`'s output lands.
 [doc('Format check of the Rust and this justfile — fast, gates pre-commit')]
 [group('rust')]
 fmt-check:
@@ -339,8 +342,9 @@ machete:
 deny:
     cargo deny check bans licenses sources
 
-# Advisories judge the whole graph, so they run where it or its policy changes
-# (ci-lint's deny job) and on audit.yml's schedule.
+# Advisories judge the whole graph, so they run where their policy changes
+# (in ci-lint) and on audit.yml's schedule; a PR's new crates are ci-lint's
+# dependency review's.
 [doc('RustSec advisory gate over the whole dependency graph')]
 [group('rust')]
 deny-advisories:
@@ -367,7 +371,7 @@ arch:
     fi
     echo "arch: pixtuoid-core + pixtuoid-scene depend only on deny-arch.toml's crates"
 
-# Fast, independent lint checks in parallel.
+# Fast, independent checks in parallel, for the pre-push hook and for ci-lint.
 [group('rust')]
 lint: (_npm ".")
     #!/usr/bin/env bash
@@ -435,7 +439,8 @@ pace-check *args:
 
 # Catches code that silently only builds, or is only used, with `native` or
 # `audio` on. `--no-dev-deps` builds no test, so scene's no-default tests
-# lint and run on their own.
+# lint and run on their own. This is also CI's only run of the layout sweeps
+# that coverage skips.
 [doc('Feature-powerset clippy — every feature subset compiles warning-free; scene no-default tests pass')]
 [group('rust')]
 hack:
@@ -552,7 +557,7 @@ _nightly:
 
 # The web crates' `pub` surface is the wasm exports the site's JS calls,
 # outside the workspace: hawk's `--exclude-crate` case.
-[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the full tier gates on it); forwards args, e.g. --fix")]
+[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the merge tier gates on it); forwards args, e.g. --fix")]
 [group('rust')]
 hawk *args: _hawk-toolchain
     #!/usr/bin/env bash
@@ -600,19 +605,25 @@ _toolchain-covers version name:
     awk -v pin="$pin" -v have="{{ version }}" 'BEGIN { split(pin, p, "."); split(have, h, "."); n = have ~ /-nightly/; exit !(p[1] + 0 < h[1] + 0 || (p[1] + 0 == h[1] + 0 && (n ? p[2] + 0 < h[2] + 0 : p[2] + 0 <= h[2] + 0))) }' \
         || { echo "error: rust-toolchain.toml pins $pin, a newer Rust minor than {{ name }}'s rustc {{ version }} covers: move {{ name }} with it" >&2; exit 1; }
 
-# Doc-rendering gate. Two things `cargo build`/`clippy`/`nextest` can't see:
-# (1) build every item's docs, private ones included, with EVERY rustdoc
-# warning as an error — rustdoc resolves links only on the items it renders, so
-# a public-only build lets a private item's links rot unseen, while
-# `private_intra_doc_links` still fires on a public doc naming a private item
-# (the link docs.rs would render broken). The broken/private intra-doc-link
-# classes are already `deny` in `[workspace.lints.rustdoc]`; `-D warnings` adds
-# bare URLs, invalid HTML, redundant links, and any future rustdoc lint. "Every
-# item" spans every unit rustdoc renders: the `pixtuoid` bin, the examples, and
-# each `DOC_TARGETS` triple, whose `cfg` arms the host pass compiles out
-# (`cfg(target_os = "linux")` arms render only in CI); (2) RUN the doctests —
-# nextest does not.
-[doc('Doc gate: cargo doc (private items, bin, examples, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
+# Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error.
+# A dead link still goes unseen on:
+# - an item that itself carries `#[doc(hidden)]`, with all it holds, unless it is
+#   a module, a field or a variant; and a `use` of an item that carries it
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L88-L180)
+# - an `impl` whose type, trait or trait argument is hidden, by itself or by its
+#   module, as in pixtuoid-core's `harness`
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/stripper.rs#L238-L260)
+# By default rustdoc documents only what is publicly reachable
+# (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
+# so a private item's dead link would go unseen; a public doc's link to a
+# private item still fails here
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html#private_intra_doc_links).
+# The passes span the `pixtuoid` bin, the examples, pixtuoid-core's `harness`,
+# which no default feature turns on, and each `DOC_TARGETS` triple, whose `cfg`
+# arms the host pass compiles out (`cfg(target_os = "linux")` arms render only in
+# CI); (2) the doctests, which nextest doesn't run (https://nexte.st/docs/running/).
+[doc('Doc gate: cargo doc (private items, bin, examples, core harness, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
 [group('rust')]
 doc-check: (_targets DOC_TARGETS)
     #!/usr/bin/env bash
@@ -630,13 +641,14 @@ doc-check: (_targets DOC_TARGETS)
         doc --workspace ${target:+--target "$target" --no-default-features --features pixtuoid/audio}
     done
     doc --workspace --examples
+    doc -p pixtuoid-core --features harness
     cargo test --doc --workspace
 
 [private]
 _targets +targets:
     rustup target add {{ targets }}
 
-[doc('Coverage — ci-tests.yml runs it on every tier, the full one uploading it (needs llvm-cov + nextest)')]
+[doc('Coverage — ci-tests.yml runs it on every tier and uploads it from the merge tier up (needs llvm-cov + nextest)')]
 [group('rust')]
 coverage *args:
     TZ={{ TEST_TZ }} cargo llvm-cov nextest --workspace --codecov --output-path codecov.json --profile ci "$@"
@@ -1016,13 +1028,13 @@ workspace-version:
 [doc('Cross-compile a release for ONE target triple (release.yml build matrix)')]
 [group('release')]
 build-target target:
-    cargo build --release --target "$1"
+    cargo build --release -p pixtuoid -p pixtuoid-hook --target "$1"
 
 # Globbed, not listed, so a font embedded later ships its notice too: a font's
 # notice is any .txt under the `fonts/` beside it.
-[doc("Copy LICENSE + every embedded font's notice (licenses/) into a release archive's DIR")]
+[doc("Copy LICENSE and the licenses of the fonts, crates (`crate-licenses`' file for the target) and Rust std inside the binary into a release archive's DIR")]
 [group('release')]
-stage-notices dir:
+stage-notices dir crates:
     #!/usr/bin/env bash
     set -euo pipefail
     cp LICENSE "$1/"
@@ -1031,13 +1043,69 @@ stage-notices dir:
         mkdir -p "$(dirname "$dest")"
         cp "$notice" "$dest"
     done
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$1/licenses/rust-std.html"
+    cp "$2" "$1/licenses/crates.txt"
 
-# The npm packages' tests, their only run before a tag-push, and every JS
-# plugin's selftest, which executes it against `plugin-contract.json`; a
-# selftest is found by its name, the one the census pairs with its plugin.
-[doc('Node tests: the npm generator and launcher, and every JS plugin selftest (CI)')]
+[doc("Write the licenses of the crates inside each release target's binary to DIR/<target>.txt; compiles nothing")]
 [group('release')]
-npm-check:
+crate-licenses dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # release.yml runs it, and a GitHub release that isn't immutable can change under
+    # its version
+    # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+    if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
+        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
+    fi
+    mkdir -p "$1"
+    targets=$(yq -e '.jobs.build.strategy.matrix.include[].target' .github/workflows/release.yml)
+    config=$(mktemp)
+    trap 'rm -f "$config"' EXIT
+    yq ea -p toml -o toml '
+        (select(fi == 1) | .licenses | {"accepted": .allow})
+        * select(fi == 0)
+        * (select(fi == 1) | .licenses.exceptions
+            | map({"key": .crate, "value": {"accepted": .allow}}) | from_entries)
+    ' about.toml deny.toml >"$config"
+    cargo fetch --locked
+    for target in $targets; do
+        crates="$1/$target.txt"
+        # `--frozen`, so that no license text comes from the network
+        # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/README.md#--offline).
+        cargo-about generate --frozen --fail --manifest-path crates/pixtuoid/Cargo.toml \
+            --config "$config" --target "$target" -o "$crates" about.hbs
+
+        # Those are pixtuoid's crates, so one that only pixtuoid-hook uses would be
+        # missing without a word.
+        shipped=$(cargo tree --frozen -p pixtuoid -p pixtuoid-hook --target "$target" \
+            -e normal,no-proc-macro --prefix none --no-dedupe -f '{p}' |
+            awk 'NF == 2 { print $1, substr($2, 2) }' | sort -u)
+        listed=$(sed -nE 's/^- ([^ ]+ [^ ]+).*/\1/p' "$crates" | sort -u)
+        missing=$(comm -23 <(echo "$shipped") <(echo "$listed"))
+        if [[ -n "$missing" ]]; then
+            printf 'no license text for:\n%s\n' "$missing" >&2
+            exit 1
+        fi
+
+        # `--fail` lets a file cargo-about doesn't recognize pass, and the license's
+        # blank form then stands in for that file's copyright line
+        # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L146).
+        awk '/^====/ { crates = "" } /^- / { crates = crates $2 "-" $3 "\n" }
+            /<year>/ { printf "%s", crates }' "$crates" | while IFS= read -r crate; do
+            if compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$crate/LICEN*" >&2; then
+                echo "$crate packs that file, but its text isn't used: add it to about.toml" >&2
+                exit 1
+            fi
+        done
+    done
+
+# The npm packages' tests, their only run before a tag-push, the check on each
+# manifest's `overrides`, and every JS plugin's selftest, which executes it
+# against `plugin-contract.json`; a selftest is found by its name, the one the
+# census pairs with its plugin.
+[doc('Node tests: the npm generator and launcher, npm `overrides`, and every JS plugin selftest (CI)')]
+[group('release')]
+npm-check: (_npm ".")
     node --test 'npm/*.test.mjs' 'scripts/*.test.mjs'
 
 # ── meta ──────────────────────────────────────────────────────────
@@ -1045,8 +1113,7 @@ npm-check:
 # The local gate `.githooks/pre-push` runs: lint + clippy, fast over warm build
 # caches. Tests are CI's: in the hook, every worktree's push re-ran the whole
 # suite on one shared machine. `full` adds the feature powerset and the tests,
-# built with linux-test's features — the Rust recipes CI's lint/clippy/hack/test
-# jobs run; what it still can't see are ci.yml's other jobs.
+# built with linux-test's features; CI runs more recipes than these.
 [doc('Local gate: lint → clippy; `full` = lint → clippy → hack → test')]
 [group('meta')]
 preflight mode="":
@@ -1058,25 +1125,6 @@ preflight mode="":
     full) just lint && just clippy && just hack && just test ;;
     *) echo "usage: just preflight [full]" >&2; exit 2 ;;
     esac
-
-[doc('Install the dev tools the checks + recipes need (idempotent)')]
-[group('meta')]
-setup-tools:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Activate the local pre-push gate (dormant by default in a fresh clone, so CI
-    # would otherwise be the only gate), first so a failed install below cannot
-    # skip it. CI runs every gate itself, so a skipped local hook still meets
-    # them at merge.
-    git config core.hooksPath .githooks
-    # The rust-analyzer component powers the editor / AI-agent LSP (go-to-def,
-    # find-references — the tool the "change all N keying sites in lockstep"
-    # invariants depend on). rust-toolchain.toml pins only rustfmt+clippy, so
-    # without this the `~/.cargo/bin/rust-analyzer` rustup shim errors with
-    # "Unknown binary" and the LSP silently degrades to grep. Idempotent, and
-    # ahead of the install for the hook path's reason.
-    rustup component add rust-analyzer
-    mise install
 
 # The pixel comparator is the primitive under `gen-check` and
 # `gen-media-check`; an always-green comparator reports success for any render

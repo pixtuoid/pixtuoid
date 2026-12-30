@@ -30,26 +30,28 @@ use crate::install::{io, merge};
 /// command bakes `--event <name>` and the shim builds the payload from env;
 /// `false` events (the subagent observer hooks) are forwarded RAW on stdin.
 ///
-/// `session_idle` ends a turn or a wait, so turn_end and session_busy are
-/// absent, as are mode_change / on_error / shell_env (no lifecycle meaning).
+/// `session_idle` ends each turn, so turn_end is absent, as are mode_change /
+/// on_error / shell_env (no lifecycle meaning).
 pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
     ("session_start", true),
     ("message_submit", true),
     ("tool_call_before", true),
     ("tool_call_after", true),
     ("waiting_for_user", true),
+    ("session_busy", true),
     ("session_idle", true),
     ("session_end", true),
     ("subagent_spawn", false),
     ("subagent_complete", false),
 ];
 
-/// The config CodeWhale actually reads: the `CODEWHALE_CONFIG_PATH` /
+/// The config CodeWhale's next start reads: the `CODEWHALE_CONFIG_PATH` /
 /// `DEEPSEEK_CONFIG_PATH` overrides (each a FULL file path), else
 /// `$CODEWHALE_HOME/config.toml`, else `<OS home>/.codewhale/config.toml`, else
-/// the legacy `<OS home>/.deepseek/config.toml` when only that exists — writing a fresh
-/// `.codewhale/config.toml` would make CodeWhale PREFER our near-empty file and
-/// drop the user's provider/key config.
+/// the legacy `<OS home>/.deepseek/config.toml` when only that exists. That start
+/// moves the legacy file to `.codewhale/`, but never over one already there
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L267-L286>),
+/// so a fresh one of ours would strand the user's provider/key config.
 ///
 /// The OS home comes from [`cw_home`] (`HOME` FIRST), NOT pixtuoid's generic
 /// `USERPROFILE`-first resolver: CodeWhale reads a set `$HOME` first, so a
@@ -141,7 +143,7 @@ fn resolve_config_path(
         return Ok(p);
     }
     // An explicit CODEWHALE_HOME is final
-    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/config_migration.rs#L12-L15).
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L82-L87).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }
@@ -218,11 +220,17 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         let Some(hooks) = doc.get_mut("hooks").and_then(merge::open_toml_table) else {
             return Ok(());
         };
-        if let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) {
-            entries.retain(|entry| !merge::is_toml_managed(entry));
-            if entries.is_empty() {
-                hooks.remove("hooks");
-            }
+        let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) else {
+            return Ok(());
+        };
+        let before = entries.len();
+        entries.retain(|entry| !merge::is_toml_managed(entry));
+        // With no entry of ours, the rest of the table says nothing of who wrote it.
+        if entries.len() == before {
+            return Ok(());
+        }
+        if entries.is_empty() {
+            hooks.remove("hooks");
         }
         // A [hooks] table that is empty, or holds only the `enabled = true` a fresh
         // install writes, was ours — drop it. Install never writes `enabled = false`,
@@ -290,7 +298,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(ev),
         }
     }
-    let mut parse = assemble(&missing, !entries.is_empty(), shim, vec![]);
+    let mut parse = assemble(&missing, shim, vec![]);
     // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))
@@ -651,21 +659,15 @@ command = "echo hi"
 
     #[test]
     fn uninstall_removes_only_managed_entries() {
-        let user = r#"
-[hooks]
-enabled = true
-
-[[hooks.hooks]]
-event = "session_start"
-command = "echo hi"
-"#;
-        let installed = merge_install(user, BASE).unwrap();
-        let cleaned = merge_uninstall(&installed.content).unwrap();
-        assert!(cleaned.changed);
-        let v = parse(&cleaned.content);
-        let arr = v["hooks"]["hooks"].as_array().unwrap();
-        assert_eq!(arr.len(), 1, "only the user's own hook remains");
-        assert_eq!(arr[0]["command"].as_str(), Some("echo hi"));
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\ndefault_timeout_secs = 30\n",
+        ] {
+            let installed = merge_install(user, BASE).unwrap();
+            let cleaned = merge_uninstall(&installed.content).unwrap();
+            assert!(cleaned.changed);
+            assert_eq!(parse(&cleaned.content), parse(user));
+        }
     }
 
     #[test]
@@ -681,9 +683,13 @@ command = "echo hi"
 
     #[test]
     fn uninstall_no_managed_hooks_is_a_no_op() {
-        let user = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n";
-        let out = merge_uninstall(user).unwrap();
-        assert!(!out.changed, "no managed entries → semantic no-op");
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\n",
+            "[hooks]\n",
+        ] {
+            assert!(!merge_uninstall(user).unwrap().changed, "{user}");
+        }
     }
 
     #[test]
@@ -704,7 +710,7 @@ command = "echo hi"
 
     #[test]
     #[cfg(windows)]
-    fn hook_command_emits_bare_exec_form_with_source_flag_on_windows() {
+    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
         let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codewhale");
     }
@@ -738,8 +744,8 @@ command = "echo hi"
         assert_eq!(
             res.issues,
             [format!(
-                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
-                 config-schema change, orphaned them)",
+                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+                 config-schema change: {}",
                 absent.join(", ")
             )]
         );
@@ -802,23 +808,23 @@ command = "echo hi"
     }
 
     #[test]
-    fn codewhale_events_pins_the_exact_registered_set() {
-        // The pinned bool is `env_mode`: flipping one silently changes whether
-        // `--event <name>` is baked into the installed command.
-        crate::install::assert_event_roster(
-            "CODEWHALE_EVENTS",
+    fn each_codewhale_event_keeps_its_env_mode() {
+        // Flipping one silently changes whether `--event <name>` is baked into the
+        // installed command.
+        assert_eq!(
             CODEWHALE_EVENTS,
-            &[
+            [
                 ("session_start", true),
                 ("message_submit", true),
                 ("tool_call_before", true),
                 ("tool_call_after", true),
                 ("waiting_for_user", true),
+                ("session_busy", true),
                 ("session_idle", true),
                 ("session_end", true),
                 ("subagent_spawn", false),
                 ("subagent_complete", false),
-            ],
+            ]
         );
     }
 }

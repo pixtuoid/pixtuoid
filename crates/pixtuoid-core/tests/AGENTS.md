@@ -20,7 +20,7 @@ tests/
 │   ├── decode.rs        cross-CLI decoder unit tests; decode/fixtures/{hooks,jsonl}/ are
 │   │                    hand-built decoder inputs, not captures (`harness::captures` skips it)
 │   ├── conformance.rs   per-source SessionStart→tool snapshot harness (insta), a
-│   │                    `harness::Drive` shell; also pins first-sight seed ↔ decoder keying
+│   │                    `harness::Drive` shell; also pins first sight ↔ decoder keying
 │   ├── manager.rs       SourceManager spawn
 │   ├── merge.rs         a run's hook and transcript lines in every arrival order (`harness::merge`),
 │   │                    and each unkeyed fact a capture decodes from one transport alone
@@ -29,10 +29,10 @@ tests/
 │   │                    snapshots/, hermetic/ (its aimock scripts and seeds), screens/
 │   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
-│   │                    (delegating runs, two sprites), copilot (refusal endings, a failed
-│   │                    child's own end), omp (bridge rounds whose hook keys go through
-│   │                    `normalize_path_key`, which differs per OS, #951), kimi (a turn
-│   │                    end registers its session)
+│   │                    (delegating runs, two sprites), copilot (refusal endings, a child's
+│   │                    own end, failed or in the background), omp (bridge rounds whose
+│   │                    hook keys go through `normalize_path_key`, which differs per OS,
+│   │                    #951), kimi (a turn end registers its session)
 │   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`
 │   │                    for dsh and opencode): copilot, omp, dsh, opencode — one rule, one table
 │   └── hermetic/aimock/ the scripted model's npm lock, shared by every profile
@@ -64,8 +64,9 @@ feature): every `tests/sources/` shell over captured bytes,
 - supplies wire bytes (`harness::WireLine`, `WireBody`), reordered or cut,
   never decoded events, over time through a `harness::Fold`, and asserts;
 - does not re-roll decode→reduce;
-- never re-derives the first-sight seed's `AgentId`, which comes from the
-  source's `DESCRIPTOR`: a driver keyed off anything else registers nothing.
+- never re-derives the first sight's `AgentId`, which comes from the
+  source's `DESCRIPTOR`: a driver keyed off anything else registers a slot
+  its lines never drive.
 
 ## Adding a new agent CLI — the test steps
 
@@ -80,7 +81,7 @@ which holds every other step.
      `claude`).
    - `conformance.rs` auto-discovers the dir, and `cargo insta review` accepts
      the snapshot.
-   - A transcript-bearing fixture is driven with the first-sight seed, so a
+   - A transcript-bearing fixture is driven `seeded()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
    - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`

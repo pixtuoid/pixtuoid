@@ -9,22 +9,33 @@ Before you start, read [`AGENTS.md`](../AGENTS.md) at the repo root, and the
 nested `AGENTS.md` of each directory you touch. They hold the load-bearing
 architecture invariants and conventions. Many things that look like bugs are
 documented, intentional design, and AGENTS.md says what to read before
-changing one.
+changing one. Its rules about reviews, forks, the merge queue and the Roadmap
+are ours to follow. If you use a coding agent, tell it to read `AGENTS.md` and
+this file first.
 
 ## Build & test
 
-You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
-[activated](https://mise.jdx.dev/getting-started.html#activate-mise): its
-`mise install` brings `just` and the other dev tools. On Linux you also need
-`pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
-and, with no GPU driver, Mesa's software Vulkan for the GPU
-tests (`apt install mesa-vulkan-drivers`).
+You need [`rustup`](https://rustup.rs) 1.28 or later and
+[`mise`](https://mise.jdx.dev),
+[activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
+per clone, and again when `rust-toolchain.toml`'s channel moves, as the new
+toolchain comes without rust-analyzer:
+
+```bash
+mise bootstrap   # `--yes` where nobody can answer its prompts
+```
+
+It activates the git hooks (`pre-commit` runs `just fmt-check`, `pre-push` runs
+`just preflight`), then installs rust-analyzer, the system packages on Debian
+and Ubuntu, and the dev tools, all as [`mise.toml`](../mise.toml) lists them. On
+another Linux, install those packages' equivalents yourself. On Windows, work in
+WSL2: neither `mise bootstrap` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes
 just preflight    # the pre-push gate; `full` adds some of CI's other Rust recipes (`just --list` shows which)
 just fmt          # auto-format
-just test         # the suite, under cargo-nextest (`just setup-tools`)
+just test         # the suite, under cargo-nextest
 just test -p <crate> <filter>   # fast loop while iterating on one crate
 ```
 
@@ -32,14 +43,10 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-Run `just setup-tools` once per clone. It activates the git hooks (`pre-commit`
-runs `just fmt-check`, `pre-push` runs `just preflight`), then installs the dev
-tools, rust-analyzer included.
-
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest.
+and a daemon's live tier, all with a headless pixtuoid. The full tier runs
+it at each `verified_version`; the nightly at each CLI's latest.
 
 ## Releasing
 
@@ -107,9 +114,11 @@ steps:
 ### What guards a release
 
 - **The crates.io upload waits for CI.** It runs in the `release` job on the
-  merge push, which first waits for that commit's own `ci-gate`: a failure or
-  a timeout publishes nothing, and re-running the workflow after a passing
-  `ci.yml` re-run resumes it. The wait is in the workflow because the queue
+  merge push, which first waits for that commit's own `full-gate`, the check
+  only a run of [the full tier](#the-ci-tiers) passes: a failure or a timeout
+  publishes nothing. Re-run `ci.yml`, or dispatch it on a ref at that commit
+  where its run skipped the full tier; once `full-gate` passes, re-running the
+  workflow resumes it. The wait is in the workflow because the queue
   can land other PRs while a release PR is open, so no merge-time check
   proves the tree it publishes.
 - **Credentials.** `release-plz.yml`'s `release-pr` and `release` jobs
@@ -129,8 +138,8 @@ features on macOS *and* Linux: the one configuration our release never builds.
 
 - [`pixtuoid.rb`](../.github/actions/packaging-build/pixtuoid.rb) is the
   formula we hold them to. packaging-build runs Homebrew's own
-  `brew install --build-from-source` and `brew test` of it in the full tier
-  (`main` and the merge queue), sandboxes included. A new system-library
+  `brew install --build-from-source` and `brew test` of it in the nightly and
+  before a release publishes, sandboxes included. A new system-library
   dependency, or a `test do` this tree breaks (see the "homebrew-core
   contract" comments), fails there and is fixed in that file.
 - A dispatch warns with the diff wherever homebrew-core's copy differs, and
@@ -271,14 +280,33 @@ Two special cases:
   ([queue](https://docs.mergify.com/commands/queue/#pushing-while-the-command-waits)),
   so comment again after one.
 - A session or the owner queues a bot's PR only after reading what no review
-  sees: `media-regen.yml`'s images, and `hermetic-nightly.yml`'s whole diff,
+  sees: `media-regen.yml`'s images, and `nightly.yml`'s whole diff,
   fixtures included.
+
+#### The CI tiers
+
+Each tier adds to the ones above it. A check scoped to a PR's paths, Raycast's
+or the site's, runs on no push or dispatch, but for the site's in the full tier.
+
+| Tier | Runs | On |
+| --- | --- | --- |
+| Light | The jobs of `ci.yml`'s groups with no tier `if:` | Every push to a PR |
+| Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+
+- `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
+  files the issues `hermetic::issues` plans. A job no runner took files none.
+- So a break only the full tier sees can reach `main`, and the site's deploy,
+  until a nightly's job runs and files it, or until a release's run where only a
+  CLI's pinned release shows it. That is why
+  [REVIEW.md's must-run](../REVIEW.md#must-run) asks some PRs for a
+  `just hermetic` run.
 
 #### How Mergify merges
 
 - It tests up to `batch_size` PRs together on a draft PR
-  (`mergify/merge-queue/…`) running the full tier, then merges the PRs
-  themselves.
+  (`mergify/merge-queue/…`) running [the merge tier](#the-ci-tiers), then
+  merges the PRs themselves.
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
   ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),
@@ -293,22 +321,23 @@ Two special cases:
 
 #### A fork's or a bot's PR
 
-The CI review skips a fork's or a bot's PR, and its skipped check passes.
+The automatic CI review skips a fork's or a bot's PR, and its skipped check
+passes.
 
 - A maintainer reviews a fork's or Dependabot's PR by hand before queueing it,
-  holding it to its claims and must-run results.
-- A fork's PR owes no local review. The review run on its commits, below,
-  stands in for it, or, when its diff touches a workflow, the hand review does.
+  holding it to its claims and must-run results, and reading its diff as code
+  the queue's draft runs with this repo's permissions (`ci.yml`'s
+  `id-token: write`).
+- A fork's PR owes no local review. The CI review an org owner starts on it,
+  below, stands in for it.
 - A fork's author can resolve their own threads, so read each thread's
   `resolvedBy` and its reply.
-- **To run the review on a fork's commits**, first read its diff as code CI
-  runs with this repo's permissions (`ci.yml`'s `id-token: write`), and check
-  that it touches no workflow. Then:
-  1. Open the commits as a same-repo PR.
-  2. Close that PR unmerged: merging it would take the author's credit.
-
-  Its checks share the fork PR's commit, so force-cancelling its other runs
-  shows them cancelled on the fork PR too.
+- **To run the CI review on a fork's PR**, an org owner comments
+  `/claude-review`, with nothing else in the comment, and again after a push. A
+  session's comment is its owner's to GitHub, so it posts one only when that
+  owner asks. [The run's check never shows on the
+  PR](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment):
+  read the review it posts there.
 
 ### Dispositions
 
@@ -406,13 +435,13 @@ that fails without it.
        decoder reads.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
-   label deriver, and unit tests for mappings no fixture reaches. Format
-   knowledge lives here.
+   `PathLabel` where a path names its agent, and unit tests for mappings no
+   fixture reaches. Format knowledge lives here.
 3. **Implement the `Source` trait**: an async `run(self, tx)` that watches and
    decodes until the session universe ends.
    - **Hook-only CLI?** Skip the decoder, the trait and step 7. Put
-     `transcript: None` in the registry row and the format knowledge in a
-     `HookDecoding::ClaimsAll` decoder, and do step 8 instead.
+     `transcript: None` in the registry row and the format knowledge in its
+     `HookDecoding`, and do step 8 instead.
 4. **Add the module's `DESCRIPTOR`** to `source/registry.rs`'s `REGISTRY`.
    `just test` fails without it.
    - `display_name`, as upstream's README writes it.
@@ -421,6 +450,9 @@ that fails without it.
      a source its tool ids.
    - Truthful capability flags. Lifecycle policy derives from them, so don't
      edit the reducer.
+   - `tools`: what the CLI calls its own tools and their arguments, by its own
+     tool list. Its `asking` holds each tool that waits on a person, unless the
+     decoder reads an event of that wait's own.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:
@@ -468,9 +500,11 @@ that fails without it.
      (`just test`).
    - The `bug-form-lists-every-supported-cli` contract pins the dropdown to
      the rows (`just ci-observability`).
-10. **Add the per-source badge hue**: a `SourceColors` field, its value in
-    every theme file, and `badge_color` in the manifest row. The coverage,
-    legibility and site-bridge tests fail until it exists.
+10. **Add the per-source badge hue**: a brand const in `pixtuoid-scene`'s
+    `theme/mod.rs` with its `by_prefix` arm, and `badge_color` in the manifest
+    row. A hue that can't stay legible in every theme is a `SourceColors` field
+    instead, set in each theme file. The hue-separation and site-bridge tests
+    fail until it exists.
 11. **Add the roster literal in a second test binary**: a case row in
     `crates/pixtuoid/tests/wire_to_pixels.rs`'s `agent_cases()`. `just test`
     fails without it, but a scoped run misses it.

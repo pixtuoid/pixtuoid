@@ -1,0 +1,35 @@
+{
+  "fixtures": [
+    {
+      "match": {"systemMessage": "You are a title function for a coding agent"},
+      "response": {"content": "<title>Hermetic</title>"}
+    },
+    {
+      "match": {"userMessage": "<title-request>"},
+      "response": {"content": "<title/>"}
+    },
+    {
+      "match": {"systemMessage": "You head coding-agent session titles with a small card"},
+      "response": {"content": "<title>none</title>"}
+    },
+    {
+      "match": {"userMessage": "<composer-prediction>"},
+      "response": {"content": "NO_PREDICTION"}
+    },
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {
+        "toolCalls": [
+          {"name": "write", "arguments": {"i": "Writing the plan", "path": "local://hermetic-plan.md", "content": "# Read the note\n\nRead NOTE.txt.\n"}},
+          {"name": "bash", "arguments": {"i": "Proposing the plan", "command": "propose hermetic"}}
+        ]
+      },
+      "latency": 300
+    },
+    {
+      "match": {"hasToolResult": true},
+      "response": {"content": "done"},
+      "latency": 300
+    }
+  ]
+}

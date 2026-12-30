@@ -3,57 +3,59 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_humpback_1798642801678_97d6f4c23858f0c8
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 8290264693792659540
+    label: jc·humpback
 - ModelInfo:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_humpback_1798642801678_97d6f4c23858f0c8
+    cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 8290264693792659540
+    label: jc·humpback
 - ToolUseStart:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     tool_use_id: ~
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
+        kind: Read
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_humpback_1798642801678_97d6f4c23858f0c8
+    cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 8290264693792659540
+    label: jc·humpback
 - ToolUseEnd:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     tool_use_id: ~
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_humpback_1798642801678_97d6f4c23858f0c8
+    cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 8290264693792659540
+    label: jc·humpback
 - ModelInfo:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
 - SessionEnd:
-    agent_id: 10247261407555889504
+    agent_id: 8290264693792659540
     as_child: false

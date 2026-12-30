@@ -1,4 +1,4 @@
-FROM gcr.io/oss-fuzz-base/base-builder-rust:v1@sha256:b68760c2629ebc6ebc1ac3338770e003dc915a596b71e63d446bd0effe9a90f5
+FROM gcr.io/oss-fuzz-base/base-builder-rust:v1@sha256:503035e2840f0e084684762b6b1ba4e5bde4a9999f2246ce9d4772f670812ea2
 COPY . $SRC/pixtuoid
 WORKDIR $SRC/pixtuoid
 COPY .clusterfuzzlite/build.sh $SRC/

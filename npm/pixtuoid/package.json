@@ -10,15 +10,6 @@
     "ai-agents",
     "visualizer"
   ],
-  "homepage": "https://github.com/pixtuoid/pixtuoid",
-  "bugs": {
-    "url": "https://github.com/pixtuoid/pixtuoid/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/pixtuoid/pixtuoid.git"
-  },
-  "license": "(MIT AND OFL-1.1)",
   "bin": {
     "pixtuoid": "bin/pixtuoid.js",
     "pixtuoid-hook": "bin/pixtuoid-hook.js"

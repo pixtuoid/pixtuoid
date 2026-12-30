@@ -9,19 +9,19 @@ use pixtuoid_core::source::registry::descriptor_for;
 use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
-use crate::display::GatewayCard;
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line};
+use crate::display::text::{cells, one_line, truncate};
+use crate::display::{BADGE_MARKER, GatewayCard};
 use crate::floor::PetInputs;
-use crate::footer::{FooterTone, RungKind};
+use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
 use crate::hit::{HoverTarget, PetHover};
 use crate::nameplate::{FloorNamesakes, Suffix};
 use crate::pet::PetKind;
 use crate::theme::Theme;
 
-/// The longest tool detail or requires-action reason a tooltip shows, in chars.
-pub const DETAIL_CHARS: usize = 34;
+/// The longest tool detail or requires-action reason a tooltip shows, in cells.
+pub const DETAIL_CELLS: usize = 34;
 
 /// How a tooltip run draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub enum TipTone {
     Rung(RungKind),
     /// The tool a running agent runs.
     Tool(ToolKind),
-    /// A source's `[xx]` badge, in that source's hue.
+    /// The [`BADGE_MARKER`] before a source's letters, in that source's hue.
     Source(&'static str),
 }
 
@@ -51,7 +51,7 @@ impl TipTone {
             Self::Plain => return None,
             Self::Rung(kind) => FooterTone::Rung(kind).rgb(theme),
             Self::Tool(kind) => theme.tool_glow.for_kind(kind),
-            Self::Source(tag) => theme.source_hue(tag),
+            Self::Source(prefix) => theme.source_hue(prefix),
         })
     }
 }
@@ -246,67 +246,44 @@ pub fn for_hit(
     }
 }
 
-/// An agent's card: its badge, label and suffix, then its state and
+/// An agent's card: its source's tag, label and suffix, then its state and
 /// tool, what it works on, under whom, where, on which model, and its
-/// session's stats. An exiting agent shows none of the live affordances: the
-/// walking-out slot keeps its Running/RequiresAction payload, so the exiting-first
-/// kind gates them, not the raw state. `office` is the whole office, not a
-/// floor's projection: a lead may work on another floor, and is named as
-/// that floor's badges name it, its namesakes counted on its own floor
-/// ([`FloorNamesakes`]).
+/// session's stats. `office` is the whole office, not a floor's projection: a
+/// lead may work on another floor, and is named as that floor's badges name it,
+/// its namesakes counted on its own floor ([`FloorNamesakes`]).
 pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Tooltip> {
     let agent = office.agents.get(&id)?;
-    let kind = if agent.exiting_at.is_some() {
-        RungKind::Exiting
-    } else {
-        match agent.state {
-            ActivityState::Running { .. } => RungKind::Running,
-            ActivityState::RequiresAction { .. } => RungKind::RequiresAction,
-            ActivityState::Idle => RungKind::Idle,
-        }
-    };
+    let kind = RungKind::of(agent);
     let mut state = vec![TipSpan::new(
         format!("{} {}", kind.glyph(), kind.word()),
         TipTone::Rung(kind),
     )];
     let mut detail: Option<String> = None;
-    if kind != RungKind::Exiting {
-        if let ActivityState::Running {
+    match activity(agent) {
+        Some(ActivityState::Running {
             item:
                 Some(ToolUse {
                     detail: Some(d),
                     kind: tool_kind,
                     ..
                 }),
-        } = &agent.state
-            && !d.is_empty()
-        {
-            let (tool, rest) = d
-                .split_once(char::is_whitespace)
-                .map(|(t, r)| (t.trim_end_matches(':'), r.trim()))
-                .unwrap_or((d.trim_end_matches(':'), ""));
-            if !tool.is_empty() {
-                state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-                // The hue comes from the TYPED kind, never a re-parse of the name.
-                state.push(TipSpan::new(tool, TipTone::Tool(*tool_kind)));
-            }
-            if !rest.is_empty() {
-                detail = Some(detail_line(rest));
-            }
-        } else if let ActivityState::RequiresAction {
-            reason: Some(reason),
-        } = &agent.state
-        {
-            detail = Some(format!("?{}", detail_line(reason)));
+        }) => {
+            state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
+            state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
+            detail = d.target().map(detail_line);
         }
+        Some(ActivityState::RequiresAction {
+            reason: Some(reason),
+        }) => detail = Some(format!("?{}", detail_line(reason))),
+        _ => {}
     }
     let dim = |text: String| TipRow::Spans(vec![TipSpan::new(text, TipTone::Dim)]);
     let prefix = descriptor_for(agent.source.as_ref()).map_or("??", |d| d.label_prefix);
     let mut rows = vec![
         TipRow::Heading {
             left: vec![
-                TipSpan::new(format!("[{prefix:<2}]"), TipTone::Source(prefix)),
-                TipSpan::new(format!(" {}", agent.label), TipTone::Title),
+                TipSpan::new(BADGE_MARKER, TipTone::Source(prefix)),
+                TipSpan::new(format!("{prefix:<2} {}", agent.label), TipTone::Title),
             ],
             right: TipSpan::new(Suffix::of(agent.agent_id).tail(), TipTone::Dim),
         },
@@ -323,7 +300,11 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         let lead = FloorNamesakes::of(office).nameplate(parent);
         rows.push(dim(format!("\u{21b3} under {lead}")));
     }
-    rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
+    // Not `unknown_cwd`, which is false for a subagent whose start names no
+    // folder.
+    if !agent.cwd.as_os_str().is_empty() {
+        rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
+    }
     let star: Vec<&str> = (agent.model.as_deref().into_iter())
         .chain(shown_effort(agent, now))
         .collect();
@@ -335,9 +316,10 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         .unwrap_or_default()
         .as_secs();
     let mut stats = format!(
-        "\u{25f7} {} \u{b7} {} calls",
+        "\u{25f7} {} \u{b7} {} call{}",
         crate::neon_sign::compact_hms(session_secs),
-        agent.tool_call_count
+        agent.tool_call_count,
+        if agent.tool_call_count == 1 { "" } else { "s" }
     );
     // Skipped at zero so sources with no usage wire keep their card unchanged.
     if agent.tokens_used > 0 {
@@ -348,7 +330,9 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
     }
     // Fresh agents show no running-% meter — the % is noise before ~5s of accounting.
     if kind == RungKind::Running && session_secs >= 5 {
-        let pct = ((agent.running_ms / 1000) * 100 / session_secs).min(100);
+        // `running_ms` takes in a span only when it ends.
+        let running_ms = agent.running_ms + crate::anim::elapsed_ms(now, agent.state_started_at);
+        let pct = ((running_ms / 1000) * 100 / session_secs).min(100);
         let filled = (pct as usize * 5).div_ceil(100).min(5);
         let meter: String = "\u{25ae}".repeat(filled) + &"\u{25af}".repeat(5 - filled);
         stats.push_str(&format!(" \u{b7} {meter} {pct}%"));
@@ -387,9 +371,9 @@ fn shown_effort(slot: &pixtuoid_core::AgentSlot, now: SystemTime) -> Option<&str
     })
 }
 
-/// The first [`DETAIL_CHARS`] of `text` on one card row ([`one_line`]).
+/// `text` on one card row ([`one_line`]), cut to [`DETAIL_CELLS`].
 fn detail_line(text: &str) -> String {
-    one_line(text).chars().take(DETAIL_CHARS).collect()
+    truncate(&one_line(text), DETAIL_CELLS)
 }
 
 /// A short form of a cwd path: the TAIL (most informative — project dir) with a
@@ -466,6 +450,7 @@ pub fn mascot_text(card: &GatewayCard) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn the_dossier_shows_ultra_while_ultracode_is_on_else_the_fresh_level() {
@@ -509,6 +494,103 @@ mod tests {
         );
         assert_eq!(row(None, false), "\u{2605} xhigh");
         assert_eq!(row(None, true), "\u{2605} ultra");
+    }
+
+    /// The card's `▤` row is left out while no folder is known, which
+    /// `unknown_cwd` does not say of a subagent whose start names none.
+    #[test]
+    fn the_cards_folder_row_is_left_out_without_a_folder() {
+        let folder_row = |cwd: &str, unknown_cwd: bool| {
+            let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
+            slot.unknown_cwd = unknown_cwd;
+            let id = slot.agent_id;
+            let mut office = SceneState::uniform(1);
+            office.agents.insert(id, slot);
+            let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
+            tip.rows.into_iter().find_map(|row| match row {
+                TipRow::Spans(spans) => (spans.first())
+                    .map(|span| span.text.clone())
+                    .filter(|text| text.starts_with('\u{25a4}')),
+                _ => None,
+            })
+        };
+        assert_eq!(
+            folder_row("/repo", false).as_deref(),
+            Some("\u{25a4} /repo")
+        );
+        for unknown_cwd in [false, true] {
+            assert_eq!(folder_row("", unknown_cwd), None, "{unknown_cwd}");
+        }
+    }
+
+    /// The stats row of `slot`'s card, `secs` after its session began.
+    fn stats_row(slot: pixtuoid_core::AgentSlot, secs: u64) -> String {
+        let (id, now) = (slot.agent_id, slot.created_at + Duration::from_secs(secs));
+        let mut office = SceneState::uniform(1);
+        office.agents.insert(id, slot);
+        let tip = agent(&office, id, now).expect("the agent's card");
+        match tip.rows.last() {
+            Some(TipRow::Spans(spans)) => spans.iter().map(|s| s.text.as_str()).collect(),
+            other => panic!("no stats row: {other:?}"),
+        }
+    }
+
+    /// Every letter of a card is text, so it holds WCAG AA's text contrast
+    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) whatever the source.
+    #[test]
+    fn every_letter_of_an_agents_card_reads_in_every_theme() {
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        for source in pixtuoid_core::source::registry::REGISTRY {
+            let id = AgentId::from_transcript_path("/p/a.jsonl");
+            let mut slot = crate::character::test_support::make_slot(id, ActivityState::Idle);
+            slot.source = std::sync::Arc::from(source.name);
+            let now = slot.created_at;
+            let mut office = SceneState::uniform(1);
+            office.agents.insert(id, slot);
+            let tip = agent(&office, id, now).expect("the agent's card");
+            for theme in crate::theme::ALL_THEMES {
+                let (card, ground) = (tip.card(theme), theme.ui.tooltip_bg.srgb());
+                let cells = (0..card.height())
+                    .flat_map(|y| (0..card.width()).map(move |x| (x, y)))
+                    .filter_map(|(x, y)| card.get(x, y));
+                for cell in cells.filter(|c| c.symbol.contains(char::is_alphanumeric)) {
+                    let ink = cell.fg.unwrap_or(theme.ui.tooltip_text).srgb();
+                    assert!(
+                        ink.has_min_contrast_text(ground),
+                        "{} in {}: {:?} is {:.2}:1",
+                        source.name,
+                        theme.name,
+                        cell.symbol,
+                        ink.relative_contrast(ground)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cards_meter_counts_the_open_span() {
+        let mut slot = crate::character::test_support::make_slot(
+            AgentId::from_transcript_path("/tip/busy.jsonl"),
+            ActivityState::Running { item: None },
+        );
+        slot.running_ms = 10_000;
+        slot.state_started_at = slot.created_at + Duration::from_secs(20);
+        let row = stats_row(slot, 40);
+        assert!(row.ends_with("75%"), "10 s, then 20 s, of 40: {row}");
+    }
+
+    #[test]
+    fn the_cards_calls_count_one_as_one() {
+        for (calls, words) in [(0, "0 calls"), (1, "1 call"), (2, "2 calls")] {
+            let mut slot = crate::character::test_support::make_slot(
+                AgentId::from_transcript_path("/tip/calls.jsonl"),
+                ActivityState::Idle,
+            );
+            slot.tool_call_count = calls;
+            let row = stats_row(slot, 1);
+            assert!(row.ends_with(words), "{row}");
+        }
     }
 
     #[test]
@@ -583,7 +665,7 @@ mod tests {
             item: Some(ToolUse {
                 tool_use_id: None,
                 detail: Some("Bash: cd crates\ncargo\ttest".into()),
-                kind: ToolKind::Bash,
+                kind: ToolKind::Shell,
             }),
         };
         let rows = card_rows(running);

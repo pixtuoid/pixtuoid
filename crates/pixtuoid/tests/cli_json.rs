@@ -6,10 +6,8 @@
 //! Determinism: the goldens are a function of the REGISTRY, not of what's
 //! installed on the test machine — SO LONG AS the environment is fully isolated,
 //! which is why every arm clears the env and points HOME at an empty tempdir.
-//! Every row is then `connected: false` (no hooks installed, no flag set), so
-//! `cli_present` is the only field that varies,
-//! and it splits on registry shape: a target-bearing source probes absent in the
-//! empty HOME → `false`, a no-target one has no target to probe → `true`.
+//! Every row is then `connected: false` (no hooks installed, no flag set) and
+//! `cli_present: false` (nothing in the empty HOME).
 //! Unix-only: the Windows home-var isolation differs and can't be verified here.
 #![cfg(unix)]
 
@@ -51,9 +49,7 @@ fn sources_json_lists_every_source_in_an_isolated_home() {
 fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     let home = tempfile::tempdir().expect("tempdir");
     // Block claude-code's hook install deterministically: its plugin dir as a
-    // regular FILE makes writing the hooks file error, while the pixtuoid config
-    // beside it still writes — so connect reaches the install step, fails it,
-    // and rolls the flag back.
+    // regular FILE makes writing the hooks file error.
     let pixtuoid_config = home.path().join(".config").join("pixtuoid");
     std::fs::create_dir_all(&pixtuoid_config).expect("pixtuoid config dir");
     std::fs::write(pixtuoid_config.join("claude-plugin"), b"not a directory")
@@ -84,6 +80,44 @@ fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     assert_eq!(
         rows[0]["outcome"], "failed",
         "a blocked install surfaces as `failed`, never a clean success: {rows:?}"
+    );
+}
+
+/// Writing to another tool's config is opt-in, so `setup` alone connects
+/// nothing, and the plain reports show what `setup --yes` left. The fake
+/// `claude` enables no plugin, so it leaves an install `doctor` must call broken.
+#[test]
+fn setup_connects_only_on_yes_and_the_plain_reports_show_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    // Claude Code counts as detected by its `~/.claude` dir alone.
+    std::fs::create_dir_all(home.path().join(".claude")).expect("seed ~/.claude");
+    let stdout = |args: &[&str]| {
+        let output = common::isolated(args, home.path())
+            .output()
+            .expect("run pixtuoid");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).expect("utf-8 stdout")
+    };
+    let state = |id: &str| {
+        let list = stdout(&["sources"]);
+        let (_, state) = list
+            .lines()
+            .find_map(|row| row.split_once(id))
+            .expect("a row for the id");
+        state.trim().to_owned()
+    };
+
+    let preview = stdout(&["setup"]);
+    assert!(preview.contains("claude-code"), "{preview}");
+    assert_eq!(state("claude-code"), "disconnected");
+
+    stdout(&["setup", "--yes"]);
+    assert_eq!(state("claude-code"), "connected");
+    assert_eq!(state("codex"), "no CLI");
+    let report = stdout(&["doctor"]);
+    assert!(
+        report.contains("fix: run `pixtuoid connect claude-code`"),
+        "{report}"
     );
 }
 
@@ -122,7 +156,7 @@ impl Drop for Reaped {
 /// the ONLY difference between the two arms below, so any behavioural difference
 /// is attributable to them alone — which is why the log level is fixed here rather
 /// than varied per arm.
-fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
+fn headless_replay(connect: &[&str]) -> Replay {
     use std::io::Write;
 
     // Read the fixture BEFORE spawning, so a read panic stays on the near side
@@ -187,7 +221,7 @@ fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
     // rather than waiting out a fixed timeout to conclude an absence. `if let
     // Ok` rather than `unwrap_or_default`: a torn read mid-write must not blank
     // an already-good buffer.
-    let deadline = std::time::Instant::now() + budget;
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     let (mut seen_out, mut seen_err) = (String::new(), String::new());
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -219,7 +253,7 @@ fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
 
 #[test]
 fn connected_codex_rollout_becomes_a_sprite() {
-    let r = headless_replay(&["codex"], std::time::Duration::from_secs(20));
+    let r = headless_replay(&["codex"]);
     assert!(
         r.fixture_landed,
         "the fixture must reach the watched sessions root\nstderr:\n{}",
@@ -244,7 +278,7 @@ fn connected_codex_rollout_becomes_a_sprite() {
 /// pins is the gate's own announcement plus the fixture-landed check.
 #[test]
 fn disconnected_codex_rollout_is_dropped_by_the_gate() {
-    let r = headless_replay(&[], std::time::Duration::from_secs(20));
+    let r = headless_replay(&[]);
     assert!(
         r.fixture_landed,
         "the fixture must reach the watched sessions root\nstderr:\n{}",
@@ -267,6 +301,77 @@ fn disconnected_codex_rollout_is_dropped_by_the_gate() {
     );
 }
 
+/// Room for a headless run to start on a loaded machine.
+const STARTS_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The text a headless run writes to `at`, once it holds `needle`.
+fn text_once_it_says(at: &std::path::Path, needle: &str) -> String {
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
+    loop {
+        let text = std::fs::read_to_string(at).unwrap_or_default();
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never said {needle:?}:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The faulty line of another CLI's config can hold an API key, so whatever
+/// pixtuoid prints or logs about it says where it is, never what it holds.
+#[test]
+fn a_broken_codex_config_is_reported_without_its_faulty_line() {
+    const KEY: &str = "made-up-key";
+    let home = tempfile::tempdir().expect("home");
+    let pixtuoid = |args: &[&str]| {
+        let mut cmd = common::isolated(args, home.path());
+        cmd.env("PIXTUOID_HOOK", "/usr/bin/true");
+        cmd
+    };
+    let connected = pixtuoid(&["connect", "codex"]).output().expect("connect");
+    assert!(connected.status.success(), "{connected:?}");
+    let codex = home.path().join(".codex");
+    std::fs::create_dir_all(&codex).expect("codex home");
+    std::fs::write(
+        codex.join("config.toml"),
+        format!("[mcp_servers.tracker.env]\nTOKEN = \"old\"\nTOKEN = \"{KEY}\"\n"),
+    )
+    .expect("a broken config");
+
+    let err = tempfile::NamedTempFile::new().expect("stderr file");
+    let run = pixtuoid(&["run", "--headless"])
+        .stdout(std::process::Stdio::null())
+        .stderr(err.reopen().expect("stderr handle"))
+        .spawn()
+        .expect("spawn pixtuoid run --headless");
+    let run = Reaped(run);
+    let log = text_once_it_says(err.path(), "could not re-copy the plugin to this build");
+    drop(run);
+
+    let mut reports = vec![("the log".to_owned(), log)];
+    for args in [
+        &["doctor"][..],
+        &["connect", "codex"],
+        &["connect", "codex", "--json"],
+        &["disconnect", "codex"],
+        &["disconnect", "codex", "--json"],
+    ] {
+        let out = pixtuoid(args).output().expect("run pixtuoid");
+        let said = [out.stdout, out.stderr].concat();
+        reports.push((args.join(" "), String::from_utf8_lossy(&said).into_owned()));
+    }
+    for (what, said) in reports {
+        assert!(
+            said.contains("line 3, column 1"),
+            "{what} says where:\n{said}"
+        );
+        assert!(!said.contains(KEY), "{what} quotes the line:\n{said}");
+    }
+}
+
 /// A quit signal ends a headless run through its unwind (the loop logs its
 /// shutdown) and then the kernel's own verdict: the process dies BY the signal,
 /// so a parent shell reads an interrupt rather than a clean exit.
@@ -287,14 +392,7 @@ fn a_quit_signal_unwinds_a_headless_run_then_ends_it_by_that_signal() {
     let mut child = Reaped(child);
 
     // The first summary line prints from inside the loop, past the arming.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !std::fs::read_to_string(out.path()).is_ok_and(|s| s.contains("agents=[")) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the loop never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    text_once_it_says(out.path(), "agents=[");
 
     // SAFETY: signalling a child this test spawned and still owns.
     unsafe {
@@ -335,14 +433,8 @@ fn a_quit_leaves_a_stalled_read_behind_and_still_ends_by_its_signal() {
     let mut child = Reaped(child);
 
     // Logged past the arming, so the signal is the run's to handle.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !std::fs::read_to_string(err.path()).is_ok_and(|s| s.contains("headless mode")) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the loop never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    text_once_it_says(err.path(), "headless mode");
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     // A nonblocking open for writing fails until a reader waits on the FIFO,
     // and held open, never written, it keeps that read waiting
     // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03,

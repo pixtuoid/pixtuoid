@@ -59,8 +59,8 @@ pub(crate) fn owner_only_create(opts: &mut OpenOptions) -> &mut OpenOptions {
 pub(crate) const HOOK_OVERRIDE_ENV: &str = "PIXTUOID_HOOK";
 
 /// The error for "no home resolves", shared by every home-anchored target.
-/// `vars` is what that target's resolver reads, so the remedy always follows
-/// the list it refers to.
+/// `vars` is each variable that alone gives that target's resolver a home, so
+/// setting any one of them is a remedy.
 pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
@@ -88,10 +88,9 @@ pub(crate) fn assert_each_home_input_resolves_alone(
     }
 }
 
-/// The remedy sentence for "the shim isn't where we looked", shared by every site
-/// that offers one. It names [`HOOK_OVERRIDE_ENV`]: the `--hook-path`
-/// flag these messages used to advertise no longer exists, so clap answers it with
-/// `unexpected argument` — an error whose only remedy was itself an error.
+/// The remedy for a shim that isn't where we looked. It names [`HOOK_OVERRIDE_ENV`],
+/// not the `--hook-path` flag it once did: clap refuses that one, so the remedy was
+/// itself an error.
 pub(crate) const SHIM_LOCATE_REMEDY: &str = "install pixtuoid-hook the same way you installed \
      pixtuoid (`cargo install pixtuoid-hook` for cargo; every other channel ships both) or point \
      PIXTUOID_HOOK at an absolute path to the shim";
@@ -152,9 +151,9 @@ fn running_exe_dir() -> Result<PathBuf> {
 /// `which` is PATHEXT-aware on Windows, so `npm i -g pixtuoid` (which
 /// materialises `pixtuoid-hook.cmd`, `.ps1` and an extensionless sh script in
 /// the global bin dir) resolves to a NON-PE before the real `pixtuoid-hook.exe`
-/// that the same install placed beside `pixtuoid.exe` — and every
-/// `EmbedAbsolute` target spawns the embedded path WITHOUT a shell, so the hook
-/// silently never fires. Rejecting the shim lets the exe-sibling arm answer.
+/// that the same install placed beside `pixtuoid.exe` — and a host that spawns
+/// the embedded path WITHOUT a shell (an exec-form hook, a code plugin's `spawn`)
+/// silently never runs it. Rejecting the shim lets the exe-sibling arm answer.
 ///
 /// `exe_extension` is a parameter (fed [`std::env::consts::EXE_EXTENSION`]) so
 /// both platforms' truth tables are testable on either host. It is `""` on Unix,
@@ -165,16 +164,10 @@ fn path_hit_is_native(p: &Path, exe_extension: &str) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case(exe_extension))
 }
 
-/// The hook binary's filename next to the running exe: exec-form spawning needs
+/// The hook binary's filename next to the running exe: a spawn without a shell needs
 /// the real PE name; PATHEXT is a shell behavior we must not rely on.
 pub(crate) fn hook_sibling_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
-}
-
-/// APPENDS `.suffix` to the full filename — never `with_extension`, which
-/// truncates at the last dot (corrupting `config.local.toml` into `config.lock`).
-fn sibling(target: &Path, suffix: &str) -> PathBuf {
-    PathBuf::from(format!("{}.{}", target.display(), suffix))
 }
 
 /// Make a rename onto `path` durable: [fsync(2)] on the file "does not
@@ -206,7 +199,7 @@ fn sync_parent_after_rename(path: &Path) {
     }
 }
 
-/// Read raw config content, following symlinks; "" for a missing file. For a
+/// Read a config's text, following symlinks; "" for a missing file. For a
 /// locked read→merge→write round use [`ConfigLock::read`] instead, so the read
 /// shares the guard's pinned resolution.
 pub(crate) fn read_config(path: &Path) -> Result<String> {
@@ -215,10 +208,13 @@ pub(crate) fn read_config(path: &Path) -> Result<String> {
 
 /// `target` must already be symlink-resolved (or be a plain path).
 fn read_resolved(target: &Path) -> Result<String> {
-    if !target.exists() {
-        return Ok(String::new());
-    }
-    std::fs::read_to_string(target).with_context(|| format!("reading {}", target.display()))
+    let text = match std::fs::read_to_string(target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.with_context(|| format!("reading {}", crate::display_path(target)))?,
+    };
+    // An editor's byte order mark, no start of a value to serde_json
+    // (https://github.com/serde-rs/json/blob/v1.0.157/src/de.rs#L1573).
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
 
 /// Rename `from` onto `to`, with a Windows-only bounded retry: `fs::rename` onto
@@ -305,14 +301,14 @@ pub(crate) struct ConfigLock {
 pub(crate) fn lock_config(path: &Path) -> Result<ConfigLock> {
     let target = resolve_symlink(path);
     create_parent(&target)?;
-    let lock_path = sibling(&target, "lock");
+    let lock_path = target.with_added_extension("lock");
     let file = open_lock_sidecar(&lock_path)
-        .with_context(|| format!("opening {}", lock_path.display()))?;
+        .with_context(|| format!("opening {}", crate::display_path(&lock_path)))?;
     match file.try_lock() {
         Ok(()) => Ok(ConfigLock { target, file }),
         Err(std::fs::TryLockError::WouldBlock) => Err(ConfigBusy(target).into()),
         Err(std::fs::TryLockError::Error(e)) => {
-            Err(e).with_context(|| format!("could not lock {}", lock_path.display()))
+            Err(e).with_context(|| format!("could not lock {}", crate::display_path(&lock_path)))
         }
     }
 }
@@ -323,7 +319,11 @@ pub(crate) struct ConfigBusy(PathBuf);
 
 impl std::fmt::Display for ConfigBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "another pixtuoid is changing {}", self.0.display())
+        write!(
+            f,
+            "another pixtuoid is changing {}",
+            crate::display_path(&self.0)
+        )
     }
 }
 
@@ -331,21 +331,21 @@ impl std::error::Error for ConfigBusy {}
 
 /// `e`'s chain as the user who asked for the change reads it: after a
 /// [`ConfigBusy`], that asking again works once the other pixtuoid finishes,
-/// which a caller that retries on its own must not say.
+/// which a caller that retries on its own must not say. TOML's error text ends in
+/// a line break, dropped here, as the Sources panel would paint it as a row.
 pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
     let retry = if e.downcast_ref::<ConfigBusy>().is_some() {
         "; try again once it finishes"
     } else {
         ""
     };
-    format!("{e:#}{retry}")
+    format!("{}{retry}", format!("{e:#}").trim_end())
 }
 
 fn create_parent(target: &Path) -> Result<()> {
     match target.parent() {
-        Some(dir) => {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
-        }
+        Some(dir) => std::fs::create_dir_all(dir)
+            .with_context(|| format!("creating {}", crate::display_path(dir))),
         None => Ok(()),
     }
 }
@@ -394,8 +394,8 @@ impl ConfigLock {
     /// user-tightened settings.json (API keys) is never widened, and a fresh
     /// file defaults tight rather than umask-default.
     pub(crate) fn write_atomic(&self, contents: &str) -> Result<()> {
-        let tmp = sibling(&self.target, "tmp");
-        let at_tmp = || format!("writing {}", tmp.display());
+        let tmp = self.target.with_added_extension("tmp");
+        let at_tmp = || format!("writing {}", crate::display_path(&tmp));
         {
             let mut f = create_hardened_tmp(&tmp).with_context(at_tmp)?;
             #[cfg(unix)]
@@ -410,7 +410,7 @@ impl ConfigLock {
             f.sync_all().with_context(at_tmp)?;
         }
         rename_with_retry(&tmp, &self.target)
-            .with_context(|| format!("replacing {}", self.target.display()))?;
+            .with_context(|| format!("replacing {}", crate::display_path(&self.target)))?;
         sync_parent_after_rename(&self.target);
         Ok(())
     }
@@ -424,9 +424,8 @@ impl ConfigLock {
                 self.write_atomic(content)
             }
             None => match std::fs::remove_file(&self.target) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    Err(e).with_context(|| format!("removing {}", self.target.display()))
-                }
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)
+                    .with_context(|| format!("removing {}", crate::display_path(&self.target))),
                 _ => Ok(()),
             },
         }
@@ -446,6 +445,24 @@ pub(crate) fn write_config_atomic(path: &Path, contents: &str) -> Result<()> {
     lock_config(path)?.write_atomic(contents)
 }
 
+/// The agent CLI `name`, to run in `home` and never in the folder pixtuoid is typed
+/// in, whose files a CLI can load: Bun, which runs an npm-installed omp
+/// (<https://unpkg.com/@oh-my-pi/pi-coding-agent@19.8.14/dist/cli.js>),
+/// runs the `preload` of a `bunfig.toml` there first
+/// (<https://bun.com/docs/runtime/bunfig#preload>).
+pub(crate) fn agent_cli(name: &str, home: &Path) -> which::Result<std::process::Command> {
+    // Looked up here, since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new), and
+    // npm installs a CLI as a `.cmd`
+    // (https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9). `which_in`
+    // resolves a relative `PATH` entry from the folder it is given
+    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
+    let program = which::which_in(name, std::env::var_os("PATH"), home)?;
+    let mut command = std::process::Command::new(program);
+    command.current_dir(home);
+    Ok(command)
+}
+
 /// A plugin host's own CLI, through which pixtuoid registers and removes its plugin.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HostCli {
@@ -453,16 +470,22 @@ pub(crate) struct HostCli {
 }
 
 impl HostCli {
-    /// `which` applies PATHEXT, so an npm install's `<command>.cmd` resolves on
-    /// Windows. `None` when it is not on PATH: an uninstall then can't deregister.
-    pub(crate) fn locate(self) -> Option<PathBuf> {
-        which::which(self.command).ok()
+    /// The CLI to run ([`agent_cli`]), `None` when it is not on PATH.
+    pub(crate) fn find(self) -> Result<Option<std::process::Command>> {
+        let Self { command } = self;
+        let home = pixtuoid_core::platform::user_home_opt().ok_or_else(|| {
+            home_unset(
+                &format!("the home folder to run `{command}` in"),
+                pixtuoid_core::platform::USER_HOME_VAR,
+            )
+        })?;
+        Ok(agent_cli(command, &home).ok())
     }
 
-    /// [`Self::locate`], or the error that names what to do about it.
-    pub(crate) fn require(self) -> Result<PathBuf> {
+    /// [`Self::find`], or the error that names what to do about it.
+    pub(crate) fn require(self) -> Result<std::process::Command> {
         let Self { command } = self;
-        self.locate().with_context(|| {
+        self.find()?.with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
                  through it — put it on PATH"
@@ -477,9 +500,10 @@ impl HostCli {
     }
 
     /// [`Self::run`] under `limit`.
-    fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
+    pub(crate) fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
         let Self { command, .. } = self;
-        let cli = self.require()?;
+        let mut invocation = self.require()?;
+        let cli = PathBuf::from(invocation.get_program());
         // The real CLI would register and remove plugins in the developer's own
         // CLI — a test run once did.
         #[cfg(test)]
@@ -488,34 +512,35 @@ impl HostCli {
             "a test is about to run the real {} — put a fake `{command}` first on PATH",
             cli.display()
         );
-        let shown = args
-            .iter()
-            .map(|a| a.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut invocation = std::process::Command::new(&cli);
+        let args_text: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
+        let shown = crate::strip_control_chars(&args_text.join(" "));
         invocation.args(args);
         let out = output_within(invocation, limit)
-            .with_context(|| format!("running {}", cli.display()))?
+            .with_context(|| format!("running {}", crate::display_path(&cli)))?
             .with_context(|| format!("`{command} {shown}` did not finish within {limit:?}"))?;
         if !out.status.success() {
+            let said = String::from_utf8_lossy(if out.stderr.is_empty() {
+                &out.stdout
+            } else {
+                &out.stderr
+            });
             return Err(anyhow!(
                 "`{command} {shown}` failed: {}",
-                String::from_utf8_lossy(if out.stderr.is_empty() {
-                    &out.stdout
-                } else {
-                    &out.stderr
-                })
-                .trim()
+                crate::strip_lines(said.trim(), "\n")
             ));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 }
 
-/// How long a host CLI may run before it is killed: two of Claude Code's own
-/// marketplace git timeouts, a refresh and the re-clone that follows its
-/// failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
+/// How long a check's run may take, a shim's, a CLI's `--version` or its plugin
+/// list: far past the shim's own send bound, whose clock starts only once it runs,
+/// since a first launch can stall in the OS before that.
+pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long each run of a host CLI may take in a change to its plugins: two of
+/// Claude Code's own marketplace git timeouts, a refresh and the re-clone that
+/// follows its failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
 /// `CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE`:
 /// <https://code.claude.com/docs/en/env-vars>), so a slow network fails in its
 /// own words first.
@@ -761,11 +786,20 @@ fn drain(
     Ok(read)
 }
 
-/// What the bare `pixtuoid-hook` name resolves to on PATH: a bare-name target's
-/// hook config stores the name for portability and the CLI spawns hooks via PATH,
-/// so with `None` the installed hooks silently never fire.
+/// The path of the bare `pixtuoid-hook` under the first absolute PATH entry that
+/// holds it. A bare-name target's hook config stores the name for portability and
+/// the CLI spawns hooks via PATH, so with `None` an installed hook may silently
+/// never fire.
 pub(crate) fn hook_on_path() -> Option<PathBuf> {
-    which::which(HOOK_BIN).ok()
+    // A hook runs in its session's current directory, under `sh`
+    // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH
+    // entry that holds the shim here names another folder there. `~/bin` counts as
+    // one, since bash as `sh` doesn't expand it (item 17 of
+    // https://tiswww.case.edu/php/chet/bash/POSIX), macOS's 3.2 aside
+    // (https://github.com/apple-oss-distributions/bash/blob/bash-144/bash-3.2/findcmd.c#L457).
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| which::which_global(dir.join(HOOK_BIN)).ok())
 }
 
 /// Follow symlink chain to the final target, even if that target doesn't exist
@@ -1033,13 +1067,13 @@ mod tests {
         let err = chain(lock_config(&parent.join("c.json")).map(drop));
         names(&err, "creating", &parent);
         let locked = dir.path().join("locked.json");
-        std::fs::create_dir(sibling(&locked, "lock")).unwrap();
+        std::fs::create_dir(locked.with_added_extension("lock")).unwrap();
         let err = chain(lock_config(&locked).map(drop));
-        names(&err, "opening", &sibling(&locked, "lock"));
+        names(&err, "opening", &locked.with_added_extension("lock"));
         let tmp = dir.path().join("tmp.json");
-        std::fs::create_dir(sibling(&tmp, "tmp")).unwrap();
+        std::fs::create_dir(tmp.with_added_extension("tmp")).unwrap();
         let err = chain(lock_config(&tmp).unwrap().write_atomic("{}"));
-        names(&err, "writing", &sibling(&tmp, "tmp"));
+        names(&err, "writing", &tmp.with_added_extension("tmp"));
         let target = dir.path().join("dir.json");
         std::fs::create_dir_all(target.join("kept")).unwrap();
         let guard = lock_config(&target).unwrap();
@@ -1066,7 +1100,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let target = dir.path().join("settings.json");
         std::fs::write(&target, "{}").unwrap();
-        let lock_path = sibling(&target, "lock");
+        let lock_path = target.with_added_extension("lock");
         let decoy = dir.path().join("decoy");
         std::fs::write(&decoy, "x").unwrap();
         std::os::unix::fs::symlink(&decoy, &lock_path).unwrap();
@@ -1162,6 +1196,27 @@ mod tests {
         assert_eq!(read_config(&dir.path().join("nope.json")).unwrap(), "");
     }
 
+    /// Only a missing file is an absent config.
+    #[cfg(unix)]
+    #[test]
+    fn a_config_nobody_can_look_at_is_an_error() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let p = file.join("config.json");
+        let err = read_config(&p).unwrap_err().to_string();
+        assert_eq!(err, format!("reading {}", p.display()));
+        assert!(crate::install::target::config_present(&p));
+    }
+
+    #[test]
+    fn read_config_drops_a_byte_order_mark() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("bom.json");
+        std::fs::write(&p, "\u{feff}{}").unwrap();
+        assert_eq!(read_config(&p).unwrap(), "{}");
+    }
+
     #[test]
     fn read_config_empty_file_returns_empty_string() {
         let dir = TempDir::new().unwrap();
@@ -1171,7 +1226,7 @@ mod tests {
     }
 
     #[test]
-    fn read_config_returns_raw_content() {
+    fn read_config_returns_the_files_text() {
         let dir = TempDir::new().unwrap();
         let p = dir.path().join("c.toml");
         std::fs::write(&p, "a = 1\n").unwrap();
@@ -1199,7 +1254,7 @@ mod tests {
         std::fs::write(&target, "{}").unwrap();
         let victim = dir.path().join("victim");
         std::fs::write(&victim, "PRECIOUS").unwrap();
-        std::os::unix::fs::symlink(&victim, sibling(&target, "tmp")).unwrap();
+        std::os::unix::fs::symlink(&victim, target.with_added_extension("tmp")).unwrap();
 
         lock_config(&target)
             .unwrap()
@@ -1226,7 +1281,7 @@ mod tests {
         std::fs::write(&target, "{}").unwrap();
         let victim = dir.path().join("victim");
         std::fs::write(&victim, "PRECIOUS").unwrap();
-        std::fs::hard_link(&victim, sibling(&target, "tmp")).unwrap();
+        std::fs::hard_link(&victim, target.with_added_extension("tmp")).unwrap();
 
         lock_config(&target)
             .unwrap()
@@ -1338,14 +1393,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let p = dir.path().join("settings.json");
         std::fs::write(&p, "{}").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
 
         write_config_atomic(&p, "{\"a\":1}").unwrap();
 
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(
-            mode, 0o600,
-            "a user-tightened settings.json must not be widened by a rewrite"
+            mode, 0o640,
+            "a rewrite keeps the mode the user gave settings.json"
         );
     }
 
@@ -1365,11 +1420,18 @@ mod tests {
         );
     }
 
+    /// Linux only: APFS refuses such a name
+    /// (<https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html>).
+    #[cfg(target_os = "linux")]
     #[test]
-    fn lock_and_tmp_names_use_string_append() {
-        let p = Path::new("config.local.toml");
-        assert_eq!(sibling(p, "lock"), Path::new("config.local.toml.lock"));
-        assert_eq!(sibling(p, "tmp"), Path::new("config.local.toml.tmp"));
+    fn a_config_under_a_home_that_is_not_utf8_is_written() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = TempDir::new().unwrap();
+        let home = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        std::fs::create_dir(&home).unwrap();
+        let p = home.join("config.local.toml");
+        write_config_atomic(&p, "a = 1").unwrap();
+        assert_eq!(read_config(&p).unwrap(), "a = 1");
     }
 
     #[test]
@@ -1386,14 +1448,23 @@ mod tests {
         command: "pixtuoid-fake-cli",
     };
 
-    /// [`FAKE`] first on PATH, as `unix` under `sh` or `windows` under `cmd`.
+    /// [`FAKE`] first on PATH, as `unix` under `sh` or `windows` under `cmd`, run in
+    /// a home of its own.
     fn with_fake<R>(unix: &str, windows: &str, f: impl FnOnce() -> R) -> R {
         let dir = TempDir::new().unwrap();
         let unix = format!("#!/bin/sh\n{unix}\n");
         let windows = format!("@echo off\r\n{windows}\r\n");
         let fake = [(FAKE.command, unix.as_str(), windows.as_str())];
         let path = crate::install::tests::fake_on_path(dir.path(), &fake);
-        temp_env::with_var("PATH", Some(path), f)
+        let home = dir.path().as_os_str();
+        temp_env::with_vars(
+            [
+                ("PATH", Some(path.as_os_str())),
+                ("HOME", Some(home)),
+                ("USERPROFILE", Some(home)),
+            ],
+            f,
+        )
     }
 
     /// Past the limit's own wait, room for a loaded machine to spawn and kill.
@@ -1566,7 +1637,7 @@ mod tests {
                         Ok(running().handles.len() == 1)
                     })
                     .expect("the hung run is listed");
-                    let out = FAKE.run_within(&none, LIMIT).unwrap();
+                    let out = FAKE.run(&none).unwrap();
                     assert!(out.contains("done"), "{out}");
                     assert_eq!(
                         running().handles.len(),
@@ -1664,11 +1735,25 @@ mod tests {
         let out = with_fake(
             &format!("yes {line} | head -n {LINES}"),
             &format!("for /l %%i in (1,1,{LINES}) do @echo {line}"),
-            || FAKE.run_within(&[], LIMIT + SLACK),
+            || FAKE.run(&[]),
         )
         .unwrap();
         assert_eq!(out.lines().count(), LINES);
         assert!(out.lines().all(|l| l.trim_end() == line));
+    }
+
+    #[test]
+    fn a_cli_runs_in_the_home_folder() {
+        let home = TempDir::new().unwrap();
+        let at = Some(home.path().as_os_str());
+        let out = with_fake("pwd -P", "cd", || {
+            temp_env::with_vars([("HOME", at), ("USERPROFILE", at)], || FAKE.run(&[]))
+        })
+        .unwrap();
+        assert_eq!(
+            std::fs::canonicalize(out.trim()).unwrap(),
+            std::fs::canonicalize(home.path()).unwrap()
+        );
     }
 
     #[test]
@@ -1677,9 +1762,20 @@ mod tests {
         let err = with_fake(
             "echo boom >&2\nexit 3",
             "echo boom 1>&2\r\nexit /b 3",
-            || FAKE.run_within(&[arg], HOST_CLI_LIMIT),
+            || FAKE.run(&[arg]),
         )
         .unwrap_err();
         assert_eq!(format!("{err:#}"), "`pixtuoid-fake-cli fail` failed: boom");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_clis_error_strips_what_it_quotes() {
+        let arg: &std::ffi::OsStr = "\u{1b}[31mfail".as_ref();
+        let err = with_fake("echo \"boom $1\" >&2\nexit 3", "", || FAKE.run(&[arg])).unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "`pixtuoid-fake-cli [31mfail` failed: boom [31mfail"
+        );
     }
 }

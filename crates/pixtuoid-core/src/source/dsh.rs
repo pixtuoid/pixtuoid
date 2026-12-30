@@ -31,22 +31,39 @@
 //! liveness.
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
-use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required};
+use crate::source::decoder::{
+    Hook, MAX_DECODED_FIELD_CHARS, Tools, asked, ellipsize, generic_tool_detail, non_empty,
+    required,
+};
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
+
+/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.
+const TOOLS: Tools = Tools {
+    // Both ask through the user-questions service
+    // (`packages/interaction/tool-ask-user/src/index.ts:101`,
+    // `packages/plan/plan-mode/src/index.ts:354`), whose one event, a waterfall, stops at
+    // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
+    // all at `dsh-v0.3.0-rc.4`.
+    asking: &["ask_user_question", "exit_plan_mode"],
+    edit: &["edit", "write", "apply_patch", "str_replace_editor"],
+    read: &["read"],
+    search: &["glob", "grep"],
+    shell: &["bash", "pwsh", "terminal_send"],
+    targets: &[],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "DeepSeek Harness",
     label_prefix: "ds",
-    verified_version: "0.2.2-rc.5",
+    verified_version: "0.4.0-rc.2",
     version_probe: Some(&["dsh", "--version"]),
     // `DSH_HOME` is honored INSTALLER-side (the plugin file + patch row live
     // under it); hook-only, so core resolves no root to relocate.
@@ -75,14 +92,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`dsh/fixtures/subagent-hermetic`).
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
-            // The `turn/end` of a turn cut by shutdown (SIGINT) is written only as
-            // the `agents` service unloads (`packages/core/agent-loop/src/index.ts:494-538`
-            // at `dsh-v0.2.2-rc.5`). Our plugin consumes that service, and a
-            // consumer unloads before its provider
-            // (`packages/session/session-persistence-jsonl/src/index.ts:1817-1819`,
-            // same tag), so the plugin never sees that end.
+            // The `turn/end` of a turn cut by shutdown (SIGINT) is written as its
+            // agent is torn down, when `agentLoop` or the plugin that created the
+            // agent unloads (`packages/core/agent-loop/src/index.ts:204`, `:321-344`
+            // at `dsh-v0.4.0-rc.2`). Nothing keeps our plugin loaded until then.
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        tools: &TOOLS,
         // dsh's `boot` mounts every patch-layer entry, our plugin's row
         // included, into one root `Context` in its own process
         // (`packages/boot/app-boot/src/index.ts:1220-1247` at `dsh-v0.2.2-rc.5`),
@@ -106,11 +123,6 @@ const APPROVAL_ASKED: &str = "approval_asked";
 const APPROVAL_DECIDED: &str = "approval_decided";
 const MODEL: &str = "model";
 const USAGE: &str = "usage";
-
-/// Upstream's fail-closed grant is exactly `allowed-once`
-/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/interaction/user-approval/src/types.ts#L28-L32>);
-/// every other outcome leaves the call unrun.
-const OUTCOME_ALLOWED: &str = "allowed-once";
 
 /// dsh's subagent dispatch tools. The first is capture-verified
 /// (`dsh/fixtures/subagent-hermetic`: the parent streams a `tool_call` naming it,
@@ -151,10 +163,7 @@ const ENVELOPE: Envelope = Envelope {
 /// hook-family pattern — the event may target a slot registered before this
 /// daemon attached, and a chat-only `web` session may never run a tool),
 /// `session_start` trails (the focus-pid carrier, armed from birth);
-/// `session_end` emits none — never re-register a closing session. The
-/// approval pair maps onto the reducer's gated-wait mechanics keyed by
-/// `callId`: `asked` opens the wait naming the call it gates,
-/// `allowed-once` resumes it, anything else ends it.
+/// `session_end` emits none — never re-register a closing session.
 ///
 /// # Errors
 ///
@@ -163,6 +172,8 @@ pub(crate) fn decode_dsh_payload(
     hook: &Hook<'_>,
 ) -> crate::source::decoder::DecodeResult<Option<Vec<AgentEvent>>> {
     const CALL_ID: &str = "callId";
+    /// An approval's own id.
+    const APPROVAL_ID: &str = "id";
     const TOOL_NAME: &str = "toolName";
     let (obj, ty) = (hook.obj, hook.event);
     let session_id = hook.session()?;
@@ -175,19 +186,30 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
-    let tool_display = || {
-        non_empty(obj, TOOL_NAME)
-            .map(|t| ellipsize(t, MAX_DECODED_FIELD_CHARS))
-            .unwrap_or_default()
+    let generic = || {
+        generic_tool_detail(
+            SOURCE_NAME,
+            non_empty(obj, TOOL_NAME).unwrap_or_default(),
+            None,
+        )
     };
     let tool_detail = || {
         if non_empty(obj, TOOL_NAME).is_some_and(|t| SUBAGENT_TOOLS.contains(&t)) {
             ToolDetail::Task
         } else {
-            ToolDetail::Generic {
-                display: tool_display(),
-            }
+            generic()
         }
+    };
+
+    let ended = |key| {
+        let tool_use_id = required(SOURCE_NAME, ty, key, |k| non_empty(obj, k)).map(str::to_string);
+        vec![
+            identity(),
+            AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id,
+            },
+        ]
     };
 
     Ok(Some(match ty {
@@ -209,8 +231,10 @@ pub(crate) fn decode_dsh_payload(
         TOOL_CALL => {
             let tool_use_id = required(SOURCE_NAME, TOOL_CALL, CALL_ID, |k| non_empty(obj, k))
                 .map(str::to_string);
-            required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
-            vec![
+            let tool = required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
+            let keys = RequestKeys::ended_by(tool_use_id.as_deref());
+            let wait = tool.and_then(|t| asked(SOURCE_NAME, agent_id, t, keys, None));
+            let mut evs = vec![
                 identity(),
                 AgentEvent::ToolUseStart {
                     agent_id,
@@ -218,16 +242,11 @@ pub(crate) fn decode_dsh_payload(
                     detail: Some(tool_detail()),
                     copy_id: None,
                 },
-            ]
+            ];
+            evs.extend(wait);
+            evs
         }
-        TOOL_RESULT => vec![
-            identity(),
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: required(SOURCE_NAME, TOOL_RESULT, CALL_ID, |k| non_empty(obj, k))
-                    .map(str::to_string),
-            },
-        ],
+        TOOL_RESULT => ended(CALL_ID),
         APPROVAL_ASKED => {
             let reason = match (non_empty(obj, TOOL_NAME), non_empty(obj, "reason")) {
                 (Some(t), Some(r)) => format!("{t}: {r}"),
@@ -241,47 +260,21 @@ pub(crate) fn decode_dsh_payload(
                     agent_id,
                     Some(ellipsize(&reason, MAX_DECODED_FIELD_CHARS)),
                     RequestKeys {
-                        tool_use_id: call_id(),
+                        // One call can ask twice: its pre-execute gate
+                        // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/core/tools/src/pipeline.ts#L318-L319>),
+                        // then, running, for a wider sandbox
+                        // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/sandbox/sandbox/src/escalation.ts#L249-L252>).
+                        tool_use_id: required(SOURCE_NAME, ty, APPROVAL_ID, |k| non_empty(obj, k))
+                            .map(str::to_string),
+                        parent_tool_use_id: call_id(),
                         ..RequestKeys::default()
                     },
                 ),
             ]
         }
-        APPROVAL_DECIDED => {
-            // A renamed/dropped `outcome` would fail CLOSED (every grant
-            // decodes as the deny arm's End) — breadcrumb it, because no
-            // event-name drift row can see a field rename.
-            let outcome = required(SOURCE_NAME, APPROVAL_DECIDED, "outcome", |k| {
-                non_empty(obj, k)
-            });
-            let event = match (outcome == Some(OUTCOME_ALLOWED), call_id()) {
-                // The resume: the gated call now runs; its `tool_call` was
-                // already streamed before the gate (`dsh/fixtures/permission-hermetic`),
-                // so only this lifts the wait.
-                (true, Some(call)) => AgentEvent::UserActionResolved {
-                    agent_id,
-                    by: Resolution::Approved(call),
-                },
-                // A wait that named no call is answered by the agent's next
-                // start (`ActionRequests::resolves`).
-                (true, None) => AgentEvent::ToolUseStart {
-                    agent_id,
-                    tool_use_id: None,
-                    detail: Some(ToolDetail::Generic {
-                        display: tool_display(),
-                    }),
-                    copy_id: None,
-                },
-                // rejected | cancelled | unavailable
-                // (`packages/interaction/user-approval/src/types.ts:29-32` at
-                // `dsh-v0.2.2-rc.5`): the call never runs.
-                (false, tool_use_id) => AgentEvent::ToolUseEnd {
-                    agent_id,
-                    tool_use_id,
-                },
-            };
-            vec![identity(), event]
-        }
+        // Whatever the outcome: an allowed call runs on, and a refused one ends
+        // by its own result (`dsh/fixtures/permission-hermetic`).
+        APPROVAL_DECIDED => ended(APPROVAL_ID),
         MODEL => std::iter::once(identity())
             .chain(AgentEvent::model_info(
                 agent_id,
@@ -397,12 +390,12 @@ mod tests {
                 AgentEvent::Identity { .. },
                 AgentEvent::ToolUseStart {
                     tool_use_id: Some(t),
-                    detail: Some(ToolDetail::Generic { display }),
+                    detail: Some(d),
                     ..
                 },
             ] => {
                 assert_eq!(t, "call_1");
-                assert_eq!(display, "bash");
+                assert_eq!(d.display(), "bash");
             }
             other => panic!("unexpected: {other:?}"),
         }
@@ -417,10 +410,25 @@ mod tests {
     }
 
     #[test]
-    fn approval_asked_waits_on_the_named_call_and_allowed_once_resumes_it() {
+    fn an_asking_tool_waits_on_its_call() {
+        for tool in ["ask_user_question", "exit_plan_mode"] {
+            let evs = decode(json!({
+                "type": "tool_call", "sessionId": SID,
+                "callId": "call_1", "toolName": tool,
+            }));
+            assert!(
+                evs.iter().any(|e| matches!(e,
+                    AgentEvent::UserActionRequest { tool_use_id: Some(t), .. } if t == "call_1")),
+                "{tool}: {evs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_approval_waits_under_its_own_id_until_it_is_decided() {
         let evs = decode(json!({
             "type": "approval_asked", "sessionId": SID,
-            "callId": "call_9",
+            "id": "ask_1", "callId": "call_9",
             "toolName": "bash", "reason": "rm -rf",
         }));
         match &evs[..] {
@@ -428,42 +436,25 @@ mod tests {
                 AgentEvent::Identity { .. },
                 AgentEvent::UserActionRequest {
                     reason,
-                    tool_use_id: Some(t),
+                    tool_use_id: Some(ask),
+                    parent_tool_use_id: Some(call),
                     ..
                 },
             ] => {
                 assert_eq!(reason.as_deref(), Some("bash: rm -rf"));
-                assert_eq!(t, "call_9");
+                assert_eq!((ask.as_str(), call.as_str()), ("ask_1", "call_9"));
             }
             other => panic!("unexpected: {other:?}"),
         }
-        let evs = decode(json!({
-            "type": "approval_decided", "sessionId": SID,
-            "callId": "call_9",
-            "toolName": "bash", "outcome": "allowed-once",
-        }));
-        assert!(matches!(
-            &evs[..],
-            [
-                AgentEvent::Identity { .. },
-                AgentEvent::UserActionResolved { by: Resolution::Approved(t), .. },
-            ] if t == "call_9"
-        ));
-        // A wait that named no call is answered by the agent's next start.
-        let evs = decode(json!({
-            "type": "approval_decided", "sessionId": SID,
-            "toolName": "bash", "outcome": "allowed-once",
-        }));
-        assert!(matches!(
-            &evs[..],
-            [
-                _,
-                AgentEvent::ToolUseStart {
-                    tool_use_id: None,
-                    ..
-                }
-            ]
-        ));
+        let evs = decode(json!({"type": "approval_decided", "sessionId": SID, "id": "ask_1"}));
+        assert!(
+            matches!(
+                &evs[..],
+                [AgentEvent::Identity { .. }, AgentEvent::ToolUseEnd { tool_use_id: Some(t), .. }]
+                    if t == "ask_1"
+            ),
+            "{evs:?}"
+        );
     }
 
     /// dsh's turn ends name no turn here: it does not bracket its turns
@@ -476,24 +467,6 @@ mod tests {
                 if *agent_id == id()),
             "{evs:?}"
         );
-    }
-
-    #[test]
-    fn every_non_grant_outcome_ends_the_gated_call() {
-        for outcome in ["rejected", "cancelled", "unavailable"] {
-            let evs = decode(json!({
-                "type": "approval_decided", "sessionId": SID,
-                "callId": "call_9", "outcome": outcome,
-            }));
-            assert!(
-                matches!(
-                    &evs[..],
-                    [AgentEvent::Identity { .. }, AgentEvent::ToolUseEnd { tool_use_id: Some(t), .. }]
-                        if t == "call_9"
-                ),
-                "{outcome}: {evs:?}"
-            );
-        }
     }
 
     #[test]

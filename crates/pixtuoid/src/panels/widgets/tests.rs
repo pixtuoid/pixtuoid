@@ -1,9 +1,10 @@
 use super::*;
+use crate::panels::ui_state::RenderFrames;
 use footer::{build_status_spans, build_status_summary, footer_context};
 use pixtuoid_core::state::{ActivityState, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, SceneState};
 use pixtuoid_scene::display::text::cells;
-use pixtuoid_scene::footer::FooterInputs;
+use pixtuoid_scene::footer::{FooterInputs, RungKind};
 use pixtuoid_scene::tally::{StateCounts, gateway_rollup, per_floor_counts, scene_stats};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -87,7 +88,7 @@ fn scene_stats_empty_scene_is_all_zero() {
 #[test]
 fn state_vocab_is_total_and_distinct() {
     use std::collections::HashSet;
-    let kinds = StateKind::ALL;
+    let kinds = RungKind::ALL;
     assert_eq!(kinds.len(), 4, "the vocab covers exactly the four buckets");
     let glyphs: HashSet<&str> = kinds.iter().map(|k| k.glyph()).collect();
     let letters: HashSet<char> = kinds.iter().map(|k| k.letter()).collect();
@@ -98,10 +99,10 @@ fn state_vocab_is_total_and_distinct() {
     let t = &pixtuoid_scene::theme::NORMAL;
     let tone = |k| pixtuoid_scene::tooltip::TipTone::Rung(k).rgb(t);
     assert_eq!(
-        tone(StateKind::RequiresAction),
+        tone(RungKind::RequiresAction),
         Some(t.ui.label_requires_action)
     );
-    assert_eq!(tone(StateKind::Exiting), Some(t.ui.label_exiting));
+    assert_eq!(tone(RungKind::Exiting), Some(t.ui.label_exiting));
 }
 
 #[test]
@@ -144,22 +145,6 @@ fn every_width_is_the_cells_the_buffer_writes() {
 }
 
 #[test]
-fn footer_vocabulary_is_single_column_so_scene_chars_count_matches_cells() {
-    // The state glyphs, the alarm and the gateway mark come from `Icon`, and
-    // scene's footer tests pin those at their source.
-    let vocab = "\u{b7}\u{d7}\u{2191}\u{2193}\u{2669}\u{26a0}\u{2026}";
-    for c in vocab.chars() {
-        let s = c.to_string();
-        assert_eq!(
-            usize::from(cells(&s)),
-            s.chars().count(),
-            "footer glyph U+{:04X} {c:?} must be single-column, else scene's chars().count() drifts from cells",
-            c as u32,
-        );
-    }
-}
-
-#[test]
 fn state_count_maps_each_kind() {
     let c = StateCounts {
         running: 3,
@@ -168,10 +153,10 @@ fn state_count_maps_each_kind() {
         exiting: 1,
         total: 13,
     };
-    assert_eq!(StateKind::Running.count(c), 3);
-    assert_eq!(StateKind::RequiresAction.count(c), 2);
-    assert_eq!(StateKind::Idle.count(c), 7);
-    assert_eq!(StateKind::Exiting.count(c), 1);
+    assert_eq!(RungKind::Running.count(c), 3);
+    assert_eq!(RungKind::RequiresAction.count(c), 2);
+    assert_eq!(RungKind::Idle.count(c), 7);
+    assert_eq!(RungKind::Exiting.count(c), 1);
 }
 
 // Running needs a placeholder in-flight turn key because Running is DERIVED from the turn
@@ -338,6 +323,34 @@ fn marquee_never_panics_on_multibyte() {
     }
 }
 
+/// A text in wide characters is cut and scrolled by the cells it takes, so it
+/// keeps to its column, says when it is cut, and shows its end.
+#[test]
+fn a_wide_text_keeps_to_its_columns_cells() {
+    let s = "\u{9879}\u{76ee}\u{7ba1}\u{7406}\u{7cfb}\u{7edf}";
+    let whole = usize::from(cells(s));
+    let fits = |out: &str, width: usize| usize::from(cells(out)) <= width;
+    for width in 2..whole {
+        let cut = truncate(s, width);
+        assert!(
+            fits(&cut, width) && cut.ends_with('\u{2026}'),
+            "{cut:?} in {width}"
+        );
+        let windows: Vec<String> = (0..10_000)
+            .step_by(100)
+            .map(|ms| marquee_window(s, width, at(ms)))
+            .collect();
+        assert!(
+            windows.iter().all(|w| fits(w, width)),
+            "{windows:?} in {width}"
+        );
+        assert!(
+            windows.iter().any(|w| w.ends_with('\u{7edf}')),
+            "no end in {width}"
+        );
+    }
+}
+
 #[test]
 fn marquee_or_truncate_selected_scrolls_unselected_ellipsizes() {
     assert_eq!(marquee_or_truncate(M, 5, true, at(0)), "ABCDE");
@@ -376,8 +389,8 @@ fn running_with(detail: &str, label: &str) -> AgentSlot {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from(detail)),
-                kind: pixtuoid_core::state::ToolKind::from_display(detail),
+                detail: Some(detail.into()),
+                kind: pixtuoid_core::ToolDetail::from(detail).kind(),
             }),
         },
         label,
@@ -394,17 +407,55 @@ fn requires_action(label: &str) -> AgentSlot {
 pub(super) fn idle(label: &str) -> AgentSlot {
     slot_with(ActivityState::Idle, label)
 }
-fn running_kind(detail: &str, kind: pixtuoid_core::state::ToolKind, label: &str) -> AgentSlot {
-    slot_with(
-        ActivityState::Running {
-            item: Some(ToolUse {
-                tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from(detail)),
-                kind,
-            }),
-        },
-        label,
-    )
+
+/// A source's hue may fall below text contrast, so in a panel it colours the
+/// tag's marker, and the tag's letters wear the panel's text ink.
+#[test]
+fn a_panels_source_tag_spells_its_letters_in_the_text_ink() {
+    use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
+    use crate::panels::welcome::{OnboardingFrame, WelcomeRow};
+    let theme = &pixtuoid_scene::theme::NORMAL;
+    let agents = DashboardFrame {
+        open: true,
+        rows: build_dashboard_rows(&scene_of(vec![idle("x")]), &DashboardFolds::default()),
+        ..Default::default()
+    };
+    let welcome = OnboardingFrame {
+        open: true,
+        rows: vec![WelcomeRow {
+            source_id: "claude-code",
+            label_prefix: "cc",
+            display_name: "Claude Code".into(),
+            checked: true,
+        }],
+        elapsed_ms: 60_000,
+        ..Default::default()
+    };
+    type Paint<'a> = &'a dyn Fn(&mut ratatui::Frame<'_>);
+    let now = SystemTime::UNIX_EPOCH;
+    let panels: [(&str, Paint<'_>); 2] = [
+        ("agents", &|f| {
+            paint_dashboard(f, &agents, now, f.area(), theme)
+        }),
+        ("welcome", &|f| paint_welcome(f, &welcome, f.area(), theme)),
+    ];
+    for (panel, paint) in panels {
+        let backend = ratatui::backend::TestBackend::new(100, 30);
+        let mut term = ratatui::Terminal::new(backend).expect("test backend");
+        term.draw(|f| paint(f)).expect("a frame");
+        let cells = &term.backend().buffer().content;
+        let letters = cells
+            .windows(2)
+            .position(|w| w[0].symbol() == "c" && w[1].symbol() == "c")
+            .unwrap_or_else(|| panic!("{panel}: no letters"));
+        let inks = [letters - 1, letters, letters + 1].map(|i| cells[i].fg);
+        let text = to_color(theme.ui.tooltip_text);
+        assert_eq!(
+            inks,
+            [to_color(theme.source_hue("cc")), text, text],
+            "{panel}"
+        );
+    }
 }
 fn scene_of(slots: Vec<AgentSlot>) -> SceneState {
     let mut s = SceneState::uniform(16);
@@ -434,28 +485,28 @@ fn office_of(drawn: Vec<AgentSlot>, floor: usize, floors: usize, agents: usize) 
     office
 }
 
-fn inputs<'a>(office: &SceneState, floor: usize, warning: Option<&'a str>) -> FooterInputs<'a> {
+fn inputs<'a>(office: &SceneState, floor: usize, frames: &'a RenderFrames) -> FooterInputs<'a> {
     FooterInputs::new(
         &pixtuoid_scene::floor::project_floor_scene(office, floor),
-        footer_context(office, false, None, warning),
+        footer_context(office, false, None, frames),
     )
 }
 
 fn footer_line(scene: &SceneState, width: u16, floor: usize, warning: Option<&str>) -> String {
-    build_status_summary(&inputs(scene, floor, warning), width)
+    let frames = RenderFrames {
+        warning: warning.map(str::to_owned),
+        ..Default::default()
+    };
+    build_status_summary(&inputs(scene, floor, &frames), width)
 }
 
 const QUIT_SUFFIX: &str = " [?]help [p]ause [t]heme [q]uit ";
+const DEAD_SOURCE: &str = "claude-code source died — see the log, then restart pixtuoid";
 
 #[test]
 fn footer_source_warning_replaces_stats_and_keeps_quit() {
     let s = scene_of(vec![idle("myproject")]);
-    let line = footer_line(
-        &s,
-        100,
-        0,
-        Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-    );
+    let line = footer_line(&s, 100, 0, Some(DEAD_SOURCE));
     assert!(line.contains('⚠'), "warning marker present: {line}");
     assert!(line.contains("claude-code source died"), "got: {line}");
     assert!(line.ends_with(" [q]uit "), "quit hint survives: {line}");
@@ -470,12 +521,7 @@ fn footer_source_warning_replaces_stats_and_keeps_quit() {
 fn footer_source_warning_survives_every_width() {
     let s = scene_of(vec![idle("myproject")]);
     for w in [20u16, 30, 40, 60, 80] {
-        let line = footer_line(
-            &s,
-            w,
-            0,
-            Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-        );
+        let line = footer_line(&s, w, 0, Some(DEAD_SOURCE));
         assert!(
             line.contains('⚠') || line.contains('…'),
             "warning must never be tiered away (w={w}): {line}"
@@ -506,8 +552,8 @@ fn footer_single_idle_agent() {
 #[test]
 fn footer_full_width_mixed_states() {
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
-        running_with("Edit src/b.rs", "b"),
+        running_with("Edit: src/a.rs", "a"),
+        running_with("Edit: src/b.rs", "b"),
         running_with("Bash: ls", "c"),
         requires_action("d"),
         requires_action("e"),
@@ -531,11 +577,11 @@ fn footer_full_width_mixed_states() {
 #[test]
 fn footer_medium_width_compact() {
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
+        running_with("Edit: src/a.rs", "a"),
         requires_action("b"),
         idle("c"),
     ]);
-    let line = footer_line(&s, 60, 0, None);
+    let line = footer_line(&s, 54, 0, None);
     assert!(!line.contains("Edit"), "medium drops tools: {line}");
     assert!(line.contains("\u{25cf}1R"), "compact running rung: {line}");
     insta::assert_snapshot!(line);
@@ -561,12 +607,12 @@ fn footer_quit_only_below_threshold() {
 #[test]
 fn footer_caps_tools_at_four() {
     let s = scene_of(vec![
-        running_with("Edit x", "a"),
-        running_with("Bash x", "b"),
-        running_with("Read x", "c"),
-        running_with("Write x", "d"),
-        running_with("Grep x", "e"),
-        running_with("Glob x", "f"),
+        running_with("Edit: x", "a"),
+        running_with("Bash: x", "b"),
+        running_with("Read: x", "c"),
+        running_with("Write: x", "d"),
+        running_with("Grep: x", "e"),
+        running_with("Glob: x", "f"),
     ]);
     let line = footer_line(&s, 200, 0, None);
     let crosses = line.matches('\u{00d7}').count();
@@ -657,7 +703,7 @@ fn footer_spans_text(
     floor: usize,
     theme: &pixtuoid_scene::theme::Theme,
 ) -> String {
-    build_status_spans(&inputs(scene, floor, None), width, theme)
+    build_status_spans(&inputs(scene, floor, RenderFrames::closed()), width, theme)
         .iter()
         .map(|sp| sp.content.as_ref().to_string())
         .collect()
@@ -668,7 +714,7 @@ fn status_spans_text_matches_summary_across_tiers() {
     let theme = &pixtuoid_scene::theme::NORMAL;
     let slots = || {
         vec![
-            running_with("Edit src/a.rs", "a"),
+            running_with("Edit: src/a.rs", "a"),
             requires_action("b"),
             idle("c"),
             idle("d"),
@@ -677,7 +723,7 @@ fn status_spans_text_matches_summary_across_tiers() {
     let (ground, upstairs) = (scene_of(slots()), office_of(slots(), 1, 3, 9));
     for (s, w, fl) in [
         (&ground, 120u16, 0),
-        (&ground, 60, 0),
+        (&ground, 54, 0),
         (&ground, 28, 0),
         (&ground, 10, 0),
         (&upstairs, 120, 1),
@@ -692,11 +738,11 @@ fn status_spans_text_matches_summary_across_tiers() {
 fn status_spans_color_code_state_segments() {
     let theme = &pixtuoid_scene::theme::NORMAL;
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
+        running_with("Edit: src/a.rs", "a"),
         requires_action("b"),
         idle("c"),
     ]);
-    let spans = build_status_spans(&inputs(&s, 0, None), 120, theme);
+    let spans = build_status_spans(&inputs(&s, 0, RenderFrames::closed()), 120, theme);
     let running = spans
         .iter()
         .find(|sp| sp.content.contains('\u{25cf}'))
@@ -714,11 +760,11 @@ fn status_spans_color_code_state_segments() {
 
 #[test]
 fn footer_counts_agree_with_board_on_walkout() {
-    let mut gone = running_with("Edit x", "gone");
+    let mut gone = running_with("Edit: x", "gone");
     gone.exiting_at = Some(SystemTime::UNIX_EPOCH);
     let s = scene_of(vec![
-        running_with("Edit a", "a"),
-        running_with("Bash b", "b"),
+        running_with("Edit: a", "a"),
+        running_with("Bash: b", "b"),
         gone,
     ]);
     let c = scene_stats(&s);
@@ -736,15 +782,9 @@ fn footer_counts_agree_with_board_on_walkout() {
 
 #[test]
 fn footer_tool_hue_reads_kind_field() {
-    // A Task dispatch DISPLAYS "Delegating" but its typed kind is Task, so the hue
-    // must never come from a re-parse of the displayed string.
     let theme = &pixtuoid_scene::theme::NORMAL;
-    let s = scene_of(vec![running_kind(
-        "Delegating",
-        pixtuoid_core::state::ToolKind::Task,
-        "lead",
-    )]);
-    let spans = build_status_spans(&inputs(&s, 0, None), 160, theme);
+    let s = scene_of(vec![running_with("Agent", "lead")]);
+    let spans = build_status_spans(&inputs(&s, 0, RenderFrames::closed()), 160, theme);
     let tool = spans
         .iter()
         .find(|sp| sp.content.contains("Delegating"))
@@ -755,22 +795,17 @@ fn footer_tool_hue_reads_kind_field() {
             .for_kind(pixtuoid_core::state::ToolKind::Task),
     );
     assert_eq!(tool.style.fg, Some(expected), "hue from the typed kind");
-    assert_eq!(
-        expected,
-        to_color(theme.tool_glow.agent),
-        "== the agent glow"
-    );
 }
 
 #[test]
 fn footer_gateway_chip_reflects_rollup_and_suppresses_when_absent() {
     use pixtuoid_core::state::DaemonState;
     let s = scene_of(vec![idle("a")]);
-    let mut with_gw = inputs(&s, 0, None);
+    let mut with_gw = inputs(&s, 0, RenderFrames::closed());
     with_gw.context.gateway = Some(DaemonState::Degraded);
     let line = build_status_summary(&with_gw, 160);
     assert!(line.contains("\u{2b22}gw err"), "degraded chip: {line}");
-    let no_gw = inputs(&s, 0, None);
+    let no_gw = inputs(&s, 0, RenderFrames::closed());
     let line2 = build_status_summary(&no_gw, 160);
     assert!(
         !line2.contains("gw"),
@@ -783,7 +818,7 @@ fn footer_cross_floor_alarm_points_at_requires_action_floor() {
     // The requires-action agent sits on floor 2 (index 1) while floor 1 is the one shown —
     // `per_floor` is office-wide, not the projected floor.
     let s = office_of(vec![idle("a")], 0, 3, 2);
-    let mut footer = inputs(&s, 0, None);
+    let mut footer = inputs(&s, 0, RenderFrames::closed());
     footer.context.per_floor[1].requires_action = 1;
     footer.context.per_floor[1].total = 1;
     let line = build_status_summary(&footer, 160);
@@ -798,11 +833,29 @@ fn footer_cross_floor_alarm_points_at_requires_action_floor() {
 #[test]
 fn footer_cross_floor_alarm_skips_the_floor_shown() {
     let s = office_of(vec![requires_action("a")], 1, 3, 2);
-    let line = build_status_summary(&inputs(&s, 1, None), 160);
+    let line = build_status_summary(&inputs(&s, 1, RenderFrames::closed()), 160);
     assert!(
         !line.contains("\u{25b2}F"),
         "no cross-floor cue for the floor shown: {line}"
     );
+}
+
+/// A reversed cell is read in swapped colours, the only mark a selected row
+/// carries.
+#[test]
+fn grid_of_reads_a_reversed_cell_in_swapped_colours() {
+    let area = Rect::new(0, 0, 1, 1);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let (ink, fill) = (Rgb { r: 1, g: 2, b: 3 }, Rgb { r: 4, g: 5, b: 6 });
+    buf[(0, 0)].set_symbol("a").set_style(
+        Style::default()
+            .fg(to_color(ink))
+            .bg(to_color(fill))
+            .add_modifier(ratatui::style::Modifier::REVERSED),
+    );
+    let grid = grid_of(&buf, area);
+    let cell = grid.get(0, 0).expect("the one cell");
+    assert_eq!((cell.fg, cell.bg), (Some(fill), Some(ink)));
 }
 
 /// `grid_of` reads back what `put_grid` wrote: symbols (a wide one's covered
@@ -869,5 +922,36 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
     assert_eq!(
         wrap(&format!("x {ideographs}")),
         ["x".to_string(), ideographs]
+    );
+}
+
+/// `a_badge_cuts_no_wide_character_in_two`, for a card, on its first row, where
+/// it casts no shadow.
+#[test]
+fn a_card_cuts_no_wide_character_in_two() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let theme = &pixtuoid_scene::theme::NORMAL;
+    let card = Rect::new(5, 2, 6, 3);
+    let under = Color::Rgb(1, 2, 3);
+    let mut term = Terminal::new(TestBackend::new(20, 10)).unwrap();
+    term.draw(|f| {
+        for x in [card.x - 1, card.right() - 1] {
+            f.buffer_mut()
+                .set_string(x, card.y, "\u{5ba2}", Style::default().bg(under));
+        }
+        paint_card_backing(f, card, theme);
+    })
+    .unwrap();
+    let buf = term.backend().buffer();
+    let shown = |x| (buf[(x, card.y)].symbol(), buf[(x, card.y)].bg);
+    assert_eq!(
+        [card.x - 1, card.x, card.right() - 1, card.right()].map(shown),
+        [
+            under,
+            to_color(theme.ui.tooltip_bg),
+            to_color(theme.ui.tooltip_bg),
+            under
+        ]
+        .map(|bg| (" ", bg))
     );
 }

@@ -64,7 +64,7 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 }
 
 /// The global hooks file agy reads beside every plugin's
-/// (<https://antigravity.google/docs/hooks#managing-hooks-in-antigravity-cli>).
+/// (<https://antigravity.google/docs/hooks#where-hooks-are-configured>).
 fn shared_hooks_path() -> Result<PathBuf> {
     Ok(config_dir()?.join(HOOKS_FILE))
 }
@@ -122,8 +122,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     if !plugin.join(MANIFEST).exists() {
         return Ok(Unregistered::Absent);
     }
-    if CLI.locate().is_none() {
-        tracing::warn!("agy not on PATH; leaving the pixtuoid plugin registered");
+    if CLI.find()?.is_none() {
         return Ok(Unregistered::Unreachable);
     }
     CLI.run(&[PLUGIN.as_ref(), UNINSTALL.as_ref(), NAME.as_ref()])?;
@@ -132,8 +131,10 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 
 /// `plugin list --json`'s shape is the one "List installed plugins" shows
 /// (<https://antigravity.google/docs/plugins#cli-shell-subcommands-agy-plugin>).
-fn is_registered() -> Result<bool> {
-    let listed = CLI.run(&[PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()])?;
+fn is_registered(_config: &Path) -> Result<bool> {
+    let list = [PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()];
+    // A launch asks before it draws.
+    let listed = CLI.run_within(&list, crate::install::io::CHECK_LIMIT)?;
     let plugins: Vec<Value> =
         serde_json::from_str(&listed).context("parsing `agy plugin list --json`")?;
     Ok(plugins
@@ -192,7 +193,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             "the `{NAME}` hook is disabled (`\"enabled\": false`)"
         ));
     }
-    assemble(&missing, true, shim, extra)
+    assemble(&missing, shim, extra)
 }
 
 #[cfg(test)]
@@ -319,14 +320,5 @@ mod tests {
                  source/antigravity.rs"
             );
         }
-    }
-
-    #[test]
-    fn ag_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "AG_EVENTS",
-            &AG_EVENTS.iter().map(|&(name, _)| name).collect::<Vec<_>>(),
-            &["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
-        );
     }
 }

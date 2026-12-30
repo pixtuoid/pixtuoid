@@ -16,8 +16,7 @@
         "tool/call",
         "tool/result",
         "turn/end"
-      ],
-      "consumes": []
+      ]
     },
     {
       "source": "hermes",
@@ -25,30 +24,31 @@
       "registers": [
         "on_session_start",
         "pre_tool_call",
-        "pre_approval_request",
+        "on_human_input_request",
+        "on_human_input_resolved",
         "post_tool_call",
         "on_session_end",
         "on_session_finalize",
         "subagent_start",
         "subagent_stop"
       ],
-      "consumes": [],
       "fields": [
         "session_id",
         "cwd",
         "tool_name",
         "tool_call_id",
-        "description",
+        "request_id",
+        "kind",
         "model",
         "parent_session_id",
         "child_session_id"
       ],
       "detail_keys": [
         "command",
-        "file_path",
-        "path",
         "pattern",
-        "url"
+        "path",
+        "url",
+        "query"
       ],
       "outside_a_turn": [
         "on_session_finalize",
@@ -62,9 +62,10 @@
         "session_start",
         "session_switch",
         "session_branch",
-        "session_shutdown"
-      ],
-      "consumes": []
+        "session_shutdown",
+        "plan_review_requested",
+        "plan_review_resolved"
+      ]
     },
     {
       "source": "openclaw",
@@ -74,12 +75,7 @@
         "gateway_stop",
         "session_start",
         "session_end",
-        "before_agent_run",
-        "agent_end",
-        "model_call_ended"
-      ],
-      "consumes": [
-        "model_call_ended"
+        "lifecycle"
       ],
       "id": "pixtuoid",
       "name": "Pixtuoid"
@@ -96,9 +92,12 @@
         "session.tool.input.started",
         "session.tool.success",
         "session.tool.failed",
-        "permission.asked"
+        "permission.asked",
+        "permission.replied",
+        "form.created",
+        "form.replied",
+        "form.cancelled"
       ],
-      "consumes": [],
       "data_fields": [
         "sessionID",
         "parentID",
@@ -107,7 +106,9 @@
         "id",
         "name",
         "action",
-        "source.id"
+        "source.id",
+        "metadata.kind",
+        "requestID"
       ],
       "turn_key": "turn"
     }

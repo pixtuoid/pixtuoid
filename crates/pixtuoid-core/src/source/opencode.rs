@@ -31,9 +31,9 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_display, required,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, Tools, ellipsize, generic_tool_detail,
+    required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -45,11 +45,22 @@ use crate::state::TurnKey;
 /// The opencode CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "opencode";
 
+/// <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>.
+const TOOLS: Tools = Tools {
+    // A question fires `form.created`.
+    asking: &[],
+    edit: &["edit", "write", "patch"],
+    read: &["read"],
+    search: &["glob", "grep"],
+    shell: &["shell"],
+    targets: &[],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "opencode",
     label_prefix: "oc",
-    verified_version: "2.5.1",
+    verified_version: "2.7.0",
     version_probe: Some(&["opencode", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
@@ -75,7 +86,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::Durable,
             child_hooks_unnamed: false,
             brackets_turns: true,
+            asking_calls_run_alone: false,
         },
+        tools: &TOOLS,
         // The plugin runs in the background server every TUI attaches to
         // (`packages/client/src/service-contender.ts:19-20` at v2.4.1), not in a TUI.
         focus: FocusChannel::ServerStamp,
@@ -93,6 +106,10 @@ const TOOL_STARTED: &str = "session.tool.input.started";
 const TOOL_SUCCESS: &str = "session.tool.success";
 const TOOL_FAILED: &str = "session.tool.failed";
 const PERMISSION_ASKED: &str = "permission.asked";
+const PERMISSION_REPLIED: &str = "permission.replied";
+const FORM_CREATED: &str = "form.created";
+const FORM_REPLIED: &str = "form.replied";
+const FORM_CANCELLED: &str = "form.cancelled";
 
 /// The payload's turn: an execution start's durable `seq`, which the plugin
 /// also stamps on that execution's settle; one whose start it never saw names
@@ -120,12 +137,16 @@ pub const DECODED_EVENTS: &[&str] = &[
     TOOL_SUCCESS,
     TOOL_FAILED,
     PERMISSION_ASKED,
+    PERMISSION_REPLIED,
+    FORM_CREATED,
+    FORM_REPLIED,
+    FORM_CANCELLED,
 ];
 
 /// Every `data` path the decoder reads, dotted, pinned by
-/// `every_decoded_data_field_is_read`. The plugin's `allowlisted` copies these
-/// and nothing more, which its selftest holds it to through
-/// `the_plugin_contract_is_the_committed_file`.
+/// `every_decoded_data_field_is_read`. The plugin copies these and nothing
+/// more, `metadata` off a created form alone, which its selftest holds it to
+/// through `the_plugin_contract_is_the_committed_file`.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
 pub const DECODED_DATA_FIELDS: &[&str] = &[
@@ -137,10 +158,12 @@ pub const DECODED_DATA_FIELDS: &[&str] = &[
     "name",
     "action",
     "source.id",
+    "metadata.kind",
+    "requestID",
 ];
 
-/// Where the plugin's payload names its event and session: an event's `type`, and its `data`
-/// copied field by field.
+/// Where the plugin's payload names its event and session: an event's `type`, and its `data`,
+/// or the form in a created form's, copied field by field.
 const ENVELOPE: Envelope = Envelope {
     event_field: "type",
     session_field: SessionField {
@@ -196,14 +219,21 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             })?
         }
         TOOL_STARTED => tool_started(hook, data, at)?,
-        TOOL_SUCCESS | TOOL_FAILED => {
-            let tool_use_id = field(data, "id").map(str::to_owned);
+        FORM_CREATED | FORM_REPLIED | FORM_CANCELLED if !is_session(hook.session()?) => vec![],
+        TOOL_SUCCESS | TOOL_FAILED | FORM_REPLIED | FORM_CANCELLED | PERMISSION_REPLIED => {
+            let key = match event {
+                PERMISSION_REPLIED => "requestID",
+                _ => "id",
+            };
+            let tool_use_id =
+                required(SOURCE_NAME, event, key, |k| field(data, k)).map(str::to_owned);
             ended(hook, at, |agent_id| AgentEvent::ToolUseEnd {
                 agent_id,
                 tool_use_id,
             })?
         }
         PERMISSION_ASKED => permission_asked(hook, data, at)?,
+        FORM_CREATED => form_created(hook, data, at)?,
         _ => return Ok(None),
     }))
 }
@@ -286,7 +316,7 @@ fn tool_started(
     at: Option<&str>,
 ) -> Result<Vec<AgentEvent>> {
     let (agent_id, session_id) = session(hook)?;
-    let name = required(SOURCE_NAME, TOOL_STARTED, "name", |k| field(data, k)).unwrap_or("?");
+    let name = required(SOURCE_NAME, TOOL_STARTED, "name", |k| field(data, k)).unwrap_or_default();
     Ok(vec![
         identity(agent_id, session_id, at),
         AgentEvent::ToolUseStart {
@@ -295,15 +325,14 @@ fn tool_started(
             detail: Some(if name == DISPATCH_TOOL {
                 ToolDetail::Task
             } else {
-                generic_tool_display(name, None)
+                generic_tool_detail(SOURCE_NAME, name, None)
             }),
             copy_id: None,
         },
     ])
 }
 
-/// [`AgentEvent::UserActionRequest`], labelled by the request's `action` and keyed on its tool call
-/// (`source.id`) when it has one (`opencode/fixtures/permission-hermetic`).
+/// [`AgentEvent::UserActionRequest`], labelled by the request's `action`.
 fn permission_asked(
     hook: &Hook<'_>,
     data: &Map<String, Value>,
@@ -320,11 +349,45 @@ fn permission_asked(
             agent_id,
             Some(reason),
             RequestKeys {
-                tool_use_id: field(data, "source.id").map(str::to_owned),
+                // One shell call can ask twice, for a folder outside the project
+                // and then for the command
+                // (<https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/shell/permissions.ts#L51-L60>),
+                // and a reply names the question alone.
+                tool_use_id: required(SOURCE_NAME, PERMISSION_ASKED, "id", |k| field(data, k))
+                    .map(str::to_owned),
+                parent_tool_use_id: field(data, "source.id").map(str::to_owned),
                 ..RequestKeys::default()
             },
         ),
     ])
+}
+
+fn form_created(
+    hook: &Hook<'_>,
+    data: &Map<String, Value>,
+    at: Option<&str>,
+) -> Result<Vec<AgentEvent>> {
+    let (agent_id, session_id) = session(hook)?;
+    let id = required(SOURCE_NAME, FORM_CREATED, "id", |k| field(data, k));
+    let kind = field(data, "metadata.kind").unwrap_or("form");
+    Ok(vec![
+        identity(agent_id, session_id, at),
+        AgentEvent::user_action_request(
+            agent_id,
+            Some(ellipsize(kind, MAX_DECODED_FIELD_CHARS)),
+            // Its answer and its dismissal name this id alone, and either comes
+            // before the end of the call that asked
+            // (`packages/core/src/form.ts:154-215` at v2.6.6).
+            RequestKeys::ended_by(id),
+        ),
+    ])
+}
+
+/// Whether a form's owner is a session, whose every id opens so
+/// (`packages/schema/src/session-id.ts:5` at v2.6.6). An MCP server's
+/// elicitation belongs to `"global"` (`packages/schema/src/form.ts:127-131`).
+fn is_session(owner: &str) -> bool {
+    owner.starts_with("ses")
 }
 
 #[cfg(test)]
@@ -351,9 +414,10 @@ mod tests {
     /// this holds every listed path to a read, by blanking it.
     #[test]
     fn every_decoded_data_field_is_read() {
-        let full = json!({"sessionID": "s", "parentID": "p", "location": {"directory": "/r"},
+        let full = json!({"sessionID": "ses_x", "parentID": "p", "location": {"directory": "/r"},
             "model": {"id": "m"}, "id": "c", "name": "bash", "action": "shell",
-            "source": {"id": "c"}});
+            "source": {"id": "c"}, "metadata": {"kind": "question"},
+            "requestID": "per_1"});
         let decoded = |ev: &str, data: &Value| {
             format!(
                 "{:?}",
@@ -432,7 +496,7 @@ mod tests {
             } => {
                 assert_eq!(*agent_id, AgentId::from_parts(SOURCE_NAME, "ses_x"));
                 assert_eq!(tool_use_id.as_deref(), Some("call_abc"));
-                assert_eq!(detail.as_ref().map(ToolDetail::display), Some("bash"));
+                assert_eq!(*detail, Some("bash".into()));
             }
             other => panic!("expected ToolUseStart, got {other:?}"),
         }
@@ -462,8 +526,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_success_or_failure_ends_its_call() {
-        for ev in [TOOL_SUCCESS, TOOL_FAILED] {
+    fn a_settled_tool_or_form_ends_under_its_own_id() {
+        for ev in [TOOL_SUCCESS, TOOL_FAILED, FORM_REPLIED, FORM_CANCELLED] {
             let got = decode_all(json!({"type": ev, "location": {"directory": "/repo"},
                 "data": {"sessionID": "ses_x", "id": "call_abc"}}));
             assert!(
@@ -566,19 +630,60 @@ mod tests {
     }
 
     #[test]
-    fn a_permission_ask_is_a_user_action_request_on_its_tool_call() {
+    fn a_permission_ask_waits_under_its_own_id_until_its_reply() {
         let evs = decode_all(json!({"type": PERMISSION_ASKED, "data": {
             "id": "per_1", "sessionID": "ses_x", "action": "bash", "resources": ["rm -rf /tmp/x"],
             "source": {"type": "tool", "messageID": "msg_1", "id": "call_abc"}}}));
-        assert!(matches!(&evs[0], AgentEvent::Identity { .. }));
         assert!(
-            matches!(&evs[1], AgentEvent::UserActionRequest { reason, tool_use_id: Some(id), .. }
-            if reason.as_deref() == Some("bash") && id == "call_abc")
+            matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                reason: Some(reason), tool_use_id: Some(id), parent_tool_use_id: Some(call), .. }]
+            if reason == "bash" && id == "per_1" && call == "call_abc"),
+            "{evs:?}"
         );
-        let bare = decode(json!({"type": PERMISSION_ASKED, "data": {"sessionID": "ses_x"}}));
+        // A reject replies too, and its call ends by its own `failed`
+        // (`opencode/fixtures/permission-hermetic`).
+        for reply in ["once", "always", "reject"] {
+            let evs = decode_all(json!({"type": PERMISSION_REPLIED, "data": {
+                "sessionID": "ses_x", "requestID": "per_1", "reply": reply}}));
+            assert!(
+                matches!(&evs[..], [AgentEvent::Identity { .. },
+                    AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. }] if id == "per_1"),
+                "{reply}: {evs:?}"
+            );
+        }
+        let bare = decode(json!({"type": PERMISSION_ASKED, "data": {
+            "id": "per_1", "sessionID": "ses_x"}}));
         assert!(
-            matches!(bare, AgentEvent::UserActionRequest { reason, tool_use_id: None, .. } if reason.as_deref() == Some("permission"))
+            matches!(&bare, AgentEvent::UserActionRequest { reason: Some(reason), parent_tool_use_id: None, .. }
+            if reason == "permission"),
+            "{bare:?}"
         );
+    }
+
+    #[test]
+    fn a_form_is_a_user_action_request_under_its_own_id() {
+        let form = |data: Value| decode_all(json!({"type": FORM_CREATED, "data": data}));
+        let question = form(
+            json!({"id": "frm_1", "sessionID": "ses_x", "title": "Questions",
+            "metadata": {"kind": "question", "tool": {"messageID": "msg_1", "id": "call_abc"}}}),
+        );
+        assert!(
+            matches!(&question[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                reason, tool_use_id: Some(id), parent_tool_use_id: None, .. }]
+                if reason.as_deref() == Some("question") && id == "frm_1"),
+            "{question:?}"
+        );
+        let bare = form(json!({"id": "frm_1", "sessionID": "ses_x"}));
+        assert!(
+            matches!(&bare[..], [_, AgentEvent::UserActionRequest { reason, .. }]
+                if reason.as_deref() == Some("form")),
+            "{bare:?}"
+        );
+        for event in [FORM_CREATED, FORM_REPLIED, FORM_CANCELLED] {
+            let elicitation =
+                json!({"type": event, "data": {"id": "frm_1", "sessionID": "global"}});
+            assert_eq!(decode_all(elicitation), [], "{event}: no session owns it");
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The window's GPU painter: a composition's layers as textured quads,
-//! sampled nearest so each layer's whole-number scale stays pixel-exact.
+//! The window's GPU painter: a composition's layers as textured quads, each
+//! pixel one texel's, so each layer's whole-number scale stays pixel-exact.
 
 use anyhow::Context;
 use pixtuoid_scene::sprite::RgbBuffer;
@@ -8,41 +8,43 @@ use super::compose::{Change, Composition, LayerId, LayerPixels};
 
 /// The window's one pipeline: a textured quad per layer.
 const SHADER: &str = r"
-struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
-@vertex fn vs(@location(0) pos: vec2f, @location(1) uv: vec2f) -> VOut {
-    var o: VOut; o.pos = vec4f(pos, 0.0, 1.0); o.uv = uv; return o;
+struct VOut { @builtin(position) pos: vec4f, @location(0) texel: vec2f }
+@vertex fn vs(@location(0) pos: vec2f, @location(1) texel: vec2f) -> VOut {
+    var o: VOut; o.pos = vec4f(pos, 0.0, 1.0); o.texel = texel; return o;
 }
 @group(0) @binding(0) var t: texture_2d<f32>;
-@group(0) @binding(1) var s: sampler;
-@fragment fn fs(i: VOut) -> @location(0) vec4f { return textureSample(t, s, i.uv); }
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+    // Loaded, not sampled: wgpu's Direct3D 12 backend looks a sampler up in a
+    // heap, which costs WARP, Windows' software adapter, several times the CPU
+    // (https://github.com/blas1n/BSEngine/pull/2015). `min` repeats the edge
+    // texel, as the CPU compositor does, since a load past the texture may give
+    // zeros (https://www.w3.org/TR/WGSL/#textureload).
+    return textureLoad(t, min(vec2u(i.texel), textureDimensions(t) - 1u), 0);
+}
 ";
 
-/// A vertex: clip-space position, then texture coordinate.
+/// A vertex: clip-space position, then texel position.
 const VERTEX: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
 const VERTEX_FLOATS: usize = 4;
 const VERTEX_BYTES: u64 = (VERTEX_FLOATS * std::mem::size_of::<f32>()) as u64;
 /// Two triangles a quad.
 const QUAD_VERTICES: u32 = 6;
 
-/// The adapter to draw with: the host's, else its software fallback,
-/// "generally a 'software' implementation"
-/// (<https://docs.rs/wgpu-types/30.0.1/wgpu_types/struct.RequestAdapterOptions.html#structfield.force_fallback_adapter>).
+/// The adapter to draw with: a GPU, else a software one.
 pub(super) fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> anyhow::Result<wgpu::Adapter> {
-    let request = |force_fallback_adapter| {
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            // An ambient window has no reason to wake a discrete GPU.
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter,
-            compatible_surface: surface,
-            apply_limit_buckets: false,
-        }))
-    };
-    request(false)
-        .or_else(|_| request(true))
-        .context("no GPU adapter, hardware or software")
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        // An ambient window has no reason to wake a discrete GPU. Without a
+        // preference wgpu wouldn't sort the software adapters last
+        // (https://github.com/gfx-rs/wgpu/blob/wgpu-v30.0.1/wgpu-core/src/instance.rs#L571-L603).
+        power_preference: wgpu::PowerPreference::LowPower,
+        force_fallback_adapter: false,
+        compatible_surface: surface,
+        apply_limit_buckets: false,
+    }))
+    .context("no GPU adapter, hardware or software")
 }
 
 /// A device that runs on a GLES3-only adapter, with the adapter's own
@@ -73,7 +75,6 @@ pub(super) struct Painter {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
     verts: wgpu::Buffer,
     textures: [Option<Texture>; LayerId::ALL.len()],
     /// An office region's BGRA bytes on their way to its texture.
@@ -93,24 +94,16 @@ impl Painter {
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -146,13 +139,6 @@ impl Painter {
             multiview_mask: None,
             cache: None,
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: LayerId::ALL.len() as u64 * u64::from(QUAD_VERTICES) * VERTEX_BYTES,
@@ -164,7 +150,6 @@ impl Painter {
             queue,
             pipeline,
             layout,
-            sampler,
             verts,
             textures: Default::default(),
             staging: Vec::new(),
@@ -238,16 +223,10 @@ impl Painter {
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
         });
         self.textures[id.index()] = Some(Texture { tex, bind, size });
         true
@@ -316,12 +295,10 @@ impl Painter {
             let (w, h) = (layer.extent.0 as f32, layer.extent.1 as f32);
             let (x0, x1) = (x / sw * 2.0 - 1.0, (x + w) / sw * 2.0 - 1.0);
             let (y0, y1) = (1.0 - y / sh * 2.0, 1.0 - (y + h) / sh * 2.0);
-            // Past the texture's own pixels × scale, `ClampToEdge` repeats
-            // its edge texel, as the CPU compositor does.
-            let (u1, v1) = (w / (tw as f32 * s), h / (th as f32 * s));
+            let (tx, ty) = (w / s, h / s);
             floats.extend_from_slice(&[
-                x0, y0, 0.0, 0.0, x1, y0, u1, 0.0, x0, y1, 0.0, v1, //
-                x0, y1, 0.0, v1, x1, y0, u1, 0.0, x1, y1, u1, v1,
+                x0, y0, 0.0, 0.0, x1, y0, tx, 0.0, x0, y1, 0.0, ty, //
+                x0, y1, 0.0, ty, x1, y0, tx, 0.0, x1, y1, tx, ty,
             ]);
             drawn.push(texture);
         }

@@ -44,32 +44,30 @@
     {
       "name": "binaryPath",
       "title": "Pixtuoid Binary",
-      "description": "Absolute path to the pixtuoid executable. Leave empty to auto-detect (login-shell PATH, then Homebrew / Cargo / ~/.local/bin).",
+      "description": "Absolute path to the pixtuoid executable. Leave empty to auto-detect (your shell's PATH, then Homebrew / Cargo / ~/.local/bin).",
       "type": "textfield",
       "required": false,
       "placeholder": "/opt/homebrew/bin/pixtuoid"
     }
   ],
   "dependencies": {
-    "@raycast/api": "^2.14.1",
+    "@raycast/api": "^2.18.1",
     "@raycast/utils": "^2.3.3",
     "ajv": "^8.20.0"
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.2.0",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "eslint": "^10.16.0",
+    "@types/node": "^26.6.5",
+    "@types/react": "^19.3.4",
+    "eslint": "^10.17.0",
     "json-schema-to-typescript": "^16.0.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "esbuild": "0.28.1",
     "minimatch": "^11.0.1"
   },
   "scripts": {
-    "audit": "npm audit --audit-level=low",
     "build": "ray build",
     "dev": "ray develop",
     "lint": "ray lint",
@@ -79,6 +77,6 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "allowScripts": {
-    "esbuild@0.28.1": true
+    "esbuild@0.28.2": true
   }
 }

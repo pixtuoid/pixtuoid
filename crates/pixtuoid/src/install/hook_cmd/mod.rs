@@ -1,30 +1,19 @@
-//! Hook-`command` quoting: `/bin/sh -c` on Unix, `cmd.exe /C` on Windows, and
-//! the POSIX splitting Jcode's runner does on both.
+//! Hook-`command` quoting: `sh` on Unix, cmd or PowerShell on Windows, and the POSIX
+//! splitting Jcode's runner does on both; and telling the shim in a hook a config holds.
 
 use anyhow::Result;
+use serde_json::Value;
 
-// Compiled on all platforms so the cmd-safety decision core (with the 8.3
-// resolver injected) unit-tests on macOS; only the Win32 FFI is `#[cfg(windows)]`.
 mod windows;
-
-/// The DOS 8.3 short form of an existing path, `None` when the call fails. It
-/// can keep a metacharacter: a component with no short name comes back long,
-/// and one that already fits 8.3 is its own short name
-/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
-/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
-/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
-/// So every consumer re-checks it.
+pub(crate) use windows::{is_windows_hook_command, windows_program};
 #[cfg(windows)]
-pub(crate) fn windows_short_path(long: &str) -> Option<String> {
-    windows::short_path_windows(long)
-}
+pub(crate) use windows::{windows_short_path, windows_word};
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
-/// and, for `--source`, the READERS (`verify::shell_shim_ref`, Jcode's
-/// `managed_path`). Both surrounding spaces are part of the token, so every site
-/// splices/splits on the exact same bytes and a rename can't produce a
-/// compiler-invisible write↔read desync (a path with the un-stripped tail baked
-/// in reads as "shim missing").
+/// and, for `--source`, the READERS. Both surrounding spaces are part of the token,
+/// so every site splices/splits on the exact same bytes and a rename can't produce a
+/// compiler-invisible write↔read desync (a path with the un-stripped tail baked in
+/// reads as "shim missing").
 /// The pixtuoid-hook crate parses the BARE argv tokens, a copy
 /// `the_shim_reads_every_token_its_writers_spell` pins.
 pub(crate) const SOURCE_FLAG: &str = " --source ";
@@ -37,7 +26,7 @@ pub(crate) const SOURCE_ENV: &str = "PIXTUOID_SOURCE";
 /// POSIX single-quote a string so a shell treats it as one literal token: an
 /// unquoted path containing spaces would split into multiple args and the hook
 /// would never be found. On Windows, shell-running targets use
-/// `windows_bare_hook_command` instead; Jcode's POSIX-like parser wants it there too.
+/// [`windows::windows_hook_command`] instead; Jcode's POSIX-like parser wants it there too.
 pub(crate) fn shell_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -46,16 +35,14 @@ pub(crate) fn shell_single_quote(s: &str) -> String {
 /// fork for that strategy.
 ///
 /// - **Unix**: env-prefix form [`SOURCE_ENV`]`=<source> '<path>'`.
-/// - **Windows**: BARE exec form `<path> --source <source>` — cmd.exe can't
-///   express the env-prefix, so the source rides the shim's `--source` flag and a
-///   space/metacharacter path tries its DOS 8.3 short form (`windows_short_path`).
+/// - **Windows**: [`windows::windows_hook_command`]'s.
 ///
 /// `source` is a registered source name: `every_registered_source_name_is_a_plain_identifier`
 /// pins it shell/cmd-safe, so it splices unquoted.
 pub(crate) fn shell_hook_command(path: &str, source: &str) -> Result<String> {
     #[cfg(windows)]
     {
-        windows::windows_bare_hook_command(path, source)
+        windows::windows_hook_command(path, source)
     }
     #[cfg(unix)]
     {
@@ -70,22 +57,18 @@ pub(crate) fn shell_hook_command(path: &str, source: &str) -> Result<String> {
 /// names it, or hands it to another program, does not, and a renamed shim counts only
 /// with the stamp. Each form a release wrote is read in its own shape.
 pub(crate) fn invokes_shim(command: &str) -> bool {
-    bare_form_runs_shim(command) || shell_form_runs_shim(command)
+    windows_form_runs_shim(command) || shell_form_runs_shim(command)
 }
 
-/// The Windows bare form `<path> --source <name>` ([`shell_hook_command`]): its path is
-/// screened free of ASCII whitespace and never quoted, so its first word is the program,
-/// an apostrophe or a non-ASCII space in it included. In place of a cmd-unsafe path it
-/// holds the path's 8.3 alias, which `--source` and a registered name, the shim's own
-/// argument contract, tell from any other program's.
-fn bare_form_runs_shim(command: &str) -> bool {
-    let mut words = command.split_ascii_whitespace();
-    let Some(program) = words.next() else {
-        return false;
-    };
-    is_shim(program)
-        || (is_short_alias(last_segment(program))
-            && words
+/// The Windows forms, [`windows_program`]'s two. Releases through v0.24.0 wrote a path
+/// cmd couldn't take unquoted as its 8.3 alias, which `--source` and a registered name,
+/// the shim's own argument contract, tell from any other program's.
+fn windows_form_runs_shim(command: &str) -> bool {
+    let program = windows_program(command.trim_ascii_start());
+    is_shim(&program)
+        || (is_short_alias(last_segment(&program))
+            && command
+                .split_ascii_whitespace()
                 .skip_while(|w| *w != SOURCE_FLAG.trim())
                 .nth(1)
                 .is_some_and(|name| {
@@ -122,7 +105,7 @@ fn shell_form_runs_shim(command: &str) -> bool {
 
 /// Whether `path`'s last segment is the shim's binary in any case, as Windows names
 /// a file ("Do not assume case sensitivity",
-/// <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file>), and as
+/// <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>), and as
 /// the whole `command` of an exec-form entry is the program it spawns.
 pub(crate) fn is_shim(path: &str) -> bool {
     let bin = crate::install::io::HOOK_BIN;
@@ -131,6 +114,14 @@ pub(crate) fn is_shim(path: &str) -> bool {
         .get(..bin.len())
         .is_some_and(|stem| stem.eq_ignore_ascii_case(bin))
         && matches!(&program[bin.len()..], ext if ext.is_empty() || ext.eq_ignore_ascii_case(".exe"))
+}
+
+/// Whether `hook` is exec form: `args` makes its `command` the program itself, spawned
+/// with no shell, to Claude Code
+/// (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>) and to Reasonix
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L377-L379>).
+pub(crate) fn is_exec_form(hook: &Value) -> bool {
+    hook.get("args").is_some_and(Value::is_array)
 }
 
 fn last_segment(path: &str) -> &str {
@@ -169,13 +160,15 @@ mod tests {
             "pixtuoid-hook",
             "PIXTUOID_SOURCE=reasonix '/Users/Jane Doe/bin/pixtuoid-hook'",
             "'/opt/bin/pixtuoid-hook' --source hermes",
-            "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --event Stop",
+            "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --hook-event Stop",
             r"C:\tools\pixtuoid-hook.exe --source claude-code",
             r#""C:\Program Files\pixtuoid\pixtuoid-hook.exe""#,
             r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",
             "PIXTUOID_SOURCE=codex '/opt/shims/pxhook'",
             r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
+            r" C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
             r"C:\TOOLS\PIXTUOID-HOOK.EXE --source codex",
+            r#"C":\Users\Jane Doe\bin\pixtuoid-hook.exe" --source codex"#,
         ] {
             assert!(invokes_shim(ours), "{ours}");
         }
@@ -195,6 +188,7 @@ mod tests {
             r"C:\tools\wrap.exe .\bin\pixtuoid-hook.exe",
             r"C:\tools\wrap.exe %LOCALAPPDATA%\pixtuoid-hook.exe",
             r"C:\Users\Jane Doe\.cargo\bin\pixtuoid-hook.exe",
+            r#"C":\my tools\wrap.exe" C:\bin\pixtuoid-hook.exe --source codex"#,
         ] {
             assert!(!invokes_shim(theirs), "{theirs}");
         }

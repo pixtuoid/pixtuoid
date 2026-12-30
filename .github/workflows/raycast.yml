@@ -21,8 +21,9 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          # setup-npm installs the site's packageManager, so both are inputs too.
-          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm site/package.json
+          # setup-npm installs mise.toml's Node and package.json's npm, so all
+          # three are inputs too.
+          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm mise.toml package.json
 
   check:
     name: types · lint
@@ -36,15 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
           directory: integrations/raycast
-          # Raycast runs extensions on its own Node 22 runtime, and its CLI
-          # requires 22.22.2+
-          # (https://developers.raycast.com/misc/changelog#id-1.104.13-2026-04-22).
-          node-version-file: integrations/raycast/.nvmrc
       # Each schema's own freshness vs its Rust struct is gated separately, by the
       # `*_schema_matches_the_committed_contract` tests in ci-tests.yml.
       - name: contract types match the committed schemas
@@ -62,12 +58,3 @@ jobs:
       - run: npm test
       - run: npx eslint .
       - run: npx prettier --check .
-      - uses: ./.github/actions/path-changed
-        id: lockfile
-        with:
-          # package.json holds the audit script and its level.
-          paths: integrations/raycast/package-lock.json integrations/raycast/package.json
-      # LAST: it resolves advisories live, so at step one someone else's publish
-      # skips every check below it (#846/#848).
-      - if: steps.lockfile.outputs.changed == 'true'
-        run: npm run audit

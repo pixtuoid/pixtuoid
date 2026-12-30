@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use criterion::{Criterion, criterion_main};
-use pixtuoid::dev::{Protocol, forget_frame, renderer, warm};
+use pixtuoid::dev::{Protocol, forget_frame, render, renderer, warm};
 use pixtuoid_core::SceneState;
 
 /// The owner's terminal: 202x50 cells of 17x41 px, a 214x125 office at 16x.
@@ -45,7 +45,7 @@ fn whole_frame(c: &mut Criterion) {
                 forget_frame(&mut r);
                 later = !later;
                 let at = if later { now + APART } else { now };
-                r.render(&scene, at).expect("render");
+                render(&mut r, &scene, at).expect("render");
             });
         });
     }

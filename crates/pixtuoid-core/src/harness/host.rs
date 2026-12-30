@@ -1,7 +1,8 @@
-//! What the capture rig asks of the host: the sandbox its CLIs run in, a known
-//! folder as the shell resolves it, a directory no other local user can write into, whether this process
-//! owns a path, a lock on a file it owns, a removal that waits out a process
-//! holding the tree, and whether a registry key exists.
+//! What the capture rig asks of the host: the sandbox its CLIs run in, a stdin
+//! that stops a daemon, a known folder as the shell resolves it, a directory no
+//! other local user can write into, whether this process owns a path, a lock on
+//! a file it owns, a removal that waits out a process holding the tree, and
+//! whether a registry key exists.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -67,7 +68,14 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 /// own in [`PLATFORM_INHERITED`]: everything else is cleared, so neither an
 /// operator's provider key nor a home override of theirs (`CLAUDE_CONFIG_DIR`)
 /// reaches a CLI the sandbox runs.
-pub(crate) const INHERITED_EVERYWHERE: &[&str] = &["PATH"];
+pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
+    "PATH",
+    // `hermes plugins enable` syncs its venv with uv
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/pm/install.py#L1098),
+    // which trusts a proxy's own CA through this
+    // (https://docs.astral.sh/uv/reference/environment/#ssl_cert_file).
+    "SSL_CERT_FILE",
+];
 /// [`INHERITED_EVERYWHERE`]'s per-platform part.
 pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
     unix: &[
@@ -99,9 +107,9 @@ pub fn inherited() -> impl Iterator<Item = &'static str> {
 }
 
 /// The environment of one sandbox, which the hermetic tier runs its CLI in: the
-/// host's cleared to what [`inherited`] keeps, and every home a CLI or
-/// pixtuoid resolves pointing into the sandbox's directory, so nothing reads
-/// or writes the operator's.
+/// host's cleared to what [`inherited`] keeps, its zone UTC, and every home a
+/// CLI or pixtuoid resolves pointing into the sandbox's directory, so nothing
+/// reads or writes the operator's.
 #[derive(Debug, Clone)]
 pub struct SandboxEnv(Vec<(String, OsString)>);
 
@@ -135,6 +143,9 @@ impl SandboxEnv {
         )
         .map_err(std::io::Error::other)?;
         env.push(("PATH".into(), path));
+        // The recorder keeps a run clear of UTC midnight, so a CLI's local one must
+        // be the same.
+        env.push(("TZ".into(), "UTC".into()));
         for (var, rel) in SANDBOX_HOMES {
             env.push(((*var).into(), at(rel)?));
         }
@@ -397,6 +408,69 @@ pub fn hold_lock(path: &Path) -> std::io::Result<std::fs::File> {
     }
     lock.lock()?;
     Ok(lock)
+}
+
+/// A child's stdin and the end that holds it open: the child reads EOF once
+/// that end drops, and nothing before. On Windows it is a named pipe, named
+/// after `dir`'s last component, so one `dir` holds one live lifeline.
+///
+/// # Errors
+///
+/// The pipe's creation or opening, a second live one for `dir` included.
+#[cfg(feature = "native")]
+pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_OUTBOUND,
+        };
+        use windows_sys::Win32::System::Pipes::{
+            CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+        };
+
+        let at = Endpoint::in_dir(dir, "lifeline");
+        let name = nul_terminated(at.path().as_os_str());
+        let sd = crate::source::hook::our_user_only()?;
+        // SAFETY: `name` is NUL-terminated, and it and `sd` outlive the call,
+        // which copies the descriptor onto the pipe.
+        let ours = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                0,
+                0,
+                0,
+                sd.attributes(),
+            )
+        };
+        if ours == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: created above, and owned by nothing else.
+        let ours = unsafe { OwnedHandle::from_raw_handle(ours) };
+        let theirs = std::fs::OpenOptions::new()
+            .read(true)
+            // `Stdio::piped` opens this end synchronous
+            // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/process/windows/child_pipe.rs#L158-L180),
+            // where even a query of it (`metadata`) waits for the read pending on it
+            // (https://devblogs.microsoft.com/oldnewthing/20130822-00/?p=3433):
+            // OpenClaw's gateway reads its stdin, and its spawn broker, which
+            // inherits it, hung as it started
+            // (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/process/spawn-broker/host.ts#L366-L370).
+            .custom_flags(FILE_FLAG_OVERLAPPED)
+            .open(at.path())?;
+        Ok((OwnedHandle::from(theirs).into(), ours.into()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        std::io::pipe()
+    }
 }
 
 /// A pipe that is full and that nobody reads, so the next write to it waits
@@ -732,6 +806,43 @@ pub fn registry_key_exists(hive: Hive, sub: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A process inherits the very handle its parent reads, and queries it as
+    /// it starts.
+    #[cfg(all(windows, feature = "native"))]
+    #[tokio::test]
+    async fn a_lifeline_answers_while_it_is_read() {
+        use std::os::windows::io::{IntoRawHandle, OwnedHandle};
+        use tokio::io::AsyncReadExt;
+        use tokio::net::windows::named_pipe::NamedPipeClient;
+        let d = tempfile::tempdir().expect("tempdir");
+        let (theirs, ours) = lifeline(d.path()).expect("lifeline");
+        let queried = theirs.try_clone().expect("the same handle");
+        let theirs = OwnedHandle::from(theirs).into_raw_handle();
+        // Not std's read, which aborts the process on an overlapped handle once
+        // the `metadata` below signals it
+        // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/pal/windows/handle.rs#L241-L283):
+        // mio keeps one in flight from here on
+        // (https://github.com/tokio-rs/mio/blob/v1.2.6/src/sys/windows/named_pipe.rs#L871-L873).
+        // SAFETY: a live pipe handle, which nothing else owns now.
+        let mut read = unsafe { NamedPipeClient::from_raw_handle(theirs) }
+            .expect("tokio refused the child's end: is it still overlapped?");
+        let _ = std::fs::File::from(OwnedHandle::from(queried)).metadata();
+        drop(ours);
+        let read = read.read(&mut [0]).await.expect("read");
+        assert_eq!(read, 0, "EOF once the held end dropped");
+    }
+
+    /// Another user who opened the pipe first would take its one instance from
+    /// the daemon.
+    #[cfg(all(windows, feature = "native"))]
+    #[test]
+    fn a_lifeline_is_for_our_user_only() {
+        use std::os::windows::io::AsRawHandle;
+        let d = tempfile::tempdir().expect("tempdir");
+        let (_theirs, ours) = lifeline(d.path()).expect("lifeline");
+        crate::source::hook::assert_our_user_only(ours.as_raw_handle());
+    }
+
     /// A file under each home a recording's sandbox sets, read by the identity
     /// scan's own rule: one that reads as a person's home would refuse the
     /// capture's every path under it.
@@ -818,6 +929,15 @@ mod tests {
                 assert!(!child.iter().any(|k| k == "CLAUDE_CONFIG_DIR"));
             },
         );
+    }
+
+    #[test]
+    fn a_sandboxs_day_turns_at_utc_midnight_whatever_the_hosts_zone() {
+        let d = tempfile::tempdir().expect("tempdir");
+        temp_env::with_var("TZ", Some("America/Los_Angeles"), || {
+            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
+            assert_eq!(env.var_os("TZ").and_then(|tz| tz.to_str()), Some("UTC"));
+        });
     }
 
     /// The built shim itself, run once before any CLI: a fresh copy, or a

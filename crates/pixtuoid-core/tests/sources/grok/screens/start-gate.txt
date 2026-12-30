@@ -1,0 +1,39 @@
+                                                                                                                        
+  main /p/t/pixtuoid-capture/proj                                                               0 / 256k │ [Dashboard]  
+                                                                                                                        
+                                                                                                                        
+     ❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                    1:41 PM    
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+   ◆ Waiting for subagent… 0.1s                                                                            1.0s [stop]  
+                                                                                                                        
+  ┃                                                                                                                     
+  ┃  ›  Start subagent "Read the note"?                                                                                 
+  ┃  Permission mode: Ask                                                                                               
+  ┃                                                                                                                     
+  ┃  2 (●) Yes, start this subagent                                                                                     
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  
+  │ ❯                                                                                                                │  
+  ╰─────────────────────────────────────────────────────────────────────────────────────────────────────── grok-4.6 ─╯  
+                                                                                                                        
+  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts                                                      [unified]

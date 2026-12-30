@@ -472,6 +472,9 @@ mod imp {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{Opened, open as open_process};
+
+#[cfg(windows)]
 mod imp {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::sync::atomic::Ordering;
@@ -521,19 +524,19 @@ mod imp {
         }
     }
 
-    enum Opened {
+    pub(crate) enum Opened {
         Handle(OwnedHandle),
-        /// No process holds the pid any more; the caller synthesizes the exit.
+        /// No process holds the pid any more; the watch synthesizes the exit.
         /// A pid that exited while something still holds its handle opens fine
         /// and is waited on as already signaled.
         AlreadyDead,
-        /// Anything else, such as access denied: dropped (logged); backstops cover.
-        Failed,
+        /// Anything else, such as access denied, which says nothing of an exit.
+        Failed(std::io::Error),
     }
 
-    fn open(pid: i32) -> Opened {
+    pub(crate) fn open(pid: i32) -> Opened {
         let Ok(id) = u32::try_from(pid) else {
-            return Opened::Failed;
+            return Opened::Failed(std::io::ErrorKind::InvalidInput.into());
         };
         // SAFETY: by-value arguments; the null check screens the handle.
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, FALSE, id) };
@@ -545,8 +548,7 @@ mod imp {
         if error.raw_os_error() == i32::try_from(ERROR_INVALID_PARAMETER).ok() {
             return Opened::AlreadyDead;
         }
-        tracing::debug!(pid, error = %error, "OpenProcess failed; dropped (backstops cover)");
-        Opened::Failed
+        Opened::Failed(error)
     }
 
     /// Processes one wait holds beside the wake event; a pid past it is dropped
@@ -604,7 +606,11 @@ mod imp {
                                     return; // receiver gone — the watcher task ended
                                 }
                             }
-                            Opened::Failed => {}
+                            Opened::Failed(error) => tracing::debug!(
+                                pid,
+                                error = %error,
+                                "OpenProcess failed; dropped (backstops cover)"
+                            ),
                         }
                     }
                 }

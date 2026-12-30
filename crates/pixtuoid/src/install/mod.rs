@@ -26,10 +26,9 @@ use anyhow::{Context, Result, bail};
 
 use target::{BinaryStrategy, Primary, Target};
 
-/// The idempotency sentinel stamped on every hook entry pixtuoid merges into a
-/// shared config — those targets key install/uninstall/detect on this, not the
-/// command shape. A plugin's own file is ours whole and carries none, and a host's
-/// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
+/// The key that marks a hook entry as pixtuoid's in CodeWhale's config, whose install,
+/// uninstall and detection read it. Of the files pixtuoid owns whole only grok's carries
+/// it, which tells its hooks from the stub a disconnect leaves.
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
 /// A primary [`installed_primary`] found installed, the one [`verify_target`]
@@ -76,9 +75,8 @@ fn config_mentions_us(content: &str) -> bool {
 }
 
 /// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
-/// false-positive-free. Returns the primary's per-source verify verdict PLUS what
-/// this (the only I/O) layer adds: the shim-on-disk checks and, for an install
-/// with an issue a connect repairs, whether that connect would run.
+/// false-positive-free. Returns the primary's per-source verify verdict PLUS every
+/// check that takes I/O, which only this layer does.
 pub(crate) fn verify_target(
     t: &'static Target,
     primary: &InstalledPrimary,
@@ -110,7 +108,9 @@ pub(crate) fn verify_target(
             // `pixtuoid-hook` → soft note only.
             if io::hook_on_path().is_none() {
                 notes.push(
-                    "pixtuoid-hook not on this process's PATH (the CLI's PATH may differ)".into(),
+                    "pixtuoid-hook is under no absolute entry of this process's PATH (the CLI's \
+                     PATH may differ)"
+                        .into(),
                 );
             }
         }
@@ -122,7 +122,7 @@ pub(crate) fn verify_target(
         ..
     } = t.primary
     {
-        verify_beside(render, &mut issues, &mut notes, &mut shims);
+        verify_beside(render, &mut issues, &mut by_hand, &mut notes, &mut shims);
     }
     // SOFT, not hard: a novel-but-valid command shape lands here, and the genuine
     // no-hooks case is already a HARD issue from the primary's verify. A beside
@@ -133,7 +133,7 @@ pub(crate) fn verify_target(
     let owned = (t.primary.owned_files())
         .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
-        match (host.is_registered)() {
+        match (host.is_registered)(path) {
             // A launch re-copies nothing from files that give back no shim (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
@@ -146,7 +146,7 @@ pub(crate) fn verify_target(
                 Some(Ok(false)) | None => {}
             },
             Ok(false) => issues.push(format!(
-                "the pixtuoid plugin is not installed and enabled in {name}"
+                "this pixtuoid's plugin is not installed and enabled in {name}"
             )),
             Err(e) => notes.push(format!(
                 "could not ask {name} which plugins are enabled: {e:#}"
@@ -171,7 +171,7 @@ pub(crate) fn verify_target(
         if let Some(e) = refused {
             by_hand.push(format!(
                 "a connect fails: {}",
-                crate::strip_first_line(&format!("{e:#}"))
+                crate::strip_control_chars(&format!("{e:#}"))
             ));
         }
     }
@@ -189,7 +189,7 @@ fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
     format!(
         "config unreadable: {} ({}); fix it by hand",
         crate::display_path(path),
-        crate::strip_first_line(&e.root_cause().to_string())
+        crate::strip_control_chars(&e.root_cause().to_string())
     )
 }
 
@@ -245,13 +245,14 @@ fn connect_preflight(
 }
 
 /// The silent-dead class `verify_schema` is blind to — the config merge reads clean while
-/// the plugin FILES beside it that the gateway loads (the OpenClaw plugin DIR) are missing. INVARIANT
+/// the plugin FILES beside it that the CLI loads are missing or can't be read. INVARIANT
 /// (#387): a NEW code-shipping path in `install_target` MUST gain a check here, UNLESS the
 /// file IS that target's owned primary — its `verify` covers it instead (the opencode
 /// plugin and the omp bridge extension are that shape).
 fn verify_beside(
     render: target::RenderBeside,
     issues: &mut Vec<String>,
+    by_hand: &mut Vec<String>,
     notes: &mut Vec<String>,
     shims: &mut Vec<verify::ShimRef>,
 ) {
@@ -267,13 +268,17 @@ fn verify_beside(
     let mut missing: Vec<PathBuf> = Vec::new();
     // Pinned by `verify_target_hard_flags_a_missing_beside_file_for_every_beside_target`.
     for (p, intended) in arts {
-        if !p.exists() {
+        if !target::config_present(&p) {
             missing.push(p);
             continue;
         }
-        let Ok(installed) = io::read_config(&p) else {
-            notes.push(format!("could not read {}", crate::display_path(&p)));
-            continue;
+        let installed = match io::read_config(&p) {
+            Ok(installed) => installed,
+            // A connect reads it before it writes it, and fails the same way.
+            Err(e) => {
+                by_hand.push(unreadable(&p, &e));
+                continue;
+            }
         };
         shims.extend(check_beside_shim(&p, &installed, &intended, issues));
     }
@@ -324,8 +329,9 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
 
 /// The HARD issue for owned files that differ from this binary's render, and the state
 /// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
-/// boot warning shows it only when that failed. A missing file is the primary's read or
-/// [`verify_beside`]'s to report.
+/// boot warning shows it only when that failed. A missing or unreadable file is the
+/// primary's read or [`verify_beside`]'s to report, and a gone shim
+/// [`check_shim_binary`]'s, so the render bakes the shim the files name, gone or not.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
@@ -333,7 +339,7 @@ fn verify_owned_drift(
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
-    let state = match owned_state(files, t.hook_command, primary) {
+    let state = match owned_state(files, t.hook_command, primary, std::convert::identity) {
         Ok(state) => state,
         Err(e) => {
             notes.push(format!(
@@ -345,7 +351,7 @@ fn verify_owned_drift(
     if let OwnedState::Differs(stale) = &state {
         let present: Vec<String> = stale
             .iter()
-            .filter(|(p, _)| p.exists())
+            .filter(|(p, _)| p.exists() && io::read_config(p).is_ok())
             .map(|(p, _)| crate::display_path(p))
             .collect();
         if !present.is_empty() {
@@ -362,26 +368,27 @@ fn verify_owned_drift(
 #[derive(Debug)]
 pub(crate) enum OwnedState {
     Current,
-    /// Each file that differs or is missing, with what this binary renders for it.
+    /// Each file that differs, is missing or can't be read, with what this binary
+    /// renders for it.
     Differs(Vec<(PathBuf, String)>),
-    /// The first file is gone or no longer gives back its shim, so only a reconnect
-    /// knows what to bake.
+    /// No shim to bake: the first file is gone or gives none back, so only a reconnect
+    /// knows which, or nothing is at the one it names and [`located_shim`] finds none.
     Unknown,
 }
 
-/// Compare `files` byte for byte with this binary's render, re-rendered with the shim
-/// the install baked, so a build run from elsewhere (a worktree) never re-points a
-/// real plugin at its own shim.
+/// Compare `files` byte for byte with this binary's render, baked with what `bake` makes
+/// of the shim they name.
 pub(crate) fn owned_state(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
+    bake: fn(verify::ShimRef) -> verify::ShimRef,
 ) -> Result<OwnedState> {
     let located = files.render(primary, io::HOOK_BIN)?;
     let Some((entry, _)) = located.first() else {
         return Ok(OwnedState::Unknown);
     };
-    let shim = files.installed_shim(&io::read_config(entry)?);
+    let shim = bake(files.installed_shim(&io::read_config(entry)?));
     let Some(hook) = rehook(hook_command, &shim)? else {
         return Ok(OwnedState::Unknown);
     };
@@ -395,6 +402,30 @@ pub(crate) fn owned_state(
     } else {
         OwnedState::Differs(differs)
     })
+}
+
+/// The shim to bake into files that bake `installed`: that one while it is there, so a
+/// build run from elsewhere (a worktree) never re-points a real plugin at its own, else
+/// the one [`located_shim`] finds, since no hook runs from a path nothing is at.
+fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
+    match installed {
+        verify::ShimRef::Absolute(p) if shim_is_gone(&p) => (located_shim().ok())
+            // `PIXTUOID_HOOK` may name nothing either.
+            .filter(|p| !shim_is_gone(p))
+            .map_or(verify::ShimRef::Unknown, verify::ShimRef::Absolute),
+        kept => kept,
+    }
+}
+
+/// Whether no program is at `shim`: nothing, a folder, or a path no file can have, as a
+/// name the platform refuses or one under a file. A path that only can't be read isn't
+/// gone.
+fn shim_is_gone(shim: &std::path::Path) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
+    match std::fs::metadata(shim) {
+        Ok(there) => there.is_dir(),
+        Err(e) => matches!(e.kind(), NotFound | InvalidFilename | NotADirectory),
+    }
 }
 
 /// What a convergence did to a target's owned files.
@@ -424,7 +455,8 @@ fn converge_files(
     primary: &std::path::Path,
 ) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let stale = match owned_state(files, hook_command, primary)? {
+    let state = || owned_state(files, hook_command, primary, shim_to_bake);
+    let stale = match state()? {
         OwnedState::Differs(stale) => stale,
         OwnedState::Current => return Ok(Some(done)),
         OwnedState::Unknown => return Ok(None),
@@ -432,7 +464,7 @@ fn converge_files(
     for (p, _) in stale {
         // Re-derived under the lock: a concurrent connect may have re-pointed the shim.
         let wrote = write_owned_file(&p, || {
-            Ok(match owned_state(files, hook_command, primary)? {
+            Ok(match state()? {
                 OwnedState::Differs(now) => now.into_iter().find(|(q, _)| *q == p).map(|(_, w)| w),
                 OwnedState::Current | OwnedState::Unknown => None,
             })
@@ -455,9 +487,9 @@ pub(crate) fn put_back(rewritten: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The hook command this binary writes for an installed shim: an explicit path
-/// stays explicit and a PATH-resolved bare name stays bare, while the command's
-/// shape is this binary's.
+/// The hook command this binary writes for `shim`: a path is embedded, as a connect
+/// embeds an explicit one, and a PATH-resolved bare name stays bare, while the
+/// command's shape is this binary's.
 fn rehook(hook_command: target::HookCommand, shim: &verify::ShimRef) -> Result<Option<String>> {
     Ok(match shim {
         verify::ShimRef::Absolute(p) => Some(hook_command(p, true)?),
@@ -500,8 +532,10 @@ fn missing_artifact_issue(missing: &[PathBuf]) -> Vec<String> {
 /// differently.
 pub(crate) fn check_shim_binary(p: &std::path::Path, issues: &mut Vec<String>) {
     let shown = crate::display_path(p);
-    if !p.exists() {
+    if shim_is_gone(p) {
         issues.push(format!("shim binary missing: {shown}"));
+    } else if let Err(e) = std::fs::metadata(p) {
+        issues.push(format!("shim binary unreadable: {shown} ({e})"));
     } else if !is_executable(p) {
         issues.push(format!("shim binary not executable: {shown}"));
     }
@@ -544,10 +578,10 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
     if !p.is_relative() {
         return Ok(p);
     }
-    // Plain join, not canonicalize — Windows canonicalize yields a \\?\ verbatim
-    // path that the cmd.exe bare form can't take. A failed cwd query must NOT fall
-    // back to embedding the relative path — that re-creates the never-fires bug
-    // absolutization exists to prevent.
+    // Plain join, not canonicalize: on Windows that yields a \\?\ path, which another
+    // program may not take (<https://doc.rust-lang.org/std/fs/fn.canonicalize.html>).
+    // A failed cwd query must NOT fall back to embedding the relative path — that
+    // re-creates the never-fires bug absolutization exists to prevent.
     let cwd = std::env::current_dir().with_context(|| {
         format!(
             "{origin} is relative and the current directory is unreadable; pass an absolute path"
@@ -569,13 +603,13 @@ fn resolve_hook_binary_from(
     if let Some(p) = env_hook {
         let origin = io::HOOK_OVERRIDE_ENV;
         let p = absolute_hook_override(p)?;
-        if !p.exists() {
+        if shim_is_gone(&p) {
             // tracing, not println!: install runs under the TUI alt-screen, where a stdout
             // write corrupts the frame. `?` escapes — `connect`/`setup` route to RAW stderr.
             tracing::warn!(
                 %origin,
                 path = ?p,
-                "hook binary does not exist yet; the hook will fail until it does"
+                "hook binary does not exist yet; connect again once it does"
             );
         }
         return Ok((p, true));
@@ -596,8 +630,8 @@ pub(crate) enum InstallOutcome {
 #[derive(Debug)]
 pub(crate) struct InstallReport {
     pub outcome: InstallOutcome,
-    /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
-    /// hook).
+    /// True when the bare `pixtuoid-hook` is under no absolute PATH entry
+    /// (Claude/Unix, no explicit hook).
     pub path_warning: bool,
     /// [`Target::step_after`] this connect.
     pub step: Option<&'static str>,
@@ -627,7 +661,7 @@ fn refuse_relative(path: &std::path::Path) -> Result<()> {
         "{} is relative, which the agent CLI refuses or resolves against the \
          directory it starts in, unknown to pixtuoid: set its home override to an \
          absolute path",
-        path.display()
+        crate::display_path(path)
     );
     Ok(())
 }
@@ -667,10 +701,10 @@ fn install_target_from(
         // filesystem — else the owned files land on disk as orphans registered
         // nowhere (partial install).
         Primary::Config { merge_install, .. } => merge_install(&content, &hook_cmd)
-            .with_context(|| format!("processing {}", path.display()))?,
+            .with_context(|| format!("processing {}", crate::display_path(&path)))?,
         Primary::Owned { render, .. } => {
-            let rendered =
-                render(&hook_cmd).with_context(|| format!("processing {}", path.display()))?;
+            let rendered = render(&hook_cmd)
+                .with_context(|| format!("processing {}", crate::display_path(&path)))?;
             target::MergeOutcome {
                 changed: content != rendered,
                 content: rendered,
@@ -678,8 +712,9 @@ fn install_target_from(
         }
     };
     let plugin = write_beside(&beside)?;
-    // Independent of whether the content changed — a no-op re-install on a box without
-    // pixtuoid-hook on PATH would otherwise warn nothing. Skipped for an embedded path.
+    // Independent of whether the content changed — a no-op re-install where no
+    // absolute PATH entry holds pixtuoid-hook would otherwise warn nothing.
+    // Skipped for an embedded path.
     let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
         && !explicit_hook
         && io::hook_on_path().is_none();
@@ -765,9 +800,6 @@ fn strip_needed(
     uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
 ) -> Result<bool> {
-    if !target::config_present(path) {
-        return Ok(false);
-    }
     let content = io::read_config(path).map_err(|e| anyhow::anyhow!(unreadable(path, &e)))?;
     Ok(strip_outcome(uninstall, path, &content)?.changed)
 }
@@ -848,7 +880,7 @@ fn write_owned_file(
         return Ok(None);
     }
     // Atomic (temp-in-dir → fsync → rename), NOT a plain `fs::write`: a torn write
-    // leaves a half-rendered plugin the gateway then fails to load.
+    // leaves a half-rendered plugin its CLI then fails to load.
     lock.write_atomic(&want)?;
     Ok(Some(replaced))
 }
@@ -902,25 +934,6 @@ pub(crate) fn uninstall_target(t: &Target, config: Option<PathBuf>) -> Result<Un
         },
         plugin_left_registered,
     })
-}
-
-/// Deleting a registered event ships GREEN — cargo-mutants does not mutate slice
-/// initializers and nothing else asserts the SET, which is how both of #929's headline
-/// registration fixes could be silently removed. Update a pin deliberately when its
-/// roster changes.
-#[cfg(test)]
-pub(crate) fn assert_event_roster<T: Ord + std::fmt::Debug + Copy>(
-    name: &str,
-    actual: &[T],
-    expected: &[T],
-) {
-    use std::collections::BTreeSet;
-    assert_eq!(
-        actual.iter().copied().collect::<BTreeSet<_>>(),
-        expected.iter().copied().collect::<BTreeSet<_>>(),
-        "{name} membership changed — a registered event that vanishes is a \
-         shipping bug no other test can see."
-    );
 }
 
 #[cfg(test)]

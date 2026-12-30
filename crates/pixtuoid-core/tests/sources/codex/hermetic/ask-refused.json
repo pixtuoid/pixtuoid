@@ -1,0 +1,18 @@
+{
+  "fixtures": [
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [],
+        "customToolCalls": [
+          { "name": "exec", "input": "try {\n  await tools.message_user__request_user_input({ questions: [{ id: \"file\", header: \"File\", question: \"Which file should I read?\", options: [{ label: \"NOTE.txt\", description: \"The note\" }, { label: \"README.md\", description: \"The readme\" }] }] });\n} catch (e) {\n  text(String(e));\n}\nconst read = await tools.exec_command({ cmd: \"cat NOTE.txt\" });\ntext(read.output);\n" }
+        ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    }
+  ]
+}

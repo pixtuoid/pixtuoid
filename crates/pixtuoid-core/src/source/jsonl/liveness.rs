@@ -59,7 +59,13 @@ impl ProbeSnapshot {
     /// The holder a click on `id` focuses: its largest pid, so the choice never
     /// follows enumeration order (#252).
     pub(crate) fn focus_pid(&self, id: &str) -> Option<i32> {
-        self.pids_of.get(id)?.last().copied()
+        self.focus_pid_but(id, &[])
+    }
+
+    /// [`Self::focus_pid`] among the holders that are none of `shared`.
+    pub(crate) fn focus_pid_but(&self, id: &str, shared: &[i32]) -> Option<i32> {
+        let mut holders = self.pids_of.get(id)?.iter().rev();
+        holders.find(|pid| !shared.contains(pid)).copied()
     }
 
     /// Build a snapshot from the regular files that live `comm_names`-named
@@ -202,11 +208,12 @@ pub(super) async fn emit_proof_of_life(
 
 /// #223: the probe ladder's DERIVED liveness state. A session id the probe
 /// previously vouched for that DISAPPEARS from a healthy snapshot is a
-/// high-confidence exit — the registry entry was removed / the rollout fd
-/// closed, signals only the OWNING process can produce — so the watcher can emit
-/// the `SessionEnd` the CLI never writes instead of waiting out the reducer's
-/// stale sweep (`stale_threshold`). Confirmation needs the id missing from two healthy observations
-/// at least `min_span` apart; a probe FAILURE is never an observation.
+/// high-confidence exit — the registry entry was removed or hosts no session
+/// now / the rollout fd closed, signals only the OWNING process can produce — so
+/// the watcher can emit the `SessionEnd` the CLI never writes instead of waiting
+/// out the reducer's stale sweep (`stale_threshold`). Confirmation needs the id
+/// missing from two healthy observations at least `min_span` apart; a probe
+/// FAILURE is never an observation.
 ///
 /// A pure failure detector: [`fold`](ProbeLadder::fold) RETURNS the effects to
 /// apply rather than emitting them, so it is unit-testable with synthetic time

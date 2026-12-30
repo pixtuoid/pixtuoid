@@ -8,11 +8,12 @@
 //! extension (`pixtuoid/src/install/omp_extension.ts`, auto-discovered from the
 //! agent dir's `extensions/`) whose payloads `decode_omp_hook_payload` claims
 //! (#951). It forwards what the transcript can never carry: pre-persist
-//! presence, empty-session shutdown, and the process's own `_pid`. Both
-//! transports key on the sessionFile stem chain
-//! ([`omp_id_from_path`]), so they mint ONE AgentId per session, as grok's do;
-//! under `omp --no-extensions`, or with the bridge broken, the transcript alone
-//! carries the session. Wire shape: upstream
+//! presence, empty-session shutdown, a plan review waiting on the user
+//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`. Both
+//! transports key on the sessionFile stem chain ([`omp_id_from_path`]), so they
+//! mint ONE AgentId per session, as grok's do; under `omp --no-extensions`, or
+//! with the bridge broken, the transcript alone carries the session. Wire shape:
+//! upstream
 //! [`session/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/session)
 //! (transcript) and
 //! [`extensibility/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/extensibility)
@@ -25,16 +26,15 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
-    first_non_blank_str, generic_tool_display, non_empty, required,
+    HeadVerdict, Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, approved, asked,
+    ellipsize, extract_top_level_cwd, first_target, generic_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, CopyId, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, CopyId, RequestKeys, ToolDetail};
 
 #[cfg(feature = "native")]
 mod native;
@@ -44,11 +44,27 @@ pub use native::OmpSource;
 /// The Oh My Pi (omp) source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "omp";
 
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>.
+const TOOLS: Tools = Tools {
+    // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
+    asking: &["ask"],
+    edit: &["edit", "write", "ast_edit"],
+    read: &["read"],
+    search: &["glob", "grep", "find", "ast_grep"],
+    shell: &["bash"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("query"),
+    ],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
     label_prefix: "om",
-    verified_version: "19.6.0",
+    verified_version: "19.9.0",
     version_probe: Some(&["omp", "--version"]),
     home_env: Some("PI_CODING_AGENT_DIR"),
     kind: SourceKind::Agent {
@@ -79,9 +95,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // nothing off macOS/Linux (`fd_probe`).
             exits_can_go_unseen: true,
             // A user message and a text reply decode to no life (the `MESSAGE`
-            // arm), and the bridge's `session_start` fires only at a start or a
-            // `--resume` (`omp/fixtures/resume-hermetic`), so only a tool call's
-            // line re-registers a swept session.
+            // arm), and the bridge's `session_start` fires only at a start, a
+            // `--resume` (`omp/fixtures/resume-hermetic`) or a `/reload`, so
+            // within a turn only a tool call's line re-registers a swept session.
             re_registers_each_turn: false,
             // The `task` dispatch emits a toolCall/toolResult pair on the parent
             // AND the child persists its own parent-linked transcript
@@ -96,7 +112,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        tools: &TOOLS,
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
@@ -139,12 +157,7 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
 /// rule. A prefix with no parseable record decides nothing: the record that does
 /// may lie past it.
 pub(crate) fn omp_head(head: &[u8]) -> HeadVerdict {
-    use crate::source::admit::{lines, whole};
-    let parse = |line: std::result::Result<&str, std::str::Utf8Error>| {
-        line.ok()
-            .and_then(|l| serde_json::from_str::<Value>(l).ok())
-    };
-    let mut records = lines(whole(head)).map(parse).peekable();
+    let mut records = crate::source::admit::records(head).peekable();
     if records
         .peek()
         .is_some_and(|first| first.as_ref().is_some_and(|v| v["type"] == TITLE))
@@ -343,23 +356,18 @@ fn omp_config_root(env: &OmpEnv, profile: Option<&str>) -> Option<PathBuf> {
 fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<String>)> {
     let profile = resolve_profile(env);
     let default_agent = omp_config_root(env, profile.as_deref())?.join(AGENT_SUBDIR);
-    if profile.is_some() {
-        return Some((default_agent, true, profile));
-    }
     let override_dir = env.agent_dir.clone().filter(|v| {
         let derived = normalize_profile_name(env.pi_profile_live.as_deref())
             .and_then(|p| omp_config_root(env, Some(&p)))
             .map(|r| r.join(AGENT_SUBDIR));
-        derived.is_none_or(|d| *v != d)
+        profile.is_none() && derived.is_none_or(|d| *v != d)
     });
-    match override_dir {
-        Some(v) => Some((
-            crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
-            false,
-            profile,
-        )),
-        None => Some((default_agent, true, profile)),
-    }
+    let agent_dir = override_dir.map_or_else(
+        || default_agent.clone(),
+        |v| crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
+    );
+    let is_default = agent_dir == default_agent;
+    Some((agent_dir, is_default, profile))
 }
 
 fn resolve_omp_agent_dir(env: &OmpEnv) -> Option<PathBuf> {
@@ -551,9 +559,9 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287):
 /// `node:util`'s `parseEnv`, which under the Bun its
 /// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
-/// requires is [`bun_dotenv::parse`], then only names [`is_valid_env_name`]
-/// admits and NUL-free values
+/// requires is [`bun_dotenv::parse`], then only NUL-free values
 /// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// Its filter of names is left out, since it drops none that the overlay reads.
 /// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
 /// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
 /// order: on Windows two of its keys can name one var, and the overlay's first
@@ -561,7 +569,7 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = bun_dotenv::parse(text, name_case)
         .into_iter()
-        .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
+        .filter(|(_, v)| !v.contains('\0'))
         .collect();
     let aliases: Vec<_> = out
         .iter()
@@ -575,17 +583,6 @@ fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String
         }
     }
     out
-}
-
-/// Upstream [`isValidEnvName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L11-L20):
-/// the strict POSIX shell-identifier shape, so a dotenv key that no shell could
-/// export never reaches the resolver.
-fn is_valid_env_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Does a path component look like a ROOT session file stem
@@ -712,13 +709,10 @@ const TITLE_FIELD: &str = "title";
 
 /// The `customType` marking a clean teardown — the ONLY structural end omp writes.
 /// The guard falls through to `_ => vec![]`: rename it upstream and no omp
-/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Appended on every clean
-/// teardown, SIGINT/SIGTERM included; its reason/kind is
-/// ignored, because every kind ("normal"|"signal"|"fatal"|"process_exit") IS an
-/// end. Skipped when the session never produced an assistant message (the
-/// bridge's `session_shutdown` ends that one outright), and SIGKILL writes
-/// nothing — with the bridge `HookPidWatch` catches it; without, the
-/// stale-sweep.
+/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Its reason/kind is ignored,
+/// because every kind IS an end, a signal's included. A session with no assistant
+/// message gets none (the bridge's `session_shutdown` ends that one outright):
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/agent-session.ts#L5456-L5486>.
 const SESSION_EXIT: &str = "session_exit";
 
 /// The `customType`s of an approval wait and its outcome, flushed to the file
@@ -744,13 +738,6 @@ const ROLE_TOOL_RESULT: &str = "toolResult";
 /// case: it could never close its Start, leaking Running forever.
 const BLOCK_TOOL_CALL: &str = "toolCall";
 
-/// The tool that BLOCKS on human input: its `ToolUseStart` makes the ask's own
-/// tool_use_id a member of the reducer's action request, so the answer's
-/// `toolResult` resolves the Wait. The request takes as its member the call
-/// shown when it is raised, so ask pairs are appended LAST: each ask's [`AgentEvent::UserActionRequest`]
-/// directly follows its own start, never a sibling's.
-const TOOL_ASK: &str = "ask";
-
 /// The tool-call block's intent as omp resolved it: the model's `i` trimmed of
 /// trailing dots, none for a tool whose own schema owns `i`, else the one its
 /// tool derives, written before the block is persisted
@@ -766,46 +753,41 @@ fn omp_intent(block: &Value) -> Option<&str> {
 }
 
 /// `prefix·<text>` at the label cap — the ONE place omp assembles a
-/// content-derived label, shared by the subagent-stem deriver and the session
-/// title, so neither can bypass the bound that keeps an untrusted string out of
-/// the painter and the headless summary. The prefix is read from the registry,
+/// content-derived label, shared by [`omp_path_label`] and the session title,
+/// so neither can bypass the bound that keeps an untrusted string out of the
+/// painter and the headless summary. The prefix is read from the registry,
 /// never hardcoded (invariant #3).
 fn omp_label(source: &str, text: &str) -> String {
     let prefix = crate::source::decoder::label_prefix_for(source);
     crate::state::SlotLabel::join(prefix, &ellipsize(text, MAX_DECODED_FIELD_CHARS))
 }
 
-/// omp label: a NESTED transcript is a subagent, and its file STEM is the
-/// human-authored `tasks[].name` the parent dispatched it under (`Alpha`,
-/// `OmpWireFormat`) — which the default deriver throws away. omp subagents run
-/// IN-PROCESS, so a child's `session` header repeats the parent's `cwd`
-/// verbatim: `prefix·<cwd-basename>` renders a whole delegation fan-out as N
-/// identical labels, separated only by the disambiguation suffix. A ROOT keeps
-/// the shared cwd derivation as its FLOOR — superseded by the session title,
-/// which reaches first sight through [`omp_head_title`] and the live stream
-/// through the decoder's `title_change` arm.
-// The watcher wiring is `native`, and the registry conformance test is the only
-// other caller.
+/// omp label: a NESTED transcript is a subagent, its file STEM is the
+/// `tasks[].name` the parent dispatched it under (`omp/hermetic/subagent.json`'s
+/// `Reader`), and its `session` header repeats the parent's `cwd`
+/// (`omp/fixtures/subagent-hermetic`): `prefix·<cwd-basename>` renders a whole
+/// delegation fan-out as N identical labels, separated only by the
+/// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
+/// session title, which reaches first sight through [`omp_head_title`] and the
+/// live stream through the decoder's `title_change` arm.
 #[cfg(any(feature = "native", test))]
-pub(crate) fn omp_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
-    if omp_parent_key_from_path(path).is_some()
-        && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-    {
-        return omp_label(source, stem);
-    }
-    crate::source::decoder::derive_prefixed_label(source, cwd)
+pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
+    omp_parent_key_from_path(path)?;
+    let stem = path.file_stem()?.to_str()?;
+    Some(omp_label(SOURCE_NAME, stem))
 }
 
-/// The session title off ONE head line, for the first-sight label. omp writes
-/// the title into a fixed-width line-1 slot precisely so it is readable without
-/// the transcript — which is what makes it the right carrier here: when the
+/// The session title off ONE head line, for the first-sight label. omp keeps
+/// the title in a [fixed-width line-1 slot](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-entries.ts#L48),
+/// readable without the transcript, which makes it the right carrier here: when the
 /// backlog is skipped (an oversized root, a revival's tail-only read) the
 /// decoder's `title` arm never runs, and the label would fall back to the cwd
 /// basename every concurrent session in a repo shares.
 ///
 /// EMPTY is not a title: omp writes the slot at birth and fills it later, and
-/// leaves SUBAGENT titles empty forever — `None` keeps the stem/cwd deriver.
-// Same gate as `omp_derive_label`: the only non-test caller is the `native`
+/// [titles no subagent's session itself](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/sdk.ts#L6453)
+/// — `None` keeps the stem's or the folder's name.
+// Same gate as `omp_path_label`: the only non-test caller is the `native`
 // watcher wiring.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_head_title(v: &Value) -> Option<String> {
@@ -899,7 +881,7 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
                         };
                         let name =
                             required(source, BLOCK_TOOL_CALL, "name", |k| b.get(k)?.as_str())
-                                .unwrap_or("");
+                                .unwrap_or_default();
                         out.push(AgentEvent::ToolUseStart {
                             agent_id: acting,
                             tool_use_id: Some(id.to_string()),
@@ -908,16 +890,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
                             // need not be unique.
                             copy_id: entry_copy(obj, &format!("#{index}")).map(CopyId::new),
                         });
-                        if name == TOOL_ASK {
-                            out.push(AgentEvent::user_action_request(
-                                acting,
-                                Some(omp_ask_reason(omp_intent(b))),
-                                RequestKeys {
-                                    tool_use_id: Some(id.to_string()),
-                                    ..RequestKeys::default()
-                                },
-                            ));
-                        }
+                        let keys = RequestKeys::ended_by(Some(id));
+                        // An `ask`'s question sits in one HTML form
+                        // (`packages/coding-agent/src/tools/ask.ts:61-63` at
+                        // `v18.18.8`), which the intent paraphrases.
+                        out.extend(asked(source, acting, name, keys, omp_intent(b)));
                     }
                     out
                 }
@@ -985,19 +962,11 @@ fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> To
     // The intent sits LAST, below every concrete target — a path beats a
     // paraphrase of that path. It earns its place on the tools with no keyed
     // target at all (`edit`, `todo`, `job`, `hub`, …).
-    const KEYS: &[&str] = &["command", "path", "pattern", "query"];
-    let target = args.and_then(|a| first_non_blank_str(a, KEYS));
-    generic_tool_display(tool, target.or(intent))
-}
-
-/// The [`AgentEvent::UserActionRequest`] reason for an `ask` round: the call's
-/// intent, else the bare tool name. The question itself sits in one HTML form
-/// (`packages/coding-agent/src/tools/ask.ts:61-63` at `v18.18.8`), which the
-/// intent paraphrases.
-fn omp_ask_reason(intent: Option<&str>) -> String {
-    intent.map_or_else(
-        || TOOL_ASK.to_owned(),
-        |i| ellipsize(i, MAX_DECODED_FIELD_CHARS),
+    let target = args.and_then(|a| first_target(a, TOOLS.targets));
+    generic_tool_detail(
+        SOURCE_NAME,
+        tool,
+        target.map(|(key, value)| key.shown(value)).or(intent),
     )
 }
 
@@ -1016,7 +985,8 @@ fn omp_approval(
         let data = entry.get("data")?.as_object()?;
         Some((data, data.get(k)?.as_str()?))
     })?;
-    let tool = || required(source, record, "toolName", |k| data.get(k)?.as_str()).unwrap_or("");
+    let tool =
+        || required(source, record, "toolName", |k| data.get(k)?.as_str()).unwrap_or_default();
     if record == TOOL_APPROVAL_REQUESTED {
         return Some(AgentEvent::user_action_request(
             acting,
@@ -1036,20 +1006,10 @@ fn omp_approval(
     };
     Some(
         match required(source, record, "approved", |k| data.get(k)?.as_bool()) {
-            // The resume. copilot's approve-emits-nothing shape doesn't fit omp:
-            // the call's block precedes the request, so only this can lift the
-            // wait.
-            Some(true) => {
-                // An ask's form opens only once approved, so the wait its block
-                // raised lasts until its toolResult; this resume would lift it.
-                if tool() == TOOL_ASK {
-                    return None;
-                }
-                AgentEvent::UserActionResolved {
-                    agent_id: acting,
-                    by: Resolution::Approved(call.to_owned()),
-                }
-            }
+            // The resume: the call's block precedes the request, so only this can
+            // lift the wait. The gate comes before the tool runs
+            // (`extensibility/extensions/wrapper.ts:442`, `:686` at v19.8.6).
+            Some(true) => return approved(source, acting, Some(tool()), call.to_owned()),
             // A denial lifts the wait now; the isError toolResult that follows
             // ends nothing more.
             Some(false) => end(),
@@ -1072,14 +1032,16 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 
 // --- extension-bridge hook payloads (#951) ---------------------------------
 
-/// The bridge extension's lifecycle event names, verbatim from omp's
-/// extension API
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>),
+/// The bridge extension's event names, verbatim from omp's extension API
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1791-L1818>),
 /// forwarded by `install/omp_extension.ts`.
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
 const HOOK_SESSION_BRANCH: &str = "session_branch";
 const HOOK_SESSION_SHUTDOWN: &str = "session_shutdown";
+const HOOK_PLAN_REVIEW_REQUESTED: &str = "plan_review_requested";
+const HOOK_PLAN_REVIEW_RESOLVED: &str = "plan_review_resolved";
 
 /// The hook event types this decoder turns into events, pinned to the dispatch arms by
 /// `every_exported_set_is_exactly_its_dispatch_arms` and to the TS
@@ -1091,6 +1053,8 @@ pub const DECODED_HOOK_EVENTS: &[&str] = &[
     HOOK_SESSION_SWITCH,
     HOOK_SESSION_BRANCH,
     HOOK_SESSION_SHUTDOWN,
+    HOOK_PLAN_REVIEW_REQUESTED,
+    HOOK_PLAN_REVIEW_RESOLVED,
 ];
 
 /// Where the bridge extension's payload (`install/omp_extension.ts`) names its
@@ -1158,6 +1122,7 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
             .map(|p| AgentId::from_parts(SOURCE_NAME, p)),
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, key.clone(), cwd());
+    let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
         // The trailing `identity()` is the focus-pid carrier (the declaration
@@ -1188,6 +1153,23 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
             agent_id,
             as_child: parent_key.is_some(),
         }],
+        // The review opens once its turn is aborted, so no call holds it
+        // (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/modes/interactive-mode.ts#L6325-L6326>).
+        HOOK_PLAN_REVIEW_REQUESTED => vec![
+            identity(),
+            AgentEvent::user_action_request(
+                agent_id,
+                Some("plan review".to_string()),
+                RequestKeys::ended_by(review_id()),
+            ),
+        ],
+        // No Identity: a shutdown closes an open review too
+        // (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1808-L1811>),
+        // and one after the session's end would register it again.
+        HOOK_PLAN_REVIEW_RESOLVED => vec![AgentEvent::ToolUseEnd {
+            agent_id,
+            tool_use_id: review_id().map(String::from),
+        }],
         _ => return Ok(None),
     }))
 }
@@ -1208,6 +1190,7 @@ fn omp_hook_session_key(hook: &Hook<'_>) -> Result<(String, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Resolution;
 
     /// A fork copies each entry whole, and an 8-hex entry id is unique only in
     /// its own session (`docs/session-operations-export-share-fork-resume.md:396`,
@@ -1446,39 +1429,18 @@ mod tests {
         assert_eq!(omp_parent_key_from_path(Path::new(&p)), None);
     }
 
-    /// omp subagents run IN-PROCESS and inherit the parent's `cwd`, so the
-    /// default cwd-basename deriver renders a fan-out as N identical labels.
     #[test]
-    fn subagent_labels_come_from_the_task_name_not_the_shared_cwd() {
-        let cwd = Path::new("/home/u/proj");
-        let child = format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/OmpWireFormat.jsonl");
-        assert_eq!(
-            omp_derive_label(Path::new(&child), SOURCE_NAME, cwd),
-            "om·OmpWireFormat",
-            "a subagent is named by the task it was dispatched under"
-        );
-        // Siblings sharing that cwd must NOT collapse onto one label.
-        let sibling =
-            format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/OmpConfigDirs.jsonl");
-        assert_ne!(
-            omp_derive_label(Path::new(&sibling), SOURCE_NAME, cwd),
-            omp_derive_label(Path::new(&child), SOURCE_NAME, cwd)
-        );
+    fn a_path_names_only_a_subagent() {
+        let named = |stem: &str| {
+            let child = format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/{stem}.jsonl");
+            omp_path_label(Path::new(&child)).expect("a subagent's path names it")
+        };
+        assert_eq!(named("OmpWireFormat"), "om·OmpWireFormat");
         // A ROOT's own stem is a timestamp+uuid, so the cwd stays the better name.
-        assert_eq!(
-            omp_derive_label(Path::new(ROOT), SOURCE_NAME, cwd),
-            "om·proj"
-        );
+        assert_eq!(omp_path_label(Path::new(ROOT)), None);
         // The stem is MODEL-authored, so it rides the same cap as every other
         // content-derived label.
-        let long = "N".repeat(MAX_DECODED_FIELD_CHARS * 4);
-        let capped = omp_derive_label(
-            Path::new(&format!(
-                "/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/{long}.jsonl"
-            )),
-            SOURCE_NAME,
-            cwd,
-        );
+        let capped = named(&"N".repeat(MAX_DECODED_FIELD_CHARS * 4));
         assert_eq!(
             capped.chars().count(),
             "om·".chars().count() + MAX_DECODED_FIELD_CHARS + 1
@@ -1504,8 +1466,7 @@ mod tests {
             [AgentEvent::Rename { label, .. }] => assert_eq!(label, "om·Implement auto-refresh"),
             other => panic!("expected one Rename, got {other:?}"),
         }
-        // The slot exists from birth and omp leaves SUBAGENT titles empty
-        // forever — renaming to a blank would wipe the deriver's label.
+        // Renaming to a blank would wipe the name the path or the folder gave.
         for blank in [
             r#"{"type":"title","v":1,"title":"","source":null,"updatedAt":"t","pad":"   "}"#,
             r#"{"type":"title","v":1,"source":"auto","updatedAt":"t","pad":"   "}"#,
@@ -1541,8 +1502,8 @@ mod tests {
             Some("om·Raise PR for working branch".to_string())
         );
         // Empty/missing slot, and the OTHER entry types that carry a `title`
-        // key: only the line-1 slot is the head carrier, and a subagent's slot
-        // stays empty forever — either would clobber a better label.
+        // key: only the line-1 slot is the head carrier, and either would
+        // clobber a better label.
         for none in [
             r#"{"type":"title","v":1,"title":"","pad":"   "}"#,
             r#"{"type":"title","v":1,"pad":"   "}"#,
@@ -1627,11 +1588,11 @@ mod tests {
             )
             .len()
         };
-        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, TOOL_ASK);
+        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, "ask");
         assert!(good > 0, "the message vocabulary decodes a turn");
         for (role, block, tool, what) in [
-            ("pxd", BLOCK_TOOL_CALL, TOOL_ASK, "role"),
-            (ROLE_ASSISTANT, "pxd", TOOL_ASK, "block type"),
+            ("pxd", BLOCK_TOOL_CALL, "ask", "role"),
+            (ROLE_ASSISTANT, "pxd", "ask", "block type"),
         ] {
             assert!(
                 turn(role, block, tool) < good,
@@ -1653,7 +1614,7 @@ mod tests {
             .iter()
             .any(|e| matches!(e, AgentEvent::UserActionRequest { .. }))
         };
-        assert!(waits(TOOL_ASK), "an ask call must gate a UserActionRequest");
+        assert!(waits("ask"), "an ask call must gate a UserActionRequest");
         assert!(
             !waits("pxd_renamed_ask"),
             "a renamed ask must not gate a UserActionRequest"
@@ -1714,10 +1675,9 @@ mod tests {
             match &decode(&line.to_string())[..] {
                 [
                     AgentEvent::ToolUseStart {
-                        detail: Some(ToolDetail::Generic { display }),
-                        ..
+                        detail: Some(d), ..
                     },
-                ] => display.clone(),
+                ] => d.display().into_owned(),
                 other => panic!("expected one ToolUseStart, got {other:?}"),
             }
         };
@@ -1729,7 +1689,7 @@ mod tests {
         );
         assert_eq!(
             display_of(json!({"path": "src/burn.rs"}), intent),
-            "edit: src/burn.rs",
+            "edit: burn.rs",
             "a CONCRETE target outranks the paraphrase"
         );
         assert_eq!(
@@ -1958,7 +1918,7 @@ mod tests {
                 },
             ] => {
                 assert_eq!(tool_use_id.as_deref(), Some("t6"));
-                assert!(!d.is_task());
+                assert_eq!(d.tool(), "?");
             }
             other => panic!("expected one ToolUseStart, got {other:?}"),
         });
@@ -2185,7 +2145,7 @@ mod tests {
     fn an_approved_ask_keeps_its_own_wait_and_a_denied_one_ends() {
         let ask = |line: String| {
             with_data(&line, |d| {
-                d.insert("toolName".into(), json!(TOOL_ASK));
+                d.insert("toolName".into(), json!("ask"));
             })
         };
         assert!(
@@ -2537,7 +2497,16 @@ mod tests {
                 &exists("/xdg/omp")
             ),
             Some(PathBuf::from("/custom/agent/sessions")),
-            "an agent-dir override makes isDefault false, which disables XDG"
+            "an agent dir other than the default makes isDefault false, which disables XDG"
+        );
+        assert_eq!(
+            resolve_omp_sessions_dir(
+                &env(Some("/xdg"), None, Some("/home/u/.omp/agent")),
+                true,
+                &exists("/xdg/omp")
+            ),
+            Some(PathBuf::from("/xdg/omp/sessions")),
+            "an override that names the default dir is the default"
         );
         assert_eq!(
             resolve_omp_sessions_dir(
@@ -2893,16 +2862,12 @@ mod tests {
     fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
         let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
         let none: Vec<(String, String)> = Vec::new();
-        // Bun admits `1BAD`, `A-B` and `A.B` as keys, which `isValidEnvName`
-        // drops, and a NUL, which `isSafeEnvValue` drops: it would corrupt the C
-        // string of a real spawn.
-        for dropped in ["1BAD=x", "A-B=x", "A.B=x", "A=a\0b"] {
-            assert_eq!(got(dropped), none, "{dropped:?} sets nothing");
-        }
+        // A NUL passes Bun's parser and not `isSafeEnvValue`; `parse_omp_env_file` cites both.
+        assert_eq!(got("A=a\0b"), none);
         assert_eq!(
-            got("A-B=\"\nC=1\n\"\nD=2"),
+            got("A=\"\0\nC=1\n\"\nD=2"),
             [("D".to_owned(), "2".to_owned())],
-            "a dropped key's quoted value still swallows the lines it spans"
+            "a dropped quoted value still swallows the lines it spans"
         );
     }
 
@@ -3157,6 +3122,29 @@ mod tests {
                 [AgentEvent::SessionStart { .. }, AgentEvent::Identity { .. }]
             ),
             "same-path branch must not End: {evs:?}"
+        );
+    }
+
+    #[test]
+    fn a_plan_review_waits_under_its_own_id_until_it_closes() {
+        let review = |ty: &str| {
+            hook(
+                json!({"type": ty, "sessionFile": HOOK_ROOT, "sessionId": "x",
+                "cwd": "/repo", "reviewId": "rev_1"}),
+            )
+        };
+        let asked = review("plan_review_requested");
+        assert!(
+            matches!(&asked[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                agent_id, tool_use_id: Some(id), reason: Some(why), .. }]
+                if *agent_id == hook_id(HOOK_ROOT) && id == "rev_1" && why == "plan review"),
+            "{asked:?}"
+        );
+        let closed = review("plan_review_resolved");
+        assert!(
+            matches!(&closed[..], [AgentEvent::ToolUseEnd { agent_id, tool_use_id: Some(id) }]
+                if *agent_id == hook_id(HOOK_ROOT) && id == "rev_1"),
+            "{closed:?}"
         );
     }
 

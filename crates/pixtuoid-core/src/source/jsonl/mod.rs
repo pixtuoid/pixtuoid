@@ -38,14 +38,10 @@ use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
-/// Derives an agent's display label from its transcript `(path, source, cwd)`.
-/// The default is the source-prefixed cwd basename (`cx·dotfiles`); **CC**
-/// overrides it with `cc_derive_label` and **omp** with `omp_derive_label`.
-pub(crate) type LabelDeriver = fn(&Path, &str, &Path) -> String;
-
-fn default_prefixed_label(_path: &Path, source: &str, cwd: &Path) -> String {
-    crate::source::decoder::derive_prefixed_label(source, cwd)
-}
+/// The name a transcript's path gives its agent: a subagent's, whose folder is
+/// its parent's (`claude_code/fixtures/subagent-hermetic`,
+/// `omp/fixtures/subagent-hermetic`).
+pub(crate) type PathLabel = fn(&Path) -> Option<String>;
 
 /// Reads a transcript tail into a [`TailActivity`] verdict. Only **CC**
 /// supplies one (see `claude_code::cc_activity_recency` for the write that made
@@ -71,7 +67,7 @@ fn no_cwd_from_path(_p: &Path) -> Option<PathBuf> {
 #[derive(Clone, Copy)]
 struct SourceDecoders {
     decode_line: LineDecoder,
-    derive_label: LabelDeriver,
+    path_label: Option<PathLabel>,
     activity_recency: ActivityRecency,
     id_derive: folded::FoldedDeriver,
     classifier: PathClassifier,
@@ -174,6 +170,10 @@ impl std::fmt::Debug for JsonlWatcher {
 
 const DEFAULT_INITIAL_WINDOW: Duration = Duration::from_secs(3600);
 
+/// How far a sprite may lag a transcript that only a look at the file itself shows
+/// has grown. A quiet one costs an open and a close each time.
+const HELD_OPEN_INTERVAL: Duration = Duration::from_secs(1);
+
 /// Test-only seam: forces every recursive root watch in this process onto a
 /// polling backend (`notify::PollWatcher`) at `interval`, instead of the native
 /// FSEvents/inotify watcher. Set once — later calls are ignored. Integration
@@ -260,7 +260,7 @@ impl JsonlWatcher {
         Some(Self {
             decoders: SourceDecoders {
                 decode_line: row.line_decoder,
-                derive_label: native.derive_label.unwrap_or(default_prefixed_label),
+                path_label: native.path_label,
                 activity_recency: native.activity_recency.unwrap_or(no_activity_recency),
                 id_derive: folded::FoldedDeriver::new(row.id_from_path),
                 classifier: row.classifier,
@@ -360,9 +360,8 @@ impl JsonlWatcher {
         }
     }
 
-    /// Consume the watcher and drive the watch loop — initial seed, the
-    /// `DEFAULT_POLL_INTERVAL` poll backstop, root-attach nudges, and notify
-    /// events — feeding each decoded event to `tx`.
+    /// Consume the watcher: watch the root, read what it already holds, and feed
+    /// each decoded event to `tx`.
     ///
     /// # Errors
     ///
@@ -448,6 +447,8 @@ impl JsonlWatcher {
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // An interval's first tick completes immediately; the seed already scanned.
         poll.tick().await;
+        let mut held_open = tokio::time::interval(HELD_OPEN_INTERVAL);
+        held_open.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         loop {
             let source_arc = source_arc.clone();
@@ -480,6 +481,22 @@ impl JsonlWatcher {
                     root_watch.reconcile_logged(Wake::Poll).await;
                     self.run_scan_pass(&ctx, &mut scan_state, exit_watch.as_ref(), decoders)
                         .await;
+                }
+                // NTFS reports a write to a file its writer holds open only once a handle
+                // on it closes (https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813).
+                // No `Follower`: the open-fd probe its release rides is a no-op here, and a
+                // look needs none.
+                _ = held_open.tick(), if cfg!(windows) && self.writer_holds_open => {
+                    let claimed: Vec<PathBuf> = seen_sessions
+                        .lock()
+                        .await
+                        .iter()
+                        .filter(|(_, sight)| matches!(sight, Sight::Claimed(_)))
+                        .map(|(path, _)| path.clone())
+                        .collect();
+                    for path in claimed {
+                        walk_jsonl(&path, decoders, &ctx, false).await;
+                    }
                 }
                 Some(pid) = exit_rx.recv() => {
                     // `pid_died` translates through the pid→ids binding AND disarms

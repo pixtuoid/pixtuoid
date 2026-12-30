@@ -11,7 +11,7 @@ on:
 
 concurrency:
   # Every main push gets its own group: in a shared one a newer push replaces
-  # the pending run, so that SHA never gets the ci-gate a release waits on.
+  # the pending run, so that SHA never gets the gate a release waits on.
   # `queue: max` cannot do it here: it rejects `cancel-in-progress: true`,
   # which PR runs need, and takes no expression.
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
@@ -23,49 +23,41 @@ permissions:
   contents: read
 
 jobs:
-  # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
-  # pushes run the light tier and pass ci-gate on it; the full tier runs on
-  # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
-  tier:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      full: ${{ steps.tier.outputs.full }}
-    steps:
-      - id: tier
-        env:
-          # The queue's branches live in this repo; a fork's same-named branch
-          # must not buy itself the full tier's runners.
-          FULL: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: echo "full=$FULL" >> "$GITHUB_OUTPUT"
-
   lint:
     name: Lint & Hygiene
     uses: ./.github/workflows/ci-lint.yml
 
   builds:
     name: Builds & Packaging
-    needs: tier
     uses: ./.github/workflows/ci-builds.yml
     with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+      # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
+      # pushes run the light tier and pass ci-gate on it, and every merge-queue
+      # draft (docs/CONTRIBUTING.md#how-mergify-merges) and main push runs the
+      # merge tier too.
+      # The queue's branches live in this repo; a fork's same-named branch must
+      # not buy itself the merge tier's runners.
+      merge: &merge ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
+      # True for a dispatch, and for a release's commit, known by the title
+      # release-plz.toml's `pr_name` gives it. A release commit this misses skips
+      # `full-gate`, so wait-gate.yml refuses to publish it.
+      full: &full >-
+        ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}
 
   tests:
     name: Test Suite & Coverage
-    needs: tier
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/ci-tests.yml
     with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+      merge: *merge
 
   site:
     name: Site
-    needs: tier
     uses: ./.github/workflows/site.yml
     with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+      full: *full
 
   raycast:
     name: Raycast
@@ -73,10 +65,9 @@ jobs:
 
   hermetic:
     name: Hermetic
-    needs: tier
     uses: ./.github/workflows/hermetic.yml
     with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+      full: *full
 
   gate:
     name: ci-gate
@@ -84,6 +75,8 @@ jobs:
     needs: [lint, builds, tests, site, raycast, hermetic]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      full: *full
     steps:
       # toJSON(needs) carries every group this job needs, so a group added to
       # `needs` is judged without also being named in a verdict script.
@@ -91,3 +84,20 @@ jobs:
         with:
           results: ${{ toJSON(needs) }}
           label: "CI group failed"
+
+  # What a release waits for: skipped, so refused by wait-gate.yml, at a commit
+  # whose run left out the full tier.
+  full-gate:
+    name: full-gate
+    needs: gate
+    # `!cancelled()` stands in for the `success()` an `if` implies
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions),
+    # which a job skipped earlier in the chain of `needs` fails
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds).
+    # Whether one skipped inside a call counts, as raycast's `check` is on every
+    # push and dispatch, is undocumented.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "the full tier passed"

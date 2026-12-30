@@ -10,6 +10,7 @@ use pixtuoid_scene::theme::Theme;
 
 use super::compose::{Change, Layer, LayerId, LayerPixels, PxRect, RgbaLayer};
 use super::geometry::{FOOTER_MARGIN_PX, footer_band};
+use crate::panels::ui_state::RenderFrames;
 
 /// Everything a presented frame shows beside the office: the window's size,
 /// its footer, and the tooltip by the pointer.
@@ -22,26 +23,23 @@ pub struct Overlays {
     pub panels: Option<CellGrid>,
 }
 
-/// `frames`' panels as the window shows them: the popup drawn whole, the
-/// help listing the window's zoom keys.
-pub(crate) fn window_panels(
-    frames: &crate::panels::ui_state::RenderFrames,
-) -> crate::panels::OverlayFrame<'_> {
-    frames.overlays(
-        crate::panels::ui_state::popup_whole(frames.version_popup.open),
-        &super::input::ZOOM_SHORTCUTS[..],
-    )
+/// `frames`' panels as the window shows them, the help listing the window's
+/// zoom keys.
+pub(crate) fn window_panels(frames: &RenderFrames) -> crate::panels::OverlayFrame<'_> {
+    frames.overlays(&super::input::ZOOM_SHORTCUTS[..])
 }
 
-/// `frames`' open panels over a window `cols`×`rows` screen cells big, as
-/// the TUI paints them over its terminal ([`window_panels`]), read back as a
-/// grid; `None` when none is open.
-pub(crate) fn panels_grid(
-    frames: &crate::panels::ui_state::RenderFrames,
-    (cols, rows): (u16, u16),
+/// `frames`' open panels over a `window`-px window drawn at `at`, as the TUI
+/// paints them over its terminal ([`window_panels`]), read back as a grid;
+/// `None` when none is open.
+#[doc(hidden)]
+pub fn panels_grid(
+    frames: &RenderFrames,
+    (window, at): ((u32, u32), PixelFit),
     now: std::time::SystemTime,
     theme: &Theme,
 ) -> Option<CellGrid> {
+    let (cols, rows) = panel_cells(window, at);
     let overlays = window_panels(frames);
     if !overlays.any_open() {
         return None;
@@ -53,11 +51,16 @@ pub(crate) fn panels_grid(
     Some(crate::panels::widgets::grid_of(buf, buf.area))
 }
 
-/// A window `window` physical px big, in screen cells of `cell`: the
-/// surface the panels are laid out on.
-pub(crate) fn panel_cells((w, h): (u32, u32), cell: CellPx) -> (u16, u16) {
+/// A `window`-px window drawn at `at` as the terminal its panels are laid out
+/// on, in screen cells: the rows over the [`footer_rect`], then the footer's.
+pub(crate) fn panel_cells(window: (u32, u32), at: PixelFit) -> (u16, u16) {
+    let cell = chrome_cell(at);
     let fits = |px: u32, size: u16| u16::try_from(px / u32::from(size)).unwrap_or(u16::MAX);
-    (fits(w, cell.w), fits(h, cell.h))
+    let over_footer = window.1 - footer_rect(at, window).h;
+    (
+        fits(window.0, cell.w),
+        fits(over_footer, cell.h).saturating_add(crate::panels::FOOTER_ROWS),
+    )
 }
 
 /// The screen cell of `cell` under window point `(x, y)`: the panels paint
@@ -69,8 +72,7 @@ pub(crate) fn cell_at((x, y): (f64, f64), cell: CellPx) -> (u16, u16) {
 }
 
 /// [`crate::panels::mouse_ladder`] for the pointer at window point `cursor`
-/// on a `window`-px window showing `shown`: in its panel cells, the popup
-/// drawn whole.
+/// on a `window`-px window showing `shown`: in its panel cells.
 pub(crate) fn mouse_ladder(
     ui: &mut crate::panels::ui_state::UiState,
     event: crate::panels::PointerEvent,
@@ -80,14 +82,9 @@ pub(crate) fn mouse_ladder(
     office: &mut impl crate::panels::Office,
     cx: crate::panels::ClickCtx<'_>,
 ) -> crate::panels::ModalMouse {
-    let cells = shown.map(|at| {
-        let cell = chrome_cell(at);
-        (cell_at(cursor, cell), panel_cells(window, cell))
-    });
-    let popup_scale = crate::panels::ui_state::popup_whole(ui.modal().version_popup_open);
+    let cells = shown.map(|at| (cell_at(cursor, chrome_cell(at)), panel_cells(window, at)));
     crate::panels::mouse_ladder(
         ui,
-        popup_scale,
         event,
         cells.map(|(at, _)| at),
         || cells.map(|(_, screen)| screen),
@@ -106,28 +103,26 @@ pub(crate) struct PlacedTip {
 impl PlacedTip {
     /// `tip`'s shared [`card`](pixtuoid_scene::tooltip::Tooltip::card) where
     /// [`place`](pixtuoid_scene::tooltip::place) opens it by the pointer at
-    /// `cursor` (physical px) in a `window`-px window of screen cells `cell`,
-    /// as the TUI places it in terminal cells.
+    /// `cursor` (physical px) in a `window`-px window drawn at `at`, as the
+    /// TUI places it in terminal cells, off the footer's row.
     pub(crate) fn new(
         tip: &pixtuoid_scene::tooltip::Tooltip,
         cursor: (f64, f64),
         theme: &Theme,
-        cell: CellPx,
-        (w, h): (u32, u32),
+        at: PixelFit,
+        window: (u32, u32),
     ) -> Self {
         let card = tip.card(theme);
-        let cells = |px: u32, size: u16| u16::try_from(px / u32::from(size)).unwrap_or(u16::MAX);
+        let cell = chrome_cell(at);
+        let (w, h) = panel_cells(window, at);
         let area = CellRect {
             x: 0,
             y: 0,
-            w: cells(w, cell.w),
-            h: cells(h, cell.h),
+            w,
+            h: h - crate::panels::FOOTER_ROWS,
         };
-        let pointer = (
-            cells(cursor.0.max(0.0) as u32, cell.w),
-            cells(cursor.1.max(0.0) as u32, cell.h),
-        );
-        let placed = pixtuoid_scene::tooltip::place(card.rect(), pointer, area, tip.anchor);
+        let placed =
+            pixtuoid_scene::tooltip::place(card.rect(), cell_at(cursor, cell), area, tip.anchor);
         let at = (
             i32::from(placed.x) * i32::from(cell.w),
             i32::from(placed.y) * i32::from(cell.h),
@@ -174,7 +169,7 @@ pub(crate) fn paint_tooltip(
 type OpenPanel = fn(&mut crate::panels::ui_state::UiState, &SceneState);
 
 /// Each panel a snapshot can open by name, and how: the one table both
-/// [`panel_names`] and [`panel_preview`] read.
+/// [`panel_names`] and [`panel_frames`] read.
 const PANELS: [(&str, OpenPanel); 4] = [
     ("help", |ui, _| ui.toggle_help()),
     ("dashboard", |ui, scene| ui.toggle_dashboard(scene)),
@@ -187,23 +182,21 @@ const PANELS: [(&str, OpenPanel); 4] = [
     ("theme", |ui, _| ui.open_appearance()),
 ];
 
-/// The names [`panel_preview`] opens a panel for.
+/// The names [`panel_frames`] opens a panel for.
 #[doc(hidden)]
 pub fn panel_names() -> impl Iterator<Item = &'static str> {
     PANELS.iter().map(|&(name, _)| name)
 }
 
-/// The panel `name`, one of [`panel_names`], open over `scene` in a
-/// `window`-px window of screen cells `cell`, for a snapshot to paint; `None`
-/// for a name it doesn't know.
+/// A frame over `scene` with the panel `name`, one of [`panel_names`], open,
+/// for a snapshot to paint; `None` for a name it doesn't know.
 #[doc(hidden)]
-pub fn panel_preview(
+pub fn panel_frames(
     name: &str,
     scene: &SceneState,
     theme: &'static Theme,
-    (window, cell): ((u32, u32), CellPx),
     now: std::time::SystemTime,
-) -> Option<CellGrid> {
+) -> Option<RenderFrames> {
     let &(_, open) = PANELS.iter().find(|&&(panel, _)| panel == name)?;
     let mut ui = crate::panels::ui_state::UiState::new(
         theme,
@@ -213,12 +206,7 @@ pub fn panel_preview(
         crate::doctor::DriftSeen::default(),
     );
     open(&mut ui, scene);
-    panels_grid(
-        &ui.build_frames(now, scene, &[]),
-        panel_cells(window, cell),
-        now,
-        theme,
-    )
+    Some(ui.build_frames(now, scene, &[], false))
 }
 
 /// What open `panels` draw over: the cells they ink, and one cell more right
@@ -285,9 +273,8 @@ pub(crate) fn footer_rect(at: PixelFit, (w, h): (u32, u32)) -> PxRect {
 }
 
 /// Paint the shared status footer in `at`'s `footer_band` at the foot of a
-/// `window`-px window: the theme's ground, the TUI footer row's terminal
-/// background, and the line in `at`'s screen cells over it — the window's
-/// twin of the TUI's status row, from the same
+/// `window`-px window: the theme's ground and the line in `at`'s screen cells
+/// over it — the window's twin of the TUI's status row, from the same
 /// [`build_footer`](pixtuoid_scene::footer::build_footer) model.
 pub(crate) fn paint_footer(
     canvas: &mut impl Canvas,
@@ -399,7 +386,7 @@ impl OverlayLayers {
             tooltip.map(|tip| (tip, look)),
             |((tip, cursor), _)| {
                 let cursor = (f64::from(cursor.0), f64::from(cursor.1));
-                let placed = PlacedTip::new(tip, cursor, theme, cell, window);
+                let placed = PlacedTip::new(tip, cursor, theme, at, window);
                 let mut layer = RgbaLayer::new(placed.rect(cell, window));
                 paint_tooltip(&mut layer, &placed, (theme, pack), cell);
                 Some(layer)
@@ -446,36 +433,33 @@ impl OverlayLayers {
 #[cfg(test)]
 mod tests {
     use super::super::compose::{XrgbSurface, pack_xrgb};
-    use super::super::fixtures::{density, running_on, scene_with};
-    use super::super::geometry::{Zoom, window_geometry};
+    use super::super::fixtures::{density, running_on, scene_with, window_1x};
+    use super::super::geometry::{ScaledWindow, Zoom, window_geometry};
     use super::*;
-    use pixtuoid_scene::cutaway::glyph_cell;
     use pixtuoid_scene::footer::{FooterInputs, build_footer};
-    use winit::dpi::PhysicalSize;
+    use winit::dpi::LogicalSize;
+
+    /// The panel `name` open over a `window`-px window drawn at `at`.
+    fn panel(
+        name: &str,
+        scene: &SceneState,
+        theme: &'static Theme,
+        over: ((u32, u32), PixelFit),
+    ) -> CellGrid {
+        let now = std::time::UNIX_EPOCH;
+        let frames = panel_frames(name, scene, theme, now).expect("a listed panel");
+        panels_grid(&frames, over, now, theme).expect("it opens")
+    }
 
     #[test]
     fn every_listed_panel_opens_and_no_other_name_does() {
         let theme = pixtuoid_scene::theme::ALL_THEMES[0];
         let scene = scene_with(vec![running_on("/p/a.jsonl", 0, 0)], 8);
-        let window = (960, 640);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
-        let preview = |name| {
-            panel_preview(
-                name,
-                &scene,
-                theme,
-                (window, chrome_cell(at)),
-                std::time::UNIX_EPOCH,
-            )
-        };
+        let open = |name| panel_frames(name, &scene, theme, std::time::UNIX_EPOCH);
         for name in panel_names() {
-            assert!(preview(name).is_some(), "{name}");
+            assert!(open(name).is_some_and(|f| f.any_open()), "{name}");
         }
-        assert!(preview("bogus").is_none());
+        assert!(open("bogus").is_none());
     }
 
     /// A tooltip paints its box in the theme's tooltip background, inside the
@@ -491,9 +475,10 @@ mod tests {
             let mut px = vec![0u32; w * h];
             let mut sb = XrgbSurface::new(&mut px, w, h).expect("sized");
             let look = (theme, &pack);
-            let cell = glyph_cell(2);
-            let placed = PlacedTip::new(tip, cursor, theme, cell, (w as u32, h as u32));
-            paint_tooltip(&mut sb, &placed, look, cell);
+            let window = (w as u32, h as u32);
+            let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
+            let placed = PlacedTip::new(tip, cursor, theme, at, window);
+            paint_tooltip(&mut sb, &placed, look, chrome_cell(at));
             let rows: Vec<usize> = (0..h)
                 .filter(|&y| px[y * w..(y + 1) * w].contains(&bg))
                 .collect();
@@ -559,11 +544,13 @@ mod tests {
             crate::doctor::DriftSeen::default(),
         );
         let now = std::time::SystemTime::UNIX_EPOCH;
-        let size = (100, 40);
-        let shut = ui.build_frames(now, &scene, &[]);
+        let window = (800, 640);
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
+        let size = (window, at);
+        let shut = ui.build_frames(now, &scene, &[], false);
         assert_eq!(panels_grid(&shut, size, now, theme), None);
         ui.toggle_help();
-        let help = ui.build_frames(now, &scene, &[]);
+        let help = ui.build_frames(now, &scene, &[], false);
         let grid = panels_grid(&help, size, now, theme).expect("help is open");
         let text: String = (0..grid.height())
             .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))
@@ -583,14 +570,10 @@ mod tests {
         scene.agents.insert(slot.agent_id, slot);
         let inputs = FooterInputs::new(
             &pixtuoid_scene::floor::project_floor_scene(&scene, 0),
-            crate::panels::widgets::footer_context(&scene, true, None, None),
+            crate::panels::widgets::footer_context(&scene, true, None, RenderFrames::closed()),
         );
         let (w, h) = (640usize, 400usize);
-        let at = window_geometry(
-            PhysicalSize::new(w as u32, h as u32),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(w as u32, h as u32), density(), Zoom::default());
         let model = build_footer(&inputs, footer_budget(w, chrome_cell(at)));
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         // The office as the window draws it, then the footer over it.
@@ -619,24 +602,112 @@ mod tests {
         );
     }
 
+    /// The panels' last row starts at or above the footer's band, and the row
+    /// before it ends there.
+    #[test]
+    fn the_panels_last_row_is_the_footers() {
+        for (window, at) in windows() {
+            let (cell, band) = (chrome_cell(at), footer_rect(at, window));
+            let (cols, rows) = panel_cells(window, at);
+            assert_eq!(u32::from(cols), window.0 / u32::from(cell.w), "{window:?}");
+            let over = u32::from(rows - crate::panels::FOOTER_ROWS) * u32::from(cell.h);
+            let top = window.1 - band.h;
+            assert!(
+                (over..over + u32::from(cell.h)).contains(&top),
+                "{window:?}: the rows above end at {over}, the band starts at {top}"
+            );
+        }
+    }
+
     /// A window point reads as the panel cell painted under it.
     #[test]
     fn a_window_point_reads_as_its_panel_cell() {
         let cell = CellPx { w: 8, h: 16 };
-        assert_eq!(panel_cells((80, 160), cell), (10, 10));
         assert_eq!(cell_at((0.0, 0.0), cell), (0, 0));
         assert_eq!(cell_at((15.9, 16.0), cell), (1, 1));
         assert_eq!(cell_at((-3.0, 40.0), cell), (0, 2));
     }
 
+    /// The default window and a smaller one on screens of several scale
+    /// factors, with the geometry each draws at.
+    fn windows() -> impl Iterator<Item = ((u32, u32), PixelFit)> {
+        let default = (
+            crate::config::FLOATING_DEFAULT_W,
+            crate::config::FLOATING_DEFAULT_H,
+        );
+        [default, (480, 320)].into_iter().flat_map(|(w, h)| {
+            [1.0, 1.25, 1.5, 2.0].map(|factor| {
+                let window = ScaledWindow::on_screen(LogicalSize::new(w, h), factor);
+                let at = window_geometry(window, density(), Zoom::default());
+                (window.physical.into(), at)
+            })
+        })
+    }
+
+    /// The help has no scroll, so it shows down to its last rows, the window's
+    /// own zoom keys, in a small window and one zoom step into the default.
+    #[test]
+    fn the_help_shows_its_last_rows_in_a_small_or_a_zoomed_window() {
+        let theme = pixtuoid_scene::theme::ALL_THEMES[0];
+        let scene = SceneState::new([8; pixtuoid_core::state::MAX_FLOORS]);
+        let retina = ScaledWindow::on_screen(
+            LogicalSize::new(
+                crate::config::FLOATING_DEFAULT_W,
+                crate::config::FLOATING_DEFAULT_H,
+            ),
+            2.0,
+        );
+        for (window, zoom) in [
+            (window_1x(480, 320), Zoom::default()),
+            (retina, Zoom::new(1)),
+        ] {
+            let at = window_geometry(window, density(), zoom);
+            let grid = panel("help", &scene, theme, (window.physical.into(), at));
+            let row = |y| -> String {
+                (0..grid.width())
+                    .filter_map(|x| grid.get(x, y))
+                    .map(|c| c.symbol.as_str())
+                    .collect()
+            };
+            let text = (0..grid.height()).map(row).collect::<Vec<_>>().join("\n");
+            for (key, does) in super::super::input::ZOOM_SHORTCUTS.iter() {
+                assert!(text.contains(does), "{key} ({does}) is cut off:\n{text}");
+            }
+        }
+    }
+
+    /// An agent's card flips above the pointer rather than cover the footer's
+    /// band, as it does over the TUI's footer row.
+    #[test]
+    fn no_agents_card_reaches_the_footers_band() {
+        let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
+        let agent = running_on("/p/a.jsonl", 0, 0);
+        let id = agent.agent_id;
+        let scene = scene_with(vec![agent], 8);
+        let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let card = pixtuoid_scene::tooltip::agent(&scene, id, now).expect("the agent's card");
+        for (window, at) in windows() {
+            let cell = chrome_cell(at);
+            let top = window.1 - footer_rect(at, window).h;
+            for y in 0..top {
+                let placed = PlacedTip::new(&card, (100.0, f64::from(y)), theme, at, window);
+                let bottom = placed.at.1 + i32::from(placed.card.height()) * i32::from(cell.h);
+                assert!(
+                    bottom <= i32::try_from(top).expect("small"),
+                    "{window:?}, pointer at {y}: the card ends at {bottom}, the footer starts at {top}"
+                );
+            }
+        }
+    }
+
     /// A press reaches the office only with no panel open; the help closes
-    /// on it, and the popup, drawn whole, swallows a press off its link.
+    /// on it, and the popup swallows a press off its link.
     #[test]
     fn a_press_meets_the_open_panels_first() {
         use crate::panels::{ModalMouse, NotedOffice, PointerEvent};
         let window = (960, 640);
         let shown = Some(window_geometry(
-            PhysicalSize::new(window.0, window.1),
+            window_1x(window.0, window.1),
             density(),
             Zoom::default(),
         ));
@@ -664,7 +735,7 @@ mod tests {
                 &mut office,
                 crate::panels::ClickCtx {
                     scene: None,
-                    focus: |_| panic!("a press focuses nothing"),
+                    focus: |_, _| panic!("a press focuses nothing"),
                     open: |url| panic!("a press off the link opened {url}"),
                 },
             )
@@ -692,15 +763,11 @@ mod tests {
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         let window = (640u32, 400u32);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let cell = chrome_cell(at);
         let tip = pixtuoid_scene::tooltip::coffee();
         for cursor in [(100.0, 4.0), (630.0, 390.0), (0.0, 200.0)] {
-            let placed = PlacedTip::new(&tip, cursor, theme, cell, window);
+            let placed = PlacedTip::new(&tip, cursor, theme, at, window);
             let rect = placed.rect(cell, window);
             let mut layer = RgbaLayer::new(rect);
             paint_tooltip(&mut layer, &placed, (theme, &pack), cell);
@@ -741,11 +808,7 @@ mod tests {
             .expect("a second theme");
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         let window = (640u32, 400u32);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let next = Overlays {
             window,
             footer: FooterModel {

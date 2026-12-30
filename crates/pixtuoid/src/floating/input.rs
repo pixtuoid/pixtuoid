@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-use super::geometry::{Zoom, ZoomKey};
+use super::geometry::{ScaledWindow, Zoom, ZoomKey};
 
 use super::compose::Presented;
 use super::offscreen::OfficeRenderer;
@@ -14,10 +14,11 @@ use pixtuoid_scene::theme::Theme;
 
 /// `key` with `mods` held as the TUI reads it; `None` for a key it binds
 /// nothing to, or a Cmd chord, which a terminal keeps for itself and never
-/// hands the TUI.
+/// hands the TUI, but macOS's Cmd+Q, which quits.
 pub(crate) fn key(key: &Key, mods: ModifiersState) -> Option<(KeyCode, KeyModifiers)> {
     if mods.super_key() {
-        return None;
+        let quits = cfg!(target_os = "macos") && *key == Key::Character("q".into());
+        return quits.then_some((crate::panels::keys::QUIT, KeyModifiers::NONE));
     }
     let code = match key {
         Key::Named(named) => match named {
@@ -80,38 +81,28 @@ fn first_chord(zoom: ZoomKey) -> &'static str {
         .map_or("", |&(key, _)| key)
 }
 
-/// The zoom chords, as the help lists them.
-pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 2]> =
+/// The zoom chords, as the help lists them: in one row, since a small window
+/// cuts the help's last rows.
+pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 1]> =
     std::sync::LazyLock::new(|| {
-        use crate::panels::widgets::shortcut;
-        let hold = ZOOM_HOLD.1;
-        [
-            shortcut(
-                format!(
-                    "{hold} {}/{}",
-                    first_chord(ZoomKey::In),
-                    first_chord(ZoomKey::Out)
-                ),
-                "zoom in / out",
-            ),
-            shortcut(
-                format!("{hold} {}", first_chord(ZoomKey::Reset)),
-                "reset zoom",
-            ),
-        ]
+        let keys = [ZoomKey::In, ZoomKey::Out, ZoomKey::Reset].map(first_chord);
+        [crate::panels::widgets::shortcut(
+            format!("{} {}", ZOOM_HOLD.1, keys.join("/")),
+            "zoom in / out / reset",
+        )]
     });
 
-/// The zoom a pressed `key` held with `mods` leaves a `size` window at,
+/// The zoom a pressed `key` held with `mods` leaves `window` at,
 /// from the `zoom` it shows; `None` for any other key, which goes on to
 /// [`key`].
 pub(crate) fn zoomed(
     key: &Key,
     mods: ModifiersState,
     zoom: Zoom,
-    size: winit::dpi::PhysicalSize<u32>,
+    window: ScaledWindow,
     density: pixtuoid_scene::sprite::format::Density,
 ) -> Option<Zoom> {
-    zoom_key(key, mods).map(|step| zoom.stepped(step, size, density))
+    zoom_key(key, mods).map(|step| zoom.stepped(step, window, density))
 }
 
 /// The zoom `key` asks for, held with `mods`; `None` for any other key.
@@ -290,8 +281,12 @@ mod tests {
         assert_eq!(key(&Key::Named(NamedKey::F1), none), None);
         assert_eq!(
             key(&Key::Character("q".into()), ModifiersState::SUPER),
-            None,
-            "Cmd+Q is the platform's, never the TUI's q"
+            cfg!(target_os = "macos").then_some((KeyCode::Char('q'), KeyModifiers::NONE)),
+            "Cmd+Q quits on macOS alone"
+        );
+        assert_eq!(
+            key(&Key::Character("h".into()), ModifiersState::SUPER),
+            None
         );
     }
 
@@ -311,7 +306,7 @@ mod tests {
     }
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     impl Keys {
         fn new() -> Self {
@@ -337,7 +332,7 @@ mod tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: true,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,
@@ -401,7 +396,7 @@ mod tests {
                     now: SystemTime::UNIX_EPOCH,
                     respawn: no_respawn,
                     saves: &self.saves,
-                    focus: |_| panic!("a window key focuses nothing"),
+                    focus: |_, _| panic!("a window key focuses nothing"),
                     job_tx: &tokio::sync::mpsc::unbounded_channel().0,
                     run_job: |_| panic!("a window key here changes no source"),
                 },
@@ -446,11 +441,11 @@ mod tests {
         // The harness starts muted at full volume, so down comes first: up
         // then both raises the volume and unmutes.
         k.hold(VOLUME_DOWN);
-        let lowered = k.audio_ctl.handle().volume();
+        let lowered = k.audio_ctl.handle().master();
         assert!(lowered < 1.0, "a held volume-down stopped");
         k.hold(VOLUME_UP);
         assert!(
-            k.audio_ctl.handle().volume() > lowered,
+            k.audio_ctl.handle().master() > lowered,
             "a held volume-up stopped"
         );
         assert!(!k.audio_ctl.handle().is_muted());
@@ -623,9 +618,10 @@ mod tests {
             assert!(!k.press(code));
         }
         k.land_saves();
-        let frames = k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[]);
+        let frames =
+            k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let at = super::super::geometry::window_geometry(
-            winit::dpi::PhysicalSize::new(960, 640),
+            super::super::fixtures::window_1x(960, 640),
             crate::test_flash::pack_arc().max_density_variant(),
             Zoom::default(),
         );
@@ -633,7 +629,7 @@ mod tests {
             super::super::overlays::footer_budget(960, pixtuoid_scene::cutaway::chrome_cell(at));
         let footer = k
             .renderer
-            .footer(&k.snapshot, budget, true, None, frames.warning.as_deref())
+            .footer(&k.snapshot, budget, true, None, &frames)
             .text();
         assert!(footer.contains("appearance, mute not saved"), "{footer}");
         assert!(footer.contains("[q]"), "{footer}");
@@ -709,19 +705,19 @@ mod tests {
     fn a_zoom_chord_steps_the_zoom_and_nothing_else_does() {
         use super::super::geometry::Zoom;
         let d = super::super::fixtures::density();
-        let size = winit::dpi::PhysicalSize::new(3840, 2160);
+        let window = super::super::fixtures::window_1x(3840, 2160);
         let char_key = |c: &str| Key::Character(c.into());
         assert_eq!(
-            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), size, d),
-            Some(Zoom::default().stepped(ZoomKey::In, size, d))
+            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), window, d),
+            Some(Zoom::default().stepped(ZoomKey::In, window, d))
         );
         assert_ne!(
-            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), size, d),
+            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), window, d),
             Some(Zoom::default()),
             "a step, not the zoom it started from"
         );
         assert_eq!(
-            zoomed(&char_key("0"), ZOOM_HOLD.0, Zoom::new(3), size, d),
+            zoomed(&char_key("0"), ZOOM_HOLD.0, Zoom::new(3), window, d),
             Some(Zoom::default())
         );
         assert_eq!(
@@ -729,7 +725,7 @@ mod tests {
                 &char_key("="),
                 ModifiersState::empty(),
                 Zoom::default(),
-                size,
+                window,
                 d
             ),
             None,

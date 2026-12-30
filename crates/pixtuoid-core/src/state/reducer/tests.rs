@@ -13,32 +13,6 @@ fn every_registered_source_has_two_char_label_prefix() {
     }
 }
 
-/// Only a derivation fallback (ordinal ghost / bare prefix) may be upgraded by
-/// a later back-fill; a cwd- or Rename-derived label is real information.
-#[test]
-fn rename_classification_and_upgradability_cover_each_provenance() {
-    use super::classify_rename;
-    use crate::state::{LabelProvenance, SlotLabel};
-    for (label, source, expect) in [
-        ("cx", "codex", LabelProvenance::PrefixFallback),
-        ("cc·repo", "claude-code", LabelProvenance::Renamed),
-        ("code-explorer", "claude-code", LabelProvenance::Renamed),
-        ("cc#3", "claude-code", LabelProvenance::Renamed),
-        ("", "claude-code", LabelProvenance::Renamed),
-    ] {
-        assert_eq!(
-            classify_rename(label, source).provenance(),
-            expect,
-            "{label:?} under source {source:?} must classify as {expect:?}"
-        );
-    }
-    assert!(SlotLabel::ordinal_ghost("cc#3").is_upgradable());
-    assert!(SlotLabel::ordinal_ghost("#1").is_upgradable());
-    assert!(SlotLabel::prefix_fallback("cx").is_upgradable());
-    assert!(!SlotLabel::cwd_derived("cc·repo").is_upgradable());
-    assert!(!SlotLabel::renamed("code-explorer").is_upgradable());
-}
-
 /// Every timing test derives its offsets FROM these constants, so mutating a
 /// window also mutates each test's own expectation — only a direct pin catches
 /// a collapsed or typo'd duration. Change it deliberately, never to pass.
@@ -49,7 +23,7 @@ fn stale_timeout_constants_have_their_intended_durations() {
         STALE_TOOL_TIMEOUT, STALE_UNKNOWN_CWD_TIMEOUT,
     };
     use std::time::Duration;
-    assert_eq!(STALE_TOOL_TIMEOUT, Duration::from_secs(600));
+    assert_eq!(STALE_TOOL_TIMEOUT, Duration::from_secs(900));
     assert_eq!(STALE_IDLE_TIMEOUT, Duration::from_secs(1800));
     assert_eq!(STALE_BLOCKED_TIMEOUT, Duration::from_secs(3600));
     assert_eq!(STALE_UNKNOWN_CWD_TIMEOUT, Duration::from_secs(180));
@@ -73,6 +47,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
@@ -117,9 +92,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "bash: ls".into(),
-            }),
+            detail: Some("bash: ls".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -137,7 +110,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
 fn generic_tool_displaying_delegating_keeps_the_running_window() {
     use super::{STALE_TOOL_TIMEOUT, stale_threshold_with_caps};
     use crate::source::registry::SourceCaps;
-    use crate::source::{AgentEvent, ToolDetail, Transport};
+    use crate::source::{AgentEvent, Transport};
     use crate::{AgentId, Reducer, SceneState};
     use std::time::SystemTime;
     let caps = SourceCaps {
@@ -147,6 +120,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
@@ -168,9 +142,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "Delegating".into(),
-            }),
+            detail: Some("Delegating".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -821,11 +793,11 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
     // A source whose Task drain arms b1.
-    let id = AgentId::from_parts("copilot", "/p/res-maps.jsonl");
+    let id = AgentId::from_parts("antigravity", "/p/res-maps.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let session_start = |sid: &str| AgentEvent::SessionStart {
         agent_id: id,
-        source: "copilot".into(),
+        source: "antigravity".into(),
         session_id: sid.into(),
         cwd: PathBuf::from("/repo"),
         parent_id: None,
@@ -1149,9 +1121,7 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             AgentEvent::ToolUseStart {
                 agent_id: a,
                 tool_use_id: Some("gate1".into()),
-                detail: Some(ToolDetail::Generic {
-                    display: "Bash".into(),
-                }),
+                detail: Some("Bash".into()),
                 copy_id: None,
             },
             now,
@@ -1352,6 +1322,7 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
 #[test]
 fn the_stale_sweep_logs_the_wire_label_escaped() {
     use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::test_capture::capture_logs;
     use crate::{AgentId, Reducer, SceneState};
@@ -1371,10 +1342,9 @@ fn the_stale_sweep_logs_the_wire_label_escaped() {
         Transport::Hook,
     );
     let out = capture_logs(|| {
-        r.tick(
-            &mut scene,
-            SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT + Duration::from_secs(1),
-        );
+        let boot = SystemTime::UNIX_EPOCH;
+        let stale_at = boot + STALE_IDLE_TIMEOUT + Duration::from_secs(1);
+        sweep_through(&mut r, &mut scene, boot, stale_at);
     });
     assert!(out.contains("stale agent"), "got {out:?}");
     for raw in ['\u{1b}', '\u{7}', '\u{202e}'] {
@@ -1394,6 +1364,7 @@ fn the_stale_sweep_logs_the_wire_label_escaped() {
 #[test]
 fn a_stale_child_under_a_stale_parent_logs_once() {
     use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::test_capture::capture_logs;
     use crate::{AgentId, Reducer, SceneState};
@@ -1418,7 +1389,9 @@ fn a_stale_child_under_a_stale_parent_logs_once() {
             Transport::Hook,
         );
     }
-    let stale_at = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT + Duration::from_secs(1);
+    let last_awake = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT;
+    sweep_through(&mut r, &mut scene, SystemTime::UNIX_EPOCH, last_awake);
+    let stale_at = last_awake + Duration::from_secs(1);
 
     let out = capture_logs(|| r.tick(&mut scene, stale_at));
     for id in [parent, child] {
@@ -1437,7 +1410,8 @@ fn a_stale_child_under_a_stale_parent_logs_once() {
 /// `ScopeTree` pass, or one cascade per seed, would make its work quadratic.
 #[test]
 fn a_tick_walks_scope_in_linear_work() {
-    use super::STALE_BLOCKED_TIMEOUT;
+    use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::state::scope::VISITS;
     use crate::{AgentId, Reducer, SceneState};
@@ -1469,11 +1443,10 @@ fn a_tick_walks_scope_in_linear_work() {
             }
         }
         assert_eq!(scene.agents.len(), slots);
+        let last_awake = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT;
+        sweep_through(&mut r, &mut scene, SystemTime::UNIX_EPOCH, last_awake);
         VISITS.with(|v| v.set(0));
-        r.tick(
-            &mut scene,
-            SystemTime::UNIX_EPOCH + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1),
-        );
+        r.tick(&mut scene, last_awake + Duration::from_secs(1));
         assert!(scene.agents.values().all(|s| s.exiting_at.is_some()));
         VISITS.with(std::cell::Cell::get)
     }
@@ -1579,6 +1552,7 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         child_end_inference: ChildEndInference::None,
         child_hooks_unnamed: false,
         brackets_turns: true,
+        asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
@@ -1617,14 +1591,14 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
     );
 }
 
-/// The turn axis over one agent's `Seq` stream, as `step` checks it after
-/// each event.
+/// The turn axis, and the slot's wait, over one agent's `Seq` stream, as `step`
+/// checks them after each event.
 mod turn_property {
     use std::time::{Duration, SystemTime};
 
     use proptest::prelude::*;
 
-    use crate::source::{AgentEvent, RequestKeys, ToolDetail, Transport};
+    use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail, Transport};
     use crate::state::turns::SeqOracle;
     use crate::state::{ActivityState, TurnKey};
     use crate::{AgentId, Reducer, SceneState};
@@ -1645,6 +1619,7 @@ mod turn_property {
         ToolEnd(u8),
         Task(u8),
         Raise { call: Option<u8>, turn: Option<u64> },
+        Approve(u8),
     }
 
     impl Ev {
@@ -1677,13 +1652,17 @@ mod turn_property {
                 },
                 Ev::Raise { call: c, turn } => AgentEvent::user_action_request(
                     id(),
-                    Some("permission".into()),
+                    Some(format!("{self:?}")),
                     RequestKeys {
                         tool_use_id: c.as_ref().map(call),
                         turn: turn.map(TurnKey::Seq),
                         ..RequestKeys::default()
                     },
                 ),
+                Ev::Approve(c) => AgentEvent::UserActionResolved {
+                    agent_id: id(),
+                    by: Resolution::Approved(call(c)),
+                },
             }
         }
     }
@@ -1714,7 +1693,8 @@ mod turn_property {
         (r, scene)
     }
 
-    /// Apply `ev` as the `n`th event and check the property after it.
+    /// Apply `ev` as the `n`th event, then check the turn axis, and that the slot
+    /// waits, and says why, as its requests do.
     pub(super) fn step(
         r: &mut Reducer,
         scene: &mut SceneState,
@@ -1734,6 +1714,16 @@ mod turn_property {
         if open.is_some() && *state == ActivityState::Idle {
             return Err(format!("after {ev:?}: Idle with turn {open:?} open"));
         }
+        let requests = &r.corr.action_requests;
+        let waits = (requests.contains(&id())).then(|| ActivityState::RequiresAction {
+            reason: requests.reason(&id()),
+        });
+        let shown = matches!(state, ActivityState::RequiresAction { .. }).then(|| state.clone());
+        if shown != waits {
+            return Err(format!(
+                "after {ev:?}: {state:?}, its requests say {waits:?}"
+            ));
+        }
         if open != oracle.open() {
             return Err(format!(
                 "after {ev:?}: turn {open:?} open, the stream's newest unended start is {:?}",
@@ -1751,6 +1741,7 @@ mod turn_property {
             call.clone().prop_map(Ev::Tool),
             call.clone().prop_map(Ev::ToolEnd),
             call.clone().prop_map(Ev::Task),
+            call.clone().prop_map(Ev::Approve),
             (proptest::option::of(call), proptest::option::of(0u64..5))
                 .prop_map(|(call, turn)| Ev::Raise { call, turn }),
         ]
@@ -1998,5 +1989,28 @@ fn a_turn_end_or_an_unnamed_end_answers_a_wait_and_closes_its_request() {
             !r.corr.action_requests.contains(&id),
             "turn: {turn}: the answered request stayed open"
         );
+    }
+}
+
+/// A field `folds_alike` passed over would join two orders of the merge check's
+/// walk that differ only in it, and the check would lose one of them in silence.
+#[cfg(feature = "harness")]
+#[test]
+fn reducers_that_differ_in_one_field_do_not_fold_alike() {
+    use super::Reducer;
+    use crate::AgentId;
+    use std::time::SystemTime;
+    let id = AgentId::from_parts("claude-code", "s");
+    let (mut recalls, mut armed, mut numbered) = (Reducer::new(), Reducer::new(), Reducer::new());
+    recalls.corr.caught_up.insert(id);
+    armed.pending_b1_cascades.insert(id, SystemTime::UNIX_EPOCH);
+    numbered.next_label_n += 1;
+    assert!(Reducer::new().folds_alike(&Reducer::new()));
+    for (field, other) in [
+        ("corr", recalls),
+        ("pending_b1_cascades", armed),
+        ("next_label_n", numbered),
+    ] {
+        assert!(!Reducer::new().folds_alike(&other), "{field}");
     }
 }

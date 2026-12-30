@@ -75,7 +75,7 @@ const NIGHT: u32 = 23;
 fn office_scene(n: usize, max_desks: usize, base: SystemTime, busy: bool) -> SceneState {
     let mut s = SceneState::uniform(max_desks);
     let kinds = [
-        ToolKind::Bash,
+        ToolKind::Shell,
         ToolKind::Edit,
         ToolKind::Read,
         ToolKind::Search,
@@ -95,7 +95,7 @@ fn office_scene(n: usize, max_desks: usize, base: SystemTime, busy: bool) -> Sce
             _ if i < n_running => ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from(format!("t{i}").as_str())),
-                    detail: Some(Arc::from("cargo test")),
+                    detail: Some("Bash: cargo test".into()),
                     kind: kinds[i % kinds.len()],
                 }),
             },

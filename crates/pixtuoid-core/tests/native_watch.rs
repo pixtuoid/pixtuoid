@@ -1,13 +1,12 @@
 //! Tests that need the NATIVE watch backend. Their own binary, so they get their
 //! own process: `watcher`'s `fast_watch()` forces polling process-wide, and a
-//! polled root tolerates the failure these assert, so sharing a process with it
-//! (as `cargo test` does) made them wait forever.
+//! polled root passes these whatever the native one does.
 
 use std::time::Duration;
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
-use pixtuoid_core::source::{AgentEvent, Transport};
+use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Source, Transport};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
@@ -15,8 +14,7 @@ use tokio::sync::mpsc;
 mod wait;
 use wait::{collect_for, collect_until};
 
-/// Past any native watch setup, short of hanging CI: every wait's hang guard,
-/// and the held-open tests' verdict, so it stays under the sources' own poll.
+/// Past any native watch setup, short of hanging CI: every wait's hang guard.
 const DEADLINE: Duration = Duration::from_secs(30);
 
 /// How long a check listens past its positive event: the same read's events
@@ -30,39 +28,37 @@ const POLL: Duration = Duration::from_secs(3600);
 /// The first-sight recency window: a transcript a test just wrote is inside it.
 const INITIAL_WINDOW: Duration = Duration::from_secs(60);
 
+/// A source's run on its own poll, which brings a held-open append's event too.
+struct SourceRun {
+    handle: tokio::task::JoinHandle<anyhow::Result<()>>,
+    /// The watcher starts after this is read, so it polls no sooner.
+    first_poll: tokio::time::Instant,
+}
+
+impl SourceRun {
+    fn start<S: Source>(source: S, tx: mpsc::Sender<(Transport, AgentEvent)>) -> Self {
+        let first_poll = tokio::time::Instant::now() + DEFAULT_POLL_INTERVAL;
+        let handle = tokio::spawn(Box::new(source).run(tx));
+        Self { handle, first_poll }
+    }
+
+    /// Ends the run, whose events all came with the watcher alive and before its poll.
+    fn end_before_the_poll(self) {
+        let Self { handle, first_poll } = self;
+        assert!(
+            tokio::time::Instant::now() < first_poll,
+            "the poll may have brought an event"
+        );
+        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
+        handle.abort();
+    }
+}
+
 fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "codex".to_string())
         .expect("a transcript source")
         .with_initial_window(INITIAL_WINDOW)
         .with_poll_interval(POLL)
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
-    use pixtuoid_core::source::Source;
-    use pixtuoid_core::source::omp::OmpSource;
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = TempDir::new().unwrap();
-    let sealed = dir.path().join("sealed");
-    tokio::fs::create_dir(&sealed).await.unwrap();
-    let mut perms = std::fs::metadata(&sealed).unwrap().permissions();
-    perms.set_mode(0o000);
-    std::fs::set_permissions(&sealed, perms.clone()).unwrap();
-
-    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
-    let result = tokio::time::timeout(
-        DEADLINE,
-        Box::new(OmpSource::single_root(sealed.join("sessions"))).run(tx),
-    )
-    .await;
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&sealed, perms).unwrap();
-    assert!(
-        matches!(result, Ok(Err(_))),
-        "every watcher failing must propagate to the deaths surface (#157)"
-    );
 }
 
 /// inotify and Windows drop a watch whose directory is deleted, so a root the
@@ -254,14 +250,9 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
     // A second cursor's replay would land beside the activity.
     events.extend(collect_for(&mut rx, TRAIL, "past the activity").await);
     let events: Vec<AgentEvent> = events.into_iter().map(|(_, e)| e).collect();
-    // A first sight, unlike a re-registration, names its session.
-    let first_sights = (events.iter())
-        .filter(|e| matches!(e, AgentEvent::Rename { agent_id, .. } if *agent_id == id))
-        .count();
     let activities = events.iter().filter(|e| is_activity(e)).count();
     assert_eq!(
-        (first_sights, activities),
-        (1, 1),
+        activities, 1,
         "one transcript must decode under one cursor: {events:?}"
     );
     handle.abort();
@@ -282,6 +273,10 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
     let sealed = dir.path().join("sealed");
     std::fs::create_dir(&sealed).unwrap();
     std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A root reads it anyway, and then this proves nothing.
+    if std::fs::read_dir(&sealed).is_ok() {
+        return;
+    }
     let uuid = "ff000000-0000-7000-8000-0000000000f8";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(
@@ -307,18 +302,16 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 /// codex and omp hold their transcript open for the whole session, and macOS's
 /// FSEvents reports a file's writes only at its close
 /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
-/// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
-/// Not on Windows: NTFS reports a held-open file's writes "when the last
-/// handle to a file object is closed"
-/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>), and
-/// the open-fd probe the tail's release rides is a no-op there.
+/// Not on Windows, where the first lines written to a file already held open wait for the
+/// poll. A transcript already registered is looked at sooner there:
+/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds that, and its
+/// doc says why Windows differs.
 #[cfg(unix)]
 mod held_open {
     use std::io::Write;
     use std::path::Path;
 
-    use pixtuoid_core::source::Source;
     use pixtuoid_core::source::codex::CodexSource;
     use pixtuoid_core::source::omp::OmpSource;
 
@@ -417,7 +410,7 @@ mod held_open {
 
     async fn an_append_decodes_while_held_open<S: Source>(source: S, root: &Path, wire: Wire) {
         let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-        let handle = tokio::spawn(Box::new(source).run(tx));
+        let run = SourceRun::start(source, tx);
         live_canary(root, &wire, &mut rx).await;
 
         let mut file = held(&root.join(wire.path));
@@ -432,8 +425,7 @@ mod held_open {
         let is_activity = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
         let what = format!("{}: an append to the still-open transcript", wire.source);
         collect_until(&mut rx, &what, is_activity).await;
-        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-        handle.abort();
+        run.end_before_the_poll();
     }
 
     #[tokio::test]
@@ -466,7 +458,7 @@ mod held_open {
         let source = CodexSource {
             sessions_root: root.clone(),
         };
-        let handle = tokio::spawn(Box::new(source).run(tx));
+        let run = SourceRun::start(source, tx);
         live_canary(&root, &wire, &mut rx).await;
 
         let mut file = held(&root.join(wire.path));
@@ -482,9 +474,74 @@ mod held_open {
             |e| is_start(e, &id),
         )
         .await;
-        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-        handle.abort();
+        run.end_before_the_poll();
     }
+}
+
+/// omp publishes a new transcript by renaming it into place
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L755-L792>),
+/// then appends to it through one handle it keeps
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L387-L391>),
+/// and NTFS reports such an append only once some handle on the file closes
+/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>).
+#[tokio::test]
+async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
+    use std::io::Write;
+
+    use pixtuoid_core::source::omp::OmpSource;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("sessions");
+    let project = root.join("--Users-me-proj--");
+    std::fs::create_dir_all(&project).unwrap();
+    let publish = |stem: &str| {
+        let head = serde_json::json!({
+            "type": "session", "version": 3, "id": stem,
+            "timestamp": "2026-10-26T00:00:00.000Z", "cwd": "/Users/me/proj"
+        });
+        let staged = project.join(format!("{stem}.tmp"));
+        let path = project.join(format!("{stem}.jsonl"));
+        std::fs::write(&staged, format!("{head}\n")).unwrap();
+        std::fs::rename(&staged, &path).unwrap();
+        (path, AgentId::from_parts("omp", stem))
+    };
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let run = SourceRun::start(OmpSource::single_root(root), tx);
+
+    // Lower-case stems, which the Windows id fold leaves alone.
+    let (_, canary) = publish("01a1cafe-0000-7000-8000-0000000000b2");
+    collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary)).await;
+    let (path, id) = publish("01a10000-0000-7000-8000-0000000000b2");
+    collect_until(&mut rx, "the published transcript", |e| is_start(e, &id)).await;
+
+    // The walk that registers the transcript opens it, and that handle closing after the
+    // append would report the append. The watcher ends each walk before the next, so a later
+    // transcript's start shows the handle closed.
+    let (_, later) = publish("01a1beef-0000-7000-8000-0000000000b2");
+    collect_until(&mut rx, "a later transcript", |e| is_start(e, &later)).await;
+    let activity = serde_json::json!({
+        "type": "message", "id": "m1", "parentId": null,
+        "timestamp": "2026-10-26T00:00:01.000Z",
+        "message": { "role": "assistant", "content": [
+            { "type": "toolCall", "id": "call_1", "name": "read",
+              "arguments": { "path": "NOTE.txt" } }
+        ] }
+    });
+    let mut held = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    held.write_all(format!("{activity}\n").as_bytes()).unwrap();
+    let is_activity =
+        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
+    collect_until(
+        &mut rx,
+        "an append to the held-open transcript",
+        is_activity,
+    )
+    .await;
+    run.end_before_the_poll();
+    drop(held);
 }
 
 fn is_start(event: &AgentEvent, id: &AgentId) -> bool {

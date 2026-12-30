@@ -51,7 +51,7 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
         }
     }
     fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
-        let cap = crate::source::first_sight::HEAD_BYTES as u64;
+        let cap = crate::source::decoder::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }
@@ -394,17 +394,22 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
     ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-permission-hermetic"),
     ("claude-code", "subagent-stop-hook-fg-hermetic"),
     ("claude-code", "subagent-stop-hook-hermetic"),
     ("claude-code", "workflow-hermetic"),
+    ("codewhale", "child-cancel-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),
+    ("copilot", "background-subagent-hermetic"),
     ("copilot", "child-error-hermetic"),
     ("copilot", "subagent-hermetic"),
+    ("copilot", "subagent-stop-hook-hermetic"),
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),
+    ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
     ("omp", "approve-hermetic"),
@@ -412,6 +417,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("omp", "nested-approve-hermetic"),
     ("omp", "new-session-hermetic"),
     ("omp", "permission-hermetic"),
+    ("omp", "plan-review-hermetic"),
     ("omp", "re-ask-hermetic"),
     ("omp", "resume-hermetic"),
     ("omp", "subagent-hermetic"),
@@ -681,6 +687,16 @@ const ID_FAMILIES: &[IdFamily] = &[
         renamed: &[(
             "ses_eabb87c3cffeVHXkPkR0sAM6MD",
             "ses_eab5376a1ffezRy0f5TzOmUH7a",
+        )],
+    },
+    IdFamily {
+        name: "opencode-permission",
+        key: None,
+        pattern: r"per_[0-9A-Za-z]{26}",
+        seen_in: "opencode/fixtures/permission-hermetic",
+        renamed: &[(
+            "per_2ae6fb88a001q3ETqMZ3RCLZAw",
+            "per_2af00c87f001Iy8vK5Gx82BR1J",
         )],
     },
     IdFamily {
@@ -1559,14 +1575,14 @@ mod tests {
 
     #[test]
     fn a_capture_has_one_transcript_or_says_what_it_found() {
-        // codex admits every path, so only the hook-payloads rule keeps its hooks out.
+        // codex refuses no path, so only the hook-payloads rule keeps its hooks out.
         let d = tempfile::tempdir().expect("tempdir");
         assert_eq!(transcript_in("codex", d.path()), Err(vec![]));
         let rollout = d.path().join("rollout.jsonl");
-        std::fs::write(&rollout, "{}").expect("write");
-        std::fs::write(d.path().join(HOOK_PAYLOADS), "{}").expect("write");
+        std::fs::write(&rollout, "{}\n").expect("write");
+        std::fs::write(d.path().join(HOOK_PAYLOADS), "{}\n").expect("write");
         assert_eq!(transcript_in("codex", d.path()), Ok(rollout.clone()));
-        std::fs::write(d.path().join("rollout-stale.jsonl"), "{}").expect("write");
+        std::fs::write(d.path().join("rollout-stale.jsonl"), "{}\n").expect("write");
         let stale = transcript_in("codex", d.path()).expect_err("two transcripts");
         assert_eq!(stale.len(), 2, "{stale:?}");
         assert!(stale.contains(&rollout));

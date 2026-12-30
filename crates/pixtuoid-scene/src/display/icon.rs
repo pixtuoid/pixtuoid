@@ -2,10 +2,11 @@
 //! painter draws an icon's art from the pack's `[icons]`; a terminal writes
 //! its [`Icon::terminal`] glyph, in the cells that glyph takes.
 
-/// What a terminal leads a badge with, in
-/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker); a pixel painter draws
-/// the plate's [`ring`](super::TextRun::ring) in its place.
-pub const BADGE_MARKER: char = '\u{25cf}';
+/// What leads a badge on a terminal, in
+/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker), where a pixel painter
+/// draws the plate's [`ring`](super::TextRun::ring); and what leads a source's
+/// letters in a card or a panel, on every painter.
+pub const BADGE_MARKER: char = '\u{258c}';
 
 /// A symbol in a line of text, named by what it means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, enum_map::Enum, strum::VariantArray)]
@@ -179,5 +180,18 @@ mod tests {
                 .contains(&true);
             assert!(inked, "{icon:?}");
         }
+    }
+
+    /// The marker says whose agent it is. If it were also an icon's glyph, it
+    /// would say that icon too: in [`Icon::Running`]'s, a green source's marker
+    /// would look like a running light.
+    #[test]
+    fn no_icon_writes_the_badges_marker() {
+        let marker = BADGE_MARKER.to_string();
+        let same: Vec<&Icon> = Icon::VARIANTS
+            .iter()
+            .filter(|icon| icon.terminal() == marker)
+            .collect();
+        assert!(same.is_empty(), "{marker} also writes {same:?}");
     }
 }

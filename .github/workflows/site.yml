@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: "False on a PR outside the merge queue: `check` then runs only when `scope` finds the site runtime changed"
+        description: 'False runs `check` only where `scope` finds the site runtime changed'
         type: boolean
         required: true
 
@@ -20,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
@@ -30,24 +29,15 @@ jobs:
       - run: npm run check
       - run: npm run knip
       - run: npm run test:unit
-      - uses: ./.github/actions/path-changed
-        id: lockfile
-        with:
-          # package.json holds the audit script and its level.
-          paths: site/package-lock.json site/package.json
-      # LAST: it resolves advisories live (#846/#848).
-      - if: steps.lockfile.outputs.changed == 'true'
-        run: npm run audit
 
   # A PR that changes the page, a doc it renders, its web crates or a demo
-  # input outside the Rust workspace runs `check` on the light tier too, so a
-  # page that fails it reds the PR before it queues rather than failing a batch.
+  # input outside the Rust workspace runs `check` without the full tier, so a
+  # page that fails it reds the PR before it queues rather than the nightly.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # path-changed reads a push as unchanged; the full tier runs `check` anyway.
       changed: ${{ inputs.full || steps.scope.outputs.changed == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +77,9 @@ jobs:
           shared-key: site
       - uses: ./.github/actions/gen-demos
       - run: npm run test:demos
-      # Built fresh, so a Rust change that breaks a wasm export the page calls fails before it deploys.
+      # Built fresh, so a Rust change that breaks a wasm export the page calls
+      # fails here. For one outside `scope`'s paths that is the nightly, after
+      # pages.yml deployed it.
       - uses: ./.github/actions/gen-wasm
       - run: npm run build
         env:
@@ -97,13 +89,13 @@ jobs:
       - run: npm run check:docs
       # Only e2e needs Playwright's Chromium (lighthouse rides chrome-launcher's
       # system Chrome,
-      # https://github.com/GoogleChrome/chrome-launcher/blob/v0.13.4/README.md?plain=1#L111)
+      # https://github.com/GoogleChrome/chrome-launcher/blob/v1.2.3/README.md?plain=1#L134)
       # and the diagram renders in-process, so Chromium lands here,
       # not in the composite pages.yml also runs.
       # --with-deps would run its own apt-get update and install, outside
       # apt-install's bound and mirror rotation; its dry run only names what is
       # missing, which apt-install then fetches
-      # (https://github.com/microsoft/playwright/blob/v1.65.1/packages/playwright-core/src/server/registry/dependencies.ts#L106-L115).
+      # (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/registry/dependencies.ts#L106-L115).
       - name: Find Chromium's missing system packages
         id: pw-deps
         run: |

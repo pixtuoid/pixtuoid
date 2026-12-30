@@ -49,7 +49,7 @@ impl OwnedFiles {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BinaryStrategy {
     /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
-    /// (falls back to the bare name); warn if not on PATH.
+    /// (falls back to the bare name); warn if no absolute PATH entry holds it.
     BareNameOnPath,
     /// EMBED the resolved absolute path. An unresolvable binary is FATAL.
     EmbedAbsolute,
@@ -104,10 +104,6 @@ pub struct Target {
     /// (`every_hook_a_profiled_cli_forwards_is_fired_or_owed`).
     #[cfg(test)]
     pub(crate) registers: fn() -> Vec<&'static str>,
-    /// Those the artifact consumes itself and never forwards, so no capture
-    /// holds them.
-    #[cfg(test)]
-    pub(crate) consumes: &'static [&'static str],
 }
 
 impl Target {
@@ -334,8 +330,10 @@ pub(crate) struct HostRegistration {
     /// Deregister the plugin and delete its files, `config` included; an
     /// unreachable CLI leaves both in place.
     pub unregister: fn(config: &Path) -> Result<Unregistered>,
-    /// Whether the CLI reports the plugin installed and enabled.
-    pub is_registered: fn() -> Result<bool>,
+    /// Whether the CLI reports the plugin installed and enabled, and, where it records
+    /// the folder it loads the plugin from, that this is the one around the owned primary
+    /// `config`.
+    pub is_registered: fn(config: &Path) -> Result<bool>,
     /// The dir the CLI keeps the state its own commands write.
     pub home: fn() -> Result<PathBuf>,
     /// What brings a rewrite of the plugin's files to the CLI.
@@ -430,8 +428,6 @@ pub(crate) const CLAUDE: Target = Target {
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::claude::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::claude::EVENTS.to_vec(),
 };
 
@@ -456,11 +452,9 @@ pub(crate) const CODEX: Target = Target {
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
     // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart, then trust pixtuoid's hooks at the \"Hooks need review\" prompt",
+        "restart running sessions, then trust pixtuoid's hooks at \"Hooks need review\"",
     )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || crate::install::codex::CODEX_EVENTS.to_vec(),
 };
@@ -483,8 +477,6 @@ pub(crate) const REASONIX: Target = Target {
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::reasonix::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::reasonix::REASONIX_EVENTS.to_vec(),
 };
 
@@ -499,7 +491,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (`docs/PLUGINS.md:79-81,151-152` @ v0.10.2)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:319-320,351-352`, `docs/HOOKS.md:36`, `docs/INSTALL.md:42-44` @ v0.10.6)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
@@ -508,8 +500,6 @@ pub(crate) const CODEWHALE: Target = Target {
     // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
     // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
     pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || {
         crate::install::codewhale::CODEWHALE_EVENTS
@@ -539,10 +529,11 @@ pub(crate) const OPENCODE: Target = Target {
     // rather than our plugin file.
     presence_probe: crate::install::opencode::detect_installed,
     own_step: None,
-    // `packages/core/src/plugin/supervisor.ts:219` watches `plugins/`.
+    // It reloads its plugins
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/plugin/supervisor.ts#L245-L264)
+    // on any change under its `plugins/`
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/config/plugin/source.ts#L84-L93).
     pickup: Pickup::Watches,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || pixtuoid_core::source::opencode::DECODED_EVENTS.to_vec(),
 };
@@ -567,8 +558,6 @@ pub(crate) const GROK: Target = Target {
     // (`10-hooks.md:944-946` of the user guide grok unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),
 };
 
@@ -591,8 +580,6 @@ pub(crate) const HERMES: Target = Target {
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::hermes::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || pixtuoid_core::source::hermes::DECODED_EVENTS.to_vec(),
 };
 
@@ -607,7 +594,7 @@ pub(crate) const OPENCLAW: Target = Target {
         verify_schema: crate::install::openclaw::verify_schema,
         beside: Some(crate::install::openclaw::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L126)",
+        no_owned_route: "a gateway start loads an `onStartup` plugin that isn't bundled only when the user's config enables it (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/plugins/gateway-startup-plugin-plan.ts#L239-L241)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
@@ -622,15 +609,7 @@ pub(crate) const OPENCLAW: Target = Target {
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303).
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    registers: || {
-        [
-            crate::install::openclaw::OPENCLAW_EVENTS,
-            crate::install::openclaw::OPENCLAW_VERDICT_EVENTS,
-        ]
-        .concat()
-    },
-    #[cfg(test)]
-    consumes: crate::install::openclaw::OPENCLAW_VERDICT_EVENTS,
+    registers: || crate::install::openclaw::OPENCLAW_EVENTS.to_vec(),
 };
 
 pub(crate) const JCODE: Target = Target {
@@ -654,8 +633,6 @@ pub(crate) const JCODE: Target = Target {
     // `:416-418` @ v1.0.3).
     pickup: Pickup::Watches,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),
 };
 
@@ -677,12 +654,10 @@ pub(crate) const KIMI: Target = Target {
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
     own_step: None,
-    // Its hooks runner indexes `[[hooks]]` once, and again only on a plugin reload, never
-    // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
-    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
-    pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
+    // Its hooks runner re-indexes `[[hooks]]` when a saved config.toml changes them
+    // (`externalHooksRunnerService.ts:53-60` under
+    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.11.0).
+    pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::kimi::KIMI_EVENTS.to_vec(),
 };
@@ -703,15 +678,14 @@ pub(crate) const DSH: Target = Target {
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
-    // Of the official profiles only `web` keeps `hmr`, which watches both user patch files
-    // (`packages/boot/hmr/src/index.ts:385,406`); `acp-app`, `headless` and `sdk-app` disable
-    // it in their `cordis.patch.yml`, and `sdk-minimal` lacks `base` (@ dsh-v0.2.2-rc.5).
+    // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
+    // to the home patch file, one of those it watches, and compares only modules under the
+    // profile, so never a rewritten plugin file
+    // (`packages/boot/hmr/src/index.ts:387,955,1111-1120` @ dsh-v0.3.0-rc.4).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart to load the plugin, except under the web profile",
+        "running sessions must restart, except web and Desktop ones on a first connect",
     )),
     pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: crate::install::dsh::plugin_events,
 };
@@ -734,11 +708,9 @@ pub(crate) const OMP: Target = Target {
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
     own_step: None,
-    // A session loads the extensions it discovers once, as it starts
-    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
+    // A running session finds a new extension once restarted, or on a `/reload`
+    // (`packages/coding-agent/src/sdk.ts:6908-6918` @ v19.9.0).
     pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || pixtuoid_core::source::omp::DECODED_HOOK_EVENTS.to_vec(),
 };
@@ -760,8 +732,6 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     presence_probe: crate::install::antigravity::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::antigravity::HOST),
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || {
         crate::install::antigravity::AG_EVENTS
@@ -801,9 +771,11 @@ pub(crate) fn by_source(source_id: &str) -> Option<&'static Target> {
 }
 
 /// Detection = the config FILE exists, not merely its parent dir: an empty
-/// ~/.codex must NOT count as present.
+/// ~/.codex must NOT count as present, and one we can't look into must.
 pub(crate) fn config_present(path: &Path) -> bool {
-    crate::install::io::resolve_symlink(path).exists()
+    crate::install::io::resolve_symlink(path)
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -924,11 +896,7 @@ mod tests {
         for p in pixtuoid_core::harness::hermetic::PROFILES {
             // A CLI with no install target forwards no hook (copilot).
             let forwarded: BTreeSet<&str> = by_source(p.source)
-                .map(|t| {
-                    let mut hooks = (t.registers)();
-                    hooks.retain(|h| !t.consumes.contains(h));
-                    hooks
-                })
+                .map(|t| (t.registers)())
                 .unwrap_or_default()
                 .into_iter()
                 .collect();

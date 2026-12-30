@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 # Publishing holds this workflow to scorecard-action's restrictions
-# (https://github.com/ossf/scorecard-action/blob/v2.5.0/README.md#workflow-restrictions).
+# (https://github.com/ossf/scorecard-action/blob/v2.6.0/README.md#workflow-restrictions).
 permissions: {}
 # Nothing here restores a cache; this keeps the third-party steps from saving
 # one into main's scope, which every ref restores.
@@ -40,25 +40,7 @@ jobs:
           results_file: results.json
           results_format: json
           publish_results: true
-
-  # A rejected publish only warns (scorecard-action v2.5.0
-  # signing/signing.go:166-171), leaving the badge stale on a green run. Its
-  # own job: the API rejects a `run:` step in the scorecard job
-  # (https://github.com/ossf/scorecard-infra/blob/0e16c8657af5577c38257f90eabafc49ddeeb9e1/api/app/server/verify_workflow.go#L166-L171).
-  published:
-    needs: analysis
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read # the publishing analysis job's start, which its result's date follows
-    steps:
-      # A re-score of an already published commit finds the old result too.
-      # The job's start, not the run's: a re-run of only this job resets
-      # run_started_at but keeps analysis's earlier publish.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          RESULT: https://api.scorecard.dev/projects/github.com/${{ github.repository }}?commit=${{ github.sha }}
-        run: |
-          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all" \
-            --jq '[.jobs[] | select(.name == "analysis" and .conclusion == "success")] | max_by(.started_at) | .started_at')
-          curl -fsS "$RESULT" | jq -e --arg started "$started" '.date >= $started'
+          # A rejected publish otherwise only warns
+          # (https://github.com/ossf/scorecard-action/blob/v2.6.0/README.md#when-publishing-fails),
+          # leaving the badge stale on a green run.
+          fail_on_publish_error: true

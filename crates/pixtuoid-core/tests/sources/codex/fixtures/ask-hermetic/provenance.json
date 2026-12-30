@@ -1,0 +1,38 @@
+{
+  "origin": "recorded",
+  "cli": "codex",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-28",
+  "command": "just hermetic --record codex",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 113
+  },
+  "aimock": "1.59.2",
+  "script": "tests/sources/codex/hermetic/ask.json",
+  "dropped": {
+    "at": {
+      "/payload/name": [],
+      "/payload/type": [
+        "item_completed",
+        "message",
+        "reasoning",
+        "verified_answer"
+      ],
+      "/type": [
+        "event_msg",
+        "response_item",
+        "retained_context",
+        "session_meta",
+        "token_usage_record",
+        "world_state"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "rollout-2026-12-28T08-30-24-01a2bd7d-245f-7a23-8276-c037ca034f3d.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens"
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+mod aurora;
 mod catppuccin;
 mod cyberpunk;
 mod dracula;
@@ -7,6 +8,7 @@ mod tokyo_night;
 
 use crate::sprite::Rgb;
 
+pub(crate) use aurora::AURORA;
 pub(crate) use catppuccin::CATPPUCCIN;
 pub use cyberpunk::CYBERPUNK;
 pub(crate) use dracula::DRACULA;
@@ -14,27 +16,13 @@ pub(crate) use gruvbox::GRUVBOX;
 pub use normal::NORMAL;
 pub(crate) use tokyo_night::TOKYO_NIGHT;
 
-/// Light vs Dark classification — drives effects that only look right on
-/// one or the other (e.g. ceiling halos read as soft glow on dark themes
-/// but as dirt smears on light themes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ThemeKind {
-    /// A light-background theme.
-    Light,
-    /// A dark-background theme.
-    Dark,
-}
-
-/// A complete office color palette: nine role groups, plus the names it goes by
-/// and its kind.
+/// A complete office color palette: nine role groups, plus the names it goes by.
 #[derive(Debug, Clone)]
 pub struct Theme {
     /// Theme id — the `--theme` value and the registry lookup key.
     pub name: &'static str,
     /// What a person reads for it: every picker, and the site's gallery row.
     pub display_name: &'static str,
-    /// Light vs dark classification.
-    pub(crate) kind: ThemeKind,
     /// Room-shell colors (walls, carpet, window frame).
     pub surface: SurfaceColors,
     /// Office-fixture colors (cubicles, runner, skyline, clock, shadow).
@@ -43,7 +31,7 @@ pub struct Theme {
     pub lighting: LightingColors,
     /// Furniture colors (desks, rugs, aquarium, token-meter paper).
     pub(crate) furniture: FurnitureColors,
-    /// Transient-effect cue colors (glow, sleep z, steam, dust, bubble).
+    /// Transient-effect cue colors (glow, sleep z, steam, dust, mark).
     pub(crate) effects: EffectColors,
     /// Name-badge, tooltip, and neon-brand UI colors.
     pub ui: UiColors,
@@ -51,7 +39,8 @@ pub struct Theme {
     pub tool_glow: ToolGlowColors,
     /// Corridor-appliance colors (vending, printer, coat rack).
     pub(crate) appliance: ApplianceColors,
-    /// Per-CLI agent-badge hues.
+    /// The source badge hues this theme tunes; [`Self::source_hue`] gives any
+    /// source's.
     pub source: SourceColors,
 }
 
@@ -129,11 +118,11 @@ pub struct LightingColors {
     pub night_sky_a: Rgb,
     /// Night window-sky gradient near the top.
     pub night_sky_b: Rgb,
-    /// Twilight (dawn/dusk) warm-shift near the horizon.
+    /// Dawn and dusk's window-sky tint near the horizon, and the city's signs by night.
     pub(crate) twilight_a: Rgb,
-    /// Twilight (dawn/dusk) warm-shift near the top.
+    /// Dawn and dusk's window-sky tint near the top.
     pub(crate) twilight_b: Rgb,
-    /// Warm sunlight spill on the floor and walls.
+    /// Warm sunlight on the ground.
     pub(crate) sun_spill: Rgb,
     /// Lounge floor-lamp glow halo.
     pub(crate) floor_lamp_halo: Rgb,
@@ -188,7 +177,7 @@ pub(crate) struct FurnitureColors {
     pub(crate) paper_shade: Rgb,
 }
 
-/// Transient effect cues (glow, sleep z, steam, dust, bubble).
+/// Transient effect cues (glow, sleep z, steam, dust, mark).
 #[derive(Debug, Clone)]
 pub(crate) struct EffectColors {
     /// Lit monitor bezel on a running agent's screen.
@@ -201,24 +190,25 @@ pub(crate) struct EffectColors {
     pub(crate) coffee_steam: Rgb,
     /// Dust puff kicked up while walking.
     pub(crate) walking_dust: Rgb,
-    /// Overhead bubble on a requires-action agent.
-    pub(crate) requires_action_bubble: Rgb,
+    /// The mark beside a requires-action agent's head.
+    pub(crate) requires_action_mark: Rgb,
 }
 
 /// Per-tool monitor-glow hues (the screen glow while a tool runs).
 #[derive(Debug, Clone)]
 pub struct ToolGlowColors {
-    /// Glow while an Edit/Write tool runs.
+    /// [`ToolKind::Edit`](pixtuoid_core::state::ToolKind::Edit)'s.
     pub(crate) edit: Rgb,
-    /// Glow while a Read tool runs.
+    /// [`ToolKind::Read`](pixtuoid_core::state::ToolKind::Read)'s.
     pub(crate) read: Rgb,
-    /// Glow while a Bash tool runs.
-    pub(crate) bash: Rgb,
-    /// Glow while an Agent/subagent tool runs.
-    pub agent: Rgb,
-    /// Glow while a Grep/search tool runs.
-    pub(crate) grep: Rgb,
-    /// Glow for any other tool.
+    /// [`ToolKind::Shell`](pixtuoid_core::state::ToolKind::Shell)'s.
+    pub(crate) shell: Rgb,
+    /// [`ToolKind::Task`](pixtuoid_core::state::ToolKind::Task)'s.
+    pub(crate) task: Rgb,
+    /// [`ToolKind::Search`](pixtuoid_core::state::ToolKind::Search)'s.
+    pub(crate) search: Rgb,
+    /// [`ToolKind::Other`](pixtuoid_core::state::ToolKind::Other)'s, and a turn's
+    /// between items.
     pub(crate) default: Rgb,
 }
 
@@ -230,9 +220,9 @@ impl ToolGlowColors {
         match kind {
             ToolKind::Edit => self.edit,
             ToolKind::Read => self.read,
-            ToolKind::Bash => self.bash,
-            ToolKind::Task => self.agent,
-            ToolKind::Search => self.grep,
+            ToolKind::Shell => self.shell,
+            ToolKind::Task => self.task,
+            ToolKind::Search => self.search,
             ToolKind::Other => self.default,
         }
     }
@@ -310,9 +300,29 @@ pub(crate) struct ApplianceColors {
     pub(crate) coats: [Rgb; 3],
 }
 
-/// Per-source badge hues — one color per registered source, drawn as a leading
-/// `[xx]` badge in the agent-dashboard popup and the Sources panel. Each theme
-/// supplies its own so the badge stays legible on `tooltip_bg`.
+// The brand hues: these sources wear one in every theme, where `SourceColors`
+// holds the ones each palette tunes.
+
+/// OpenClaw marigold (the lobster): warm, clear of claude-amber and opencode-red.
+const OPENCLAW_BRAND: Rgb = Rgb::from_u32(0xffaa30);
+/// Hermes (Nous) indigo: clear of reasonix-violet and codex-blue.
+const HERMES_BRAND: Rgb = Rgb::from_u32(0x6858e0);
+/// omp lime: clear of antigravity-green, codewhale-teal and claude-amber.
+const OMP_BRAND: Rgb = Rgb::from_u32(0x8ac832);
+/// Grok cyan: codewhale-teal is its nearest neighbour, and the site's chip
+/// transforms must clear WCAG AA in both page themes (a silver failed the day chip).
+const GROK_BRAND: Rgb = Rgb::from_u32(0x30d0e8);
+/// Kimi (Moonshot) electric violet.
+const KIMI_BRAND: Rgb = Rgb::from_u32(0xc446fe);
+/// jcode green.
+const JCODE_BRAND: Rgb = Rgb::from_u32(0x60c080);
+/// DeepSeek blue, the tightest neighbour: the source-separation floor and the
+/// site's badge-contrast sweep both gate it.
+const DSH_BRAND: Rgb = Rgb::from_u32(0x4d6bfe);
+
+/// The source hues a theme tunes to its palette, worn by the marker of a
+/// [badge](crate::badge::BadgeInk) and of a source's tag in the card and the
+/// panels. The other sources wear their brand's hue ([`Self::by_prefix`]).
 #[derive(Debug, Clone)]
 pub struct SourceColors {
     /// Claude Code badge hue.
@@ -329,45 +339,9 @@ pub struct SourceColors {
     pub(crate) opencode: Rgb,
     /// Copilot badge hue.
     pub(crate) copilot: Rgb,
-    /// OpenClaw daemon badge hue.
-    pub(crate) openclaw: Rgb,
-    /// Hermes badge hue.
-    pub(crate) hermes: Rgb,
-    /// omp badge hue.
-    pub(crate) omp: Rgb,
-    /// Grok badge hue.
-    pub(crate) grok: Rgb,
-    /// Kimi badge hue.
-    pub(crate) kimi: Rgb,
-    /// DeepSeek Harness badge hue.
-    pub(crate) dsh: Rgb,
-    pub(crate) jcode: Rgb,
 }
 
 impl SourceColors {
-    /// All badge hues in declaration order — the ONE enumeration the legibility
-    /// guard and the count-pin test share, so a new source can't silently escape
-    /// the per-theme distinctness check.
-    #[cfg(test)]
-    pub(crate) fn all(&self) -> [Rgb; 14] {
-        [
-            self.claude_code,
-            self.codex,
-            self.reasonix,
-            self.antigravity,
-            self.codewhale,
-            self.opencode,
-            self.copilot,
-            self.openclaw,
-            self.hermes,
-            self.omp,
-            self.grok,
-            self.kimi,
-            self.dsh,
-            self.jcode,
-        ]
-    }
-
     /// Badge hue for a source's 2-char label prefix, or `None` for an unknown
     /// one. The arms are a hand-kept copy of the registry's authoritative
     /// `SourceDescriptor::label_prefix` values.
@@ -380,13 +354,13 @@ impl SourceColors {
             "cw" => self.codewhale,
             "oc" => self.opencode,
             "cp" => self.copilot,
-            "ok" => self.openclaw,
-            "hm" => self.hermes,
-            "om" => self.omp,
-            "gk" => self.grok,
-            "km" => self.kimi,
-            "ds" => self.dsh,
-            "jc" => self.jcode,
+            "ok" => OPENCLAW_BRAND,
+            "hm" => HERMES_BRAND,
+            "om" => OMP_BRAND,
+            "gk" => GROK_BRAND,
+            "km" => KIMI_BRAND,
+            "ds" => DSH_BRAND,
+            "jc" => JCODE_BRAND,
             _ => return None,
         })
     }
@@ -400,6 +374,7 @@ pub static ALL_THEMES: &[&Theme] = &[
     &TOKYO_NIGHT,
     &CATPPUCCIN,
     &GRUVBOX,
+    &AURORA,
 ];
 
 /// Resolve a theme by its `name` (the `--theme` value), or `None` if unknown.
@@ -475,15 +450,6 @@ mod tests {
     }
 
     #[test]
-    fn dark_themes_marked_dark() {
-        assert_eq!(CYBERPUNK.kind, ThemeKind::Dark);
-        assert_eq!(DRACULA.kind, ThemeKind::Dark);
-        assert_eq!(TOKYO_NIGHT.kind, ThemeKind::Dark);
-        assert_eq!(GRUVBOX.kind, ThemeKind::Dark);
-        assert_eq!(CATPPUCCIN.kind, ThemeKind::Dark);
-    }
-
-    #[test]
     fn sun_and_moon_read_warm_and_cool_for_every_theme() {
         for t in ALL_THEMES {
             let l = &t.lighting;
@@ -545,17 +511,17 @@ mod tests {
             let ToolGlowColors {
                 edit,
                 read,
-                bash,
-                agent,
-                grep,
+                shell,
+                task,
+                search,
                 default,
             } = t.tool_glow;
             let hues = [
                 ("edit", edit),
                 ("read", read),
-                ("bash", bash),
-                ("agent", agent),
-                ("grep", grep),
+                ("shell", shell),
+                ("task", task),
+                ("search", search),
                 ("default", default),
             ];
             for i in 0..hues.len() {
@@ -584,6 +550,96 @@ mod tests {
                 "{}: neon_alert is {d} from neon_brand (< {MIN_NEON_ALERT_DIST})",
                 t.name
             );
+        }
+    }
+
+    /// Every [`UiColors`] and [`ToolGlowColors`] ink holds WCAG AA's text contrast
+    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the theme's fills it
+    /// is drawn on: the card, the footer, and the wall board its neon lightens.
+    #[test]
+    fn every_ui_and_tool_ink_reads_on_its_fills_in_every_theme() {
+        use crate::floor::{NeonLevels, neon_look};
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        for t in ALL_THEMES {
+            // Destructured with NO `..`: a new ink must pick its fills here or
+            // this stops compiling.
+            let UiColors {
+                label_running,
+                label_ok,
+                label_requires_action,
+                label_warn,
+                label_idle,
+                label_exiting,
+                tooltip_bg,
+                tooltip_title,
+                tooltip_text,
+                tooltip_dim,
+                neon_brand,
+                neon_star,
+                neon_alert: _, // the tube's light, never an ink
+            } = t.ui;
+            let ToolGlowColors {
+                edit,
+                read,
+                shell,
+                task,
+                search,
+                default,
+            } = t.tool_glow;
+            let lit = |levels| neon_look(levels, t).interior;
+            let card = ("card", tooltip_bg);
+            let footer = ("footer", t.surface.bg_fallback);
+            let running = ("running board", lit(NeonLevels::RUNNING));
+            let alert = ("alert board", lit(NeonLevels::ALERT));
+            let graded = [
+                (
+                    &[card, footer, running, alert][..],
+                    &[
+                        ("label_running", label_running),
+                        ("label_requires_action", label_requires_action),
+                        ("label_warn", label_warn),
+                        ("label_idle", label_idle),
+                    ][..],
+                ),
+                (
+                    &[card, footer],
+                    &[
+                        ("label_exiting", label_exiting),
+                        ("edit", edit),
+                        ("read", read),
+                        ("shell", shell),
+                        ("task", task),
+                        ("search", search),
+                        ("default", default),
+                    ],
+                ),
+                (
+                    &[card, running, alert],
+                    &[("tooltip_dim", tooltip_dim), ("neon_brand", neon_brand)],
+                ),
+                (
+                    &[card],
+                    &[
+                        ("label_ok", label_ok),
+                        ("tooltip_title", tooltip_title),
+                        ("tooltip_text", tooltip_text),
+                    ],
+                ),
+                (&[running, alert], &[("neon_star", neon_star)]),
+            ];
+            for (fills, inks) in graded {
+                for (on, fill) in fills {
+                    for (role, ink) in inks {
+                        let (ink, fill) = (ink.srgb(), fill.srgb());
+                        assert!(
+                            ink.has_min_contrast_text(fill),
+                            "{}: {role} on the {on} is {:.2}:1",
+                            t.name,
+                            ink.relative_contrast(fill)
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -651,63 +707,30 @@ mod tests {
     }
 
     #[test]
-    fn source_badges_legible_for_every_theme() {
-        // Floor at which two source badges read as different colors at the 2-char
-        // badge scale — new themes/sources must clear it, not merely differ by
-        // one bit.
+    fn no_two_sources_wear_one_hue_in_any_theme() {
+        // Floor at which two markers read as different colors — new
+        // themes/sources must clear it, not merely differ by one bit.
         const MIN_SOURCE_HUE_DIST: u32 = 60;
-        // A 2-char badge on the tooltip must stand out by lightness alone.
-        const MIN_BADGE_LIGHTNESS_GAP: f32 = 0.1;
         for t in ALL_THEMES {
-            let s = &t.source;
-            let bg = t.ui.tooltip_bg;
-            let hues = s.all();
-            for (i, h) in hues.iter().enumerate() {
-                assert!(
-                    h.lightness() >= bg.lightness() + MIN_BADGE_LIGHTNESS_GAP,
-                    "{}: source hue {i} too close to tooltip_bg",
-                    t.name
-                );
-            }
-            for i in 0..hues.len() {
-                for j in (i + 1)..hues.len() {
-                    let d = manhattan(hues[i], hues[j]);
+            let hues: Vec<(&str, Rgb)> = pixtuoid_core::source::registry::REGISTRY
+                .iter()
+                .map(|d| {
+                    let hue = t.source.by_prefix(d.label_prefix).unwrap_or_else(|| {
+                        panic!("by_prefix has no arm for {} ({:?})", d.name, d.label_prefix)
+                    });
+                    (d.name, hue)
+                })
+                .collect();
+            for (i, &(name, hue)) in hues.iter().enumerate() {
+                for &(other, other_hue) in &hues[i + 1..] {
+                    let d = manhattan(hue, other_hue);
                     assert!(
                         d >= MIN_SOURCE_HUE_DIST,
-                        "{}: source hues {i} and {j} too close ({d} < {MIN_SOURCE_HUE_DIST})",
+                        "{}: {name}'s and {other}'s hues are too close ({d} < {MIN_SOURCE_HUE_DIST})",
                         t.name
                     );
                 }
             }
-        }
-    }
-
-    // Without this count pin, a newly registered source with no SourceColors
-    // field escapes the distinctness guard above entirely.
-    #[test]
-    fn source_colors_cover_every_registered_source() {
-        use pixtuoid_core::source::registry;
-        assert_eq!(
-            NORMAL.source.all().len(),
-            registry::registered_source_names().count(),
-            "SourceColors has a different hue count than the registered sources — add the \
-             new source's field to SourceColors + all() (and a hue in every theme file)"
-        );
-    }
-
-    // The guards above pin the HUES, not the prefix STRINGS: a registry prefix
-    // RENAME that misses the matching `by_prefix` arm silently drops that
-    // source's badge to the idle fallback.
-    #[test]
-    fn by_prefix_accepts_every_registered_label_prefix() {
-        for d in pixtuoid_core::source::registry::REGISTRY {
-            assert!(
-                NORMAL.source.by_prefix(d.label_prefix).is_some(),
-                "theme::by_prefix has no arm for source {:?} label_prefix {:?} — its badge \
-                 would fall back to idle; add the arm (or align it with the registry rename)",
-                d.name,
-                d.label_prefix
-            );
         }
     }
 }

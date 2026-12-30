@@ -13,7 +13,8 @@ fn display_safe_some<'de, D: Deserializer<'de>>(text: D) -> Result<Option<String
 
 /// What a connect or disconnect of a source did, a device's
 /// [`Ask::Change`](super::Ask::Change) included. A failure's reason stays with
-/// the machine that made the change: it can quote another CLI's config.
+/// the machine that made the change: it can quote a path, a line of pixtuoid's own
+/// config or a host CLI's output.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Changed {
@@ -157,7 +158,7 @@ impl Changed {
             plugin_left,
         } = self;
         [
-            hook_off_path.then(|| "\u{26a0} pixtuoid-hook not on PATH".to_owned()),
+            hook_off_path.then(|| "\u{26a0} pixtuoid-hook under no absolute PATH entry".to_owned()),
             step.clone(),
             plugin_left
                 .as_deref()
@@ -221,7 +222,7 @@ mod tests {
         assert_eq!(line(connected(false, None)), "\u{2713} Codex connected");
         assert_eq!(
             line(connected(true, Some("restart it"))),
-            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook not on PATH \u{b7} restart it"
+            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook under no absolute PATH entry \u{b7} restart it"
         );
         let disconnected = |plugin_left| {
             Changed::new(
@@ -278,7 +279,10 @@ mod tests {
         );
         assert_eq!(
             warned.notes(),
-            ["\u{26a0} pixtuoid-hook not on PATH", "restart it"]
+            [
+                "\u{26a0} pixtuoid-hook under no absolute PATH entry",
+                "restart it"
+            ]
         );
         let stranded = Changed::new(
             "codex",

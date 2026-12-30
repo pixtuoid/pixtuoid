@@ -36,6 +36,25 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::PaintsNothing,
 };
 
+/// [`TUI`] letting the turn start its subagent, then answering "Yes, proceed" to
+/// that subagent's own question, whose dialog names it
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/src/app/acp_handler/permissions.rs#L175-L190>).
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[
+        tui::Gate {
+            shows: "Yes, start this subagent",
+            keys: &[tui::Key::Text("2")],
+            dwell: std::time::Duration::ZERO,
+        },
+        tui::Gate {
+            shows: "(general-purpose):",
+            keys: &[tui::Key::Text("2")],
+            dwell: std::time::Duration::ZERO,
+        },
+    ],
+    ..TUI
+};
+
 /// The registration a grok payload's `hookEventName` answers to: the wire
 /// spells each key in snake_case (`10-hooks.md:779`).
 fn event(v: &Value) -> Option<Cow<'_, str>> {
@@ -252,6 +271,26 @@ pub(crate) const PROFILE: Profile = Profile {
                 "Notification",
                 "PermissionDenied",
                 "StopCancelled",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // It asks before it starts the subagent, then before the second of the
+        // two calls the subagent makes at once; the root's session sends both
+        // notices.
+        Scenario {
+            name: "subagent-permission",
+            shape: Shape::ChildPermission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "Notification",
+                "SubagentStart",
+                "PostToolUse",
+                "SubagentStop",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,

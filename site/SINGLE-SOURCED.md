@@ -9,7 +9,7 @@ only carries what no gate can.
 
 | Rendered output                                                                   | Source of truth                                                                                                                                                                                                    | Regen             | Drift gate                                                                                                |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------------------------------------- |
-| Root `README.md`: tagline, features, install, tools glimpse, agents badge, images | `src/features.json` / `src/install.json` / `src/sources.json`; each image's `caption` in `scripts/media.json`; its tagline and its site links' origin from the workspace `Cargo.toml` `description` and `homepage` | `just gen-readme` | `just gen-readme-check` (CI `generated drift` job)                                                        |
+| Root `README.md`: tagline, features, install, tools glimpse, agents badge, images | `src/features.json` / `src/install.json` / `src/sources.json`; each image's `caption` in `scripts/media.json`; its tagline and its site links' origin from the workspace `Cargo.toml` `description` and `homepage` | `just gen-readme` | `just gen-readme-check` (`ci-lint`)                                                                       |
 | Graphics protocol names (README features table, the site's roster)                | `src/features.json` `protocols`, filled by `config/feature-text.mjs`                                                                                                                                               | `just gen-readme` | `gen-readme-check`; Rust `the_site_names_every_image_protocol` holds it to `ImageProtocol`                |
 | `public/demos/*` stills + clips                                                   | `scripts/media.json` → `gen-media.py` (real TuiRenderer; wasm `hero_still` for `hero-wide.png` / `vibing-poster.png`)                                                                                              | `just site-demos` | none: gitignored, rendered per CI build (`.github/actions/gen-demos`)                                     |
 | `src/assets/pix-icons/*.png`                                                      | sprite pack palette (`pack.toml`) → `gen-pix-icons.py`                                                                                                                                                             | `just gen-icons`  | `just gen-icons-check` (decode-compared); `config/pix-icons.test.mjs` bridges `features.json` `pix` names |
@@ -30,9 +30,9 @@ Notes no gate carries:
   ONE `FLOORS` manifest (`src/floors.json`, numbered in `config/floors.mjs`); the statusline's lift and
   scrollspy read it. `#features` is an anchor-compat shim atop the merged studio
   band. `data-keys-scope="channels"` on `#showcase` claims digits locally.
-- `__GH_STARS__` is a build-time `vite.define`, null on offline builds — every
-  consumer omits its ★ segment on null (`config/plaque-stars.mjs` is the
-  plaque's display authority, unit-tested on the null arm).
+- `__GH_STARS__` is a build-time `vite.define`, null on offline builds: a
+  consumer then omits its ★ segment, but the plaque keeps the bare star
+  (`config/plaque-stars.mjs`, unit-tested on the null arm).
 
 ## Sharp edges (each pinned; don't "simplify")
 

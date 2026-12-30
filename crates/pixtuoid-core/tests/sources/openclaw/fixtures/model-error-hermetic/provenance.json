@@ -1,17 +1,16 @@
 {
   "origin": "recorded",
   "cli": "openclaw",
-  "version": "OpenClaw 2026.11.3 (847611d)",
-  "captured": "2026-11-11",
+  "version": "OpenClaw 2026.12.24 (f9a7b8a)",
+  "captured": "2026-12-30",
   "command": "just hermetic --record openclaw",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 4
+    "blanked": 0
   },
-  "aimock": "1.47.0",
+  "aimock": "1.61.0",
   "script": "tests/sources/openclaw/hermetic/model-error.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

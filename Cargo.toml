@@ -13,7 +13,7 @@ members  = [
 # The tagline: crates.io (the pixtuoid crate inherits it), `--help` and the man page, the README, the
 # site's title and the npm launcher read it.
 description  = "A cozy pixel office where your AI coding agents come to life."
-version      = "0.23.0"
+version      = "0.24.0"
 edition      = "2024"
 license      = "MIT"
 repository   = "https://github.com/pixtuoid/pixtuoid"
@@ -57,7 +57,7 @@ return_self_not_must_use        = "warn"
 cast_lossless                   = "warn"
 
 # Rustdoc lints only fire during a doc build, so they're invisible to
-# `cargo build`/`clippy`; CI's `docs` job runs `cargo doc` to execute them.
+# `cargo build`/`clippy`; `just doc-check` runs `cargo doc` to execute them.
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"
@@ -142,6 +142,7 @@ clap               = { version = "4", features = ["derive"] }
 palette            = { version = "0.7", default-features = false, features = ["libm"] }
 libm               = "0.2"
 jiff               = { version = "1", default-features = false, features = ["std"] }
+wgpu               = { version = "30", default-features = false }
 foldhash           = { version = "0.2", default-features = false }
 image              = { version = "0.25", default-features = false, features = ["png"] }
 libc               = "0.2"
@@ -154,8 +155,6 @@ enum-map           = "3.1"
 # A Vec of at least one element: an animation's frames.
 vec1               = { version = "1.12", features = ["serde"] }
 semver             = "1"
-# 0.61 to match the major tokio already pulls (via mio) on Windows — a second
-# windows-sys major would double-compile the bindings.
 windows-sys        = "0.101"
 # Already in the tree through notify's walkdir: a Windows file id.
 winapi-util        = "0.1"

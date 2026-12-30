@@ -1,22 +1,20 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.177.4",
-  "captured": "2026-12-13",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 53
+    "blanked": 63
   },
-  "aimock": "1.49.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/model-error.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",
-        "message",
-        "thread_settings_applied"
+        "message"
       ],
       "/type": [
         "event_msg",

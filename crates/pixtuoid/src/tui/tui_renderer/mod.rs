@@ -21,19 +21,6 @@ use pixtuoid_scene::layout::{SceneLayout, Size};
 use pixtuoid_scene::look::{FrameNote, Look, LookKind, Picture, RenderInputs};
 use pixtuoid_scene::screen::Screen;
 
-#[derive(Debug, Default)]
-struct PopupState {
-    /// When the last visible↔hidden edge happened — the animation clock.
-    started_at: Option<SystemTime>,
-    /// Scale captured at that edge so an interrupted animation continues from its
-    /// current position instead of snapping back to the start/end.
-    scale_at_edge: f32,
-    /// Scale computed during the most recent `render()`; the mouse handler reads
-    /// this instead of recomputing with a fresh `SystemTime`, so click geometry
-    /// stays in sync with what was painted.
-    last_scale: f32,
-}
-
 #[derive(Debug)]
 pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
     pub terminal: Terminal<B>,
@@ -57,7 +44,7 @@ pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
     chrome: Chrome,
     /// What the terminal shows, the half-blocks or the cutaway's tiles, and
     /// what a pointer finds there: one screen, so one flash hold.
-    screen: Screen<ratatui::layout::Size, crate::tui::geometry::SceneGeometry>,
+    pub(crate) screen: Screen<ratatui::layout::Size, crate::tui::geometry::SceneGeometry>,
     /// The cutaway, painted as terminal images in place of the half-blocks.
     cutaway: Option<crate::tui::cutaway::TileCutaway>,
     /// The look picked: the cutaway draws only where there is one and it
@@ -76,57 +63,29 @@ pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
 struct Chrome {
     theme: &'static pixtuoid_scene::theme::Theme,
     pets: Vec<pixtuoid_scene::pet::Pet>,
-    popup: PopupState,
-    /// The panels the loop computed, which the frame paints: their
-    /// `version_popup.open` is `popup`'s target, its scale animated there.
+    /// The panels the loop computed, which the frame paints.
     frames: crate::panels::ui_state::RenderFrames,
     /// Ambient-audio gateway; inert unless installed.
     audio: crate::audio::AudioHandle,
     /// Transient volume readout (percent) after
     /// [`VOLUME_UP`](crate::panels::keys::VOLUME_UP) or
     /// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN); `None` past
-    /// [`crate::audio::VOLUME_FLASH_MS`].
+    /// [`crate::audio::FLASH_MS`].
     volume_flash: Option<u8>,
     weather: pixtuoid_scene::sky::WeatherPolicy,
     motion: pixtuoid_scene::anim::Motion,
 }
 
-impl PopupState {
-    fn scale(&self, open: bool, now: SystemTime) -> f32 {
-        use pixtuoid_scene::anim::{Easing, eased_progress};
-        const VERSION_POPUP_GROW_MS: u32 = 200;
-        const VERSION_POPUP_SHRINK_MS: u32 = 120;
-        match (open, self.started_at) {
-            (true, Some(start)) => {
-                let progress =
-                    eased_progress(start, VERSION_POPUP_GROW_MS, Easing::EaseOutCubic, now);
-                self.scale_at_edge + (1.0 - self.scale_at_edge) * progress
-            }
-            (false, Some(start)) => {
-                let progress =
-                    eased_progress(start, VERSION_POPUP_SHRINK_MS, Easing::EaseInQuad, now);
-                self.scale_at_edge * (1.0 - progress)
-            }
-            (true, None) => 1.0,
-            (false, None) => 0.0,
-        }
-    }
-}
-
 impl Chrome {
-    /// The panels open over a frame at `popup_scale`, the help listing the
-    /// terminal's own shortcuts.
-    fn overlays(
-        &self,
-        popup_scale: f32,
-        offers_walkable_debug: bool,
-    ) -> crate::panels::OverlayFrame<'_> {
+    /// The panels open over a frame, the help listing the terminal's own
+    /// shortcuts.
+    fn overlays(&self, offers_walkable_debug: bool) -> crate::panels::OverlayFrame<'_> {
         let host_keys = if offers_walkable_debug {
             &crate::tui::WALKABLE_SHORTCUTS[..]
         } else {
             &[]
         };
-        self.frames.overlays(popup_scale, host_keys)
+        self.frames.overlays(host_keys)
     }
 
     /// The office's inputs over `scene`, as [`OfficeSession::render`] takes
@@ -142,6 +101,7 @@ impl Chrome {
             conditions: Conditions {
                 weather: self.weather,
                 motion: self.motion,
+                paused: self.frames.paused,
                 ..Conditions::default()
             },
             pets: PetInputs::default(),
@@ -154,7 +114,7 @@ impl Chrome {
             scene,
             self.audio.is_audible(),
             self.volume_flash,
-            self.frames.warning.as_deref(),
+            &self.frames,
         )
     }
 }
@@ -178,7 +138,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             chrome: Chrome {
                 theme,
                 pets,
-                popup: PopupState::default(),
                 frames: crate::panels::ui_state::RenderFrames::default(),
                 audio: crate::audio::AudioHandle::disabled(),
                 volume_flash: None,
@@ -240,7 +199,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         };
         let (w, h) = crate::tui::renderer::scene_buf_size(size.width, size.height);
         let scene = crate::tui::renderer::scene_rect(Rect::new(0, 0, size.width, size.height));
-        let window = self.window_cell();
+        let window = self.window_size();
         let cutaway = self.cutaway.as_mut().map(|c| c.seat_office(scene, window));
         enum_map::enum_map! {
             LookKind::Classic => Some(Size { w, h }),
@@ -248,19 +207,8 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         }
     }
 
-    /// The window's cell, which the cutaway takes as its baseline whatever
-    /// look draws, so a font zoom before its first frame still reads as one.
-    fn window_cell(&mut self) -> Option<crate::graphics::CellSize> {
-        let window = self
-            .terminal
-            .backend_mut()
-            .window_size()
-            .ok()
-            .and_then(crate::graphics::CellSize::of_window);
-        if let Some(cutaway) = &mut self.cutaway {
-            cutaway.saw_window(window);
-        }
-        window
+    fn window_size(&mut self) -> Option<ratatui::backend::WindowSize> {
+        self.terminal.backend_mut().window_size().ok()
     }
 
     /// Name what draws the half-blocks' frames, for their pacing summaries:
@@ -345,7 +293,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
                 dim: self.chrome.frames.onboarding.dim,
             },
             &self.chrome.pets,
-            self.chrome.theme.surface.bg_fallback,
         );
         // Fed as it is composed, before anything can fail, muted or not:
         // `AudioObserver::frame`'s every-world-frame contract.
@@ -356,7 +303,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
     /// The cutaway's look and office extent over `scene_area`, as its next
     /// frame fits them; `None` while classic paints.
     fn cutaway_look(&mut self, scene_area: Rect) -> Option<(Look, Size)> {
-        let window = self.window_cell();
+        let window = self.window_size();
         let look = self.look;
         let fitted = self
             .cutaway
@@ -384,7 +331,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         self.frame_out = Some(out);
     }
 
-    /// Paint and send the next frame whole, for the pacing bench's worst case.
+    /// Paint and send the next frame whole.
     pub(crate) fn forget_frame(&mut self) {
         for floor in self.session.floors_mut() {
             floor.raster.forget_shown();
@@ -444,11 +391,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
 
     pub fn current_floor(&self) -> usize {
         self.session.nav().current()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn floor_history(&self, floor: usize) -> Option<&pixtuoid_scene::pose::PoseHistory> {
-        self.session.floor(floor).map(|f| &f.ctx.history)
     }
 
     #[cfg(test)]
@@ -623,24 +565,9 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         self.chrome.office_world(scene, now)
     }
 
-    /// The loop's panels for the next frames, the version popup animating
-    /// toward theirs.
-    pub fn set_frames(&mut self, frames: crate::panels::ui_state::RenderFrames, now: SystemTime) {
-        if frames.version_popup.open != self.chrome.frames.version_popup.open {
-            self.chrome.popup.scale_at_edge = self.version_popup_scale(now);
-            self.chrome.popup.started_at = Some(now);
-        }
+    /// The loop's panels for the next frames.
+    pub fn set_frames(&mut self, frames: crate::panels::ui_state::RenderFrames) {
         self.chrome.frames = frames;
-    }
-
-    pub fn version_popup_scale(&self, now: SystemTime) -> f32 {
-        self.chrome
-            .popup
-            .scale(self.chrome.frames.version_popup.open, now)
-    }
-
-    pub(crate) fn last_popup_scale(&self) -> f32 {
-        self.chrome.popup.last_scale
     }
 
     /// [`OfficeSession::pet`].
@@ -683,10 +610,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let theme = self.chrome.theme;
         let Some(picture) = self.session.picture() else {
             return Ok(());
@@ -706,7 +630,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             flush_buffer_to_term(f, slide, scene_rect(full));
             paint_overlays(f, &overlays, now, full, theme);
         })?;
-        self.chrome.popup.last_scale = popup_scale;
         Ok(())
     }
 
@@ -723,13 +646,12 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
         let offers_walkable_debug = self.offers_walkable_debug();
         let flushed = crate::tui::renderer::draw_footer_only_frame(
             &mut self.terminal,
             &footer,
             self.chrome.theme,
-            &self.chrome.overlays(popup_scale, offers_walkable_debug),
+            &self.chrome.overlays(offers_walkable_debug),
             now,
         );
         if !stepped {
@@ -738,17 +660,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             self.chrome.audio.frame(audio);
         }
         self.screen.blank(term_size);
-        self.chrome.popup.last_scale = popup_scale;
-        self.rest_floor(now);
         flushed.map(|()| None)
-    }
-
-    /// A refused frame steps nothing, but the door's clamp still keeps time, as
-    /// `step_floor` keeps it for a stepped one.
-    fn rest_floor(&mut self, now: SystemTime) {
-        if let Some((floor, _)) = self.session.floor_mut(self.session.nav().current()) {
-            floor.ctx.recompute_door_anim_max_ms(now);
-        }
     }
 }
 
@@ -796,7 +708,11 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
 
     /// One frame of `scene`, whichever path draws it: what it was drawn under.
     fn draw_frame(&mut self, scene: &SceneState, now: SystemTime) -> Result<Option<FrameNote>> {
-        let window = self.window_cell();
+        let window = self.window_size();
+        // Whatever this frame draws, or a zoom before the first switch is missed.
+        if let Some(cutaway) = &mut self.cutaway {
+            cutaway.saw_window(window);
+        }
         let term_size = self.terminal.size()?;
         let full_rect = Rect::from((Position::ORIGIN, term_size));
         let look = self.look;
@@ -835,10 +751,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let mouse_pos = self.tooltip_pos(&overlays);
         let placement = crate::tui::renderer::classic_placement(term_size, floor);
         if !self
@@ -860,10 +773,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             placement,
         };
         crate::tui::renderer::flush_classic(&mut self.terminal, &frame, floor)?;
-        // The popup's click rect derives from the terminal bounds — NOT the
-        // office layout — so the painted scale IS the clickable one on both
-        // draw paths.
-        self.chrome.popup.last_scale = popup_scale;
         Ok(drawn)
     }
 }
@@ -889,6 +798,9 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         if crate::tui::renderer::scene_too_small(fitted.scene) {
             return self.draw_too_small(scene, now, term_size, false);
         }
+        // Before the office is drawn, so that the wait between two sends never
+        // varies with how long that takes.
+        let at = self.screen.now();
         let drawn = self.render_office(scene, now, fitted.look(), fitted.fit.logical(), false);
         let Some(picture) = self.session.picture() else {
             return self.draw_too_small(scene, now, term_size, true);
@@ -896,11 +808,8 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
         let theme = self.chrome.theme;
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let mouse_pos = self.tooltip_pos(&overlays);
         let geometry = fitted.geometry();
         let floor = match &picture {
@@ -910,7 +819,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let text = floor.and_then(|floor| floor.text);
         let star = text.and_then(|text| star_area(text.signs, geometry.map()));
         let admit = self.screen.admit(&picture, term_size, geometry, star);
-        cutaway.paint(fitted, &picture, admit, now);
+        cutaway.paint(fitted, &picture, admit, at);
         if !admit.written() {
             return Ok(drawn);
         }
@@ -926,7 +835,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let tooltip = mouse.and_then(|(mx, my, hit)| {
             pixtuoid_scene::tooltip::for_hit(hit, scene, now, pets).map(|tip| (mx, my, tip))
         });
-        cutaway.before_flush(now)?;
+        cutaway.before_flush()?;
         let mut carves = Vec::new();
         let flushed = self.terminal.draw(|f| {
             carves = paint_over_image(
@@ -960,8 +869,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             cutaway.forget();
             self.screen.wiped();
         }
-        cutaway.after_flush(&carves, now)?;
-        self.chrome.popup.last_scale = popup_scale;
+        cutaway.after_flush(&carves)?;
         Ok(drawn)
     }
 }

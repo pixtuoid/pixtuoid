@@ -64,7 +64,7 @@ pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_add(HALF_A_POLL);
 
 /// The ends and parent link that decide what may create or revive an id.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct Lifecycle {
     /// The last APPLIED parent link.
     pub(super) parent_id: Option<AgentId>,
@@ -117,7 +117,7 @@ pub(super) enum LinkedLife {
 /// Per agent, the wire ids already counted. Nested (not `(AgentId, String)`-keyed)
 /// so a membership probe borrows `&str` without allocating and a life's eviction
 /// is one `remove`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Counted(HashMap<AgentId, HashSet<String>>);
 
 impl Counted {
@@ -161,7 +161,7 @@ pub const COPY_RETENTION: Duration = Duration::from_hours(24);
 /// counting it. An id is kept while any reader lives and for
 /// [`COPY_RETENTION`] after the last one's slot goes: a slot's end releases its
 /// ids rather than dropping them.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct CopyHolders {
     ids: HashMap<SourceCopy, Readers>,
     held: HashMap<AgentId, HashSet<SourceCopy>>,
@@ -170,7 +170,7 @@ pub(super) struct CopyHolders {
 }
 
 /// Who counts one [`CopyId`], and who holds it now.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Readers {
     /// The one that counted it, whose re-read in any life is its own again.
     counter: AgentId,
@@ -248,14 +248,14 @@ impl CopyHolders {
 /// map: PASSIVE cross-event memory (consulted to interpret a later event)
 /// lives here; ARMED actions that mutate the scene on a schedule
 /// (`pending_b1_cascades` and its fire pass) stay on `Reducer`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
     /// [`Reducer::authorizes`](super::reducer::Reducer::authorizes).
     pub(super) lifecycles: HashMap<AgentId, Lifecycle>,
     /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220):
-    /// a slot vouched for within [`PROOF_OF_LIFE_TTL`] is skipped by
-    /// `sweep_stale`'s candidate collection.
+    /// a slot vouched for within
+    /// [`PROOF_OF_LIFE_TTL`] is skipped by `sweep_stale`'s candidate collection.
     pub(super) recent_proof_of_life: HashMap<AgentId, SystemTime>,
     pub(super) action_requests: ActionRequests,
     pub(super) turns: TurnLedger,
@@ -289,6 +289,11 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
+    last_gc_at: Option<SystemTime>,
+    /// When [`Correlation::gc`] last found that the machine had slept, the process
+    /// had been stopped or the clock had been set: no agent's silence counts from
+    /// before it.
+    woke_at: Option<SystemTime>,
 }
 
 #[cfg(test)]
@@ -309,6 +314,8 @@ impl Correlation {
             model_set_by_info,
             background,
             dispatched,
+            last_gc_at: _,
+            woke_at: _,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -470,6 +477,16 @@ impl Correlation {
     /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
     /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
     pub(super) fn gc(&mut self, now: SystemTime) {
+        // The machine slept, the process was stopped or the clock was set. Judged
+        // on `now`, since the reducer reads no clock of its own: `Instant::now`
+        // panics on wasm32.
+        if self
+            .last_gc_at
+            .replace(now)
+            .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
+        {
+            self.woke_at = Some(now);
+        }
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
         self.call_holders.expire(now);
@@ -483,6 +500,12 @@ impl Correlation {
                 || l.hook_ended_at
                     .is_some_and(|ts| is_fresh(now, ts, STRAGGLER_TTL))
         });
+    }
+
+    /// How long an agent last heard at `heard_at` has been silent awake.
+    pub(super) fn silence(&self, heard_at: SystemTime, now: SystemTime) -> Duration {
+        let from = self.woke_at.map_or(heard_at, |woke| woke.max(heard_at));
+        now.duration_since(from).unwrap_or(Duration::ZERO)
     }
 
     /// Whether `id` holds a FRESH probe vouch. The single freshness predicate
@@ -594,6 +617,27 @@ mod tests {
             !corr.vouch_fresh(&id, t0() + PROOF_OF_LIFE_TTL),
             "freshness is strict: elapsed == TTL is expired"
         );
+    }
+
+    #[test]
+    fn silence_runs_only_across_a_gc_gap_under_a_poll() {
+        let step = Duration::from_millis(1);
+        let heard_at = t0() - DEFAULT_POLL_INTERVAL;
+        for (now, silence) in [
+            (
+                t0() + DEFAULT_POLL_INTERVAL - step,
+                DEFAULT_POLL_INTERVAL * 2 - step,
+            ),
+            (t0() + DEFAULT_POLL_INTERVAL, Duration::ZERO),
+            (t0() - step, Duration::ZERO),
+        ] {
+            let mut corr = Correlation::default();
+            corr.gc(t0());
+            corr.gc(now);
+            assert_eq!(corr.silence(heard_at, now), silence);
+            let since = now + step;
+            assert_eq!(corr.silence(since, since + step), step, "heard since");
+        }
     }
 
     #[test]

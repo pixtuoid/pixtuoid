@@ -33,9 +33,8 @@ The table is not the schema: [`Provenance`](../../src/harness/provenance.rs)
 is. A record it doesn't parse fails every test that walks the captures, and
 `the_fixtures_readme_states_each_origin` holds this table to it.
 
-A scenario's own story is its `provenance.json`'s `note`, beside the bytes it
-describes. A catalogue of directories here would rot the moment one is
-re-recorded under a better name.
+A scenario whose name doesn't say enough has a comment on its row in its
+source's profile.
 
 ## What the recorder does
 
@@ -94,10 +93,8 @@ with no stamp check, strip or scan.
   drives its TUI.
 - **A scenario records into its source's one home**,
   `<module>/fixtures/<scenario>/`.
-- **A re-record replaces a fixture whole, or not at all.**
-  `just hermetic --record` keeps a fixture its run matches but for ids and
-  clocks, as `promote`'s keep check (`examples/capture_fixture.rs`) judges,
-  and otherwise replaces its bytes and record whole.
+- **A re-record replaces a fixture whole, or not at all**: `promote`'s doc
+  (`examples/capture_fixture.rs`) says when it keeps one.
 - **It records only on Unix.** The corpus pins Unix realpaths and cwds, so on
   Windows the recorder writes only a run's raw capture, and refuses to
   promote it.
@@ -114,7 +111,8 @@ left behind. Any other edit and the capture stops being evidence.
   does, a `cwd` or a tool's command. So read a capture before committing it,
   rather than trusting a filter on key names.
 - The recorder's `scan_for_pii` refuses the operator's OWN identity (its
-  `identity_needles`), the one set gitleaks can't know.
+  `identity_needles`, which leaves out a git name that is a whole word of the
+  CLI's display name), the one set gitleaks can't know.
   `just fixture-pii` re-scans the committed tree by the shape of its values.
   Neither reaches a value it can't name, which is why a capture still gets
   read.

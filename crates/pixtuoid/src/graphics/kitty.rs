@@ -6,12 +6,11 @@ use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use miniz_oxide::deflate::{CompressionLevel, compress_to_vec_zlib};
 use ratatui::style::Color;
 
 use super::Medium;
 use super::tiles::{Tile, TileImage};
-use super::wire::Passthrough;
+use super::wire::{Load, Passthrough};
 
 pub(crate) const PLACEHOLDER: char = '\u{10EEEE}';
 
@@ -379,49 +378,30 @@ pub(crate) fn transmit(id: u32, image: &TileImage, tmux: bool, medium: Medium) -
         Medium::SharedMemory => match tracing::trace_span!("tile.shm")
             .in_scope(|| super::shm::publish(&image.rgb, std::time::Instant::now()))
         {
-            Ok(name) => shared(id, image, &name, tmux),
+            Ok(name) => place(id, image, &Load::shm(&name, image.rgb.len()), tmux),
             Err(e) => {
                 tracing::debug!(error = %e, "kitty shared memory failed, tile sent in the escapes");
-                direct(id, image, tmux)
+                place(id, image, &Load::zlib(&image.rgb), tmux)
             }
         },
-        Medium::Direct => direct(id, image, tmux),
+        Medium::Direct => place(id, image, &Load::zlib(&image.rgb), tmux),
     }
 }
 
-/// `image` zlib-compressed
-/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#compression>) in the
-/// escapes.
-fn direct(id: u32, image: &TileImage, tmux: bool) -> Vec<u8> {
-    let zlib = tracing::trace_span!("tile.zlib")
-        .in_scope(|| compress_to_vec_zlib(&image.rgb, CompressionLevel::BestSpeed as u8));
-    let keys = placement_keys(id, image, "o=z,");
-    let b64 = tracing::trace_span!("tile.base64")
-        .in_scope(|| base64_simd::STANDARD.encode_to_string(zlib));
-    chunked(&keys, b64.as_bytes(), tmux)
-}
-
-/// `image` read from the shared-memory object `name` holding exactly its
-/// bytes (`S`: a mapping's size is a whole number of pages).
-#[cfg(unix)]
-fn shared(id: u32, image: &TileImage, name: &str, tmux: bool) -> Vec<u8> {
-    let keys = placement_keys(id, image, &format!("t=s,S={},", image.rgb.len()));
-    let b64 = base64_simd::STANDARD.encode_to_string(name);
-    chunked(&keys, b64.as_bytes(), tmux)
-}
-
-/// Transmit-and-place `image` as `id`, raw RGB carried as `transport_keys`
-/// say, over the tile's cells.
-fn placement_keys(id: u32, image: &TileImage, transport_keys: &str) -> String {
+/// Transmit-and-place `image` as `id`, its pixels as `load` carries them, over
+/// the tile's cells.
+fn place(id: u32, image: &TileImage, load: &Load, tmux: bool) -> Vec<u8> {
     let TileImage {
-        tile,
+        tile: Tile { cols, rows, .. },
         width,
         height,
         ..
     } = image;
-    format!(
-        "a=T,U=1,i={id},f=24,{transport_keys}s={width},v={height},c={},r={},",
-        tile.cols, tile.rows
+    let keys = load.keys('T', id, (*width, *height));
+    chunked(
+        &format!("{keys},c={cols},r={rows},"),
+        load.payload.as_bytes(),
+        tmux,
     )
 }
 
