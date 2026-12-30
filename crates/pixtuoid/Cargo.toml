@@ -106,7 +106,7 @@ qrcode       = { version = "0.15", default-features = false, features = ["std"],
 # The name a served line gives this machine, each OS's own friendly one.
 whoami       = { version = "2.1", default-features = false, features = ["std"], optional = true }
 # The `pixtuoid floating` desktop window (binary-only — pixtuoid-core stays
-# window-free): winit is the frameless always-on-top window + main-thread event
+# window-free): winit is the frameless window + main-thread event
 # loop, wgpu draws each frame's layers into it (`floating/gpu.rs`).
 #
 # This is winit's own default set with ONE substitution, so dropping

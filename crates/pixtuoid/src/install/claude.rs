@@ -136,7 +136,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     if CLI.find()?.is_none() {
         // Disabled is still installed: its marketplace must outlive it.
         if plugin_entry(&read_settings(&settings_path()?)?).is_some() {
-            tracing::warn!("claude not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }
         let (_, root) = host_plugin::layout(config, host_plugin::HOOKS_FILE)?;
