@@ -496,9 +496,14 @@ pub(crate) const CODEWHALE: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     own_step: None,
-    // Hooks load at launch, and only an action in a session, such as a workspace switch,
-    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
-    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
+    // The CLI's hooks load at launch, and only an action in a session, such as a
+    // workspace switch, rebinds them
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
+    // https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/ui/apply.rs#L3751-L3760).
+    // The desktop app's engine gives each thread it loads the hooks of its config in memory
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_threads/manager.rs#L16341-L16348),
+    // which only a request to it, such as `POST /v1/config/reload`, re-reads
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/app-server/src/runtime_api.rs#L15033-L15045).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
