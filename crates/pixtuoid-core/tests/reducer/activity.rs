@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::{AgentEvent, RequestKeys, Transport};
 use pixtuoid_core::state::reducer::Reducer;
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, ToolKind, ToolUse};
 
 use crate::{
     HOOK_AND_TRANSCRIPT, start_as_at, start_at, tool_use_end, tool_use_start, turn_end,
@@ -1068,9 +1068,9 @@ fn an_approval_resume_shows_its_calls_own_start() {
     approve(&mut r, &mut scene, id, "x1", t1, Transport::Jsonl);
     match &scene.agents.get(&id).unwrap().state {
         ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
+            item: Some(ToolUse { tool, .. }),
         } => {
-            assert_eq!(*detail, Some("bash: rm -rf /tmp/x".into()));
+            assert_eq!(tool.detail(), Some(&"bash: rm -rf /tmp/x".into()));
         }
         other => panic!("expected Running after the resume, got {other:?}"),
     }
@@ -1648,8 +1648,7 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some("c1".into()),
-                detail: None,
-                kind: ToolKind::Other,
+                tool: CalledTool::Kind(ToolKind::Other),
             }),
         }
     );
@@ -2022,8 +2021,8 @@ fn a_keyless_hook_wait_takes_a_calls_first_hook_start_in_either_order() {
             let shows_c3 = matches!(
                 &slot.state,
                 ActivityState::Running {
-                    item: Some(ToolUse { tool_use_id: Some(c), kind, .. })
-                } if &**c == "c3" && (*kind == pixtuoid_core::state::ToolKind::Task) == task
+                    item: Some(ToolUse { tool_use_id: Some(c), tool, .. })
+                } if &**c == "c3" && (tool.kind() == ToolKind::Task) == task
             );
             // A dispatch counts no call.
             let calls = if task { 2 } else { 3 };

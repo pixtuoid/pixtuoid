@@ -113,7 +113,7 @@ pub(crate) fn build_status_summary(inputs: &FooterInputs<'_>, term_width: u16) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixtuoid_core::state::{ActivityState, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
     use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
     use pixtuoid_scene::footer::{FooterTone, RungKind};
     use std::path::PathBuf;
@@ -152,8 +152,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some("Bash: ls".into()),
-                    kind: pixtuoid_core::state::ToolKind::Shell,
+                    tool: CalledTool::Detail("Bash: ls".into()),
                 }),
             },
             state_started_at: SystemTime::UNIX_EPOCH,

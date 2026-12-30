@@ -717,8 +717,7 @@ fn dashboard_renders_requires_action_reason_and_running_without_detail() {
     a.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some(Arc::from("t")),
-            detail: None,
-            kind: ToolKind::Other,
+            tool: CalledTool::Kind(ToolKind::Other),
         }),
     };
     let scene = scene_with(vec![w, a], 16);

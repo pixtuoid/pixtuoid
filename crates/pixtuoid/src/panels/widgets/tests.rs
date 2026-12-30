@@ -1,7 +1,7 @@
 use super::*;
 use crate::panels::ui_state::RenderFrames;
 use footer::{build_status_spans, build_status_summary, footer_context};
-use pixtuoid_core::state::{ActivityState, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, SceneState};
 use pixtuoid_scene::display::text::cells;
 use pixtuoid_scene::footer::{FooterInputs, RungKind};
@@ -43,8 +43,7 @@ fn scene_stats_buckets_exiting_first_and_totals() {
     let running = || ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Other,
+            tool: CalledTool::Kind(ToolKind::Other),
         }),
     };
     let mut scene = SceneState::uniform(16);
@@ -217,8 +216,7 @@ fn per_floor_buckets_by_desk_floor_and_counts_an_unseated_agent_on_none() {
     let running = || ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Other,
+            tool: CalledTool::Kind(ToolKind::Other),
         }),
     };
     let mut scene = SceneState::uniform(16);
@@ -389,8 +387,7 @@ fn running_with(detail: &str, label: &str) -> AgentSlot {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(detail.into()),
-                kind: pixtuoid_core::ToolDetail::from(detail).kind(),
+                tool: CalledTool::Detail(detail.into()),
             }),
         },
         label,

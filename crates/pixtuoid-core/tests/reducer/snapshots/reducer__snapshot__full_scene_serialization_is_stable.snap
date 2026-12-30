@@ -15,8 +15,8 @@ agents:
       Running:
         item:
           tool_use_id: task-1
-          detail: Task
-          kind: Task
+          tool:
+            Detail: Task
     state_started_at:
       secs_since_epoch: 1
       nanos_since_epoch: 0
@@ -140,12 +140,12 @@ agents:
       Running:
         item:
           tool_use_id: tool-9
-          detail:
-            Generic:
-              tool: Read
-              target: src/main.rs
-              kind: Read
-          kind: Read
+          tool:
+            Detail:
+              Generic:
+                tool: Read
+                target: src/main.rs
+                kind: Read
     state_started_at:
       secs_since_epoch: 2
       nanos_since_epoch: 0

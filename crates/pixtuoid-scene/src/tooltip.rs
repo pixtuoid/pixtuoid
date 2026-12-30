@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use crate::sprite::Rgb;
 use pixtuoid_core::source::registry::descriptor_for;
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::cells::{CellGrid, CellRect};
@@ -263,13 +263,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         Some(ActivityState::Running {
             item:
                 Some(ToolUse {
-                    detail: Some(d),
-                    kind: tool_kind,
+                    tool: CalledTool::Detail(d),
                     ..
                 }),
         }) => {
             state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-            state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
+            state.push(TipSpan::new(d.tool(), TipTone::Tool(d.kind())));
             detail = d.target().map(detail_line);
         }
         Some(ActivityState::RequiresAction {
@@ -664,8 +663,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some("Bash: cd crates\ncargo\ttest".into()),
-                kind: ToolKind::Shell,
+                tool: CalledTool::Detail("Bash: cd crates\ncargo\ttest".into()),
             }),
         };
         let rows = card_rows(running);

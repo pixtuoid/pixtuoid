@@ -35,7 +35,7 @@ pub(super) fn cutaway(size: Size) -> PixelFit {
 /// Local twin of the TUI harness's `running_on` — `tui` and `floating` are sibling
 /// painters that don't share code, test helpers included.
 pub(super) fn running_on(path: &str, floor: usize, desk: usize) -> pixtuoid_core::state::AgentSlot {
-    use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, AgentSlot, CalledTool, FloorDesk, ToolUse};
     use std::sync::Arc;
     let started = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     AgentSlot {
@@ -47,8 +47,7 @@ pub(super) fn running_on(path: &str, floor: usize, desk: usize) -> pixtuoid_core
         state: ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some("Edit".into()),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit".into()),
             }),
         },
         state_started_at: started,

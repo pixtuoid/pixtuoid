@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::{Drive, Fold, Reach};
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::{ActivityState, CalledTool, ToolDetail, ToolUse};
 
 #[test]
 fn codewhale_subagent_outlives_its_dispatch_and_ends_on_its_own_complete() {
@@ -35,7 +35,7 @@ fn codewhale_subagent_outlives_its_dispatch_and_ends_on_its_own_complete() {
                 running.scene.agents[&parent].state,
                 ActivityState::Running {
                     item: Some(ToolUse {
-                        kind: ToolKind::Task,
+                        tool: CalledTool::Detail(ToolDetail::Task),
                         ..
                     })
                 }

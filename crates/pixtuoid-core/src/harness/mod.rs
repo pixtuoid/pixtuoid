@@ -43,7 +43,7 @@ use crate::source::first_sight::{
     last_life, past_registration, transcript_session,
 };
 use crate::source::registry;
-use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use crate::state::{ActivityState, SceneState};
 use crate::{AgentEvent, AgentId, Reducer, Transport};
 
 mod captures;
@@ -1269,16 +1269,8 @@ fn waiting(scene: &SceneState) -> std::collections::HashSet<AgentId> {
 fn note_reached(scene: &SceneState, reaches: &mut Vec<(AgentId, Reach)>) {
     for (&id, slot) in &scene.agents {
         let r = match &slot.state {
-            ActivityState::Running {
-                item:
-                    Some(ToolUse {
-                        kind: ToolKind::Task,
-                        ..
-                    }),
-            } => Reach::Delegating,
-            ActivityState::Running {
-                item: Some(ToolUse { .. }),
-            } => Reach::Running,
+            ActivityState::Running { item: Some(item) } if item.tool.is_task() => Reach::Delegating,
+            ActivityState::Running { item: Some(_) } => Reach::Running,
             ActivityState::Running { item: None } => Reach::RunningNoItem,
             ActivityState::RequiresAction { .. } => Reach::RequiresAction,
             ActivityState::Idle => continue,

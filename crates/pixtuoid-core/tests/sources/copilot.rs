@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use pixtuoid_core::harness::{Drive, Driven, Reach, WireLine};
-use pixtuoid_core::state::{ActivityState, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
 
 const SRC: &str = "copilot";
 
@@ -99,7 +99,7 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
     );
     let parent = d.scene.agents.get(&child.1).expect("the parent's slot");
     assert!(
-        !matches!(&parent.state, ActivityState::Running { item: Some(ToolUse { detail: Some(d), .. }) } if d.is_task()),
+        !matches!(&parent.state, ActivityState::Running { item: Some(ToolUse { tool: CalledTool::Detail(d), .. }) } if d.is_task()),
         "the parent still delegates: {:?}",
         parent.state
     );

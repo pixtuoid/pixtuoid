@@ -207,11 +207,14 @@ pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
     let mut tool_counts: HashMap<String, (ToolKind, usize)> = HashMap::new();
     for slot in scene.agents.values() {
         if let Some(ActivityState::Running {
-            item: Some(ToolUse { detail, kind, .. }),
+            item: Some(ToolUse { tool: called, .. }),
         }) = activity(slot)
-            && let Some(tool) = detail.as_ref().map(ToolDetail::tool)
+            && let Some(tool) = called.detail().map(ToolDetail::tool)
         {
-            tool_counts.entry(tool.to_string()).or_insert((*kind, 0)).1 += 1;
+            tool_counts
+                .entry(tool.to_string())
+                .or_insert((called.kind(), 0))
+                .1 += 1;
         }
     }
     let mut tools: Vec<ToolTally> = tool_counts
@@ -544,6 +547,7 @@ fn finish_tier(mut tier: Vec<FooterSegment>, tail: &str, budget: u16) -> FooterM
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_core::state::CalledTool;
     use pixtuoid_core::state::FloorDesk;
     use pixtuoid_core::{AgentId, AgentSlot};
     use std::path::PathBuf;
@@ -556,7 +560,7 @@ mod tests {
         floors: " [\u{2191}\u{2193}]",
     };
 
-    fn running_slot(id: &str, detail: &str, kind: ToolKind) -> AgentSlot {
+    fn running_slot(id: &str, detail: &str) -> AgentSlot {
         AgentSlot {
             agent_id: AgentId::from_transcript_path(id),
             source: Arc::from("cc"),
@@ -566,8 +570,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(detail.into()),
-                    kind,
+                    tool: CalledTool::Detail(detail.into()),
                 }),
             },
             state_started_at: SystemTime::UNIX_EPOCH,
@@ -590,7 +593,7 @@ mod tests {
     }
 
     fn requires_action_slot(id: &str) -> AgentSlot {
-        let mut s = running_slot(id, "x", ToolKind::Other);
+        let mut s = running_slot(id, "x");
         s.state = ActivityState::RequiresAction {
             reason: Some(Arc::from("permission")),
         };
@@ -624,7 +627,7 @@ mod tests {
     #[test]
     fn a_tool_is_tallied_by_its_whole_name() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/run.jsonl", "run_command: ls", ToolKind::Shell);
+        let slot = running_slot("/p/run.jsonl", "run_command: ls");
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         assert_eq!(tools.len(), 1);
@@ -638,7 +641,7 @@ mod tests {
             ("/p/mcp.jsonl", "mcp__github__create_pull_request"),
             ("/p/run.jsonl", "run_command"),
         ] {
-            let slot = running_slot(id, tool, ToolKind::Other);
+            let slot = running_slot(id, tool);
             scene.agents.insert(slot.agent_id, slot);
         }
         let mut inputs = inputs(&scene, &footer_tool_tally(&scene), false, None, None);
@@ -654,7 +657,7 @@ mod tests {
     #[test]
     fn the_tool_tally_leaves_out_an_agent_walking_out() {
         let mut scene = SceneState::uniform(16);
-        let mut slot = running_slot("/p/out.jsonl", "Bash: ls", ToolKind::Shell);
+        let mut slot = running_slot("/p/out.jsonl", "Bash: ls");
         slot.exiting_at = Some(SystemTime::UNIX_EPOCH);
         scene.agents.insert(slot.agent_id, slot);
         assert!(footer_tool_tally(&scene).is_empty());
@@ -682,7 +685,7 @@ mod tests {
     #[test]
     fn full_tier_fills_the_width_in_columns_with_multibyte_glyphs() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/mb.jsonl", "Bash: ls", ToolKind::Shell);
+        let slot = running_slot("/p/mb.jsonl", "Bash: ls");
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         let width: u16 = 200;
@@ -731,7 +734,7 @@ mod tests {
         let tools = footer_tool_tally(&office);
         let empty = SceneState::uniform(16);
         let mut wide = SceneState::uniform(16);
-        let slot = running_slot("/p/run.jsonl", "\u{691c}\u{7d22}", ToolKind::Other);
+        let slot = running_slot("/p/run.jsonl", "\u{691c}\u{7d22}");
         wide.agents.insert(slot.agent_id, slot);
         let wide_tools = footer_tool_tally(&wide);
         for w in 0..=64u16 {
@@ -777,7 +780,7 @@ mod tests {
     #[test]
     fn the_keys_only_rung_degrades_by_tail_not_by_clipping() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/a.jsonl", "Edit: x", ToolKind::Edit);
+        let slot = running_slot("/p/a.jsonl", "Edit: x");
         scene.agents.insert(slot.agent_id, slot);
         // Wide enough for the full hint tail, one column too narrow for the
         // minimal stats tier — so the fallback rung is what renders.
@@ -806,7 +809,7 @@ mod tests {
     #[test]
     fn neither_a_narrow_row_nor_a_warning_hides_a_prompt() {
         let ask = requires_action_slot;
-        let run = |path: &str| running_slot(path, "Bash", ToolKind::Shell);
+        let run = |path: &str| running_slot(path, "Bash");
         for (slots, warning, (alarm, cue)) in [
             (vec![ask("/0")], None, (true, false)),
             (vec![ask("/0"), ask("/1")], None, (true, true)),
@@ -845,7 +848,7 @@ mod tests {
     /// the footer raises it anyway, in the alarm and in the requires-action rung.
     #[test]
     fn an_unseated_agents_prompt_raises_the_alarm() {
-        let at_desk = running_slot("/p/at-desk.jsonl", "Bash", ToolKind::Other);
+        let at_desk = running_slot("/p/at-desk.jsonl", "Bash");
         let mut unseated = requires_action_slot("/p/unseated.jsonl");
         unseated.desk = None;
         let mut office = SceneState::uniform(16);

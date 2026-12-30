@@ -1387,6 +1387,31 @@ impl core::marker::Unpin for pixtuoid_core::state::ActivityState
 impl core::marker::UnsafeUnpin for pixtuoid_core::state::ActivityState
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::state::ActivityState
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::ActivityState
+pub enum pixtuoid_core::state::CalledTool
+pub pixtuoid_core::state::CalledTool::Detail(pixtuoid_core::source::ToolDetail)
+pub pixtuoid_core::state::CalledTool::Kind(pixtuoid_core::state::ToolKind)
+impl pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::detail(&self) -> core::option::Option<&pixtuoid_core::source::ToolDetail>
+pub fn pixtuoid_core::state::CalledTool::kind(&self) -> pixtuoid_core::state::ToolKind
+impl core::clone::Clone for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::clone(&self) -> Self
+impl core::cmp::Eq for pixtuoid_core::state::CalledTool
+impl core::cmp::PartialEq for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::eq(&self, &Self) -> bool
+impl core::fmt::Debug for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for pixtuoid_core::state::CalledTool
+impl serde_core::ser::Serialize for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for pixtuoid_core::state::CalledTool
+impl core::marker::Send for pixtuoid_core::state::CalledTool
+impl core::marker::Sync for pixtuoid_core::state::CalledTool
+impl core::marker::Unpin for pixtuoid_core::state::CalledTool
+impl core::marker::UnsafeUnpin for pixtuoid_core::state::CalledTool
+impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::state::CalledTool
+impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::CalledTool
 pub enum pixtuoid_core::state::DaemonLiveness
 pub pixtuoid_core::state::DaemonLiveness::Down
 pub pixtuoid_core::state::DaemonLiveness::Up
@@ -1783,8 +1808,7 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::state::Today
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::state::Today
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::Today
 pub struct pixtuoid_core::state::ToolUse
-pub pixtuoid_core::state::ToolUse::detail: core::option::Option<pixtuoid_core::source::ToolDetail>
-pub pixtuoid_core::state::ToolUse::kind: pixtuoid_core::state::ToolKind
+pub pixtuoid_core::state::ToolUse::tool: pixtuoid_core::state::CalledTool
 pub pixtuoid_core::state::ToolUse::tool_use_id: core::option::Option<alloc::rcs::arc::Arc<str>>
 impl core::clone::Clone for pixtuoid_core::state::ToolUse
 pub fn pixtuoid_core::state::ToolUse::clone(&self) -> Self
@@ -1969,6 +1993,31 @@ impl core::marker::Unpin for pixtuoid_core::source::AgentEvent
 impl core::marker::UnsafeUnpin for pixtuoid_core::source::AgentEvent
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::AgentEvent
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::AgentEvent
+pub enum pixtuoid_core::CalledTool
+pub pixtuoid_core::CalledTool::Detail(pixtuoid_core::source::ToolDetail)
+pub pixtuoid_core::CalledTool::Kind(pixtuoid_core::state::ToolKind)
+impl pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::detail(&self) -> core::option::Option<&pixtuoid_core::source::ToolDetail>
+pub fn pixtuoid_core::state::CalledTool::kind(&self) -> pixtuoid_core::state::ToolKind
+impl core::clone::Clone for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::clone(&self) -> Self
+impl core::cmp::Eq for pixtuoid_core::state::CalledTool
+impl core::cmp::PartialEq for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::eq(&self, &Self) -> bool
+impl core::fmt::Debug for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for pixtuoid_core::state::CalledTool
+impl serde_core::ser::Serialize for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for pixtuoid_core::state::CalledTool
+pub fn pixtuoid_core::state::CalledTool::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for pixtuoid_core::state::CalledTool
+impl core::marker::Send for pixtuoid_core::state::CalledTool
+impl core::marker::Sync for pixtuoid_core::state::CalledTool
+impl core::marker::Unpin for pixtuoid_core::state::CalledTool
+impl core::marker::UnsafeUnpin for pixtuoid_core::state::CalledTool
+impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::state::CalledTool
+impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::CalledTool
 #[non_exhaustive] pub enum pixtuoid_core::ToolDetail
 pub pixtuoid_core::ToolDetail::Generic
 pub pixtuoid_core::ToolDetail::Generic::kind: pixtuoid_core::state::ToolKind
@@ -2269,8 +2318,7 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::state::SlotLabel
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::state::SlotLabel
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::SlotLabel
 pub struct pixtuoid_core::ToolUse
-pub pixtuoid_core::ToolUse::detail: core::option::Option<pixtuoid_core::source::ToolDetail>
-pub pixtuoid_core::ToolUse::kind: pixtuoid_core::state::ToolKind
+pub pixtuoid_core::ToolUse::tool: pixtuoid_core::state::CalledTool
 pub pixtuoid_core::ToolUse::tool_use_id: core::option::Option<alloc::rcs::arc::Arc<str>>
 impl core::clone::Clone for pixtuoid_core::state::ToolUse
 pub fn pixtuoid_core::state::ToolUse::clone(&self) -> Self

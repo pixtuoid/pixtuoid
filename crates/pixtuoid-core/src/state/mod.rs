@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::id::AgentId;
+use crate::source::ToolDetail;
 
 mod calls;
 mod correlation;
@@ -147,23 +148,51 @@ pub struct ToolUse {
     /// The call's id (pairs Start↔End).
     #[serde(with = "opt_arc_str_serde")]
     pub tool_use_id: Option<Arc<str>>,
-    /// The tool and its target, when known.
-    pub detail: Option<crate::source::ToolDetail>,
-    /// The bucketed tool kind (drives the per-tool glow/tally), which a
-    /// [`crate::remote`] line carries without the `detail`.
-    pub kind: ToolKind,
+    /// The tool it calls.
+    pub tool: CalledTool,
+}
+
+/// What is known of the tool a [`ToolUse`] calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalledTool {
+    /// The tool and its target.
+    Detail(ToolDetail),
+    /// The tool's kind alone: what a [`crate::remote`] line carries, and
+    /// [`ToolKind::Other`] for a start that names no tool.
+    Kind(ToolKind),
+}
+
+impl CalledTool {
+    /// The tool and its target, where known.
+    pub fn detail(&self) -> Option<&ToolDetail> {
+        match self {
+            Self::Detail(detail) => Some(detail),
+            Self::Kind(_) => None,
+        }
+    }
+
+    /// The kind of work it does (drives the per-tool glow and tally).
+    pub fn kind(&self) -> ToolKind {
+        match self {
+            Self::Detail(detail) => detail.kind(),
+            Self::Kind(kind) => *kind,
+        }
+    }
+
+    /// Whether it dispatches a subagent.
+    pub(crate) fn is_task(&self) -> bool {
+        self.kind() == ToolKind::Task
+    }
 }
 
 impl ToolUse {
     /// What a start of `call` shows.
-    pub(crate) fn started(
-        call: Option<Arc<str>>,
-        detail: Option<&crate::source::ToolDetail>,
-    ) -> Self {
+    pub(crate) fn started(call: Option<Arc<str>>, detail: Option<&ToolDetail>) -> Self {
         Self {
             tool_use_id: call,
-            detail: detail.cloned(),
-            kind: detail.map_or(ToolKind::Other, crate::source::ToolDetail::kind),
+            tool: detail.map_or(CalledTool::Kind(ToolKind::Other), |d| {
+                CalledTool::Detail(d.clone())
+            }),
         }
     }
 }
@@ -881,8 +910,7 @@ mod tests {
         slot_a.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("tuid-1")),
-                detail: Some("Read: main.rs".into()),
-                kind: ToolKind::Read,
+                tool: CalledTool::Detail("Read: main.rs".into()),
             }),
         };
         s.agents.insert(a, slot_a);

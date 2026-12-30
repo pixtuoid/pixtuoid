@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pixtuoid_core::SceneState;
 use pixtuoid_core::source::manager::SourceDeath;
-use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, DaemonState, MAX_FLOORS, ToolUse};
 use ratatui::layout::Size as TermSize;
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -165,7 +165,7 @@ fn summarize(scene: &SceneState) -> String {
                 Some(ActivityState::Running {
                     item:
                         Some(ToolUse {
-                            detail: Some(detail),
+                            tool: CalledTool::Detail(detail),
                             ..
                         }),
                 }) => {

@@ -53,7 +53,7 @@ fn state(scene: &SceneState, actor: &Actor) -> ActivityState {
 
 fn kind(scene: &SceneState, actor: &Actor) -> Option<ToolKind> {
     match state(scene, actor) {
-        ActivityState::Running { item } => item.map(|item| item.kind),
+        ActivityState::Running { item } => item.map(|item| item.tool.kind()),
         _ => None,
     }
 }

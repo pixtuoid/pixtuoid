@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::source::ToolDetail;
-use crate::state::{ActivityState, AgentSlot, ToolKind, ToolUse};
+use crate::state::{ActivityState, AgentSlot, ToolUse};
 
 /// Fold the time the slot has spent Running into `running_ms`, after which it is
 /// safe to overwrite `state`/`state_started_at`.
@@ -119,21 +119,11 @@ pub(crate) fn settle(slot: &mut AgentSlot, ctx: SettleCtx, now: SystemTime) {
 /// the same state, so it keeps its clock.
 fn show(slot: &mut AgentSlot, item: ToolUse, now: SystemTime) {
     match (&mut slot.state, item) {
-        (
-            ActivityState::Running {
-                item:
-                    Some(ToolUse {
-                        kind: ToolKind::Task,
-                        tool_use_id: shown,
-                        ..
-                    }),
-            },
-            ToolUse {
-                kind: ToolKind::Task,
-                tool_use_id,
-                ..
-            },
-        ) => *shown = tool_use_id,
+        (ActivityState::Running { item: Some(shown) }, item)
+            if shown.tool.is_task() && item.tool.is_task() =>
+        {
+            shown.tool_use_id = item.tool_use_id;
+        }
         (ActivityState::Running { item: Some(shown) }, item) if *shown == item => {}
         (_, item) => {
             accumulate_running_ms(slot, now);
@@ -172,6 +162,7 @@ pub(crate) fn rename(slot: &mut AgentSlot, label: &str, now: SystemTime) {
 mod tests {
     use super::*;
     use crate::AgentId;
+    use crate::state::{CalledTool, ToolKind};
     use std::path::Path;
     use std::time::Duration;
 
@@ -212,8 +203,7 @@ mod tests {
     fn call(id: &str) -> ToolUse {
         ToolUse {
             tool_use_id: Some(Arc::from(id)),
-            detail: Some("Read: a.rs".into()),
-            kind: ToolKind::Read,
+            tool: CalledTool::Detail("Read: a.rs".into()),
         }
     }
 
@@ -263,7 +253,7 @@ mod tests {
                 s.state,
                 ActivityState::Running {
                     item: Some(ToolUse {
-                        kind: ToolKind::Task,
+                        tool: CalledTool::Detail(ToolDetail::Task),
                         ..
                     })
                 }
@@ -295,8 +285,7 @@ mod tests {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: None,
-                    detail: None,
-                    kind: ToolKind::Other,
+                    tool: CalledTool::Kind(ToolKind::Other),
                 }),
             },
             started,
@@ -330,11 +319,8 @@ mod tests {
         );
         match &s.state {
             ActivityState::Running {
-                item: Some(ToolUse { detail, kind, .. }),
-            } => {
-                assert_eq!(*detail, Some(ToolDetail::Task));
-                assert_eq!(*kind, ToolKind::Task);
-            }
+                item: Some(ToolUse { tool, .. }),
+            } => assert_eq!(*tool, CalledTool::Detail(ToolDetail::Task)),
             other => panic!("expected Running(Delegating), got {other:?}"),
         }
     }
@@ -387,11 +373,11 @@ mod tests {
         match &s.state {
             ActivityState::Running {
                 item: Some(ToolUse {
-                    tool_use_id, kind, ..
+                    tool_use_id, tool, ..
                 }),
             } => {
                 assert_eq!(tool_use_id.as_deref(), Some("task-1"));
-                assert_eq!(*kind, ToolKind::Task);
+                assert_eq!(*tool, CalledTool::Detail(ToolDetail::Task));
             }
             other => panic!("expected Delegating, got {other:?}"),
         }

@@ -11,9 +11,7 @@ use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
 use crate::state::turns::{Brackets, End, Start};
-use crate::state::{
-    ActivityState, AgentSlot, SceneState, Today, ToolKind, ToolUse, TurnKey, fsm, scope,
-};
+use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
 pub use crate::state::correlation::{
@@ -74,17 +72,16 @@ fn ends_with_own_turn(slot: &AgentSlot) -> bool {
     slot.parent_id.is_some() && infers_child_ends(slot, ChildEndInference::OwnTurnEnd)
 }
 
+/// The Task `slot` shows.
+fn shown_task(slot: &AgentSlot) -> Option<&ToolUse> {
+    match &slot.state {
+        ActivityState::Running { item: Some(item) } if item.tool.is_task() => Some(item),
+        _ => None,
+    }
+}
+
 fn shows_untracked_task(slot: &AgentSlot) -> bool {
-    matches!(
-        slot.state,
-        ActivityState::Running {
-            item: Some(ToolUse {
-                kind: ToolKind::Task,
-                tool_use_id: None,
-                ..
-            })
-        }
-    )
+    shown_task(slot).is_some_and(|task| task.tool_use_id.is_none())
 }
 
 fn starts_untracked_task(event: &AgentEvent) -> Option<AgentId> {
@@ -120,13 +117,12 @@ fn stale_threshold_with_caps(
         // delegation, so a long run would be swept mid-turn on
         // `STALE_TOOL_TIMEOUT`. Keyed on the typed `ToolKind::Task`, never the display string:
         // a Generic tool spelling "Delegating" is not a delegation.
-        ActivityState::Running {
-            item:
-                Some(ToolUse {
-                    kind: ToolKind::Task,
-                    ..
-                }),
-        } if caps.is_some_and(|c| c.delegations_are_hook_silent) => STALE_BLOCKED_TIMEOUT,
+        ActivityState::Running { .. }
+            if shown_task(slot).is_some()
+                && caps.is_some_and(|c| c.delegations_are_hook_silent) =>
+        {
+            STALE_BLOCKED_TIMEOUT
+        }
         ActivityState::Running {
             item: Some(ToolUse { .. }),
         } => STALE_TOOL_TIMEOUT,
@@ -1592,15 +1588,8 @@ impl Reducer {
                             item: Some(ToolUse { tool_use_id: Some(t), .. }),
                         } if **t == **tuid
                     );
-                    let delegation_over = matches!(
-                        slot.state,
-                        ActivityState::Running {
-                            item: Some(ToolUse {
-                                kind: ToolKind::Task,
-                                ..
-                            })
-                        }
-                    ) && (none_left || shown_drained);
+                    let delegation_over =
+                        shown_task(slot).is_some() && (none_left || shown_drained);
                     if answered || delegation_over {
                         let ctx = self.settle_ctx(slot);
                         fsm::settle(slot, ctx, now);

@@ -3,7 +3,9 @@
 use super::*;
 use crate::panels::ui_state::RenderFrames;
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{
+    ActivityState, AgentSlot, CalledTool, FloorDesk, SceneState, ToolKind, ToolUse,
+};
 use pixtuoid_scene::anim::PAINT_FRAME;
 use pixtuoid_scene::hit::PetHover;
 use pixtuoid_scene::pet::PetKind;
@@ -119,8 +121,7 @@ pub(super) fn running(id: &str, desk: usize, detail: &str, started: SystemTime) 
     s.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some(Arc::from("t")),
-            detail: Some(detail.into()),
-            kind: pixtuoid_core::ToolDetail::from(detail).kind(),
+            tool: CalledTool::Detail(detail.into()),
         }),
     };
     s.last_event_at = started;
