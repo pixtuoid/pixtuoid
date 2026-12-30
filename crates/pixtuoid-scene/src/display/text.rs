@@ -93,7 +93,7 @@ fn cluster_cells(cluster: &str) -> u16 {
 const HALFWIDTH_SOUND_MARKS: [char; 2] = ['\u{ff9e}', '\u{ff9f}'];
 
 /// Each grapheme cluster of `text` that takes a cell, and the cells it takes.
-pub(crate) fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
+pub fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
     text.graphemes(true)
         .map(|cluster| (cluster, cluster_cells(cluster)))
         .filter(|&(_, n)| n > 0)
@@ -111,19 +111,30 @@ pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Truncate to `max` characters (char-safe), appending `…` when clipped. The `…` is
-/// INCLUDED in the budget, so the clipped output is EXACTLY `max` chars — unlike
-/// `decoder::ellipsize`, which excludes it (N+1).
+/// As many of `clusters`, from the first on, as `width` cells hold.
+pub fn fitting<'a>(
+    clusters: impl Iterator<Item = (&'a str, u16)>,
+    width: usize,
+) -> impl Iterator<Item = &'a str> {
+    clusters
+        .scan(0, |used, (cluster, n)| {
+            *used += usize::from(n);
+            Some((cluster, *used))
+        })
+        .take_while(move |&(_, used)| used <= width)
+        .map(|(cluster, _)| cluster)
+}
+
+/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
+/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
 pub fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    if usize::from(cells(s)) <= max {
         return s.to_string();
     }
     if max == 0 {
         return String::new();
     }
-    let mut out: String = s.chars().take(max - 1).collect();
-    out.push('\u{2026}');
-    out
+    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
 }
 
 /// [`columns`] past all of `text`: where the run after it starts.

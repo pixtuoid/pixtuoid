@@ -40,8 +40,8 @@ fn body_row(version: &str, inner_w: usize) -> String {
 const INDENT: &str = "  ";
 
 /// The clickable link's VISIBLE text — a compact label decouples display width
-/// from the link, so it fits any usable terminal and every entrance-animation
-/// frame where the raw URL hard-clipped.
+/// from the link, so it fits any usable terminal, where the raw URL
+/// hard-clipped.
 const LINK_LABEL: &str = "\u{2197} Release notes";
 
 /// Target content width. Sized so the indented body row holds the whole release
@@ -49,20 +49,16 @@ const LINK_LABEL: &str = "\u{2197} Release notes";
 /// is what fails if either outgrows the other.
 const VERSION_POPUP_W: u16 = 56;
 
-/// The link is not clickable until the entrance animation is ≥70% scaled in —
-/// below that the painted cell is smaller than the settled label.
-const LINK_CLICKABLE_SCALE: f32 = 0.7;
-
 /// The popup's rows: a leading blank, the body, a trailing blank, and the link.
 const FRAME_ROWS: u16 = 4;
 
 /// THE version-popup geometry authority. BOTH `paint_version_popup` and
-/// `version_popup_url_rect` ride this with the same `(bounds, scale)`, so the
-/// painted link and its click target can't drift apart.
-fn version_geometry(bounds: Rect, scale: f32) -> Option<PanelGeometry> {
+/// `version_popup_url_rect` ride this with the same `bounds`, so the painted
+/// link and its click target can't drift apart.
+fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
     // The title TEXT is irrelevant to geometry — only the reserved title row
     // (is_some) matters here; the painter draws the real title into it.
-    PanelGeometry::compute(bounds, VERSION_POPUP_W, FRAME_ROWS, Some(""), scale)
+    PanelGeometry::compute(bounds, VERSION_POPUP_W, FRAME_ROWS, Some(""))
 }
 
 /// The popup's title, sized to the panel's real inner width. The dismiss hint
@@ -86,10 +82,8 @@ pub(crate) fn paint_version_popup(
     popup: &crate::panels::ui_state::VersionPopupFrame,
     bounds: Rect,
     theme: &pixtuoid_scene::theme::Theme,
-    scale: f32,
 ) {
-    let scale = scale.clamp(0.0, 1.0);
-    let Some(geom) = version_geometry(bounds, scale) else {
+    let Some(geom) = version_geometry(bounds) else {
         return;
     };
     let inner_w = geom.inner().width;
@@ -119,15 +113,11 @@ pub(crate) fn paint_version_popup(
     f.render_widget(Paragraph::new(items), painted);
 }
 
-/// The screen rect of the clickable link, or `None` when it isn't
-/// rendered/clickable. Derived from the SAME `version_geometry` the painter
-/// uses, so a click can never land where the link isn't painted.
-pub(crate) fn version_popup_url_rect(bounds: Rect, scale: f32) -> Option<Rect> {
-    let scale = scale.clamp(0.0, 1.0);
-    if scale < LINK_CLICKABLE_SCALE {
-        return None;
-    }
-    version_geometry(bounds, scale)?.cell_rect(
+/// The screen rect of the clickable link, or `None` when it isn't rendered.
+/// Derived from the SAME `version_geometry` the painter uses, so a click can
+/// never land where the link isn't painted.
+pub(crate) fn version_popup_url_rect(bounds: Rect) -> Option<Rect> {
+    version_geometry(bounds)?.cell_rect(
         FRAME_ROWS - 1,
         INDENT.len() as u16,
         LINK_LABEL.chars().count() as u16,
@@ -145,10 +135,7 @@ mod tests {
     /// The width the PAINTER lays out against, so a test never measures against
     /// a second derivation of it.
     fn inner_width(bounds: Rect) -> usize {
-        version_geometry(bounds, 1.0)
-            .expect("renders")
-            .inner()
-            .width as usize
+        version_geometry(bounds).expect("renders").inner().width as usize
     }
 
     #[test]
@@ -196,7 +183,7 @@ mod tests {
         assert_eq!(row.chars().count() + INDENT.len(), 20);
     }
 
-    /// The popup painted whole, one string per screen row.
+    /// The popup as painted, one string per screen row.
     fn painted(bounds: Rect) -> Vec<String> {
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;
@@ -211,7 +198,6 @@ mod tests {
                 },
                 bounds,
                 &pixtuoid_scene::theme::NORMAL,
-                1.0,
             );
         })
         .unwrap();
@@ -233,7 +219,7 @@ mod tests {
             .chars()
             .position(|c| c == '\u{2197}')
             .expect("the label");
-        let rect = version_popup_url_rect(bounds, 1.0).expect("clickable");
+        let rect = version_popup_url_rect(bounds).expect("clickable");
         assert_eq!((usize::from(rect.y), usize::from(rect.x)), (row, col));
         assert_eq!(usize::from(rect.width), LINK_LABEL.chars().count());
     }
@@ -245,7 +231,7 @@ mod tests {
     #[test]
     fn the_popup_renders_whole_on_a_narrow_terminal() {
         let bounds = Rect::new(0, 0, 32, 31);
-        let inner = version_geometry(bounds, 1.0).expect("renders").inner();
+        let inner = version_geometry(bounds).expect("renders").inner();
         let row = body_row("1.2.3", inner.width as usize);
         assert!(
             row.chars().count() + INDENT.len() <= inner.width as usize,
@@ -253,14 +239,12 @@ mod tests {
             inner.width
         );
         assert!(FRAME_ROWS <= inner.height);
-        assert!(version_popup_url_rect(bounds, 1.0).is_some());
+        assert!(version_popup_url_rect(bounds).is_some());
     }
 
     #[test]
-    fn url_rect_none_below_clickable_scale_and_tiny_bounds() {
-        assert!(version_popup_url_rect(wide(), 0.5).is_none());
-        assert!(version_popup_url_rect(wide(), 0.0).is_none());
-        assert!(version_popup_url_rect(Rect::new(0, 0, 3, 60), 1.0).is_none());
+    fn a_terminal_too_narrow_for_the_popup_has_no_link() {
+        assert!(version_popup_url_rect(Rect::new(0, 0, 3, 60)).is_none());
     }
 
     #[test]
@@ -287,29 +271,6 @@ mod tests {
         assert_eq!(
             version_title("0.16.0", false, 60),
             "pixtuoid v0.16.0 \u{2014} Enter to close"
-        );
-    }
-
-    #[test]
-    fn version_popup_skips_render_when_fully_dismissed() {
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
-        let mut term = Terminal::new(TestBackend::new(80, 30)).unwrap();
-        term.draw(|f| {
-            paint_version_popup(
-                f,
-                "1.2.3",
-                &crate::panels::ui_state::VersionPopupFrame::default(),
-                Rect::new(0, 0, 80, 30),
-                &pixtuoid_scene::theme::NORMAL,
-                0.0,
-            );
-        })
-        .unwrap();
-        let buf = term.backend().buffer();
-        assert!(
-            !buf.content().iter().any(|c| !c.symbol().trim().is_empty()),
-            "dismissed popup must paint nothing"
         );
     }
 }

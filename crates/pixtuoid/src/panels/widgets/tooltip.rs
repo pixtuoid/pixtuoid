@@ -201,7 +201,7 @@ mod tests {
     use super::super::tests::{idle, slot_with};
     use super::{Dim, TooltipAt, paint_tooltip};
     use pixtuoid_scene::display::GatewayCard;
-    use pixtuoid_scene::tooltip::{DETAIL_CHARS, Tooltip, mascot_text as mascot_tooltip_text};
+    use pixtuoid_scene::tooltip::{DETAIL_CELLS, Tooltip, mascot_text as mascot_tooltip_text};
 
     /// Each tooltip the TUI shows, built by the shared model and painted by
     /// [`paint_tooltip`], as `renderer::flush_classic` does.
@@ -1092,7 +1092,7 @@ mod tests {
 
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_716_286_800);
         let id = AgentId::from_transcript_path("/budget/0.jsonl");
-        // Longer than DETAIL_CHARS, so the row has to cut it.
+        // Longer than DETAIL_CELLS, so the row has to cut it.
         let payload: String = ('a'..='z').chain('A'..='Z').collect();
         let render = |state: ActivityState| {
             let slot = AgentSlot {
@@ -1140,7 +1140,7 @@ mod tests {
             buffer_text(&term)
         };
 
-        let budget = DETAIL_CHARS;
+        let budget = DETAIL_CELLS;
         let mut cut: String = payload.chars().take(budget - 1).collect();
         cut.push('\u{2026}');
 
@@ -1153,7 +1153,7 @@ mod tests {
         });
         assert!(
             running.contains(&cut),
-            "the Running tool-detail row must cut to {budget} chars and say so, got: {running:?}"
+            "the Running tool-detail row must cut to {budget} cells and say so, got: {running:?}"
         );
 
         let requires_action = render(ActivityState::RequiresAction {
@@ -1161,7 +1161,7 @@ mod tests {
         });
         assert!(
             requires_action.contains(&cut),
-            "the RequiresAction reason row must cut at the SAME {budget} chars, got: {requires_action:?}"
+            "the RequiresAction reason row must cut at the SAME {budget} cells, got: {requires_action:?}"
         );
     }
 

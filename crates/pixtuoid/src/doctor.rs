@@ -690,8 +690,8 @@ struct DoctorReport {
     truecolor_probe: Option<crate::term::Truecolor>,
     color_pf: crate::term::ColorPreflight,
     graphics_plan: crate::graphics::Plan,
-    /// The plan `run`'s look without a flag — the config's, then the default —
-    /// makes over the cutaway `graphics_plan` found, where it found one
+    /// The plan a `run` of `doctor`'s own look flags makes over the cutaway
+    /// `graphics_plan` found, where it found one
     /// ([`crate::graphics::LookChoice::over_here`]).
     run_plan: Option<crate::graphics::Plan>,
     rows: Vec<DoctorSourceRow>,
@@ -742,6 +742,13 @@ impl Ink {
         use crossterm::style::Stylize;
         self.s(s, |s| s.bold().to_string())
     }
+}
+
+/// The look the `graphics:` row plans: the one `flags` name, else the cutaway,
+/// since the row then reports what this terminal can do.
+fn row_look(flags: crate::cli::LookArgs) -> crate::graphics::LookChoice {
+    let cutaway = crate::graphics::LookMode::Named(pixtuoid_scene::look::LookKind::Cutaway);
+    crate::graphics::LookChoice::new(flags.look.unwrap_or(cutaway), flags.protocol)
 }
 
 /// `probe_ok`: stdout is a tty and `$TERM` isn't dumb, so a query can be answered.
@@ -824,17 +831,16 @@ fn shown_path(
 }
 
 /// All probing, no formatting. `log_at` is injected by `main` (resolved by
-/// [`LogLocation::from_env`](crate::run_log::LogLocation::from_env));
-/// `look` is the `--look` and `--protocol` flags.
+/// [`LogLocation::from_env`](crate::run_log::LogLocation::from_env)).
 fn collect(
     log_at: &crate::run_log::LogLocation,
-    look: crate::graphics::LookChoice,
+    look: crate::cli::LookArgs,
     delivery: impl FnOnce(&[DoctorSourceRow]) -> anyhow::Result<delivery::Delivery>,
 ) -> anyhow::Result<DoctorReport> {
     let mut config_warnings = Vec::new();
     let config_path = crate::config::config_path();
     let cfg = crate::config::load(&config_path, &mut config_warnings);
-    let settings = crate::config::resolve(&cfg, None, None, None, &mut config_warnings)?;
+    let settings = crate::config::resolve(&cfg, None, None, look, &mut config_warnings)?;
     // What the disk says, which a running office's gate reflects only from its
     // next launch: `delivery` compares the two.
     let connected = crate::sources::connected(&cfg);
@@ -849,9 +855,9 @@ fn collect(
     let probe_ok = tty && color_pf != crate::term::ColorPreflight::RefuseDumbTerm;
     let color = color_env.stream_color(tty);
     let max_density = pixtuoid_scene::pack::load_bundled_pack()?.max_density_variant();
-    let (truecolor_probe, graphics_plan) = probe_terminal_caps(probe_ok, look, max_density);
-    let run_look = crate::graphics::LookChoice::new(settings.look, None);
-    let run_plan = graphics_plan.cutaway().map(|c| run_look.over_here(c));
+    let (truecolor_probe, graphics_plan) =
+        probe_terminal_caps(probe_ok, row_look(look), max_density);
+    let run_plan = graphics_plan.cutaway().map(|c| settings.look.over_here(c));
 
     let (mut rows, probes): (Vec<DoctorSourceRow>, Vec<_>) = registry::REGISTRY
         .iter()
@@ -1381,7 +1387,7 @@ fn render(r: &DoctorReport) -> String {
 /// If the bundled pack does not load, or no tokio runtime can be built.
 pub(crate) fn run(
     log_at: &crate::run_log::LogLocation,
-    look: crate::graphics::LookChoice,
+    look: crate::cli::LookArgs,
 ) -> anyhow::Result<String> {
     Ok(render(&collect(log_at, look, delivery::collect)?))
 }
@@ -1795,6 +1801,25 @@ mod tests {
             assert_eq!(c.status, CategoryStatus::Ok, "{unasked:?}");
             assert!(!unasked.is_some_and(Truecolor::warrants_warning));
             assert!(c.summary.contains(says), "{}", c.summary);
+        }
+    }
+
+    #[test]
+    fn the_graphics_row_plans_the_cutaway_unless_a_flag_names_a_look() {
+        use crate::cli::LookArgs;
+        use crate::graphics::{LookChoice, LookMode};
+        use pixtuoid_scene::look::LookKind;
+        let classic = LookMode::Named(LookKind::Classic);
+        for (look, plans) in [
+            (None, LookMode::Named(LookKind::Cutaway)),
+            (Some(LookMode::Auto), LookMode::Auto),
+            (Some(classic), classic),
+        ] {
+            let flags = LookArgs {
+                look,
+                protocol: None,
+            };
+            assert_eq!(row_look(flags), LookChoice::new(plans, None), "{look:?}");
         }
     }
 

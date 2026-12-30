@@ -249,16 +249,18 @@ fn main() -> Result<()> {
     }
     let buf = renderer.buf().context("a frame")?;
     let (bw, bh) = (buf.width(), buf.height());
-    let cell = chrome_cell(at);
+    let frames = panel
+        .and_then(|name| pixtuoid::dev::panel_frames(&name, &scene, theme, now))
+        .unwrap_or_default();
     let next = pixtuoid::dev::Overlays {
         window: (win_w, win_h),
         // Audible so the ♩ suffix shows; no transient flash in a static snapshot.
         footer: renderer.footer(
             &scene,
-            pixtuoid::dev::footer_budget(win_w as usize, cell),
+            pixtuoid::dev::footer_budget(win_w as usize, chrome_cell(at)),
             true,
             None,
-            None,
+            &frames,
         ),
         tooltip: hover.and_then(|cursor| {
             let tip = renderer.drawn_hit_at(cursor, at).and_then(|hit| {
@@ -266,9 +268,7 @@ fn main() -> Result<()> {
             })?;
             Some((tip, (cursor.0 as i32, cursor.1 as i32)))
         }),
-        panels: panel.and_then(|name| {
-            pixtuoid::dev::panel_preview(&name, &scene, theme, ((win_w, win_h), cell), now)
-        }),
+        panels: pixtuoid::dev::panels_grid(&frames, ((win_w, win_h), at), now, theme),
     };
     let mut overlays = pixtuoid::dev::OverlayLayers::default();
     overlays.update(next, at, (theme, &pack));

@@ -19,7 +19,6 @@ use pixtuoid_core::state::{ActivityState, DaemonLiveness, DaemonState, FloorLoca
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
 use crate::anim::{Beat, Timing};
-use crate::badge::{BadgeTone, tone_of};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
     CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
@@ -27,6 +26,7 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
+use crate::footer::RungKind;
 use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
 use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
@@ -1136,9 +1136,9 @@ pub(crate) fn resolve_characters(
             fitted
         };
         let cap = cap_for(p, agent, pack);
-        // Off the badge's own tone and anchor, so in every pose the two agree on
+        // Off the badge's own state and anchor, so in every pose the two agree on
         // who waits and hold their places together.
-        let mark = (tone_of(agent) == BadgeTone::RequiresAction).then(|| {
+        let mark = (RungKind::of(agent) == RungKind::RequiresAction).then(|| {
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())
         });

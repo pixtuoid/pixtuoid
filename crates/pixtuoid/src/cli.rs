@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use pixtuoid_scene::look::LookKind;
 
 #[derive(Debug, Parser)]
 #[command(name = "pixtuoid", version, about)]
@@ -37,8 +36,9 @@ fn theme_help() -> String {
     format!("Color theme: {}.", names.join(", "))
 }
 
-/// `run`'s look flags: `--look` is resolved over the `look` config key by
-/// [`crate::config::resolve_look`].
+/// The look flags, flattened into `run` and `doctor`. [`crate::config::resolve`]
+/// resolves them over the `look` config key. A new one needs doctor's own help
+/// in [`Cmd::Doctor`]'s `mut_arg`s.
 #[derive(Debug, Default, Clone, Copy, clap::Args)]
 pub(crate) struct LookArgs {
     /// Which office to paint: the cutaway or the classic.
@@ -182,17 +182,23 @@ pub(crate) enum Cmd {
     /// Diagnose source health: connection, hooks, and decode drift.
     ///
     /// It reads decode drift from the log. Changes no config.
+    // Doctor paints nothing, so `run`'s help for the flags they share misleads.
+    #[command(
+        mut_arg("look", |a| a
+            .help("Report for a `run` with this `--look`")
+            .long_help(
+                "Report for a `run` with this `--look`.\n\n\
+                 Without it the report is for a bare `run`, but the `graphics:` row still \
+                 plans the cutaway whatever the `look` config key says: the row shows what \
+                 this terminal can do."
+            )),
+        mut_arg("protocol", |a| a
+            .help("Report for a `run` with this `--protocol`, which implies `--look cutaway`")
+            .long_help(None))
+    )]
     Doctor {
-        /// The look the `graphics:` row plans, as `run --look` takes it.
-        ///
-        /// Defaults to `cutaway` whatever the `look` config key says: the row
-        /// reports what this terminal can do.
-        #[arg(long, value_enum, default_value_t = crate::graphics::LookMode::Named(LookKind::Cutaway))]
-        look: crate::graphics::LookMode,
-        /// The protocol the row plans the cutaway in, as `run --protocol`
-        /// takes it.
-        #[arg(long, value_enum, conflicts_with = "look")]
-        protocol: Option<crate::graphics::ImageProtocol>,
+        #[command(flatten)]
+        look: LookArgs,
     },
     /// List agent sources + their connection state, or apply a set.
     ///
@@ -391,6 +397,7 @@ fn parse_nonempty_path(s: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_scene::look::LookKind;
 
     // The description is the tagline's source: a literal here would be a second.
     #[test]
@@ -433,24 +440,17 @@ mod tests {
     fn doctor_takes_look_and_protocol() {
         use crate::graphics::{ImageProtocol, LookMode};
         let doctor = |args: &[&str]| match Cli::try_parse_from(args).expect("parses").cmd {
-            Some(Cmd::Doctor { look, protocol }) => (look, protocol),
+            Some(Cmd::Doctor { look }) => (look.look, look.protocol),
             other => panic!("{other:?}"),
         };
-        assert_eq!(
-            doctor(&["pixtuoid", "doctor"]),
-            (LookMode::Named(LookKind::Cutaway), None),
-            "absent is what this terminal can do"
-        );
+        assert_eq!(doctor(&["pixtuoid", "doctor"]), (None, None));
         assert_eq!(
             doctor(&["pixtuoid", "doctor", "--look", "classic"]),
-            (LookMode::Named(LookKind::Classic), None)
+            (Some(LookMode::Named(LookKind::Classic)), None)
         );
         assert_eq!(
             doctor(&["pixtuoid", "doctor", "--protocol", "sixel"]),
-            (
-                LookMode::Named(LookKind::Cutaway),
-                Some(ImageProtocol::Sixel)
-            )
+            (None, Some(ImageProtocol::Sixel))
         );
     }
 
@@ -612,8 +612,7 @@ mod tests {
     fn cmd_or_default_preserves_explicit_subcommand() {
         let cli = Cli {
             cmd: Some(Cmd::Doctor {
-                look: crate::graphics::LookMode::Named(LookKind::Classic),
-                protocol: None,
+                look: LookArgs::default(),
             }),
             log_level: LogLevel::Debug,
         };

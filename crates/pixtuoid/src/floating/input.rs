@@ -81,25 +81,15 @@ fn first_chord(zoom: ZoomKey) -> &'static str {
         .map_or("", |&(key, _)| key)
 }
 
-/// The zoom chords, as the help lists them.
-pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 2]> =
+/// The zoom chords, as the help lists them: in one row, since a small window
+/// cuts the help's last rows.
+pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 1]> =
     std::sync::LazyLock::new(|| {
-        use crate::panels::widgets::shortcut;
-        let hold = ZOOM_HOLD.1;
-        [
-            shortcut(
-                format!(
-                    "{hold} {}/{}",
-                    first_chord(ZoomKey::In),
-                    first_chord(ZoomKey::Out)
-                ),
-                "zoom in / out",
-            ),
-            shortcut(
-                format!("{hold} {}", first_chord(ZoomKey::Reset)),
-                "reset zoom",
-            ),
-        ]
+        let keys = [ZoomKey::In, ZoomKey::Out, ZoomKey::Reset].map(first_chord);
+        [crate::panels::widgets::shortcut(
+            format!("{} {}", ZOOM_HOLD.1, keys.join("/")),
+            "zoom in / out / reset",
+        )]
     });
 
 /// The zoom a pressed `key` held with `mods` leaves `window` at,
@@ -639,7 +629,7 @@ mod tests {
             super::super::overlays::footer_budget(960, pixtuoid_scene::cutaway::chrome_cell(at));
         let footer = k
             .renderer
-            .footer(&k.snapshot, budget, true, None, frames.warning.as_deref())
+            .footer(&k.snapshot, budget, true, None, &frames)
             .text();
         assert!(footer.contains("appearance, mute not saved"), "{footer}");
         assert!(footer.contains("[q]"), "{footer}");

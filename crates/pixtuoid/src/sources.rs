@@ -729,7 +729,7 @@ impl ConnState {
 pub struct ConnectionRow {
     /// The core source id — joined to an install target via `Target.core_source`.
     pub source_id: &'static str,
-    /// 2-char badge id (`cc`/`cx`/…), from the source descriptor.
+    /// 2-char label prefix (`cc`/`cx`/…), from the source descriptor.
     pub label_prefix: &'static str,
     pub display_name: &'static str,
     pub state: ConnState,
