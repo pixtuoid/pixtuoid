@@ -40,6 +40,9 @@ fn home_unresolved() -> anyhow::Error {
 const HOME_ENV: &str = "JCODE_HOME";
 const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 
+/// A blank `JCODE_HOME` reads as unset, though Jcode takes it for the folder it starts
+/// in (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L164-L167>):
+/// no install can name that folder.
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
         // jcode-storage::jcode_dir reads it with `env::var`.
