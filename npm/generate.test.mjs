@@ -128,11 +128,6 @@ test("stamps launcher + every platform package", (t) => {
     { type: "git", url: `git+${repository}.git` },
     "the launcher's repository is the workspace's",
   );
-  assert.deepEqual(
-    launcher.bugs,
-    { url: `${repository}/issues` },
-    "the launcher's bugs are the workspace repository's issues",
-  );
   const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
   assert.equal(
     launcher.license,

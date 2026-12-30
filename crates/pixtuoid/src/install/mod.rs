@@ -921,13 +921,7 @@ pub(crate) fn uninstall_target(t: &Target, config: Option<PathBuf>) -> Result<Un
                 None
             }
             target::Unregistered::Absent => None,
-            target::Unregistered::Unreachable => {
-                tracing::warn!(
-                    cli = host.cli.command,
-                    "agent CLI not on PATH; leaving its pixtuoid plugin registered"
-                );
-                Some(host.cli)
-            }
+            target::Unregistered::Unreachable => Some(host.cli),
         },
         None => None,
     };

@@ -89,7 +89,6 @@ launcher.description = workspacePackageField(cargoToml, "description");
 launcher.homepage = workspacePackageField(cargoToml, "homepage");
 const repository = workspacePackageField(cargoToml, "repository");
 launcher.repository = { type: "git", url: `git+${repository}.git` };
-launcher.bugs = { url: `${repository}/issues` };
 const crateToml = readFileSync(join(ROOT, "crates", "pixtuoid", "Cargo.toml"), "utf8");
 launcher.license = tableField(crateToml, "package", "license");
 
