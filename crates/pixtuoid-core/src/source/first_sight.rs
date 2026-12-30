@@ -282,7 +282,9 @@ pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) label: Option<String>,
     pub(crate) parent: Option<String>,
-    /// Whether the read left out lines between this head and the ones it decoded.
+    /// Whether the read left out lines between this head and the ones it decoded,
+    /// as only the watcher's can.
+    #[cfg(feature = "native")]
     pub(crate) skipped: bool,
 }
 
