@@ -125,7 +125,8 @@ pub(crate) struct ListWindow {
 /// Window a `list_len`-row list into a `viewport`-row region, following `selected`
 /// from `scroll`. On overflow, reserve the last line for the `⋮ N more ▾` cue —
 /// UNLESS the selection has reached the end (nothing below), then use the full
-/// viewport and drop the cue, as a zero viewport, which has no line for it, does.
+/// viewport and drop the cue, as a viewport with no line to spare for it does: the
+/// selected row takes the only one.
 pub(crate) fn window_range(
     list_len: usize,
     selected: Option<usize>,
@@ -140,7 +141,8 @@ pub(crate) fn window_range(
         viewport
     };
     let probe = clamp_scroll_idx(selected, scroll, reserved);
-    let show_cue = overflow && viewport > 0 && list_len > probe + reserved;
+    let spare = viewport > usize::from(selected.is_some());
+    let show_cue = overflow && spare && list_len > probe + reserved;
     let window = if show_cue { reserved } else { viewport };
     let start = clamp_scroll_idx(selected, scroll, window);
     ListWindow {
@@ -563,6 +565,14 @@ mod tests {
     fn window_range_shows_no_cue_without_a_line_for_it() {
         let w = window_range(20, Some(0), 0, 0);
         assert_eq!((w.count, w.cue), (0, None));
+    }
+
+    #[test]
+    fn window_range_gives_an_only_line_to_the_selection() {
+        let w = window_range(20, Some(5), 0, 1);
+        assert_eq!((w.start, w.count, w.cue), (5, 1, None));
+        let w = window_range(20, None, 0, 1);
+        assert_eq!((w.count, w.cue), (0, Some(20)));
     }
 
     #[test]
