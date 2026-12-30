@@ -301,7 +301,7 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         rows.push(dim(format!("\u{21b3} under {lead}")));
     }
     // Not `unknown_cwd`, which is false for a subagent whose start names no
-    // folder, and true for a session in `/`.
+    // folder.
     if !agent.cwd.as_os_str().is_empty() {
         rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
     }

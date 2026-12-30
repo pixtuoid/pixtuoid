@@ -297,10 +297,9 @@ fn resolve_claude_config_dir(
 const ASSISTANT: &str = "assistant";
 const USER: &str = "user";
 const ATTACHMENT: &str = "attachment";
-/// The folder `/cd` or an entered worktree took the session to
-/// (<https://code.claude.com/docs/en/worktrees#transcript-location>). A line's
-/// own `cwd` also follows a Bash `cd`, as a hook's does
-/// (<https://code.claude.com/docs/en/hooks>, "`cwd` follows Claude").
+/// The line written when `/cd` or an entered worktree takes the session to
+/// another folder, which its `relocatedCwd` names
+/// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
 const RELOCATED: &str = "relocated";
 const MESSAGE: &str = "message";
 

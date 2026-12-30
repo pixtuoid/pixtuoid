@@ -252,9 +252,9 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     // payload's own `cwd`, which is empty then
     // (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
-        obj.get(k)?.as_array()
+        let paths = obj.get(k)?.as_array()?;
+        paths.first().map_or(Some(""), Value::as_str)
     })
-    .and_then(|paths| paths.first()?.as_str())
     .unwrap_or("");
     let identity = || {
         AgentEvent::identity(
@@ -541,6 +541,7 @@ mod tests {
         for (paths, drifts) in [
             (serde_json::json!([]), false),
             (serde_json::json!("/repo"), true),
+            (serde_json::json!([42]), true),
         ] {
             let extra = serde_json::json!({ "workspacePaths": paths });
             let mut out = Vec::new();
