@@ -388,7 +388,8 @@ A **fold** is the one commit that takes a review round's accepted findings.
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's.
+    scope), so a fold's findings are the fold's, but for a `pre-existing` one,
+    which never blocks.
   - A blocking issue confirmed in a fold stops the loop: revert the fold and
     re-land smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
