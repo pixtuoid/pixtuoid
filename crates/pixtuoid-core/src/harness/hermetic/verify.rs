@@ -1631,8 +1631,6 @@ mod tests {
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
     use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
 
-    const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
-
     /// A run directory built from a committed recording of `source`'s tool run,
     /// judged as if the tier had just produced it.
     fn run_from(source: &str, scenario_dir: &str, scene: &str) -> tempfile::TempDir {
@@ -1685,7 +1683,7 @@ mod tests {
             source: source.into(),
             scenario: "tool-run".into(),
             capture: CaptureRecord {
-                workspace: PathBuf::from(RECORDED_WORKSPACE),
+                workspace: Path::new("/tmp").join(crate::harness::capture_workspace_tail()),
                 cli: "test".into(),
                 version: "test".into(),
                 end: ProcessExit::Exited(0),

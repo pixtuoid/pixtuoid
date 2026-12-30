@@ -32,7 +32,8 @@
 //!   `hook::HookPidWatch` ends the sprite when that pid dies. A desktop or web
 //!   thread fires only engine events, none at its end (`docs/HOOKS.md:26-36`), and
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
-//!   outlives it.
+//!   outlives it. An editor's ACP session fires `tool_call_before` alone (`:39`),
+//!   so its last tool shows until the next or the stale sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
@@ -120,12 +121,22 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 pub(crate) const SUBAGENT_TOOL: &str = "agent";
 
 /// The [`SUBAGENT_TOOL`] actions that hand the turn to a child, so the PARENT
-/// reads "Delegating": upstream's `Start` aliases dispatch one and its `Wait`
-/// aliases block on it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14611-L14626>),
-/// while the other actions only read or steer one.
-pub(crate) const DELEGATING_ACTIONS: &[&str] =
-    &["start", "spawn", "run", "wait", "join", "await", "block"];
+/// reads "Delegating": upstream's `Start` aliases dispatch one, its `Wait` aliases
+/// block on it and its `WaitBoard` aliases on what one posts
+/// (`crates/engine/src/tools/subagent/mod.rs:14617-14631`), while the other
+/// actions only read or steer one.
+pub(crate) const DELEGATING_ACTIONS: &[&str] = &[
+    "start",
+    "spawn",
+    "run",
+    "wait",
+    "join",
+    "await",
+    "block",
+    "wait_board",
+    "board_wait",
+    "park",
+];
 
 /// Whether an [`SUBAGENT_TOOL`] call is one of the [`DELEGATING_ACTIONS`].
 /// Mirrors upstream's resolver: the first non-null, non-blank `action`/`op`,
@@ -326,6 +337,7 @@ mod tests {
             json!({"action": " Wait "}),
             json!({"action": "", "op": "join"}),
             json!({"action": null, "op": "spawn"}),
+            json!({"action": "wait_board"}),
         ] {
             assert!(is_task("agent", args.clone()), "{args}");
         }

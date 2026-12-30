@@ -1,4 +1,4 @@
-//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.6`, the step meter's at `v0.10.5`.
+//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.6`.
 
 use super::event_field;
 use crate::harness::hermetic::{
@@ -59,12 +59,6 @@ pub(crate) const PROFILE: Profile = Profile {
     env: &[
         ("CODEWHALE_NO_UPDATE_CHECK", "1"),
         ("CODEWHALE_TELEMETRY", "0"),
-        // The step meter (`CHANGELOG.md:24`) follows each tool result with a
-        // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
-        // and aimock reads a result only after a request's last user message
-        // (`@copilotkit/aimock` `dist/router.js:58-65`, `:272-281` at 1.49.2),
-        // so no script line could wait on one.
-        ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
     // `docs/CONFIGURATION.md:4502-4508`. On Windows both sit under `env.ProgramData`
