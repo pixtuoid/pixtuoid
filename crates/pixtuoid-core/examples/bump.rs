@@ -1,9 +1,9 @@
 //! The nightly's pin bumps, one subcommand per job; the rules are
 //! `pixtuoid_core::harness::hermetic::bump`'s.
 //!
-//! - `plan <taken.json> <jobs.json> <drift.json>`: the proposals, as JSON, given
-//!   the titles `gh pr list --json title` names, the run's jobs as `gh api
-//!   --paginate --slurp` lists them and the drift job's outputs.
+//! - `plan <taken.json> <jobs.json> <verdicts>`: the proposals, as JSON, given the
+//!   titles `gh pr list --json title` names, the run's jobs as `gh api --paginate
+//!   --slurp` lists them and every leg's verdicts under the `verdicts` dir.
 //! - `plugin-types`: every plugin host's npm packages at its source's
 //!   `verified_version`, one `name@version` per line, for `just plugin-types`.
 //! - `patch <source> <out>`: the tree's bump of `source` as a patch at `out`;
@@ -19,13 +19,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pixtuoid_core::harness::hermetic::bump::{self, Proposal};
-use pixtuoid_core::harness::hermetic::issues::JobsPage;
+use pixtuoid_core::harness::hermetic::issues::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
 use pixtuoid_core::harness::read_json;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-const USAGE: &str = "usage: bump plan <taken.json> <jobs.json> <drift.json>\n       \
+const USAGE: &str = "usage: bump plan <taken.json> <jobs.json> <verdicts>\n       \
                      bump plugin-types\n       \
                      bump patch <source> <out>\n       \
                      bump check <proposals.json> <patches>";
@@ -33,7 +33,9 @@ const USAGE: &str = "usage: bump plan <taken.json> <jobs.json> <drift.json>\n   
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["plan", taken, jobs, drift] => plan(Path::new(taken), Path::new(jobs), Path::new(drift)),
+        ["plan", taken, jobs, verdicts] => {
+            plan(Path::new(taken), Path::new(jobs), Path::new(verdicts))
+        }
         ["plugin-types"] => {
             for p in hermetic::PROFILES {
                 for package in p.plugin_types {
@@ -60,14 +62,14 @@ struct Titled {
     title: String,
 }
 
-fn plan(taken: &Path, jobs: &Path, drift: &Path) -> Result<(), String> {
+fn plan(taken: &Path, jobs: &Path, verdicts: &Path) -> Result<(), String> {
     let taken: Vec<String> = read_json::<Vec<Titled>>(taken)
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|t| t.title)
         .collect();
     let jobs: Vec<JobsPage> = read_json(jobs).map_err(|e| e.to_string())?;
-    let proposals = bump::plan(&read_json(drift).map_err(|e| e.to_string())?, &jobs, &taken)?;
+    let proposals = bump::plan(&issues::reported_under(verdicts), &jobs, &taken)?;
     println!(
         "{}",
         serde_json::to_string(&proposals).map_err(|e| e.to_string())?

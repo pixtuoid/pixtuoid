@@ -6,12 +6,14 @@
 //! `hermetic`-labelled issue's text and whether it is open, never code.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::verify::Label;
 use super::{Leg, OSES, legs, shard_of};
+use crate::harness::{files_under, read_json};
 use crate::source::decoder::non_empty;
 
 /// The file beside a leg's report holding its [`Verdicts`].
@@ -28,6 +30,30 @@ pub struct Verdicts {
     pub shard: Option<usize>,
     /// Each run, in the order it ran.
     pub runs: Vec<RunVerdict>,
+    /// Each source that moved.
+    pub moved: Vec<Moved>,
+}
+
+/// A source whose `latest` passed every scenario, every run reporting it, above
+/// its pin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moved {
+    /// The registered source id.
+    pub source: String,
+    /// The release it moved to.
+    pub version: String,
+}
+
+/// Every leg's [`VERDICTS`] under `dir`, where the nightly downloaded them.
+pub fn reported_under(dir: &Path) -> Vec<std::io::Result<Verdicts>> {
+    // One leg's download lands flat, several each in its artifact's dir
+    // (download-artifact v8.0.2 `src/download-artifact.ts:188-194`).
+    files_under(dir)
+        .into_iter()
+        .filter(|file| file.file_name().is_some_and(|n| n == VERDICTS))
+        .map(|file| read_json(&file))
+        .collect()
 }
 
 /// One run's verdict.
@@ -256,7 +282,7 @@ struct Night<'a> {
 }
 
 /// What a leg reported.
-enum Reported<'a> {
+pub(super) enum Reported<'a> {
     Missing,
     /// Verdicts of the sources its shard runs.
     Valid(&'a Verdicts),
@@ -264,13 +290,64 @@ enum Reported<'a> {
     Invalid(String),
 }
 
-impl Night<'_> {
-    fn verdicts(&self) -> Option<&Verdicts> {
-        match self.reported {
-            Reported::Valid(v) => Some(v),
-            Reported::Missing | Reported::Invalid(_) => None,
+impl Reported<'_> {
+    pub(super) fn verdicts(&self) -> Option<&Verdicts> {
+        match self {
+            Self::Valid(v) => Some(v),
+            Self::Missing | Self::Invalid(_) => None,
         }
     }
+}
+
+impl Night<'_> {
+    fn verdicts(&self) -> Option<&Verdicts> {
+        self.reported.verdicts()
+    }
+}
+
+/// What each leg of the matrix reported, and why each file that is no leg's was
+/// refused.
+pub(super) fn by_leg(
+    reported: &[std::io::Result<Verdicts>],
+) -> (BTreeMap<Leg, Reported<'_>>, Vec<String>) {
+    let mut legs: BTreeMap<Leg, Reported<'_>> =
+        legs().map(|leg| (leg, Reported::Missing)).collect();
+    let mut lost = Vec::new();
+    for v in reported {
+        let v = match v {
+            Ok(v) => v,
+            Err(e) => {
+                lost.push(format!("unreadable verdicts: {e}"));
+                continue;
+            }
+        };
+        let Some((leg, was)) = legs
+            .iter_mut()
+            .find(|(leg, _)| leg.os == v.os && Some(leg.shard) == v.shard)
+        else {
+            let shard = v.shard.map_or("no shard".into(), |n| format!("shard {n}"));
+            lost.push(format!(
+                "verdicts named no leg of the matrix: {}, {shard}",
+                v.os
+            ));
+            continue;
+        };
+        let stray = v
+            .runs
+            .iter()
+            .find(|r| shard_of(&r.source) != Some(leg.shard));
+        *was = match (&*was, stray) {
+            (Reported::Missing, None) => Reported::Valid(v),
+            (Reported::Missing, Some(r)) => Reported::Invalid(format!(
+                "a run of {}, which its shard does not run",
+                r.source
+            )),
+            (Reported::Valid(_) | Reported::Invalid(_), _) => {
+                Reported::Invalid("its verdicts twice".into())
+            }
+        };
+    }
+    (legs, lost)
 }
 
 /// What to do with the `hermetic` issues `issues`, given the drift job's
@@ -289,51 +366,14 @@ pub fn plan(
     issues: &[Issue],
     run_url: &str,
 ) -> Plan {
-    let mut nights: BTreeMap<Leg, Night<'_>> = legs()
-        .map(|leg| {
+    let (legs, mut lost) = by_leg(reported);
+    let nights: BTreeMap<Leg, Night<'_>> = legs
+        .into_iter()
+        .map(|(leg, reported)| {
             let runs_url = non_empty(drift, &runs_url_output(leg));
-            let night = Night {
-                reported: Reported::Missing,
-                runs_url,
-            };
-            (leg, night)
+            (leg, Night { reported, runs_url })
         })
         .collect();
-    let mut lost = Vec::new();
-    for v in reported {
-        let v = match v {
-            Ok(v) => v,
-            Err(e) => {
-                lost.push(format!("unreadable verdicts: {e}"));
-                continue;
-            }
-        };
-        let Some((leg, night)) = nights
-            .iter_mut()
-            .find(|(leg, _)| leg.os == v.os && Some(leg.shard) == v.shard)
-        else {
-            let shard = v.shard.map_or("no shard".into(), |n| format!("shard {n}"));
-            lost.push(format!(
-                "verdicts named no leg of the matrix: {}, {shard}",
-                v.os
-            ));
-            continue;
-        };
-        let stray = v
-            .runs
-            .iter()
-            .find(|r| shard_of(&r.source) != Some(leg.shard));
-        night.reported = match (&night.reported, stray) {
-            (Reported::Missing, None) => Reported::Valid(v),
-            (Reported::Missing, Some(r)) => Reported::Invalid(format!(
-                "a run of {}, which its shard does not run",
-                r.source
-            )),
-            (Reported::Valid(_) | Reported::Invalid(_), _) => {
-                Reported::Invalid("its verdicts twice".into())
-            }
-        };
-    }
     let no_runner = unacquired_legs(jobs);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
@@ -532,6 +572,18 @@ pub(super) fn recorded_jobs() -> Vec<JobsPage> {
     .expect("the recorded jobs")
 }
 
+/// A page holding one job `name`, taken by runner 1 or by none.
+#[cfg(test)]
+pub(super) fn job(name: &str, runner: Option<u64>, conclusion: &str) -> Vec<JobsPage> {
+    let steps = if runner.is_some() { "[{}]" } else { "[]" };
+    serde_json::from_str(&format!(
+        r#"[{{"jobs": [{{"name": "{name}", "runner_id": {}, "steps": {steps},
+            "conclusion": "{conclusion}"}}]}}]"#,
+        runner.unwrap_or_default()
+    ))
+    .expect("a page of jobs")
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::SHARDS;
@@ -592,6 +644,7 @@ mod tests {
                     os: leg.os.into(),
                     shard: Some(leg.shard),
                     runs,
+                    moved: Vec::new(),
                 })
             })
             .collect()
@@ -864,17 +917,6 @@ mod tests {
             &plan.actions[..],
             [Action::Open { title, .. }] if title == "hermetic: macos, shard 1 lost its verdicts"
         ));
-    }
-
-    /// A page holding one job `name`, taken by runner 1 or by none.
-    fn job(name: &str, runner: Option<u64>, conclusion: &str) -> Vec<JobsPage> {
-        let steps = if runner.is_some() { "[{}]" } else { "[]" };
-        serde_json::from_str(&format!(
-            r#"[{{"jobs": [{{"name": "{name}", "runner_id": {}, "steps": {steps},
-                "conclusion": "{conclusion}"}}]}}]"#,
-            runner.unwrap_or_default()
-        ))
-        .expect("a page of jobs")
     }
 
     #[test]

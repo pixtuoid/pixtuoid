@@ -870,6 +870,7 @@ mod tests {
                 label: verify::Label::New,
                 findings: Vec::new(),
             }],
+            moved: Vec::new(),
         })
         .expect("verdicts");
         assert_eq!(verdicts["runs"][0]["label"], new);

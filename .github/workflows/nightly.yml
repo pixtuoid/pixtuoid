@@ -95,20 +95,23 @@ jobs:
         with:
           shared-key: hermetic
           tools: just uv
+      # Built before any leg's verdicts are on the runner, outside the workspace.
       - run: cargo build --release -q -p pixtuoid-core --example bump
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: hermetic-verdicts-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/verdicts
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          DRIFT: ${{ toJSON(needs.drift.outputs) }}
         run: |
           gh pr list --state all --limit 200 --search 'in:title "chore(hermetic): pin"' \
             --json title > "$RUNNER_TEMP/taken.json"
           gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
             > "$RUNNER_TEMP/jobs.json"
-          printf '%s' "$DRIFT" > "$RUNNER_TEMP/drift.json"
           proposals=$(target/release/examples/bump plan "$RUNNER_TEMP/taken.json" "$RUNNER_TEMP/jobs.json" \
-            "$RUNNER_TEMP/drift.json")
+            "$RUNNER_TEMP/verdicts")
           echo "proposals=$proposals" >> "$GITHUB_OUTPUT"
 
   bump:
@@ -121,7 +124,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.proposals) }}
-    # `bump::RECORDING_OS`'s, set up as hermetic.yml's `run` is.
+    # `bump::RECORDING_OS`'s.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -130,18 +133,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-alsa
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: bubblewrap
+      - uses: ./.github/actions/setup-hermetic
       - uses: ./.github/actions/setup-cargo-just
         with:
           shared-key: hermetic
           # `Package::UvLocked` profiles (hermes) sync their tag's lock with uv.
           tools: just uv
-      - uses: ./.github/actions/setup-npm
-        with:
-          directory: crates/pixtuoid-core/tests/sources/hermetic/aimock
       # The release the drift legs passed, not a `latest` published since.
       - env:
           SOURCE: ${{ matrix.source }}

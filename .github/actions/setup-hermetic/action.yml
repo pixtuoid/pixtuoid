@@ -1,0 +1,16 @@
+name: 'Setup the hermetic tier'
+description: 'What `just hermetic` needs on a runner beyond setup-cargo-just'
+
+runs:
+  using: 'composite'
+  steps:
+    - uses: ./.github/actions/setup-alsa
+    # reasonix sandboxes its shell with it on Linux, and runs no command without it.
+    - uses: ./.github/actions/apt-install
+      with:
+        packages: bubblewrap
+    # Node, and the repo's one npm, whose allowScripts policy the tier's CLI
+    # installs rely on.
+    - uses: ./.github/actions/setup-npm
+      with:
+        directory: crates/pixtuoid-core/tests/sources/hermetic/aimock

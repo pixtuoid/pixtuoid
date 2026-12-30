@@ -11,20 +11,10 @@ use std::path::{Component, Path, PathBuf};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
-use super::issues::{self, JobsPage};
+use super::issues::{self, JobsPage, Verdicts};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
 use crate::harness::sources_root;
-use crate::source::decoder::non_empty;
-
-/// The file beside a run's reports naming each source that moved.
-pub const MOVED: &str = "moved.json";
-
-/// The `hermetic.yml` output `leg` reports its [`MOVED`] rows as.
-fn moved_output(leg: Leg) -> String {
-    format!("moved_{}_{}", leg.os, leg.shard)
-}
 
 /// The OS of `nightly.yml`'s `bump` job. Its leg must have run and passed: the
 /// job judges and records the release there again, so a release it hasn't passed
@@ -34,16 +24,6 @@ const RECORDING_OS: &str = "linux";
 /// The file a bump leg writes its patch for `source` to, and check reads it from.
 pub fn patch_name(source: &str) -> String {
     format!("{source}.patch")
-}
-
-/// A source whose `latest` passed every scenario, every run reporting it, above
-/// its pin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Moved {
-    /// The registered source id.
-    pub source: String,
-    /// The release it moved to.
-    pub version: String,
 }
 
 /// Every bump PR's title opens with it, which is how plan finds the releases
@@ -70,7 +50,7 @@ impl Proposal {
     /// `unacquired` no runner took.
     pub(crate) fn new(source: &str, version: &Version, unacquired: &[&str]) -> Self {
         let mut body = format!(
-            "{source} {version} passed every hermetic scenario on each OS that ran it, re-recorded here on {RECORDING_OS} (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
+            "{source} {version} passed every hermetic scenario its legs ran, re-recorded here on {RECORDING_OS} (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
         );
         if !unacquired.is_empty() {
             body += &format!(
@@ -88,33 +68,23 @@ impl Proposal {
     }
 }
 
-/// The release `leg` moved `source` to, if it reported one.
-fn moved_to(drift: &Map<String, Value>, leg: Leg, source: &str) -> Result<Option<String>, String> {
-    let Some(json) = non_empty(drift, &moved_output(leg)) else {
-        return Ok(None);
-    };
-    let rows: Vec<Moved> = serde_json::from_str(json).map_err(|e| format!("{leg}: {e}"))?;
-    let row = rows.into_iter().find(|r| r.source == source);
-    Ok(row.map(|r| r.version))
-}
-
-/// The releases to propose, given the drift job's outputs and the run's `jobs`:
-/// each profiled source that moved to one release, above its pin, on every OS in
-/// `OSES` a runner took its leg on, [`RECORDING_OS`] among them, under a title no
-/// PR has taken (an open one proposes it, a closed one declined it). A leg that
-/// ran and reported nothing moved nothing. That no runner took one is GitHub's
-/// word, never a leg's.
+/// The releases to propose, given every verdicts file the legs uploaded and the
+/// run's `jobs`: each profiled source that moved to one release, above its pin,
+/// on every OS in `OSES` a runner took its leg on, [`RECORDING_OS`] among them,
+/// under a title no PR has taken (an open one proposes it, a closed one declined
+/// it). A leg that ran and reported nothing moved nothing. That no runner took
+/// one is GitHub's word, never a leg's.
 ///
 /// # Errors
 ///
-/// When a leg's rows are not rows, or the one release a source moved to is not a
-/// release or is below its pin.
+/// When the one release a source moved to is not a release or is below its pin.
 pub fn plan(
-    drift: &Map<String, Value>,
+    reported: &[std::io::Result<Verdicts>],
     jobs: &[JobsPage],
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
     let no_runner = issues::unacquired_legs(jobs);
+    let (legs, _) = issues::by_leg(reported);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -126,7 +96,9 @@ pub fn plan(
             if no_runner.contains(&leg) {
                 unacquired.push(os);
             } else {
-                versions.insert(moved_to(drift, leg, p.source)?);
+                let moved = legs[&leg].verdicts().map_or(&[][..], |v| &v.moved);
+                let row = moved.iter().find(|m| m.source == p.source);
+                versions.insert(row.map(|m| m.version.as_str()));
             }
         }
         if unacquired.contains(&RECORDING_OS) {
@@ -228,7 +200,7 @@ mod tests {
     use super::super::SHARDS;
     use super::*;
     use crate::harness::HOOK_PAYLOADS;
-    use crate::harness::hermetic::issues::recorded_jobs;
+    use crate::harness::hermetic::issues::{Moved, job, recorded_jobs};
     use crate::harness::hermetic::profile;
 
     fn v(s: &str) -> Version {
@@ -249,20 +221,18 @@ mod tests {
     }
 
     /// The planner on a night a runner took every leg.
-    fn plan(drift: &Map<String, Value>, taken: &[String]) -> Result<Vec<Proposal>, String> {
-        super::plan(drift, &[], taken)
+    fn plan(
+        reported: &[std::io::Result<Verdicts>],
+        taken: &[String],
+    ) -> Result<Vec<Proposal>, String> {
+        super::plan(reported, &[], taken)
     }
 
     /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a
     /// runner took it, or on one.
     fn cancelled(os: &str, source: &str, taken: bool) -> Vec<JobsPage> {
-        let job = serde_json::json!({
-            "name": format!("drift / hermetic (latest, {os}, {})", shard_of(source)),
-            "runner_id": u64::from(taken),
-            "conclusion": "cancelled",
-            "steps": if taken { vec![Map::new()] } else { vec![] },
-        });
-        serde_json::from_value(serde_json::json!([{ "jobs": [job] }])).expect("a page of jobs")
+        let name = format!("drift / hermetic (latest, {os}, {})", shard_of(source));
+        job(&name, taken.then_some(1), "cancelled")
     }
 
     /// The shard `source` runs in, or the first for one no profile names.
@@ -270,39 +240,37 @@ mod tests {
         super::super::shard_of(source).unwrap_or(1)
     }
 
-    /// [`drift`], with the same rows from every OS.
-    fn drift_everywhere(rows: &[(&str, &str)]) -> Map<String, Value> {
-        drift(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
+    /// [`night`], with the same rows from every OS.
+    fn everywhere(rows: &[(&str, &str)]) -> Vec<std::io::Result<Verdicts>> {
+        night(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
     }
 
-    /// The drift job's outputs, each OS's rows as `hermetic.yml` reports them:
-    /// from the leg running each row's shard.
-    fn drift(legs: &[(&str, &[(&str, &str)])]) -> Map<String, Value> {
-        let mut out = Map::new();
-        for (os, rows) in legs {
-            for leg in super::super::legs().filter(|leg| leg.os == *os) {
-                let rows: Vec<Moved> = rows
-                    .iter()
-                    .filter(|(source, _)| shard_of(source) == leg.shard)
-                    .map(|(source, version)| Moved {
-                        source: (*source).to_string(),
-                        version: (*version).to_string(),
-                    })
-                    .collect();
-                let json = serde_json::to_string(&rows).expect("rows");
-                out.insert(moved_output(leg), Value::from(json));
-            }
-        }
-        out
+    /// The verdicts of each named OS's legs, each row from the leg running its
+    /// shard; an OS left out uploaded none.
+    fn night(oses: &[(&str, &[(&str, &str)])]) -> Vec<std::io::Result<Verdicts>> {
+        let of = |os: &str, shard, rows: &[(&str, &str)]| Verdicts {
+            os: os.into(),
+            shard: Some(shard),
+            runs: Vec::new(),
+            moved: (rows.iter().filter(|(source, _)| shard_of(source) == shard))
+                .map(|(source, version)| Moved {
+                    source: (*source).into(),
+                    version: (*version).into(),
+                })
+                .collect(),
+        };
+        (oses.iter())
+            .flat_map(|&(os, rows)| (1..=SHARDS.len()).map(move |shard| Ok(of(os, shard, rows))))
+            .collect()
     }
 
     #[test]
     fn a_release_moved_on_every_os_is_proposed_once() {
         let up = above(codex()).to_string();
-        let everywhere = drift_everywhere(&[("codex", &up)]);
-        let proposals = plan(&everywhere, &[]).expect("a plan");
+        let moved = everywhere(&[("codex", &up)]);
+        let proposals = plan(&moved, &[]).expect("a plan");
         assert_eq!(proposals, [Proposal::new("codex", &v(&up), &[])]);
-        let noisy = drift(&[
+        let noisy = night(&[
             ("macos", &[("nope", &up), ("codex", &up), ("codex", &up)]),
             ("linux", &[("codex", &up)]),
             ("windows", &[("codex", &up)]),
@@ -313,11 +281,7 @@ mod tests {
             "rows no profile reads"
         );
         let taken = [proposals[0].title.clone()];
-        assert_eq!(
-            plan(&everywhere, &taken),
-            Ok(vec![]),
-            "proposed or declined"
-        );
+        assert_eq!(plan(&moved, &taken), Ok(vec![]), "proposed or declined");
     }
 
     #[test]
@@ -326,9 +290,9 @@ mod tests {
         assert_ne!(shard_of(codex().source), shard_of(hermes.source));
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
-        let everywhere = drift_everywhere(rows);
+        let moved = everywhere(rows);
         assert_eq!(
-            plan(&everywhere, &[]),
+            plan(&moved, &[]),
             Ok(vec![
                 Proposal::new("codex", &v(&codex_up), &[]),
                 Proposal::new("hermes", &v(&hermes_up), &[]),
@@ -341,24 +305,20 @@ mod tests {
         let up = above(codex());
         let next = Version::new(up.major, up.minor, up.patch + 1).to_string();
         let up = up.to_string();
-        let mut silent = drift_everywhere(&[("codex", &up)]);
-        silent.insert(
-            moved_output(Leg {
-                os: "windows",
-                shard: shard_of("codex"),
-            }),
-            Value::from(""),
-        );
+        let mut silent = everywhere(&[("codex", &up)]);
+        silent.retain(|v| v.as_ref().is_ok_and(|v| v.os != "windows"));
+        // What a leg that lost its runs uploads: an empty file.
+        silent.push(serde_json::from_str("").map_err(std::io::Error::other));
         for legs in [
-            drift(&[
+            night(&[
                 ("macos", &[("codex", &up)]),
                 ("linux", &[("codex", &up)]),
                 ("windows", &[]),
             ]),
-            drift(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
-            drift(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
+            night(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
+            night(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
             silent,
-            drift(&[
+            night(&[
                 ("macos", &[("codex", &up)]),
                 ("linux", &[("codex", &up)]),
                 ("windows", &[("codex", &next)]),
@@ -367,16 +327,16 @@ mod tests {
             assert_eq!(plan(&legs, &[]), Ok(vec![]), "{legs:?}");
         }
         let pin = codex().descriptor().verified_version;
-        let at_pin = drift_everywhere(&[("codex", pin)]);
+        let at_pin = everywhere(&[("codex", pin)]);
         assert_eq!(plan(&at_pin, &[]), Ok(vec![]));
     }
 
     #[test]
-    fn an_os_no_runner_took_holds_no_release_back_and_the_pr_names_it() {
+    fn a_leg_no_runner_took_off_the_recording_os_holds_nothing_back_and_the_pr_names_it() {
         let hermes = profile("hermes").expect("hermes's profile");
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
-        let no_macos = drift(&[("linux", rows), ("windows", rows)]);
+        let no_macos = night(&[("linux", rows), ("windows", rows)]);
         // No runner took its macOS shard 2 leg, hermes's; one took shard 1's.
         let proposals = super::plan(&no_macos, &recorded_jobs(), &[]).expect("a plan");
         assert_eq!(
@@ -401,7 +361,7 @@ mod tests {
             let ran: Vec<_> = (OSES.iter().filter(|o| **o != os))
                 .map(|&o| (o, rows))
                 .collect();
-            drift(&ran)
+            night(&ran)
         };
         for os in OSES {
             let planned = |taken| super::plan(&without(os), &cancelled(os, "codex", taken), &[]);
@@ -444,31 +404,18 @@ mod tests {
             ..pin
         }
         .to_string();
-        let mut garbled = drift_everywhere(&[]);
-        garbled.insert(
-            moved_output(Leg {
-                os: "macos",
-                shard: shard_of("codex"),
-            }),
-            Value::from("[{\"source\":\"codex\"}]"),
-        );
         for legs in [
-            garbled,
-            drift_everywhere(&[("codex", "1.x")]),
-            drift_everywhere(&[("codex", &below)]),
+            everywhere(&[("codex", "1.x")]),
+            everywhere(&[("codex", &below)]),
         ] {
             assert!(plan(&legs, &[]).is_err(), "{legs:?}");
         }
     }
 
     #[test]
-    fn hermetic_yml_reports_moved_rows_from_every_os_plan_reads() {
+    fn hermetic_yml_runs_every_leg_plan_reads() {
         let yml = std::fs::read_to_string(repo_root().join(".github/workflows/hermetic.yml"))
             .expect("hermetic.yml");
-        assert!(
-            yml.contains(&format!("runs/{MOVED}")),
-            "the file the tier writes"
-        );
         assert_eq!(
             yml.matches("- { os: ").count(),
             OSES.len(),
@@ -481,13 +428,6 @@ mod tests {
         );
         for os in OSES {
             assert!(yml.contains(&format!("- {{ os: {os}, ")), "{os}'s runner");
-        }
-        for leg in super::super::legs() {
-            assert_eq!(
-                yml.matches(&format!("{}:", moved_output(leg))).count(),
-                2,
-                "{leg}'s rows, as the job's output and the workflow's"
-            );
         }
     }
 

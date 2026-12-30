@@ -15,24 +15,6 @@ on:
         type: string
         default: pinned
     outputs:
-      moved_macos_1:
-        description: 'The macOS shard 1 leg''s `bump::MOVED` rows: each source whose latest passed above its pin'
-        value: ${{ jobs.run.outputs.moved_macos_1 }}
-      moved_macos_2:
-        description: 'The macOS shard 2 leg''s `bump::MOVED` rows'
-        value: ${{ jobs.run.outputs.moved_macos_2 }}
-      moved_linux_1:
-        description: 'The Linux shard 1 leg''s `bump::MOVED` rows'
-        value: ${{ jobs.run.outputs.moved_linux_1 }}
-      moved_linux_2:
-        description: 'The Linux shard 2 leg''s `bump::MOVED` rows'
-        value: ${{ jobs.run.outputs.moved_linux_2 }}
-      moved_windows_1:
-        description: 'The Windows shard 1 leg''s `bump::MOVED` rows'
-        value: ${{ jobs.run.outputs.moved_windows_1 }}
-      moved_windows_2:
-        description: 'The Windows shard 2 leg''s `bump::MOVED` rows'
-        value: ${{ jobs.run.outputs.moved_windows_2 }}
       runs_url_macos_1:
         description: 'The URL of the runs the macOS shard 1 leg uploaded, empty when it uploaded none'
         value: ${{ jobs.run.outputs.runs_url_macos_1 }}
@@ -81,12 +63,6 @@ jobs:
         shell: bash
     outputs:
       # Each leg sets only its own, and a matrix combines its legs' outputs.
-      moved_macos_1: ${{ steps.moved.outputs.moved_macos_1 }}
-      moved_macos_2: ${{ steps.moved.outputs.moved_macos_2 }}
-      moved_linux_1: ${{ steps.moved.outputs.moved_linux_1 }}
-      moved_linux_2: ${{ steps.moved.outputs.moved_linux_2 }}
-      moved_windows_1: ${{ steps.moved.outputs.moved_windows_1 }}
-      moved_windows_2: ${{ steps.moved.outputs.moved_windows_2 }}
       runs_url_macos_1: ${{ steps.runs-url.outputs.runs_url_macos_1 }}
       runs_url_macos_2: ${{ steps.runs-url.outputs.runs_url_macos_2 }}
       runs_url_linux_1: ${{ steps.runs-url.outputs.runs_url_linux_1 }}
@@ -97,21 +73,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-alsa
-      # reasonix sandboxes its shell with it on Linux, and runs no command without it.
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: bubblewrap
+      - uses: ./.github/actions/setup-hermetic
       - uses: ./.github/actions/setup-cargo-just
         with:
           shared-key: hermetic
           # `Package::UvLocked` profiles (hermes) sync their tag's lock with uv.
           tools: just uv
-      # Node, and the repo's one npm, whose allowScripts policy the tier's CLI
-      # installs rely on.
-      - uses: ./.github/actions/setup-npm
-        with:
-          directory: crates/pixtuoid-core/tests/sources/hermetic/aimock
       - name: Run the shard's profiles
         id: run
         env:
@@ -123,12 +90,6 @@ jobs:
           set +e
           just hermetic --cli "$CLI" --shard "$SHARD"
           echo "exit=$?" >> "$GITHUB_OUTPUT"
-      - name: Report the moved releases
-        id: moved
-        env:
-          OS: ${{ matrix.os }}
-          SHARD: ${{ matrix.shard }}
-        run: echo "moved_${OS}_${SHARD}=$(cat target/hermetic/runs/moved.json)" >> "$GITHUB_OUTPUT"
       # A run that passes with a New finding still uploads its runs, which the
       # nightly's issue links.
       - name: Report the new types
