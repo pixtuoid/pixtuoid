@@ -432,13 +432,7 @@ fn coffee_machine_tooltip_on_hover() {
 fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
     use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
     let scene = scene_with(vec![idle("/tt/k.jsonl", 0, t0())], 16);
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>, ui: &mut crate::panels::ui_state::UiState| {

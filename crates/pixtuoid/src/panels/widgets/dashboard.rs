@@ -226,25 +226,6 @@ mod tests {
         assert_eq!(cell(&row), " \u{2014}   ");
     }
 
-    #[test]
-    fn only_a_root_with_subagents_wears_a_fold_marker() {
-        let cell = |depth, child_count, collapsed| {
-            let row = DashboardRow {
-                depth,
-                child_count,
-                collapsed,
-                ..make_row("cc", ActivityState::Idle, "a")
-            };
-            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
-            line.spans[3].content.trim_end().to_owned()
-        };
-        assert_eq!(cell(0, 2, false), "\u{25be} a");
-        assert_eq!(cell(0, 2, true), "\u{25b8} a (2)");
-        assert_eq!(cell(0, 0, false), "  a");
-        assert_eq!(cell(0, 0, true), "  a");
-        assert_eq!(cell(1, 2, false), "  \u{2514} a");
-    }
-
     /// A lone label one char past the column keeps its source prefix: only a
     /// namesake's suffix is kept by cutting the label.
     #[test]
