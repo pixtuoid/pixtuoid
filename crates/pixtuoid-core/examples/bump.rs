@@ -96,10 +96,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>, String> {
 
 /// The paths in git's `-z` output.
 fn paths(z: &[u8]) -> Vec<PathBuf> {
-    z.split(|&b| b == 0)
-        .filter(|n| !n.is_empty())
-        .map(|n| PathBuf::from(String::from_utf8_lossy(n).into_owned()))
-        .collect()
+    bump::z_fields(z).into_iter().map(PathBuf::from).collect()
 }
 
 /// What the tree changed against HEAD, once each untracked file `marks` is in

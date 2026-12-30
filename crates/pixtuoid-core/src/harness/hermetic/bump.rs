@@ -128,6 +128,12 @@ pub fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The fields of git's `-z` output.
+pub fn z_fields(out: &[u8]) -> Vec<String> {
+    let out = String::from_utf8_lossy(out);
+    out.split_terminator('\0').map(str::to_owned).collect()
+}
+
 fn relative(abs: &Path) -> PathBuf {
     abs.strip_prefix(repo_root()).unwrap_or(abs).to_path_buf()
 }
