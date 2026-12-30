@@ -74,7 +74,8 @@ impl Proposal {
 /// on every OS in `OSES` a runner took its leg on, `RECORDING_OS` among them,
 /// under a title no PR has taken (an open one proposes it, a closed one declined
 /// it). A leg that ran and reported nothing moved nothing. That no runner took
-/// one is GitHub's word, never a leg's.
+/// one is GitHub's word, never a leg's, and excuses a leg only when every file
+/// uploaded is some leg's verdicts.
 ///
 /// # Errors
 ///
@@ -233,16 +234,16 @@ mod tests {
         super::plan(reported, &[], taken)
     }
 
-    /// What a leg that lost its runs uploads: an empty file.
+    /// What a leg that lost its verdicts uploads: an empty file.
     fn lost() -> std::io::Result<Verdicts> {
         serde_json::from_str("").map_err(std::io::Error::other)
     }
 
     /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a
     /// runner took it, or on one.
-    fn cancelled(os: &str, source: &str, taken: bool) -> Vec<JobsPage> {
+    fn cancelled(os: &str, source: &str, acquired: bool) -> Vec<JobsPage> {
         let name = format!("drift / hermetic (latest, {os}, {})", shard_of(source));
-        job(&name, taken.then_some(1), "cancelled")
+        job(&name, acquired.then_some(1), "cancelled")
     }
 
     /// The shard `source` runs in, or the first for one no profile names.
@@ -358,8 +359,8 @@ mod tests {
             "{}",
             proposals[0].body
         );
-        let everywhere = Proposal::new("hermes", &v(&hermes_up), &[]);
-        assert!(!everywhere.body.contains("Not run"), "{}", everywhere.body);
+        let all_ran = Proposal::new("hermes", &v(&hermes_up), &[]);
+        assert!(!all_ran.body.contains("Not run"), "{}", all_ran.body);
     }
 
     #[test]
@@ -373,7 +374,8 @@ mod tests {
             night(&ran)
         };
         for os in OSES {
-            let planned = |taken| super::plan(&without(os), &cancelled(os, "codex", taken), &[]);
+            let planned =
+                |acquired| super::plan(&without(os), &cancelled(os, "codex", acquired), &[]);
             let proposed = planned(false).expect("a plan");
             assert_eq!(
                 proposed.is_empty(),
@@ -394,6 +396,10 @@ mod tests {
             let passed = everywhere(&[("codex", &up)]);
             let planned = super::plan(&passed, &cancelled(os, "codex", true), &[]);
             assert_eq!(planned.expect("a plan").len(), 1, "{os}'s leg passed it");
+            let mut twice = everywhere(&[("codex", &up)]);
+            twice.extend(night(&[(os, &[("codex", &up)])]));
+            let planned = super::plan(&twice, &cancelled(os, "codex", false), &[]);
+            assert_eq!(planned, Ok(vec![]), "{os}'s leg was read twice");
         }
     }
 
