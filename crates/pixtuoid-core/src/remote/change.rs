@@ -158,7 +158,7 @@ impl Changed {
             plugin_left,
         } = self;
         [
-            hook_off_path.then(|| "\u{26a0} pixtuoid-hook not on PATH".to_owned()),
+            hook_off_path.then(|| "\u{26a0} pixtuoid-hook under no absolute PATH entry".to_owned()),
             step.clone(),
             plugin_left
                 .as_deref()
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(line(connected(false, None)), "\u{2713} Codex connected");
         assert_eq!(
             line(connected(true, Some("restart it"))),
-            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook not on PATH \u{b7} restart it"
+            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook under no absolute PATH entry \u{b7} restart it"
         );
         let disconnected = |plugin_left| {
             Changed::new(
@@ -279,7 +279,10 @@ mod tests {
         );
         assert_eq!(
             warned.notes(),
-            ["\u{26a0} pixtuoid-hook not on PATH", "restart it"]
+            [
+                "\u{26a0} pixtuoid-hook under no absolute PATH entry",
+                "restart it"
+            ]
         );
         let stranded = Changed::new(
             "codex",

@@ -1057,7 +1057,7 @@ mod tests {
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook not on PATH".into()],
+            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
             ..Default::default()
         });
         for (install, why) in [
@@ -1840,7 +1840,10 @@ mod tests {
         assert_eq!(line(InstallOutcome::AlreadyUpToDate, false, None), plain);
         let noted = line(InstallOutcome::Installed, true, None);
         let hook = crate::install::io::HOOK_BIN;
-        assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
+        assert!(
+            noted.contains(&format!("{hook} under no absolute PATH entry")),
+            "{noted}"
+        );
         let stepped = line(
             InstallOutcome::Installed,
             false,
