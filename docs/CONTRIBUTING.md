@@ -295,8 +295,9 @@ or the site's, runs on no push or dispatch, but for the site's in the full tier.
   files the issues `hermetic::issues` plans. A job no runner took files none.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
-  CLI's pinned release shows it. A PR that changes a CLI's integration owes the
-  live run in [REVIEW.md's must-run](../REVIEW.md#must-run) for that reason.
+  CLI's pinned release shows it. That is why
+  [REVIEW.md's must-run](../REVIEW.md#must-run) asks some PRs for a
+  `just hermetic` run.
 
 #### How Mergify merges
 
