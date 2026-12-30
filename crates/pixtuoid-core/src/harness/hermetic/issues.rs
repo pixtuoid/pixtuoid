@@ -858,8 +858,8 @@ mod tests {
             )),
             "the name `runs_of` reads"
         );
-        let night = runs_urls(&recorded_uploads(), RUN);
-        assert!(night.keys().copied().eq(legs().collect::<BTreeSet<_>>()));
+        let urls = runs_urls(&recorded_uploads(), RUN);
+        assert!(urls.keys().copied().eq(legs().collect::<BTreeSet<_>>()));
         let rerun: Vec<ArtifactsPage> = serde_json::from_str(
             r#"[{"artifacts": [{"id": 9, "name": "hermetic-runs-1-2-linux-1"}]},
                 {"artifacts": [{"id": 10, "name": "hermetic-runs-1-1-linux-1"}]}]"#,

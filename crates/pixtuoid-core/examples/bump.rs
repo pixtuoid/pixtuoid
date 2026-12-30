@@ -12,8 +12,8 @@
 //!   applied to the clean tree and judged by what git says it changed, then
 //!   wiped; prints what publish opens, as JSON.
 //!
-//! Exits 0 on success, 1 on a refusal (any patch refused refuses them all), and
-//! 2 on a usage error.
+//! Exits 0 on success, 1 on a refusal (any patch refused refuses them all) or an
+//! input it can't read, and 2 on a usage error.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -295,7 +295,8 @@ or the site's, runs on no push or dispatch, but for the site's in the full tier.
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
   files the issues `hermetic::issues` plans. A job cancelled for want of a
-  runner files none.
+  runner files none, but a leg is judged by the verdicts file an earlier attempt
+  of its run left, if there is one.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
   CLI's pinned release shows it. That is why
