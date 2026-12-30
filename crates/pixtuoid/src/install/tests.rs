@@ -3846,13 +3846,18 @@ fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
 #[test]
 fn a_relative_path_entry_never_finds_the_bare_shim() {
     with_a_shim_on_path(|bin| {
-        let entry = relative_into(bin);
         let found = |path: &[&std::path::Path]| {
-            let path = std::env::join_paths(path).unwrap();
-            temp_env::with_var("PATH", Some(path), io::hook_on_path)
+            let env = [
+                ("PATH", std::env::join_paths(path).unwrap()),
+                ("HOME", bin.parent().unwrap().into()),
+            ];
+            temp_env::with_vars(env.map(|(k, v)| (k, Some(v))), io::hook_on_path)
         };
-        assert_eq!(found(&[&entry]), None);
-        assert_eq!(found(&[&entry, bin]), Some(bin.join(io::HOOK_BIN)));
+        let from_home = std::path::Path::new("~").join(bin.file_name().unwrap());
+        for entry in [relative_into(bin), from_home] {
+            assert_eq!(found(&[&entry]), None, "{entry:?}");
+            assert_eq!(found(&[&entry, bin]), Some(bin.join(io::HOOK_BIN)));
+        }
     });
 }
 

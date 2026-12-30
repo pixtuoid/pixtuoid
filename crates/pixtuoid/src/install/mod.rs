@@ -108,7 +108,9 @@ pub(crate) fn verify_target(
             // `pixtuoid-hook` → soft note only.
             if io::hook_on_path().is_none() {
                 notes.push(
-                    "pixtuoid-hook not on this process's PATH (the CLI's PATH may differ)".into(),
+                    "pixtuoid-hook is under no absolute entry of this process's PATH (the CLI's \
+                     PATH may differ)"
+                        .into(),
                 );
             }
         }

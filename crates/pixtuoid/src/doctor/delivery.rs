@@ -380,8 +380,8 @@ pub(super) fn hooks_category(d: &Delivery, rows: &[DoctorSourceRow], ink: &Ink) 
         details.push(format!(
             "{DETAIL_INDENT}shim  {}",
             ink.warn(&format!(
-                "a hook runs the bare `{HOOK_BIN}`, which this PATH has none of; \
-                 a CLI on the same PATH cannot run it"
+                "a hook runs the bare `{HOOK_BIN}`, which is under no absolute entry of \
+                 this PATH; a CLI on the same PATH may not find it"
             ))
         ));
     }
