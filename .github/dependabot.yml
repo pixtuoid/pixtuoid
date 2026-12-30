@@ -180,8 +180,8 @@ updates:
     cooldown:
       default-days: 7
 
-  # The hermetic tier's scripted model; the full tier runs every profile against
-  # a bump, in the queue's draft PR or on main.
+  # The hermetic tier's scripted model; the nightly runs every profile against a
+  # merged bump, before a release does.
   - package-ecosystem: npm
     directory: /crates/pixtuoid-core/tests/sources/hermetic/aimock
     schedule:

@@ -64,7 +64,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
     label_prefix: "om",
-    verified_version: "19.8.14",
+    verified_version: "19.9.0",
     version_probe: Some(&["omp", "--version"]),
     home_env: Some("PI_CODING_AGENT_DIR"),
     kind: SourceKind::Agent {
@@ -95,9 +95,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // nothing off macOS/Linux (`fd_probe`).
             exits_can_go_unseen: true,
             // A user message and a text reply decode to no life (the `MESSAGE`
-            // arm), and the bridge's `session_start` fires only at a start or a
-            // `--resume` (`omp/fixtures/resume-hermetic`), so only a tool call's
-            // line re-registers a swept session.
+            // arm), and the bridge's `session_start` fires only at a start, a
+            // `--resume` (`omp/fixtures/resume-hermetic`) or a `/reload`, so
+            // within a turn only a tool call's line re-registers a swept session.
             re_registers_each_turn: false,
             // The `task` dispatch emits a toolCall/toolResult pair on the parent
             // AND the child persists its own parent-linked transcript

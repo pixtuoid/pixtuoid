@@ -1,3 +1,0 @@
-{"type":"session.start","data":{"sessionId":"7d8e96e4-324c-4178-b80b-50904841fec2","version":0,"producer":"","copilotVersion":"","startTime":"","selectedModel":"","contextTier":null,"context":{"cwd":"/private/tmp/pixtuoid-capture/proj","gitRoot":"","branch":"","headCommit":""},"remoteSteerable":false,"alreadyInUse":false,"managedModelControls":{}},"id":"","timestamp":"2026-12-25T18:44:18.881Z","parentId":null}
-{"type":"abort","data":{},"id":"","timestamp":"2026-12-25T18:44:22.489Z","parentId":""}
-{"type":"session.shutdown","data":{},"id":"","timestamp":"2026-12-25T18:44:25.974Z","parentId":""}

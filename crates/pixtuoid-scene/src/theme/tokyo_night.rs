@@ -80,9 +80,9 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x7aa2f7),
         read: Rgb::from_u32(0x7dcfff),
-        bash: Rgb::from_u32(0xe0af68),
-        agent: Rgb::from_u32(0xbb9af7),
-        grep: Rgb::from_u32(0x9ece6a),
+        shell: Rgb::from_u32(0xe0af68),
+        task: Rgb::from_u32(0xbb9af7),
+        search: Rgb::from_u32(0x9ece6a),
         // The palette's spare `green1`: its cyan is `read`.
         default: Rgb::from_u32(0x73daca),
     },

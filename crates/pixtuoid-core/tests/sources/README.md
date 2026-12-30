@@ -111,7 +111,8 @@ left behind. Any other edit and the capture stops being evidence.
   does, a `cwd` or a tool's command. So read a capture before committing it,
   rather than trusting a filter on key names.
 - The recorder's `scan_for_pii` refuses the operator's OWN identity (its
-  `identity_needles`), the one set gitleaks can't know.
+  `identity_needles`, which leaves out a git name that is a whole word of the
+  CLI's display name), the one set gitleaks can't know.
   `just fixture-pii` re-scans the committed tree by the shape of its values.
   Neither reaches a value it can't name, which is why a capture still gets
   read.

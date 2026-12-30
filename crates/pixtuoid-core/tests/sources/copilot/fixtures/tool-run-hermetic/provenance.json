@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "copilot",
-  "version": "GitHub Copilot CLI 1.0.117.",
-  "captured": "2026-12-25",
+  "version": "GitHub Copilot CLI 1.0.129.",
+  "captured": "2026-12-30",
   "command": "just hermetic --record copilot",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 69
+    "blanked": 73
   },
-  "aimock": "1.59.2",
+  "aimock": "1.61.0",
   "script": "tests/sources/copilot/hermetic/tool-run.json",
   "dropped": {
     "at": {
@@ -17,17 +17,11 @@
         "assistant.turn_end",
         "assistant.turn_start",
         "instruction.update",
-        "session.context_changed",
         "session.tool_baseline",
         "session.usage_checkpoint",
         "system.message",
         "user.message"
       ]
     }
-  },
-  "sentinel_reads": {
-    "72a3ba9e-17c2-43a3-8684-e432dc2606b5/events.jsonl": [
-      "2:/data/usage/cacheReadTokens"
-    ]
   }
 }

@@ -60,7 +60,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "opencode",
     label_prefix: "oc",
-    verified_version: "2.6.6",
+    verified_version: "2.7.0",
     version_probe: Some(&["opencode", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {

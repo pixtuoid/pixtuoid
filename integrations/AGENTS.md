@@ -92,5 +92,5 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
 - Install scripts fail closed, as the site's do
   ([its README's Checks](../site/README.md#checks)): `strict-allow-scripts`
   with an exact-version `allowScripts`, enforced in CI by the npm version
-  `setup-npm` installs from `site/package.json`'s `packageManager`. Review
+  `setup-npm` installs from the root `package.json`'s `packageManager`. Review
   them with `npm install-scripts ls`.

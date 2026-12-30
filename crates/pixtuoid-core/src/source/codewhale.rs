@@ -78,7 +78,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "CodeWhale",
     label_prefix: "cw",
-    verified_version: "0.10.5",
+    verified_version: "0.10.6",
     version_probe: Some(&["codewhale", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
