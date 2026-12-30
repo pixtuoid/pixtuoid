@@ -364,7 +364,6 @@ pub(crate) fn decode_copilot_line(
             // `schemas/session-events.schema.json:28993-28996`).
             let parent = data
                 .and_then(|d| str_at(d, "parentId"))
-                .filter(|s| !s.is_empty())
                 .map_or(root, |id| AgentId::from_parts(source, id));
             let mut evs = vec![AgentEvent::SessionStart {
                 agent_id: child,
@@ -451,12 +450,11 @@ pub(crate) fn decode_copilot_line(
     }
 }
 
-/// Copilot's tool-detail dispatch. The sub-agent dispatch is the `task` tool,
-/// detected by NAME — routing non-`task` tools through the shared
-/// [`crate::source::decoder::make_tool_detail`] (which flags a Task on the mere
-/// PRESENCE of a `subagent_type` input key) would let a model-authored /
-/// hallucinated `subagent_type` arg spoof an ordinary tool into a delegation,
-/// prematurely draining a Task in flight and evicting real children.
+/// Copilot's tool-detail dispatch. The subagent dispatch is the `task` tool,
+/// detected by NAME only: `arguments` are model-authored, so a hallucinated
+/// `subagent_type` key, whose mere presence
+/// [`crate::source::decoder::make_tool_detail`] flags as a Task, must not flip
+/// an ordinary tool to Delegating.
 fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;

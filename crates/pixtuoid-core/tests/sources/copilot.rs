@@ -1,9 +1,9 @@
 //! copilot's recorded runs: two refusals, the `-p` auto-deny, whose call then
 //! ends, and Esc at an interactive prompt, which aborts the turn with no end for
 //! the call, each one call that resolves its wait; a child whose request errs,
-//! which its own failure ends, and a background one, which outlives its
-//! dispatch; the meter of a resume, a re-read and a child;
-//! and a session's reasoning effort.
+//! which its own failure ends, a background one, which outlives its dispatch,
+//! and one whose first stop a hook blocks; the meter of a resume, a re-read and
+//! a child; and a session's reasoning effort.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -145,6 +145,19 @@ fn a_background_child_outlives_its_dispatch_and_parents_its_own_child() {
         !stays(&drive(ends + 1)),
         "its own end never ended the child"
     );
+}
+
+/// The child's second call is the one the seed's blocked stop brings. A
+/// re-record whose block missed would hold one call, and the scenario would
+/// test nothing.
+#[test]
+fn the_blocked_stop_is_recorded_as_a_second_call_of_the_child() {
+    let lines = super::captures::fixture_lines(&transcript("subagent-stop-hook-hermetic"));
+    let calls = (lines.iter())
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).ok())
+        .filter(|v| v["type"] == "tool.execution_start" && v["agentId"].is_string())
+        .count();
+    assert_eq!(calls, 2);
 }
 
 /// A recording's lines, and the fresh tokens of its `session.usage_record`s by
