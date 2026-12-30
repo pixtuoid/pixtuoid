@@ -139,8 +139,7 @@ pub(crate) struct SourceCaps {
     /// back makes it false.
     pub(crate) re_registers_each_turn: bool,
     /// Does a delegating PARENT's own stream go quiet, with no child's events
-    /// counted on to keep it fresh
-    /// ([`refresh_lineage`](crate::state::scope::refresh_lineage))?
+    /// counted on to keep it fresh (`scope::refresh_lineage`)?
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
