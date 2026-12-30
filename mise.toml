@@ -1,5 +1,33 @@
 min_version = "2026.10.11"
 
+[settings]
+# npm, at package.json's `packageManager`.
+idiomatic_version_file_enable_tools = ["npm"]
+
+[bootstrap.packages]
+# rustc links with its `cc`, and Node loads the libatomic it brings.
+"apt:build-essential" = "latest"
+# alsa-sys's build script panics without these two (#633).
+"apt:pkg-config" = "latest"
+"apt:libasound2-dev" = "latest"
+# A software Vulkan for the GPU tests on a host with no GPU driver.
+"apt:mesa-vulkan-drivers" = "latest"
+# reasonix runs no shell command on Linux without it (`just hermetic`).
+"apt:bubblewrap" = "latest"
+
+[bootstrap.hooks]
+# The first phase, so a failed install below can't skip these.
+pre-packages = [
+  # A fresh clone runs no hook, which leaves CI the only gate.
+  "git config core.hooksPath .githooks",
+  # `component add` alone needs the toolchain there: rustup deprecates
+  # installing it on demand (https://github.com/rust-lang/rustup/issues/4836).
+  "rustup toolchain install --no-self-update",
+  # The editor's and agents' LSP. Not a rust-toolchain.toml component, which
+  # every CI job would download.
+  "rustup component add rust-analyzer",
+]
+
 [tools]
 just = "latest"
 shfmt = "latest"

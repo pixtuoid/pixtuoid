@@ -72,7 +72,7 @@ jobs:
         id: plugin-types
         if: ${{ !cancelled() }}
         with:
-          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
+          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm
       # `bump plugin-types` names each host at its pin.
       - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
         run: just plugin-types

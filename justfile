@@ -30,8 +30,10 @@ _cargo_home := env('CARGO_HOME', '')
 
 # mise.toml's tools, ahead of ~/.cargo/bin (cargo resolves subcommands in PATH
 # order, and stale copies sit there). Directories, not shims: a shim errors
-# outside the repo, and the hermetic sandbox runs CLIs in temp dirs.
-_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --paths')
+# outside the repo, and the hermetic sandbox runs CLIs in temp dirs. `--yes`
+# trusts mise.toml, as `mise exec` does unasked: a recipe runs this checkout's
+# code already.
+_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --yes --paths')
 export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\r?\n', PATH_VAR_SEP) + PATH_VAR_SEP }) + (if _cargo_home == '' { home_directory() / '.cargo' } else { _cargo_home }) / 'bin' + PATH_VAR_SEP + env('PATH')
 
 # ── variables ─────────────────────────────────────────────────────
@@ -106,9 +108,9 @@ default:
 
 # ── rust ──────────────────────────────────────────────────────────
 
-# just gives its formatter no cross-version guarantee, and `setup-tools` installs
-# the newest just, so a release that reformats fails this until `just --fmt`'s
-# output lands.
+# just gives its formatter no cross-version guarantee, and `mise bootstrap`
+# installs the newest just, so a release that reformats fails this until
+# `just --fmt`'s output lands.
 [doc('Format check of the Rust and this justfile — fast, gates pre-commit')]
 [group('rust')]
 fmt-check:
@@ -1122,25 +1124,6 @@ preflight mode="":
     full) just lint && just clippy && just hack && just test ;;
     *) echo "usage: just preflight [full]" >&2; exit 2 ;;
     esac
-
-[doc('Install the dev tools the checks + recipes need (idempotent)')]
-[group('meta')]
-setup-tools:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Activate the local pre-push gate (dormant by default in a fresh clone, so CI
-    # would otherwise be the only gate), first so a failed install below cannot
-    # skip it. CI runs every gate itself, so a skipped local hook still meets
-    # them at merge.
-    git config core.hooksPath .githooks
-    # The rust-analyzer component powers the editor / AI-agent LSP (go-to-def,
-    # find-references — the tool the "change all N keying sites in lockstep"
-    # invariants depend on). rust-toolchain.toml pins only rustfmt+clippy, so
-    # without this the `~/.cargo/bin/rust-analyzer` rustup shim errors with
-    # "Unknown binary" and the LSP silently degrades to grep. Idempotent, and
-    # ahead of the install for the hook path's reason.
-    rustup component add rust-analyzer
-    mise install
 
 # The pixel comparator is the primitive under `gen-check` and
 # `gen-media-check`; an always-green comparator reports success for any render
