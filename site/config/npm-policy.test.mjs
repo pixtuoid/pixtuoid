@@ -4,9 +4,7 @@ import test from 'node:test';
 
 const siteRoot = new URL('../', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('package.json', siteRoot), 'utf8'));
-const { packageManager } = JSON.parse(
-  readFileSync(new URL('../package.json', siteRoot), 'utf8')
-);
+const { packageManager } = JSON.parse(readFileSync(new URL('../package.json', siteRoot), 'utf8'));
 const npmrc = new Set(
   readFileSync(new URL('.npmrc', siteRoot), 'utf8').split(/\r?\n/).filter(Boolean)
 );
