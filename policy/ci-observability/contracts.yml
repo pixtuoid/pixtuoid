@@ -478,10 +478,9 @@
   why: >-
     The full tier's jobs gate no merge, so `full-gate` is all that holds a
     release to them: it must run on the condition every group's `full` has, and
-    only once `gate` passed them. Without a status function its `if` would be
-    `success()` too, which the group jobs a release commit skips fail, so no
-    release could publish. A release commit is known by the title
-    release-plz.toml gives it.
+    only once `gate` passed them. Its `if` keeps a status function, for the
+    reason its comment gives, or no release could publish. A release commit is
+    known by the title release-plz.toml gives it.
   assert: |
     "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}" as $full
     | ($full | contains("'" + ($against.workspace.pr_name | sub("\\{\\{ version \\}\\}$"; "")) + "'"))

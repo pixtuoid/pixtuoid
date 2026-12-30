@@ -90,8 +90,11 @@ jobs:
   full-gate:
     name: full-gate
     needs: gate
-    # A bare `if` is `success()` too, which a job skipped inside any group fails
-    # (raycast's is, on a dispatch and on a push).
+    # An `if` with no status function is `success()` too
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions),
+    # which a job skipped earlier in the chain of `needs` fails
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds):
+    # raycast's `check` is, on every push and dispatch.
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
