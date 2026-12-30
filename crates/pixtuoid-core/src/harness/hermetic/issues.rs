@@ -3,7 +3,8 @@
 //! job of its `ci-builds.yml` and `site.yml` calls, and what each night does to
 //! them. The workflow only carries a [`Plan`] out with `gh`. Every input is
 //! untrusted, since the legs ran just-published CLIs: what one could forge is a
-//! `hermetic`-labelled issue's text and whether it is open, never code.
+//! `hermetic`-labelled issue's text, whether it is open, and which release
+//! [`bump`](super::bump) records, never code.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

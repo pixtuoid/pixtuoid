@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::issues::{self, JobsPage, Verdicts};
+use super::issues::{self, JobsPage, Reported, Verdicts};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
 use crate::harness::sources_root;
 
@@ -54,7 +54,7 @@ impl Proposal {
         );
         if !unacquired.is_empty() {
             body += &format!(
-                "\n\n**Not run on {}**: no runner took a leg there, so nothing says whether {version} works there. A later nightly runs {source}'s latest release there, {version} until a newer one is out, and files what fails.",
+                "\n\n**Not run on {}**: no runner took a leg there that night. An open `hermetic: {source}` issue holds what an earlier one found. A later nightly runs {source}'s latest release there, {version} until a newer one is out, and files what fails.",
                 unacquired.join(" or ")
             );
         }
@@ -93,12 +93,13 @@ pub fn plan(
         let (mut versions, mut unacquired) = (BTreeSet::new(), Vec::new());
         for &os in OSES {
             let leg = Leg { os, shard };
-            if no_runner.contains(&leg) {
-                unacquired.push(os);
-            } else {
-                let moved = legs[&leg].verdicts().map_or(&[][..], |v| &v.moved);
-                let row = moved.iter().find(|m| m.source == p.source);
-                versions.insert(row.map(|m| m.version.as_str()));
+            match &legs[&leg] {
+                Reported::Missing if no_runner.contains(&leg) => unacquired.push(os),
+                reported => {
+                    let moved = reported.verdicts().map_or(&[][..], |v| &v.moved);
+                    let row = moved.iter().find(|m| m.source == p.source);
+                    versions.insert(row.map(|m| m.version.as_str()));
+                }
             }
         }
         if unacquired.contains(&RECORDING_OS) {
@@ -372,22 +373,23 @@ mod tests {
                 "{os}: {unacquired:?}"
             );
             assert_eq!(planned(true), Ok(vec![]), "{os}'s leg ran");
+            // A re-run no runner took leaves the verdicts of the attempt before it.
+            let mut rerun = without(os);
+            rerun.extend(night(&[(os, &[])]));
+            let planned = super::plan(&rerun, &cancelled(os, "codex", false), &[]);
+            assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it");
         }
     }
 
     #[test]
     fn the_nightly_records_a_bump_on_the_recording_os() {
-        let read = |name: &str| {
-            let path = repo_root().join(".github/workflows").join(name);
-            std::fs::read_to_string(path).expect("a workflow")
-        };
-        let hermetic = read("hermetic.yml");
+        let hermetic = workflow("hermetic.yml");
         let runner = hermetic
             .split_once(&format!("- {{ os: {RECORDING_OS}, runner: "))
             .and_then(|(_, rest)| rest.split_once(" }"))
             .map(|(runner, _)| runner)
             .expect("the recording OS's runner");
-        let nightly = nightly();
+        let nightly = workflow("nightly.yml");
         let bump = nightly
             .split_once("\n  bump:\n")
             .and_then(|(_, rest)| rest.split_once("\n    steps:\n"))
@@ -414,8 +416,7 @@ mod tests {
 
     #[test]
     fn hermetic_yml_runs_every_leg_plan_reads() {
-        let yml = std::fs::read_to_string(repo_root().join(".github/workflows/hermetic.yml"))
-            .expect("hermetic.yml");
+        let yml = workflow("hermetic.yml");
         assert_eq!(
             yml.matches("- { os: ").count(),
             OSES.len(),
@@ -514,14 +515,13 @@ mod tests {
         }
     }
 
-    fn nightly() -> String {
-        std::fs::read_to_string(repo_root().join(".github/workflows/nightly.yml"))
-            .expect("nightly.yml")
+    fn workflow(name: &str) -> String {
+        std::fs::read_to_string(repo_root().join(".github/workflows").join(name)).expect(name)
     }
 
     #[test]
     fn the_nightly_names_each_patch_where_check_reads_it() {
-        let yml = nightly();
+        let yml = workflow("nightly.yml");
         for (at, count, sites) in [
             ("$SOURCE", 2, "the bump leg's write and publish's apply"),
             ("${{ matrix.source }}", 1, "the bump leg's upload"),
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn the_nightly_finds_taken_releases_by_the_title_bumps_open_with() {
-        assert!(nightly().contains(&format!("in:title \"{TITLE_PREFIX}\"")));
+        assert!(workflow("nightly.yml").contains(&format!("in:title \"{TITLE_PREFIX}\"")));
         assert!(
             Proposal::new("codex", &v("1.0.0"), &[])
                 .title
