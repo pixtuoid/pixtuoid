@@ -44,8 +44,9 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier runs
-it at each `verified_version`; the nightly at each CLI's latest.
+and a daemon's live run, all with a headless pixtuoid.
+[The full tier](#the-ci-tiers) runs it at each `verified_version`; the nightly
+at each CLI's latest.
 
 ## Releasing
 
