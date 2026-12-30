@@ -3,62 +3,72 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     source: kimi
-    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     model: __kimi_env_model__
     effort: ~
-- SessionStart:
-    agent_id: 15200623119423511567
+- Identity:
+    agent_id: 12574615965678973100
     source: kimi
-    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
+    cwd: /tmp/pixtuoid-capture/proj
+- SessionStart:
+    agent_id: 12574615965678973100
+    source: kimi
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     source: kimi
-    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 15200623119423511567
-    tool_use_id: call_k7mH5FQtWV8heGsa
+    agent_id: 12574615965678973100
+    tool_use_id: call_9GNDLP1diaA9U2Q7
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 15200623119423511567
-    tool_use_id: call_k7mH5FQtWV8heGsa
+    agent_id: 12574615965678973100
+    tool_use_id: call_9GNDLP1diaA9U2Q7
     detail:
       Generic:
         tool: Bash
         target: tee COPY.txt < NOTE.txt
         kind: Bash
 - Identity:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     source: kimi
-    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
     cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     reason: permission
-    tool_use_id: call_k7mH5FQtWV8heGsa
+    tool_use_id: call_9GNDLP1diaA9U2Q7
     tool_name: Bash
 - UserActionResolved:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     by:
-      Approved: call_k7mH5FQtWV8heGsa
+      Approved: call_9GNDLP1diaA9U2Q7
 - Identity:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     source: kimi
-    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15200623119423511567
-    tool_use_id: call_k7mH5FQtWV8heGsa
+    agent_id: 12574615965678973100
+    tool_use_id: call_9GNDLP1diaA9U2Q7
+- Identity:
+    agent_id: 12574615965678973100
+    source: kimi
+    session_id: session_08233ada-75ef-490d-ac44-615384a202c0
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
 - SessionEnd:
-    agent_id: 15200623119423511567
+    agent_id: 12574615965678973100
     as_child: false

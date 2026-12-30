@@ -3,58 +3,68 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     source: kimi
-    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     model: __kimi_env_model__
     effort: ~
-- SessionStart:
-    agent_id: 3227687332619833690
+- Identity:
+    agent_id: 6435872354037757700
     source: kimi
-    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
+    cwd: /tmp/pixtuoid-capture/proj
+- SessionStart:
+    agent_id: 6435872354037757700
+    source: kimi
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     source: kimi
-    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 3227687332619833690
-    tool_use_id: call_x9h4Tdk0bMATHm-J
+    agent_id: 6435872354037757700
+    tool_use_id: call_L0T_GCpF4-7Ep26j
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 3227687332619833690
-    tool_use_id: call_x9h4Tdk0bMATHm-J
+    agent_id: 6435872354037757700
+    tool_use_id: call_L0T_GCpF4-7Ep26j
     detail:
       Generic:
         tool: Bash
         target: rm NOTE.txt
         kind: Bash
 - Identity:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     source: kimi
-    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
     cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     reason: permission
-    tool_use_id: call_x9h4Tdk0bMATHm-J
+    tool_use_id: call_L0T_GCpF4-7Ep26j
     tool_name: Bash
 - Identity:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     source: kimi
-    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 3227687332619833690
-    tool_use_id: call_x9h4Tdk0bMATHm-J
+    agent_id: 6435872354037757700
+    tool_use_id: call_L0T_GCpF4-7Ep26j
+- Identity:
+    agent_id: 6435872354037757700
+    source: kimi
+    session_id: session_ff016219-0761-4aae-9509-c1fd74ca6bde
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
 - SessionEnd:
-    agent_id: 3227687332619833690
+    agent_id: 6435872354037757700
     as_child: false

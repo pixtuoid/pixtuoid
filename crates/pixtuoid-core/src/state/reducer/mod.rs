@@ -249,9 +249,8 @@ impl Refusal {
     }
 }
 
-/// Verdict of [`Reducer::preprocess`]. `#[must_use]` because every `Drop` arm
-/// exists to STOP the event reaching the dispatch match — silently ignoring one
-/// re-opens the leak the pre-pass was added to close.
+/// Verdict of [`Reducer::preprocess`]. `#[must_use]` because an ignored `Drop`
+/// sends the dispatch match a call's fact no record observed.
 #[must_use]
 enum Preprocessed {
     /// A call's fact for an id no slot holds.

@@ -45,8 +45,10 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 
 /// Per-entry `timeout` (seconds). Kimi fails OPEN on a non-zero/timeout
 /// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L90-L91>),
-/// so this only bounds a pathologically hung shim on the blocking-capable events
-/// (`PreToolUse`/`Stop`, `#L106-L107`). Kimi's accepted range is 1–600
+/// so this only bounds a pathologically hung shim on the events Kimi waits for
+/// (`PreToolUse`, `PostToolUse` and `Stop`:
+/// <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L125>).
+/// Kimi's accepted range is 1–600
 /// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L49>).
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 

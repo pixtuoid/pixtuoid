@@ -291,10 +291,11 @@ pub enum AgentEvent {
         /// The folder, which can be the one it was in.
         cwd: PathBuf,
     },
-    /// The CLI's word that `agent_id` is a child of `parent_id` and runs on past
-    /// the dispatch that names it: that call's end is not its end, and a slot it
-    /// registers later links under the parent. It links an unlinked
-    /// slot and never registers one, since the word is no proof the child lives.
+    /// The CLI's word that `agent_id` is a child of `parent_id` and that the end
+    /// of the call that dispatched it is not its end: a CC run that goes on past
+    /// its call, or a Kimi subagent, which its own turn's end ends. A slot the
+    /// child registers later links under the parent; the word links an unlinked
+    /// slot and never registers one, since it is no proof the child lives.
     ParentLink {
         /// The child.
         agent_id: AgentId,

@@ -3,45 +3,48 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 7276667920836070858
+    agent_id: 10163214092889905258
     source: kimi
-    session_id: session_06bd61a7-6965-475b-9cac-4fe5146bf526
+    session_id: session_0a0920c9-be72-43d4-8d3b-285d7c118d97
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 7276667920836070858
+    agent_id: 10163214092889905258
     model: __kimi_env_model__
     effort: ~
-- SessionStart:
-    agent_id: 7276667920836070858
+- Identity:
+    agent_id: 10163214092889905258
     source: kimi
-    session_id: session_06bd61a7-6965-475b-9cac-4fe5146bf526
+    session_id: session_0a0920c9-be72-43d4-8d3b-285d7c118d97
+    cwd: /tmp/pixtuoid-capture/proj
+- SessionStart:
+    agent_id: 10163214092889905258
+    source: kimi
+    session_id: session_0a0920c9-be72-43d4-8d3b-285d7c118d97
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 7276667920836070858
+    agent_id: 10163214092889905258
     source: kimi
-    session_id: session_06bd61a7-6965-475b-9cac-4fe5146bf526
+    session_id: session_0a0920c9-be72-43d4-8d3b-285d7c118d97
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 7276667920836070858
-    tool_use_id: call_Fm7xiS2ZlWSSRKpN
+    agent_id: 10163214092889905258
+    tool_use_id: call_NA1SVTCPXQtmKxQX
     tool_name: Read
 - ToolUseStart:
-    agent_id: 7276667920836070858
-    tool_use_id: call_Fm7xiS2ZlWSSRKpN
+    agent_id: 10163214092889905258
+    tool_use_id: call_NA1SVTCPXQtmKxQX
     detail:
       Generic:
         tool: Read
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 7276667920836070858
+    agent_id: 10163214092889905258
     source: kimi
-    session_id: session_06bd61a7-6965-475b-9cac-4fe5146bf526
+    session_id: session_0a0920c9-be72-43d4-8d3b-285d7c118d97
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 7276667920836070858
-    tool_use_id: call_Fm7xiS2ZlWSSRKpN
-- TurnEnd:
-    agent_id: 7276667920836070858
+    agent_id: 10163214092889905258
+    tool_use_id: call_NA1SVTCPXQtmKxQX

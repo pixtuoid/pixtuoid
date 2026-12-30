@@ -21,8 +21,8 @@
 //! would silently stop tracking whatever they learn next.
 //!
 //! So every CC-shaped event rides the SHARED arms
-//! (`decoder::decode_hook_payload`), keyed on `session_id`;
-//! `decode_kimi_hook_custom` renames what Kimi spells unlike CC.
+//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames what Kimi
+//! spells unlike CC, and decodes `PermissionResult`, which no shared arm reads.
 //!
 //! **Subagents**: an event an agent fires names it in `agent_id` beside the
 //! session's `session_id`, the session's own agent too
@@ -32,8 +32,8 @@
 //! (the same line).
 
 use crate::source::decoder::{
-    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, non_empty, required,
-    required_or_err, shared_hook_arms, subagent_fired,
+    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_identity,
+    non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
 };
 
 use crate::AgentId;
@@ -94,7 +94,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             delegations_are_hook_silent: false,
             // A subagent's turn ends in a hook of its own, and a background one
             // outlives the turn that dispatched it
-            // (`kimi/fixtures/background-subagent-hermetic`).
+            // (`kimi/fixtures/background-subagent-hermetic`). No later record says
+            // that no other hook blocked its `Stop`: a block "starts a new
+            // continuation turn"
+            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
+            // whose `TurnStarted` brings the subagent back.
             child_end_inference: ChildEndInference::OwnTurnEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
@@ -116,14 +120,15 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// `@moonshot-ai/kimi-code@2.12.0`).
 const MAIN_AGENT: &str = "main";
 
-/// Kimi's events as the shared arms read them: a subagent's under a session of
-/// its own, and a turn's under CC's names.
+/// Kimi's events as the shared arms read them, a subagent's under a session of
+/// its own and a turn's under CC's names, and `PermissionResult`, which they
+/// don't read.
 pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     // Read under the event's own name, so a missing id breadcrumbs as sent.
     let session = hook.session()?;
-    // An `agent_id` counts within its session (`agent-0`,
-    // `packages/agent-core-v2/src/session/agentLifecycle/agentLifecycleService.ts:186-200`
-    // at `@moonshot-ai/kimi-code@2.12.0`).
+    // Two sessions can each run an `agent-0`
+    // (`packages/agent-core-v2/src/session/agentLifecycle/agentLifecycleService.ts:76`,
+    // `:186-200` at `@moonshot-ai/kimi-code@2.12.0`).
     let own_session = |agent: &str| format!("{session}/{agent}");
     let child = non_empty(hook.obj, SUBAGENT_ID).filter(|agent| *agent != MAIN_AGENT);
     let root = AgentId::from_parts(SOURCE_NAME, session);
@@ -139,17 +144,27 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         event => event,
     };
     let shared = Hook { event, ..*hook };
-    if child.is_none() {
-        return shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME));
+    if child.is_some() {
+        let evs = subagent_fired(&shared, own_session)?;
+        // Kimi names the parent on every event, so a child first heard mid-turn
+        // links too. Last, once that event has registered it: a sweep between the
+        // two drops a link whose child and parent both hold no slot.
+        let link = AgentEvent::ParentLink {
+            agent_id,
+            parent_id: root,
+        };
+        return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
     }
-    let evs = subagent_fired(&shared, own_session)?;
-    // Last, for a child pixtuoid first hears mid-turn: its `Identity` names no
-    // parent, and a link reaches only a registered slot.
-    let link = AgentEvent::ParentLink {
-        agent_id,
-        parent_id: root,
-    };
-    Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()))
+    // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
+    // pid a click focuses and registers a session first heard at a turn's end.
+    // Never a subagent's, whose end can trail its session's, which took it along.
+    let edge = matches!(
+        hook.event,
+        "TurnStarted" | "Stop" | "StopFailure" | "Interrupt"
+    )
+    .then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
+    let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
+    Ok(evs.map(|evs| edge.into_iter().chain(evs).collect()))
 }
 
 /// The answer to a `PermissionRequest`, which an approved call runs on past.
@@ -200,8 +215,12 @@ mod tests {
             ("Interrupt", "Stop"),
         ] {
             for agent in [MAIN_AGENT, "agent-0"] {
-                let agent = Some(agent);
-                assert_eq!(decode(kimis, agent), decode(shared, agent), "{kimis}");
+                let but_identity = |event| {
+                    let mut evs = decode(event, Some(agent));
+                    evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
+                    evs
+                };
+                assert_eq!(but_identity(kimis), but_identity(shared), "{kimis}");
             }
         }
     }
@@ -217,26 +236,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_main_agents_turn_edges_alone_carry_an_identity() {
+        let identified = |event, agent| {
+            (decode(event, agent).iter()).any(|e| matches!(e, AgentEvent::Identity { .. }))
+        };
+        for event in ["TurnStarted", "Stop", "StopFailure", "Interrupt"] {
+            assert!(identified(event, Some(MAIN_AGENT)), "{event}");
+            assert!(!identified(event, Some("agent-0")), "{event}");
+        }
+    }
+
     /// Any other decision ends the call, whose own failure ends the wait.
     #[test]
     fn an_approval_alone_answers_its_calls_wait() {
         for decision in ["approved", "rejected", "cancelled", "error"] {
-            let evs = crate::source::decoder::decode_hook_payload(json!({
-                "hook_event_name": "PermissionResult",
-                "session_id": "s",
-                "cwd": "/repo",
-                "tool_name": "Bash",
-                "tool_call_id": "call_1",
-                "decision": decision,
-                "_pixtuoid_source": SOURCE_NAME,
-            }))
-            .expect("decodes");
-            let answer = AgentEvent::UserActionResolved {
-                agent_id: AgentId::from_parts(SOURCE_NAME, "s"),
-                by: Resolution::Approved("call_1".into()),
-            };
-            let want = (decision == "approved").then_some(answer);
-            assert_eq!(evs, Vec::from_iter(want), "{decision}");
+            for (agent, session) in [(MAIN_AGENT, "s"), ("agent-0", "s/agent-0")] {
+                let evs = crate::source::decoder::decode_hook_payload(json!({
+                    "hook_event_name": "PermissionResult",
+                    "session_id": "s",
+                    "agent_id": agent,
+                    "cwd": "/repo",
+                    "tool_name": "Bash",
+                    "tool_call_id": "call_1",
+                    "decision": decision,
+                    "_pixtuoid_source": SOURCE_NAME,
+                }))
+                .expect("decodes");
+                let answer = AgentEvent::UserActionResolved {
+                    agent_id: AgentId::from_parts(SOURCE_NAME, session),
+                    by: Resolution::Approved("call_1".into()),
+                };
+                let want = (decision == "approved").then_some(answer);
+                assert_eq!(evs, Vec::from_iter(want), "{agent}: {decision}");
+            }
         }
     }
 

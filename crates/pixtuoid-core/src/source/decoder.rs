@@ -914,7 +914,10 @@ pub(crate) fn subagent_fired(
         .ok_or_else(|| refuse_unknown_event(hook))?;
     for e in &mut evs {
         if let AgentEvent::SessionStart { parent_id, .. } = e {
-            // Read for a start alone: no other arm names the root.
+            // Read for a start alone: no other arm names the root. A child an
+            // `Identity` registers stays unlinked, by which the reducer tells its
+            // delayed start from its next turn's
+            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
             *parent_id = hook
                 .session()
                 .ok()
@@ -2116,7 +2119,7 @@ mod tests {
                 }),
             ),
             (
-                // kimi's `extend` arms decline PreToolUse, so the shared arm's cap applies.
+                // kimi's `extend` hands PreToolUse to the shared arm, whose cap applies.
                 kimi::SOURCE_NAME,
                 Box::new(|| {
                     test_decode(

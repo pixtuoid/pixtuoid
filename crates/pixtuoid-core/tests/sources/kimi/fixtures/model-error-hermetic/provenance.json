@@ -6,7 +6,7 @@
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 14
+    "blanked": 13
   },
   "aimock": "1.61.0",
   "script": "tests/sources/kimi/hermetic/model-error.json",

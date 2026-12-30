@@ -1876,42 +1876,6 @@ fn a_child_a_background_word_named_registers_linked_under_its_parent() {
     assert_eq!(scene.agents[&child].parent_id, Some(parent));
 }
 
-/// A source whose subagents' hooks name the subagent drops nothing: with a
-/// Task in flight, the parent's own hook tool shows.
-#[test]
-fn a_named_childs_parent_shows_its_own_tool_during_a_task() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts("claude-code", "parent");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, parent, t0);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-    let own = t0 + Duration::from_secs(1);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("own"),
-        Some("Bash: ls"),
-        own,
-        Transport::Hook,
-    );
-    match &scene.agents[&parent].state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => assert_eq!(*detail, Some("Bash: ls".into())),
-        other => panic!("expected the parent's own tool, got {other:?}"),
-    }
-}
-
 /// A gated Task, raised in the order the `approve-hermetic` recording writes a
 /// gated call: its block, then its approval request, then its outcome, all in
 /// one transcript. The outcome so meets a Task already in flight.

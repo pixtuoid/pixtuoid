@@ -26,7 +26,8 @@ const TUI: tui::Tui = tui::Tui {
 };
 
 /// The dialog a shell call raises. Esc rejects the call outright
-/// (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:262-268`).
+/// (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:970-978` at
+/// `@moonshot-ai/kimi-code@2.12.0`).
 const GATE: tui::Gate = tui::Gate {
     shows: "Run this command?",
     keys: &[tui::Key::Esc],
@@ -111,8 +112,9 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // `-p` outlives its turn while a background task runs
-        // (`docs/en/configuration/config-files.md:471`), and the child's reply is
-        // held past its parent's.
+        // (`docs/en/configuration/config-files.md:471` at
+        // `@moonshot-ai/kimi-code@2.12.0`), and the child's reply is held past its
+        // parent's.
         Scenario {
             name: "background-subagent",
             shape: Shape::Subagent,

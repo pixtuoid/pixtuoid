@@ -14,13 +14,13 @@ use super::captures::{fixture_lines, sources_root};
 /// What the strip leaves of the main agent's `agent_id`, which decodes as none.
 const MAIN: &str = "";
 
-/// A recorded run whose main agent delegates to one child, `agent-0`.
-struct Delegation {
+/// A recorded run, a delegating one's child being `agent-0`.
+struct Run {
     lines: Vec<WireLine>,
     wire: Vec<Value>,
 }
 
-impl Delegation {
+impl Run {
     fn recorded(scenario: &str) -> Self {
         let fixtures = sources_root().join("kimi/fixtures");
         let lines = fixture_lines(&fixtures.join(scenario).join(HOOK_PAYLOADS));
@@ -57,13 +57,13 @@ fn t0() -> SystemTime {
 /// `agent`'s slot once `fold` has read `lines`.
 fn fed<'f>(fold: &'f mut Fold, lines: &[WireLine], agent: AgentId) -> Option<&'f AgentSlot> {
     fold.feed(&Drive::hooks(), lines, t0());
-    fold.driven().assert_clean("kimi delegation hooks");
+    fold.driven().assert_clean("kimi hooks");
     fold.driven().scene.agents.get(&agent)
 }
 
 #[test]
 fn a_subagent_works_and_leaves_as_a_sprite_of_its_own() {
-    let run = Delegation::recorded("subagent-hermetic");
+    let run = Run::recorded("subagent-hermetic");
     let (read, stop) = (run.at("agent-0", "PreToolUse"), run.at("agent-0", "Stop"));
     let returned = run.at(MAIN, "PostToolUse");
     assert!(stop < returned, "premise: the dispatch is still in flight");
@@ -81,7 +81,7 @@ fn a_subagent_works_and_leaves_as_a_sprite_of_its_own() {
 
 #[test]
 fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
-    let run = Delegation::recorded("background-subagent-hermetic");
+    let run = Run::recorded("background-subagent-hermetic");
     let stop = run.at("agent-0", "Stop");
     assert!(run.at(MAIN, "Stop") < stop, "premise");
     let mut fold = Fold::default();
@@ -95,7 +95,7 @@ fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
 /// starts no session.
 #[test]
 fn a_subagent_first_heard_mid_turn_joins_its_session() {
-    let run = Delegation::recorded("subagent-hermetic");
+    let run = Run::recorded("subagent-hermetic");
     let read = run.at("agent-0", "PreToolUse");
     let mut fold = Fold::default();
     let child = fed(&mut fold, &run.lines[read..=read], run.child()).expect("it registers");
@@ -105,11 +105,27 @@ fn a_subagent_first_heard_mid_turn_joins_its_session() {
 /// `Agent`'s `resume` runs a finished subagent's next turn.
 #[test]
 fn a_resumed_subagent_comes_back() {
-    let run = Delegation::recorded("subagent-hermetic");
+    let run = Run::recorded("subagent-hermetic");
     let (start, stop) = (run.at("agent-0", "TurnStarted"), run.at("agent-0", "Stop"));
     let mut fold = Fold::default();
     let child = fed(&mut fold, &run.lines[..=stop], run.child()).expect("it walks out");
     assert!(child.exiting_at.is_some(), "premise");
     let child = fed(&mut fold, &run.lines[start..=start], run.child()).expect("it returns");
     assert_eq!(child.exiting_at, None);
+}
+
+/// An office opened during a turn that calls no more tools.
+#[test]
+fn a_turn_end_alone_registers_its_session() {
+    for (scenario, event) in [
+        ("permission-hermetic", "Stop"),
+        ("model-error-hermetic", "StopFailure"),
+        ("cancel-hermetic", "Interrupt"),
+    ] {
+        let run = Run::recorded(scenario);
+        let end = run.at(MAIN, event);
+        let mut fold = Fold::default();
+        let session = fed(&mut fold, &run.lines[end..=end], run.root());
+        assert!(session.is_some(), "{event}");
+    }
 }

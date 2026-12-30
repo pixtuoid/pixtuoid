@@ -6,7 +6,7 @@
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 47
+    "blanked": 46
   },
   "aimock": "1.61.0",
   "script": "tests/sources/kimi/hermetic/permission.json",

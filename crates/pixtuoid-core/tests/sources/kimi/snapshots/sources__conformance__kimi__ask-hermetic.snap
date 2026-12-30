@@ -3,52 +3,62 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     source: kimi
-    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     model: __kimi_env_model__
     effort: ~
-- SessionStart:
-    agent_id: 51697523623169396
+- Identity:
+    agent_id: 7601129356239540180
     source: kimi
-    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
+    cwd: /tmp/pixtuoid-capture/proj
+- SessionStart:
+    agent_id: 7601129356239540180
+    source: kimi
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     source: kimi
-    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 51697523623169396
-    tool_use_id: call_XTf2cB_tcM4tm813
+    agent_id: 7601129356239540180
+    tool_use_id: call_k5oe_yxOc3hW2Mn-
     tool_name: AskUserQuestion
 - ToolUseStart:
-    agent_id: 51697523623169396
-    tool_use_id: call_XTf2cB_tcM4tm813
+    agent_id: 7601129356239540180
+    tool_use_id: call_k5oe_yxOc3hW2Mn-
     detail:
       Generic:
         tool: AskUserQuestion
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     reason: AskUserQuestion
-    tool_use_id: call_XTf2cB_tcM4tm813
+    tool_use_id: call_k5oe_yxOc3hW2Mn-
 - Identity:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     source: kimi
-    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 51697523623169396
-    tool_use_id: call_XTf2cB_tcM4tm813
+    agent_id: 7601129356239540180
+    tool_use_id: call_k5oe_yxOc3hW2Mn-
+- Identity:
+    agent_id: 7601129356239540180
+    source: kimi
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
 - SessionEnd:
-    agent_id: 51697523623169396
+    agent_id: 7601129356239540180
     as_child: false

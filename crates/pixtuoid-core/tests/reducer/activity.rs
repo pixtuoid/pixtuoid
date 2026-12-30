@@ -490,10 +490,10 @@ fn a_hook_tool_end_naming_no_call_resolves_a_wait_naming_none() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
-// kimi kills a still-running PostToolUse(Failure) hook when its turn ends, so a
-// call may never get its own End; the turn's Stop must still settle the slot.
+// A background dispatch's own end trails its turn's
+// (`kimi/fixtures/background-subagent-hermetic`).
 #[test]
-fn a_turn_end_settles_a_call_whose_own_end_never_came() {
+fn a_turn_end_settles_a_call_still_open() {
     use crate::user_action_request_for;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     for requested in [false, true] {
