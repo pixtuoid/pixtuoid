@@ -1275,6 +1275,20 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_device_reads_each_tool_kind_the_server_sent() {
+        for kind in [
+            ToolKind::Task,
+            ToolKind::Edit,
+            ToolKind::Read,
+            ToolKind::Shell,
+            ToolKind::Search,
+            ToolKind::Other,
+        ] {
+            assert_eq!(ToolKind::from(Tool::from(kind)), kind);
+        }
+    }
+
     /// A day with nothing counted sends no field, and a reader drops the number
     /// it held, as it does on a line from a server older than the count.
     #[test]

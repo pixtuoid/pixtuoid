@@ -80,9 +80,9 @@ pub(crate) static AURORA: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x7fb4ff),
         read: Rgb::from_u32(0x8ff0cf),
-        bash: Rgb::from_u32(0xf2c27a),
-        agent: Rgb::from_u32(0xc3a6ff),
-        grep: Rgb::from_u32(0x93dd8c),
+        shell: Rgb::from_u32(0xf2c27a),
+        task: Rgb::from_u32(0xc3a6ff),
+        search: Rgb::from_u32(0x93dd8c),
         default: Rgb::from_u32(0x4fc3d9),
     },
     ui: UiColors {
