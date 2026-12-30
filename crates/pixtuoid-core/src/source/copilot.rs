@@ -11,8 +11,6 @@
 //! - **Sub-agents INTERLEAVE in the root file**: each line of a child carries its
 //!   own top-level `agentId` (a UUID, not the spawning `task` call's id, which rides
 //!   `data.toolCallId` / `data.parentToolCallId`); there is no per-agent file split.
-//! - `subagent.completed`'s `data` promises only `toolCallId`, `agentName` and
-//!   `agentDisplayName`: never require its model, token or duration fields.
 //! - The top-level `ephemeral` flag is inconsistent across CLI versions — never
 //!   rely on it; map by `type` and ignore the rest.
 
@@ -1014,8 +1012,8 @@ mod tests {
         assert!(evs.is_empty(), "got {evs:?}");
     }
 
-    /// Never keyed on the call that spawned it, which its other lines aren't keyed
-    /// on.
+    /// A subagent is keyed on its `agentId` alone, never on the `task` call that
+    /// spawned it, so a `toolCallId` is no fallback.
     #[test]
     fn a_subagent_line_that_names_no_agent_moves_nothing_and_leaves_a_breadcrumb() {
         for kind in [SUBAGENT_STARTED, SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
