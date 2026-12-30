@@ -202,7 +202,8 @@ pub(crate) enum Shape {
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
-    /// the gated call ends, or its turn where the call never started.
+    /// the gated call ends, or its turn where the call never started or the
+    /// refusal ended both.
     Permission,
     /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the
     /// child waits, and nobody beside it.
@@ -286,6 +287,11 @@ impl Shape {
             Self::Permission | Self::ChildPermission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
+    }
+
+    /// Whether its turn waits on the user.
+    pub(crate) const fn gates(self) -> bool {
+        matches!(self.answer(), tui::Answer::Gate { .. })
     }
 
     /// How a TUI run answers its turn.
@@ -1064,10 +1070,6 @@ mod tests {
         assert_eq!(picked(&scenarios[4..], true), Some("headless"));
     }
 
-    fn gates(s: &Scenario) -> bool {
-        matches!(s.shape.answer(), tui::Answer::Gate { .. })
-    }
-
     fn cancels(s: &Scenario) -> bool {
         matches!(s.shape.answer(), tui::Answer::Cancel { .. })
     }
@@ -1421,7 +1423,7 @@ mod tests {
     fn a_permission_script_calls_no_tool_after_its_gated_call() {
         // A retried tool raises a dialog its row does not list, which the driver never answers.
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| gates(s)) {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1581,11 +1583,14 @@ mod tests {
         // The recorder's `note_survived` is only evidence of a refusal if the
         // refused call would have removed the note, and an approval's is the
         // note in the gated call's result, which no refused call returns. A
-        // question's gate, or a plan's, calls nothing that could, so those rows are held to
-        // the note alone.
-        const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
+        // question's gate, or a plan's, holds no such call, so those rows are held
+        // to the note alone.
+        const GATES_NO_CALL: &[&str] =
+            &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| gates(s) && !QUESTIONS.contains(&s.name)) {
+            for s in
+                (p.scenarios.iter()).filter(|s| s.shape.gates() && !GATES_NO_CALL.contains(&s.name))
+            {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )

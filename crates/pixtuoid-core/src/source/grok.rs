@@ -193,8 +193,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 identity(agent_id, key),
                 // A session asks about a call before it announces the next
                 // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L504-L547>),
-                // and none of its hook events reports an approval
-                // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md?plain=1#L89-L105>).
+                // and none of its hook events reports an approval (`10-hooks.md:98-112`).
                 AgentEvent::UserActionResolved {
                     agent_id,
                     by: Resolution::Answered,

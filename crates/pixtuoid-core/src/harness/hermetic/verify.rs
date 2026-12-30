@@ -1036,16 +1036,18 @@ fn permission(
     let calls = |pick: fn(&AgentEvent) -> Option<&String>| -> BTreeSet<&String> {
         events.iter().filter_map(pick).collect()
     };
-    // The call asked about, where the request waits under an id of its own, which
-    // its answer ends.
-    let waited = calls(|e| match e {
-        AgentEvent::UserActionRequest {
-            tool_use_id,
-            parent_tool_use_id,
-            ..
-        } => parent_tool_use_id.as_ref().or(tool_use_id.as_ref()),
-        _ => None,
-    });
+    let asked: Vec<(usize, &String, Option<&String>)> = events
+        .iter()
+        .enumerate()
+        .filter_map(|(at, e)| match e {
+            AgentEvent::UserActionRequest {
+                tool_use_id: Some(question),
+                parent_tool_use_id,
+                ..
+            } => Some((at, question, parent_tool_use_id.as_ref())),
+            _ => None,
+        })
+        .collect();
     let ended_calls = calls(|e| match e {
         AgentEvent::ToolUseEnd {
             tool_use_id: Some(t),
@@ -1060,9 +1062,21 @@ fn permission(
         } => Some(t),
         _ => None,
     });
-    let ended = if !waited.is_empty() {
-        waited.iter().any(|t| ended_calls.contains(t))
-    } else if started.is_empty() {
+    // A turn that ends before the answer took the call asked about with it: an
+    // Esc's refusal (`copilot/fixtures/esc-refusal-hermetic`).
+    let cut_off = |call: &String| {
+        asked.iter().any(|&(at, question, parent)| {
+            let first = events[at..].iter().find(|e| match e {
+                AgentEvent::TurnEnd { .. } => true,
+                AgentEvent::ToolUseEnd { tool_use_id, .. } => {
+                    tool_use_id.as_ref() == Some(question)
+                }
+                _ => false,
+            });
+            parent == Some(call) && matches!(first, Some(AgentEvent::TurnEnd { .. }))
+        })
+    };
+    let ended = if asked.is_empty() && started.is_empty() {
         // No start carries a call id (reasonix): one End per Start (a
         // guardian's read before the wait) plus the turn's, counted not paired
         // (`internal/ext/hook/runner.go:154`, `:166` at v2.44.0).
@@ -1075,9 +1089,18 @@ fn permission(
         // An End naming a call no Start opened is not this branch's to count.
         ended_calls.is_empty() && ends == starts && turn_ends == 1
     } else {
-        // Starts carry call ids (claude-code, whose `PermissionRequest` names
-        // none): every started call ends.
-        started.is_subset(&ended_calls)
+        // An answer can end its request alone, so each started call is held to
+        // its own end beside it. A nested call's end is its dispatcher's
+        // (`omp/fixtures/nested-approve-hermetic`).
+        let answered = |question, parent: Option<_>| {
+            ended_calls.contains(question) || parent.is_some_and(|t| ended_calls.contains(t))
+        };
+        started
+            .iter()
+            .all(|t| ended_calls.contains(t) || cut_off(t))
+            && asked
+                .iter()
+                .all(|&(_, question, parent)| answered(question, parent))
     };
     if !ended {
         findings.push((
@@ -1446,11 +1469,11 @@ fn switched(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 
 /// The scene a headless pixtuoid painted, and every drift breadcrumb it logged.
 /// An agent whose label starts with `who`, any agent without one, must be seen in
-/// the `shown` state its shape is about, and every agent, a child under its own label included, gone
-/// once the run's last step exited: every profiled CLI's clean exit, or its
-/// server's stop, ends its sprites, whether by an end event, a drain or a
-/// process's death, so one left standing is a session pixtuoid lost track of.
-/// `owed` is how many times the scene must show one rise into `shown`.
+/// the `shown` state its shape is about, and every agent, a child under its own
+/// label included, gone once the run's last step exited: every profiled CLI's
+/// clean exit, or its server's stop, ends its sprites, whether by an end event, a
+/// drain or a process's death, so one left standing is a session pixtuoid lost
+/// track of. `owed` is how many times the scene must show one rise into `shown`.
 fn judge_scene(
     scene: &str,
     who: Option<&str>,
@@ -1491,8 +1514,7 @@ fn judge_scene(
 /// waits on the user. A headless one's may, until its CLI refuses the request
 /// for want of a user (codex's `custom-tool`).
 fn asks_nobody(scenario: &Scenario, scene: &str, findings: &mut Vec<(Label, String)>) {
-    let raises_none = matches!(scenario.surface, Surface::Tui { .. })
-        && !matches!(scenario.shape.answer(), tui::Answer::Gate { .. });
+    let raises_none = matches!(scenario.surface, Surface::Tui { .. }) && !scenario.shape.gates();
     let waits = |roster: &&str| holds(roster, "", Shape::Permission.shown());
     if raises_none && agent_rosters(scene).iter().any(waits) {
         findings.push((
@@ -1607,6 +1629,7 @@ fn canonical(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::hermetic::PROFILES;
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
     use crate::source::decoder::FORWARDED_AT_STAMP;
 
@@ -2020,10 +2043,37 @@ mod tests {
 
     #[test]
     fn a_gated_call_left_open_after_its_answer_fails() {
-        let d = recorded("dsh", "permission", DS_REQUIRES_ACTION_SCENE);
-        edit_hooks(d.path(), |v| (v["type"] != "tool_result").then_some(v));
-        let v = verify(d.path()).expect("verify");
-        assert!(has(&v, Label::Fail, "never ended"), "{:?}", v.findings());
+        // Hermes's request names no call: only its start does.
+        for (source, field, end) in [
+            ("dsh", "type", "tool_result"),
+            ("hermes", "hook_event_name", "post_tool_call"),
+        ] {
+            let d = recorded(source, "permission", "agents=[] daemons=[]\n");
+            edit_hooks(d.path(), |v| (v[field] != end).then_some(v));
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "never ended"),
+                "{source}: {:?}",
+                v.findings()
+            );
+        }
+    }
+
+    #[test]
+    fn every_recorded_gated_run_ends_its_calls() {
+        for p in PROFILES {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
+                let d = recorded(p.source, s.name, "agents=[] daemons=[]\n");
+                let v = verify(d.path()).expect("verify");
+                assert!(
+                    !has(&v, Label::Fail, "never ended"),
+                    "{}/{}: {:?}",
+                    p.source,
+                    s.name,
+                    v.findings()
+                );
+            }
+        }
     }
 
     #[test]
