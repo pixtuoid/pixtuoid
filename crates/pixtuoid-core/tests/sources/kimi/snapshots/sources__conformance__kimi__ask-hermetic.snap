@@ -3,51 +3,51 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     source: kimi
-    session_id: session_547e660a-4484-4f81-bf4d-7c0a7988fd8f
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     model: __kimi_env_model__
     effort: ~
 - Identity:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     source: kimi
-    session_id: session_547e660a-4484-4f81-bf4d-7c0a7988fd8f
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 8615055070575203075
-    tool_use_id: call_M2cdsEsVu7H3w2h9
+    agent_id: 8334002674030922108
+    tool_use_id: call__cSNZS8d5d_4hj9m
     tool_name: AskUserQuestion
 - ToolUseStart:
-    agent_id: 8615055070575203075
-    tool_use_id: call_M2cdsEsVu7H3w2h9
+    agent_id: 8334002674030922108
+    tool_use_id: call__cSNZS8d5d_4hj9m
     detail:
       Generic:
         tool: AskUserQuestion
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     reason: AskUserQuestion
-    tool_use_id: call_M2cdsEsVu7H3w2h9
+    tool_use_id: call__cSNZS8d5d_4hj9m
 - Identity:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     source: kimi
-    session_id: session_547e660a-4484-4f81-bf4d-7c0a7988fd8f
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 8615055070575203075
-    tool_use_id: call_M2cdsEsVu7H3w2h9
+    agent_id: 8334002674030922108
+    tool_use_id: call__cSNZS8d5d_4hj9m
 - Identity:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     source: kimi
-    session_id: session_547e660a-4484-4f81-bf4d-7c0a7988fd8f
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
 - SessionEnd:
-    agent_id: 8615055070575203075
+    agent_id: 8334002674030922108
     as_child: false
