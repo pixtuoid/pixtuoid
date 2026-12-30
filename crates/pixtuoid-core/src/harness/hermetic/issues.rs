@@ -1,7 +1,7 @@
 //! The nightly's issues: one per source a leg judged anything but Pass or whose
-//! pin bump failed, one per leg that ran and lost its verdicts, one per failed
-//! job of its `ci-builds.yml` and `site.yml` calls, and what each night does to
-//! them. The workflow only carries a [`Plan`] out with `gh`. Every input is
+//! pin bump failed, one per leg that lost its verdicts, one per failed job of its
+//! `ci-builds.yml` and `site.yml` calls, and what each night does to them. The
+//! workflow only carries a [`Plan`] out with `gh`. Every input is
 //! untrusted, since the legs ran just-published CLIs: what one could forge is a
 //! `hermetic`-labelled issue's text, whether it is open, and which release
 //! [`bump`](super::bump) records, never code.
@@ -165,7 +165,7 @@ fn leg_of(job: &str) -> Option<Leg> {
     Leg::named(os, shard)
 }
 
-/// The legs no runner took, among the run's `jobs`.
+/// The legs GitHub cancelled for want of a runner, among the run's `jobs`.
 pub(super) fn unacquired_legs(jobs: &[JobsPage]) -> BTreeSet<Leg> {
     jobs.iter()
         .flat_map(|page| &page.jobs)
@@ -260,8 +260,8 @@ pub struct Plan {
     /// Why the night's verdicts are incomplete, but for a leg cancelled for want
     /// of a runner ([`Plan::unacquired`]); any entry turns the filing red.
     pub(crate) lost: Vec<String>,
-    /// Each leg, bump or called job no runner took, as run 41662052721's macOS
-    /// shard 2 leg; the filing logs each as a warning.
+    /// Each leg, bump or called job cancelled for want of a runner, as run
+    /// 41662052721's macOS shard 2 leg; the filing logs each as a warning.
     pub(crate) unacquired: Vec<String>,
 }
 
@@ -342,12 +342,6 @@ impl Reported<'_> {
     }
 }
 
-impl Night<'_> {
-    fn verdicts(&self) -> Option<&Verdicts> {
-        self.reported.verdicts()
-    }
-}
-
 /// What each leg of the matrix reported, and why each file that is no leg's was
 /// refused.
 pub(super) fn by_leg(
@@ -394,13 +388,13 @@ pub(super) fn by_leg(
 }
 
 /// What to do with the `hermetic` issues `issues`, given the run's `artifacts`
-/// and `jobs`, every verdicts file the legs uploaded and the run's URL. A leg
-/// whose verdicts are missing, unless its job was cancelled for want of a runner,
-/// or name a leg or a source the matrix gives it no part in, is lost: it files an
-/// issue of its own, and no profiled source's issue closes that night. A profiled
-/// source's closes only on a night no leg is lost, every leg running it reported
-/// its runs, each Pass, the bumps were picked, and a runner took its own, if it
-/// had one; a leg's, once it reported again; a called job's, once it passed.
+/// and `jobs`, every verdicts file the legs uploaded and the run's URL. A leg that
+/// uploaded no verdicts is lost, unless GitHub cancelled its job for want of a
+/// runner, and so is one that uploaded them twice or of a source its shard does
+/// not run: each files an issue of its own. A profiled source's closes only on a
+/// night every file is some leg's and no leg is lost, every leg running it
+/// reported its runs, each Pass, the bumps were picked, and a runner took its own,
+/// if it had one; a leg's, once it reported again; a called job's, once it passed.
 pub fn plan(
     artifacts: &[ArtifactsPage],
     jobs: &[JobsPage],
@@ -434,7 +428,7 @@ pub fn plan(
     let mut filed: BTreeMap<Subject, String> = BTreeMap::new();
     let mut failing: BTreeMap<&str, Vec<(Leg, &RunVerdict)>> = BTreeMap::new();
     for (leg, night) in &nights {
-        for r in night.verdicts().iter().flat_map(|v| &v.runs) {
+        for r in night.reported.verdicts().iter().flat_map(|v| &v.runs) {
             if r.label > Label::Pass {
                 failing.entry(&r.source).or_default().push((*leg, r));
             }
@@ -524,7 +518,7 @@ pub fn plan(
             continue;
         }
         let body = match subject {
-            Subject::Leg(leg) if nights[leg].verdicts().is_some() => {
+            Subject::Leg(leg) if nights[leg].reported.verdicts().is_some() => {
                 format!("{leg} reported its verdicts in {run_url}.")
             }
             Subject::Job(job) if passed.contains(job.as_str()) => {
@@ -559,6 +553,7 @@ fn reported_on_every_leg(source: &str, nights: &BTreeMap<Leg, Night<'_>>) -> boo
     };
     OSES.iter().all(|&os| {
         nights[&Leg { os, shard }]
+            .reported
             .verdicts()
             .is_some_and(|v| v.runs.iter().any(|r| r.source == source))
     })

@@ -81,11 +81,11 @@ pub struct Admitted {
 
 /// The releases to propose, given every verdicts file the legs uploaded and the
 /// run's `jobs`: each profiled source that moved to one release, above its pin,
-/// on every OS in `OSES` a runner took its leg on, `RECORDING_OS` among them,
-/// under a title no PR has taken (an open one proposes it, a closed one declined
-/// it). A leg that ran and reported nothing moved nothing. That no runner took
-/// one is GitHub's word, never a leg's, and excuses a leg only when every file
-/// uploaded is some leg's verdicts.
+/// on every OS in `OSES`, under a title no PR has taken (an open one proposes it,
+/// a closed one declined it). A leg that reported nothing moved nothing. One
+/// GitHub cancelled for want of a runner is left out instead, but for
+/// `RECORDING_OS`'s, when every file uploaded is some leg's verdicts: that it was
+/// is GitHub's word, never a leg's.
 ///
 /// # Errors
 ///
