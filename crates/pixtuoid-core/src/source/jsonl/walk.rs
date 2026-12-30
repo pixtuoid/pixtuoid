@@ -142,6 +142,12 @@ pub(super) struct RootRead {
 }
 
 impl RootRead {
+    /// Whether a listing ends a failure. An uninstalled CLI's root is absent:
+    /// nothing to discover yet, not a failure. A truncated listing is one.
+    pub(super) fn recovers(&mut self, dir: Option<&DirId>, truncated: bool) -> bool {
+        dir.is_some() && !truncated && self.health.on_success()
+    }
+
     pub(super) fn replays(&mut self, dir: Option<DirId>, truncated: bool) -> bool {
         // Any directory but `last` may hold what no read has seen.
         let replaying = dir != self.last;
@@ -209,8 +215,7 @@ pub(super) async fn scan_root(
             entries,
             truncated_by,
         }) => {
-            // An uninstalled CLI's root is absent: nothing to discover yet, not a failure.
-            if dir.is_some() && read.health.on_success() {
+            if read.recovers(dir.as_ref(), truncated_by.is_some()) {
                 tracing::info!(root = ?root, "watched root is readable again");
             }
             let replaying = read.replays(dir, truncated_by.is_some());
