@@ -589,7 +589,8 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// neither (`#L2`, `#L53-L58`).
 pub fn codex_home() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
     resolve_codex_home(
-        crate::platform::path_env(HOME_ENV),
+        crate::platform::path_env(HOME_ENV)
+            .map(|d| crate::platform::warn_if_relative_override(HOME_ENV, d)),
         crate::platform::dirs_home_dir(),
     )
 }
@@ -651,6 +652,19 @@ mod tests {
         assert_eq!(
             resolve_codex_home(Some(tmp.path().to_path_buf()), None),
             Ok(tmp.path().to_path_buf())
+        );
+    }
+
+    #[test]
+    fn a_relative_codex_home_warns_as_every_other_override_does() {
+        let logs = crate::test_capture::capture_logs(|| {
+            temp_env::with_var(HOME_ENV, Some("rel/codex"), || {
+                let _ = codex_home();
+            });
+        });
+        assert!(
+            logs.contains(HOME_ENV) && logs.contains("rel/codex"),
+            "{logs}"
         );
     }
 
