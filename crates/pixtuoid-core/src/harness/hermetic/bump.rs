@@ -308,6 +308,7 @@ mod tests {
                 ("windows", &[]),
             ]),
             drift(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
+            drift(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
             silent,
             drift(&[
                 ("macos", &[("codex", &up)]),
