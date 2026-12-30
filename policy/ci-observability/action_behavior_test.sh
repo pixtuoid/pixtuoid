@@ -278,21 +278,21 @@ printf 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubu
 run_apt() {
     rm -f "$apt_dir/log" "$apt_dir/log.n"
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
-    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES="pkg-a pkg-b" \
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
         bash -c "$apt_script" >/dev/null 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
-[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b$")" == 1 ]] ||
+[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b pkg-c$")" == 1 ]] ||
     fail "apt-install did not bound the package download by its ATTEMPT_TIMEOUT: $(<"$apt_dir/log")"
-[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b$')" == 1 ]] ||
+[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b pkg-c$')" == 1 ]] ||
     fail "apt-install did not install the downloaded packages: $(<"$apt_dir/log")"
 if grep -q '^timeout .*--no-download' "$apt_dir/log"; then fail "apt-install bounded the install itself"; fi
 for kind in update download; do
     run_apt "$kind" $((apt_attempts - 1)) || fail "apt-install did not recover from a failed $kind on its last attempt"
     pattern=" update\$"
-    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b\$"
+    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b pkg-c\$"
     [[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*$pattern")" == "$apt_attempts" ]] ||
         fail "apt-install did not retry each failed $kind: $(<"$apt_dir/log")"
     run_apt "$kind" "$apt_attempts" && fail "apt-install passed after every $kind failed"
