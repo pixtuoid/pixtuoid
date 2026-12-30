@@ -39,7 +39,7 @@ use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys};
 use crate::state::TurnKey;
 
 /// The opencode CLI source's registry name (its `SourceDescriptor.name`).
@@ -49,6 +49,8 @@ pub const SOURCE_NAME: &str = "opencode";
 const TOOLS: Tools = Tools {
     // A question fires `form.created`.
     asking: &[],
+    // `packages/core/src/tool/plugin/subagent.ts:17` at v2.0.32.
+    dispatch: &["subagent"],
     edit: &["edit", "write", "patch"],
     read: &["read"],
     search: &["glob", "grep"],
@@ -116,10 +118,6 @@ const FORM_CANCELLED: &str = "form.cancelled";
 /// `the_plugin_contract_is_the_committed_file`.
 #[doc(hidden)]
 pub const TURN: &str = "turn";
-
-/// The subagent dispatch tool (`packages/core/src/tool/plugin/subagent.ts:17`
-/// at v2.0.32).
-const DISPATCH_TOOL: &str = "subagent";
 
 /// The event types this decoder turns into events. Pinned to the arms below
 /// by `every_exported_set_is_exactly_its_dispatch_arms`, and to the plugin's
@@ -321,11 +319,7 @@ fn tool_started(
         AgentEvent::ToolUseStart {
             agent_id,
             tool_use_id: field(data, "id").map(str::to_owned),
-            detail: Some(if name == DISPATCH_TOOL {
-                ToolDetail::Task
-            } else {
-                generic_tool_detail(SOURCE_NAME, name, None)
-            }),
+            detail: Some(generic_tool_detail(SOURCE_NAME, name, None)),
             copy_id: None,
         },
     ])

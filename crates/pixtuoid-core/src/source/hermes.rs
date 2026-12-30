@@ -36,7 +36,7 @@ use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys};
 
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
@@ -45,6 +45,8 @@ pub const SOURCE_NAME: &str = "hermes";
 const TOOLS: Tools = Tools {
     // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
     asking: &[],
+    // `tools/delegate_tool.py:1000` at v0.23.3.
+    dispatch: &["delegate_task"],
     edit: &["write_file", "patch"],
     read: &["read_file"],
     search: &["search_files"],
@@ -292,9 +294,6 @@ const SUBAGENT_STOP: &str = "subagent_stop";
 const PARENT_SESSION_ID: &str = "parent_session_id";
 const CHILD_SESSION_ID: &str = "child_session_id";
 
-/// The subagent dispatch tool (`tools/delegate_tool.py:1000` at v0.23.3).
-const DISPATCH_TOOL: &str = "delegate_task";
-
 /// The events this decoder turns into events. Pinned to its arms by
 /// `every_exported_set_is_exactly_its_dispatch_arms`, and to what the plugin
 /// registers by its selftest, through `the_plugin_contract_is_the_committed_file`.
@@ -420,11 +419,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: tool_use_id(),
-                    detail: Some(if tool == DISPATCH_TOOL {
-                        ToolDetail::Task
-                    } else {
-                        generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))
-                    }),
+                    detail: Some(generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))),
                     copy_id: None,
                 },
             ]

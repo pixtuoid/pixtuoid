@@ -39,7 +39,7 @@ use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys};
 
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
@@ -52,6 +52,24 @@ const TOOLS: Tools = Tools {
     // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
     // all at `dsh-v0.3.0-rc.4`.
     asking: &["ask_user_question", "exit_plan_mode"],
+    // The first is capture-verified
+    // (`dsh/fixtures/subagent-hermetic`: the parent streams a `tool_call` naming it,
+    // the child arrives as its own `parentSession`-linked session, and the
+    // parent's `tool_result` lands at launch, before the child's first request). The
+    // second is bundle-verified: the tool NAME is per-instance config
+    // (`dsh-tool-subagent` `toolName`, default `subagent`:
+    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/tool-subagent/src/index.ts#L84>),
+    // and the base bundle mounts BOTH instances
+    // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/bundle/base/cordis.patch.yml#L391-L405>)
+    // while every local child, whatever its provider, gets the same
+    // `parentSession`/`origin` header pair
+    // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/manager.ts#L382-L392>,
+    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/child-agent.ts#L135-L154>).
+    // The remote instances (`subagent_codex`, `subagent_claude_code`) mount only
+    // from their own patches
+    // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-codex/cordis.patch.yml#L4-L8>),
+    // publish no local child and stay out.
+    dispatch: &["subagent", "subagent_fork"],
     edit: &["edit", "write", "apply_patch", "str_replace_editor"],
     read: &["read"],
     search: &["glob", "grep"],
@@ -123,29 +141,6 @@ const APPROVAL_DECIDED: &str = "approval_decided";
 const MODEL: &str = "model";
 const USAGE: &str = "usage";
 
-/// dsh's subagent dispatch tools. The first is capture-verified
-/// (`dsh/fixtures/subagent-hermetic`: the parent streams a `tool_call` naming it,
-/// the child arrives as its own `parentSession`-linked session, and the
-/// parent's `tool_result` lands at launch, before the child's first request). The
-/// second is bundle-verified: the tool NAME is per-instance config
-/// (`dsh-tool-subagent` `toolName`, default `subagent`:
-/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/tool-subagent/src/index.ts#L84>),
-/// and the base bundle mounts BOTH instances
-/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/bundle/base/cordis.patch.yml#L391-L405>)
-/// while every local child, whatever its provider, gets the same
-/// `parentSession`/`origin` header pair
-/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/manager.ts#L382-L392>,
-/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/child-agent.ts#L135-L154>).
-/// The remote instances (`subagent_codex`, `subagent_claude_code`) mount only
-/// from their own patches
-/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-codex/cordis.patch.yml#L4-L8>),
-/// publish no local child and stay out. Name-keyed
-/// like the delegation suite's other members, and structurally so: the
-/// plugin's privacy
-/// allowlist forwards only `callId`/`toolName` for a tool call, so no
-/// argument — spoofed or real — ever reaches this decoder.
-const SUBAGENT_TOOLS: &[&str] = &["subagent", "subagent_fork"];
-
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
     event_field: "type",
@@ -185,19 +180,12 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
-    let generic = || {
+    let tool_detail = || {
         generic_tool_detail(
             SOURCE_NAME,
             non_empty(obj, TOOL_NAME).unwrap_or_default(),
             None,
         )
-    };
-    let tool_detail = || {
-        if non_empty(obj, TOOL_NAME).is_some_and(|t| SUBAGENT_TOOLS.contains(&t)) {
-            ToolDetail::Task
-        } else {
-            generic()
-        }
     };
 
     let ended = |key| {
@@ -304,6 +292,7 @@ pub(crate) fn decode_dsh_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::ToolDetail;
     use crate::source::decoder::test_decode;
     use serde_json::{Value, json};
 

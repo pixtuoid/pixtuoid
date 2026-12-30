@@ -20,12 +20,13 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, asked, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, asked, ellipsize, generic_keyed_detail,
+    non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys};
 
 #[cfg(feature = "native")]
 mod native;
@@ -41,6 +42,7 @@ const TOOLS: Tools = Tools {
     // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
     // `#L15312-L15325`).
     asking: &["ask_user", "exit_plan_mode"],
+    dispatch: &["task"],
     edit: &["create", "edit", "apply_patch"],
     read: &["view"],
     search: &["glob", "grep", "rg"],
@@ -288,7 +290,7 @@ pub(crate) fn decode_copilot_line(
             };
             let tool_name = required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k))
                 .unwrap_or_default();
-            let detail = copilot_tool_detail(tool_name, d.get("arguments"));
+            let detail = generic_keyed_detail(SOURCE_NAME, tool_name, d.get("arguments"));
             let mut evs = vec![AgentEvent::ToolUseStart {
                 agent_id: acting,
                 tool_use_id: Some(tool_call_id.to_string()),
@@ -437,18 +439,6 @@ pub(crate) fn decode_copilot_line(
         }],
         _ => vec![],
     }
-}
-
-/// Copilot's tool-detail dispatch. The subagent dispatch is the `task` tool,
-/// detected by NAME only: `arguments` are model-authored, so a hallucinated
-/// `subagent_type` key, whose mere presence
-/// [`crate::source::decoder::make_tool_detail`] flags as a Task, must not flip
-/// an ordinary tool to Delegating.
-fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if tool == "task" {
-        return ToolDetail::Task;
-    }
-    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 #[cfg(test)]

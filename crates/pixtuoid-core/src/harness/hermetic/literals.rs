@@ -209,9 +209,9 @@ fn is_roster_row(ty: &syn::Type) -> bool {
     is_named(ty, "SourceDescriptor")
 }
 
-/// Whether `ty` is a source's `Tools`, whose `asking` names alone decide what a
-/// line decodes to. The others decide how a call is shown: a rename shows the
-/// default hue or the bare tool.
+/// Whether `ty` is a source's `Tools`, whose `asking` and `dispatch` names alone
+/// decide what a line decodes to. The others decide how a call is shown: a rename
+/// shows the default hue or the bare tool.
 fn is_tools(ty: &syn::Type) -> bool {
     is_named(ty, "Tools")
 }
@@ -410,13 +410,14 @@ impl Collect {
         All(self).visit_expr(e);
     }
 
-    /// The names `tools`, an [`is_tools`] const's value, lists as `asking`.
-    fn asking_in(&mut self, tools: &syn::Expr) {
+    /// The names `tools`, an [`is_tools`] const's value, lists that decide what a
+    /// line decodes to.
+    fn decisive_in(&mut self, tools: &syn::Expr) {
         let syn::Expr::Struct(tools) = tools else {
             return;
         };
         for f in &tools.fields {
-            if matches!(&f.member, syn::Member::Named(n) if n == "asking") {
+            if matches!(&f.member, syn::Member::Named(n) if n == "asking" || n == "dispatch") {
                 self.lits_in(&f.expr);
             }
         }
@@ -453,7 +454,7 @@ impl<'ast> Visit<'ast> for Collect {
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
         self.within(c.ident.to_string(), |v| {
             if is_tools(&c.ty) {
-                v.asking_in(&c.expr);
+                v.decisive_in(&c.expr);
             } else if !is_roster_row(&c.ty) {
                 v.lits_in(&c.expr);
             }
@@ -1232,7 +1233,7 @@ mod tests {
             name: "ours",
             kind: SourceKind::Agent { focus: "ours_too" },
         };
-        const TOOLS: Tools = Tools { asking: &["asks"], read: &["shown_only"] };
+        const TOOLS: Tools = Tools { asking: &["asks"], dispatch: &["dispatches"], read: &["shown_only"] };
         fn decode(v: &Value, s: &str, field: impl Fn(&str) -> Option<&str>) {
             let _ = v["indexed"] == *"compared" || s == "rhs" || Some("some") == v.as_str();
             let _ = v.get("got").and_then(|x| x.pointer("/a/b"));
@@ -1273,6 +1274,7 @@ mod tests {
         for exact in [
             "kind_const",
             "asks",
+            "dispatches",
             "indexed",
             "compared",
             "rhs",

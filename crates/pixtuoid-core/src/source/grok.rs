@@ -28,14 +28,14 @@ use std::path::{Path, PathBuf};
 
 use crate::AgentId;
 use crate::source::decoder::{
-    Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, ellipsize, non_empty, required,
-    required_or_err,
+    Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, ellipsize, generic_keyed_detail,
+    non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, Asker, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, Asker, RequestKeys, Resolution};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -53,6 +53,8 @@ const TOOLS: Tools = Tools {
     // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
     // `tool_calls.rs#L2191` beside it).
     asking: &[],
+    // By its hook name (`grok/fixtures/subagent-hermetic`).
+    dispatch: &["spawn_subagent"],
     // On grok's own daemon route, a file edit's hook names either
     // (`10-hooks.md:385` at 2.0.31).
     edit: &["search_replace", "write"],
@@ -221,7 +223,11 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: tool_use_id(),
-                    detail: Some(grok_tool_detail(tool, obj.get("toolInput"))),
+                    detail: Some(generic_keyed_detail(
+                        SOURCE_NAME,
+                        tool,
+                        obj.get("toolInput"),
+                    )),
                     copy_id: None,
                 },
             ]
@@ -359,15 +365,6 @@ fn subagent_child_key(obj: &serde_json::Map<String, Value>, event: &str) -> Resu
     .map(String::from)
 }
 
-/// Grok tool detail: `"name: target"` over grok's snake_case tool vocabulary,
-/// and [`SPAWN_TOOL`] a `Task`.
-fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if tool == SPAWN_TOOL {
-        return ToolDetail::Task;
-    }
-    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
-}
-
 /// A transcript line decodes to nothing, since the hooks carry every activity
 /// (the module doc).
 pub(crate) fn decode_grok_line(_path: &str, _source: &str, _v: Value) -> Vec<AgentEvent> {
@@ -379,9 +376,6 @@ pub(crate) fn decode_grok_line(_path: &str, _source: &str, _v: Value) -> Vec<Age
 pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
     None
 }
-
-/// grok's spawn tool, by its hook name (`grok/fixtures/subagent-hermetic`).
-const SPAWN_TOOL: &str = "spawn_subagent";
 
 /// grok's dir in its home that holds its agent's state.
 #[cfg(feature = "native")]
@@ -595,10 +589,13 @@ mod tests {
             None,
         ] {
             let args = args.as_ref();
-            assert!(grok_tool_detail(SPAWN_TOOL, args).is_task(), "{args:?}");
+            assert!(
+                generic_keyed_detail(SOURCE_NAME, "spawn_subagent", args).is_task(),
+                "{args:?}"
+            );
         }
         let read = json!({"background": false});
-        assert!(!grok_tool_detail("read_file", Some(&read)).is_task());
+        assert!(!generic_keyed_detail(SOURCE_NAME, "read_file", Some(&read)).is_task());
     }
 
     #[test]

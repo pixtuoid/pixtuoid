@@ -93,21 +93,25 @@ impl ToolDetail {
             None => self.tool().into(),
         }
     }
-    /// Parses a `Generic`'s [`Self::display`] text, for a scripted scene and a
-    /// test, `source` saying the kind of its own tools. Claude Code's dispatch
-    /// tool gives a `Task`, whose own text, `Delegating`, doesn't parse back.
-    pub fn from_display(source: &str, text: &str) -> Self {
-        if text == decoder::DISPATCH_TOOL {
-            return ToolDetail::Task;
+    /// The detail of a call of `tool`, a tool of `kind`, on `target`.
+    pub(crate) fn of(kind: ToolKind, tool: &str, target: Option<&str>) -> Self {
+        match kind {
+            ToolKind::Task => ToolDetail::Task,
+            kind => ToolDetail::Generic {
+                tool: tool.into(),
+                target: target.map(Into::into),
+                kind,
+            },
         }
+    }
+    /// Parses a `Generic`'s [`Self::display`] text, for a scripted scene and a
+    /// test, `source` saying the kind of its own tools. A tool that dispatches a
+    /// subagent gives a `Task`, whose own text, `Delegating`, doesn't parse back.
+    pub fn from_display(source: &str, text: &str) -> Self {
         let (tool, target) = text
             .split_once(": ")
             .map_or((text, None), |(t, on)| (t, Some(on)));
-        ToolDetail::Generic {
-            tool: tool.into(),
-            target: target.map(Into::into),
-            kind: decoder::tool_kind(source, tool),
-        }
+        Self::of(decoder::tool_kind(source, tool), tool, target)
     }
     /// Whether this is the `Task` delegation category.
     pub fn is_task(&self) -> bool {
