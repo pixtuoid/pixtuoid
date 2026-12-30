@@ -330,9 +330,10 @@ changed() {
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
+[[ "$(changed "$repo" pull_request $'lock\nother')" == true ]] || fail "path-changed read the first line of its paths alone"
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
-[[ "$(changed "$repo" pull_request $'lock lock\nother')" == true ]] || fail "path-changed missed one changed path among several"
+[[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
 [[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
 if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -c "$changed_script") >/dev/null 2>&1; then
     fail "path-changed judged a path that exists on neither side"
