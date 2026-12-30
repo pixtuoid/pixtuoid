@@ -790,7 +790,12 @@ fn drain(
 /// hook config stores the name for portability and the CLI spawns hooks via PATH,
 /// so with `None` the installed hooks silently never fire.
 pub(crate) fn hook_on_path() -> Option<PathBuf> {
-    which::which(HOOK_BIN).ok()
+    // A hook runs in its session's current directory
+    // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH
+    // entry that holds the shim here names another folder there.
+    which::which_all_global(HOOK_BIN)
+        .ok()?
+        .find(|p| p.is_absolute())
 }
 
 /// Follow symlink chain to the final target, even if that target doesn't exist

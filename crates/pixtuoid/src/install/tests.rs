@@ -3815,6 +3815,20 @@ fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
     temp_env::with_vars(env, || f(bin.path()))
 }
 
+#[cfg(unix)]
+#[test]
+fn a_relative_path_entry_never_finds_the_bare_shim() {
+    with_a_shim_on_path(|bin| {
+        let entry = relative_into(bin);
+        let found = |path: &[&std::path::Path]| {
+            let path = std::env::join_paths(path).unwrap();
+            temp_env::with_var("PATH", Some(path), io::hook_on_path)
+        };
+        assert_eq!(found(&[&entry]), None);
+        assert_eq!(found(&[&entry, bin]), Some(bin.join(io::HOOK_BIN)));
+    });
+}
+
 #[test]
 fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     with_owned_homes(|| {
