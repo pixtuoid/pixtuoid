@@ -41,8 +41,8 @@ tools, rust-analyzer included.
 
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest. On
+and a daemon's live tier, all with a headless pixtuoid. The full tier runs
+it at each `verified_version`; the nightly at each CLI's latest. On
 Linux, reasonix runs no shell command without `bubblewrap` installed.
 
 ## Releasing
@@ -111,9 +111,10 @@ steps:
 ### What guards a release
 
 - **The crates.io upload waits for CI.** It runs in the `release` job on the
-  merge push, which first waits for that commit's own `ci-gate`: a failure or
-  a timeout publishes nothing, and re-running the workflow after a passing
-  `ci.yml` re-run resumes it. The wait is in the workflow because the queue
+  merge push, which first waits for that commit's own `full-gate`, the check
+  only a run of [the full tier](#the-ci-tiers) passes: a failure or a timeout
+  publishes nothing, and re-running the workflow after a passing `ci.yml`
+  re-run resumes it. The wait is in the workflow because the queue
   can land other PRs while a release PR is open, so no merge-time check
   proves the tree it publishes.
 - **Credentials.** `release-plz.yml`'s `release-pr` and `release` jobs
@@ -133,8 +134,8 @@ features on macOS *and* Linux: the one configuration our release never builds.
 
 - [`pixtuoid.rb`](../.github/actions/packaging-build/pixtuoid.rb) is the
   formula we hold them to. packaging-build runs Homebrew's own
-  `brew install --build-from-source` and `brew test` of it in the full tier
-  (`main` and the merge queue), sandboxes included. A new system-library
+  `brew install --build-from-source` and `brew test` of it in the nightly and
+  before a release publishes, sandboxes included. A new system-library
   dependency, or a `test do` this tree breaks (see the "homebrew-core
   contract" comments), fails there and is fixed in that file.
 - A dispatch warns with the diff wherever homebrew-core's copy differs, and
@@ -275,14 +276,30 @@ Two special cases:
   ([queue](https://docs.mergify.com/commands/queue/#pushing-while-the-command-waits)),
   so comment again after one.
 - A session or the owner queues a bot's PR only after reading what no review
-  sees: `media-regen.yml`'s images, and `hermetic-nightly.yml`'s whole diff,
+  sees: `media-regen.yml`'s images, and `nightly.yml`'s whole diff,
   fixtures included.
+
+#### The CI tiers
+
+Each tier runs what the ones above it do, and more:
+
+| Tier | Runs | On |
+| --- | --- | --- |
+| Light | The jobs of `ci.yml`'s groups with no tier `if:` | Every push to a PR |
+| Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+
+- `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
+  files an issue for each job that fails.
+- So a break only the full tier sees can reach `main`, and is found within a
+  day. A PR that changes a CLI's integration owes the live run in
+  [REVIEW.md's must-run](../REVIEW.md#must-run) for that reason.
 
 #### How Mergify merges
 
 - It tests up to `batch_size` PRs together on a draft PR
-  (`mergify/merge-queue/…`) running the full tier, then merges the PRs
-  themselves.
+  (`mergify/merge-queue/…`) running [the merge tier](#the-ci-tiers), then
+  merges the PRs themselves.
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
   ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),

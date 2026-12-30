@@ -1,9 +1,10 @@
-name: hermetic-nightly
+name: nightly
 
-# Each profiled CLI's latest release against the scripted model, where a CLI
-# that renamed or reshaped what pixtuoid reads in a recorded scenario turns a
-# verdict red before a user upgrades into it, and one that added a type its
-# decoders drop is filed as New.
+# What no gate before a merge runs: Homebrew's build and the site's e2e, which a
+# release runs again (ci.yml's `full`), and each profiled CLI's latest release
+# against the scripted model, where a CLI that renamed or reshaped what pixtuoid
+# reads in a recorded scenario turns a verdict red before a user upgrades into
+# it, and one that added a type its decoders drop is filed as New.
 
 on:
   schedule:
@@ -43,6 +44,24 @@ jobs:
           # The mise key every read-only job here and in hermetic.yml restores.
           tools: just uv
       - run: just hermetic-build
+
+  # `hermetic::issues` reads these two calls' names off their jobs.
+  builds:
+    name: Builds & Packaging
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-builds.yml
+    with:
+      merge: false
+      full: true
+
+  site:
+    name: Site
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site.yml
+    with:
+      full: true
 
   drift:
     permissions:
@@ -197,16 +216,16 @@ jobs:
           sign-commits: true
           commit-message: ${{ matrix.title }}
           title: ${{ matrix.title }}
-          body: "${{ matrix.source }}'s latest release passed every hermetic scenario each OS runs, re-recorded here (`hermetic-nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
+          body: "${{ matrix.source }}'s latest release passed every hermetic scenario each OS runs, re-recorded here (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
 
   # The issues' rules run here, in tested Rust (`hermetic::issues`), with a
   # read-only token; `file` only carries the plan out.
   triage:
-    name: plan the hermetic issues
-    needs: [drift, bump]
+    name: plan the nightly's issues
+    needs: [builds, site, drift, bump]
     # A dispatch on a branch is a pre-merge proof, not the nightly's verdict.
-    # A clean night closes issues, so this plans whatever the legs and the bumps
-    # came to, failed or not.
+    # A clean night closes issues, so this plans whatever the jobs before it came
+    # to, failed or not.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: macos-latest
     timeout-minutes: 20
@@ -250,7 +269,7 @@ jobs:
           if-no-files-found: error
 
   file:
-    name: file the hermetic issues
+    name: file the nightly's issues
     needs: triage
     if: ${{ !cancelled() && needs.triage.result == 'success' }}
     runs-on: ubuntu-latest
@@ -277,9 +296,9 @@ jobs:
           failed=0
           # The plan is the triage build's output: it acts only on an issue with a
           # marker line (`hermetic::issues::Subject::of`), and opens one led by one.
-          markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg end ' -->')
+          markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg job '<!-- nightly-job: ' --arg end ' -->')
           # shellcheck disable=SC2016 # jq's own variables
-          is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg)) and endswith($end);'
+          is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg) or startswith($job)) and endswith($end);'
           gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
             --json number,body >"$RUNNER_TEMP/labelled.json" ||
             { echo "::error::could not list the hermetic issues"; failed=1; }

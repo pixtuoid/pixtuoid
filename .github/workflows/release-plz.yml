@@ -5,7 +5,7 @@ name: release-plz
 # carries non-bot commits is closed and re-opened fresh, so a bump a human
 # raised on it would be orphaned by the next dependabot merge, and every
 # refresh re-runs the full CI matrix. `release` runs only on a push to main
-# that merges a release PR, once that commit's ci-gate passes.
+# that merges a release PR, once that commit's full tier passes.
 #
 # RENAMING THIS FILE BREAKS PUBLISHING: each crate's crates.io Trusted Publisher
 # record is keyed on the workflow filename, so the OIDC claim stops matching
@@ -187,7 +187,9 @@ jobs:
     if: needs.release-merge.outputs.release == 'true'
     permissions:
       checks: read
-    uses: ./.github/workflows/wait-ci-gate.yml
+    uses: ./.github/workflows/wait-gate.yml
+    with:
+      check: full-gate
 
   release:
     name: publish and tag a merged release PR

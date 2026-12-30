@@ -230,9 +230,11 @@ The items:
   no-JS (#455).
 - **Probe** a reducer, liveness or sweep change: a test that drives the
   interleaving the change touches.
-- **Run live, or replay hermetically**, a new source or hook integration (a
-  source's `DESCRIPTOR`), without the capture rig's convenience flags. Event
-  shapes come from canonical upstream docs, never a fork.
+- **Run live** each source whose decoder, `DESCRIPTOR`, install target, plugin
+  or hermetic profile changes, and every source for `crates/pixtuoid-hook/`:
+  `just hermetic <source>`, without the capture rig's convenience flags. No gate
+  before the merge runs a real CLI. Event shapes come from canonical upstream
+  docs, never a fork.
 - **Fetch** another CLI's upstream that is not on GitHub, for its config's
   resolution axes.
 - **`cargo tree -e normal`** for a new dependency.

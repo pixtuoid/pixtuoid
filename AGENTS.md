@@ -106,10 +106,9 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - For sprite work, verify visually: the snapshot example, then
   `scripts/crop-snapshot.py`, then read the PNG. The loop is in
   `.claude/skills/beautify-decoration/SKILL.md`.
-- A green preflight is not a green PR; CI is the gate. A PR's pushes run only
-  the light tier. The full tier runs in the merge queue and, but for
-  `site.yml`'s `check`, on `main`
-  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges)).
+- A green preflight is not a green PR; CI is the gate. No gate before a merge
+  runs a real agent CLI: [the CI tiers](docs/CONTRIBUTING.md#the-ci-tiers) say
+  what runs when, and REVIEW.md's must-run what the author runs instead.
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
   `crashes-<target>` artifact, and `just fuzz <target> <file>` replays it.
@@ -190,7 +189,7 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
   panic.
 - **Visibility**: keep a layer-internal item `pub(crate)`.
   - `unreachable_pub` misses a `pub` other crates can reach. `just hawk`, a
-    full-tier gate, fails on one only where its
+    merge-tier gate, fails on one only where its
     [architecture doc](https://github.com/astral-sh/hawk/blob/main/docs/architecture.md)
     at the justfile's `HAWK_VERSION` says it reports one. No gate holds
     `pub(crate)` for the rest.

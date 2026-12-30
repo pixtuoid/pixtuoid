@@ -461,8 +461,8 @@ mod tests {
     }
 
     fn nightly() -> String {
-        std::fs::read_to_string(repo_root().join(".github/workflows/hermetic-nightly.yml"))
-            .expect("hermetic-nightly.yml")
+        std::fs::read_to_string(repo_root().join(".github/workflows/nightly.yml"))
+            .expect("nightly.yml")
     }
 
     #[test]

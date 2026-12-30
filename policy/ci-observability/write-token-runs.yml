@@ -12,7 +12,7 @@ media regen:
       if [ -z "$(git status --porcelain -- docs/images ':!docs/images/demo.gif')" ]; then
         git checkout -- docs/images/demo.gif
       fi
-hermetic-nightly:
+nightly:
   publish:
     - git apply "$RUNNER_TEMP/$SOURCE.patch"
   file:
@@ -27,9 +27,9 @@ hermetic-nightly:
       failed=0
       # The plan is the triage build's output: it acts only on an issue with a
       # marker line (`hermetic::issues::Subject::of`), and opens one led by one.
-      markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg end ' -->')
+      markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg job '<!-- nightly-job: ' --arg end ' -->')
       # shellcheck disable=SC2016 # jq's own variables
-      is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg)) and endswith($end);'
+      is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg) or startswith($job)) and endswith($end);'
       gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
         --json number,body >"$RUNNER_TEMP/labelled.json" ||
         { echo "::error::could not list the hermetic issues"; failed=1; }
