@@ -860,8 +860,8 @@ fn judge(
     Ok(())
 }
 
-/// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New.
+/// Each value [`Dropped::new_in`] finds in a run in `dir` against `baseline`,
+/// its recording's: New.
 fn new_types(
     p: &Profile,
     dir: &Path,
@@ -4106,21 +4106,15 @@ mod tests {
     /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
     /// decoder reads, or in place of the line's own type, a new type is New.
     #[test]
-    fn a_type_inside_a_line_of_a_type_no_decoder_reads_is_not_new() {
+    fn a_type_inside_a_line_of_a_type_no_decoder_names_is_not_new() {
         let p = profile("claude-code").expect("profile");
-        let s = (p.scenarios.iter())
-            .find(|s| s.name == "subagent-permission")
-            .expect("scenario");
+        let s = p.scenario("subagent-permission").expect("scenario");
         let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
         let new_with = |line: &str| {
             let d = recorded("claude-code", "subagent-permission", "");
-            let transcript = crate::harness::capture_files_under("claude-code", d.path())
+            let transcript = crate::harness::transcripts_in("claude-code", d.path())
                 .into_iter()
-                .find(|f| {
-                    f.extension().is_some_and(|e| e == "jsonl")
-                        && f.parent() == Some(d.path())
-                        && !crate::harness::reads::is_hook_payloads(f)
-                })
+                .next()
                 .expect("a transcript");
             let mut text = std::fs::read_to_string(&transcript).expect("read");
             text.push_str(line);
