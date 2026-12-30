@@ -1334,6 +1334,7 @@ mod tests {
                 "event",
                 "DECODED_EVENTS",
             ),
+            ("dsh.rs", "decode_dsh_payload", "ty", "DECODED_EVENTS"),
             (
                 "omp.rs",
                 "decode_omp_hook_payload",
