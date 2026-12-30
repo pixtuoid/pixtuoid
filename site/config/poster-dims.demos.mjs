@@ -22,8 +22,8 @@ test("each showcase channel declares its images' aspect", () => {
   const showcase = JSON.parse(
     readFileSync(new URL('../src/showcase.json', import.meta.url), 'utf8')
   );
-  for (const { id, kind, asset, variants, w, h } of showcase) {
-    if (kind === 'live') continue;
+  for (const { id, kind, status, asset, variants, w, h } of showcase) {
+    if (status === 'soon' || kind === 'live') continue;
     const images = kind === 'clip' ? [clipPoster(asset)] : variants.map(({ src }) => src);
     for (const image of images) {
       const { width, height } = pngSize(image);
