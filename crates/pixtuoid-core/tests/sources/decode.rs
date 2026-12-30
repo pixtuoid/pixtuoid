@@ -465,8 +465,8 @@ fn ag_planner_response_keys_each_call_on_the_step_it_runs_as() {
         "source": "MODEL",
         "type": "PLANNER_RESPONSE",
         "tool_calls": [
-            { "name": "list_dir", "args": { "DirectoryPath": "\"/repo/src\"" } },
-            { "name": "read_file", "args": { "AbsolutePath": "\"/repo/README.md\"" } }
+            { "name": "run_command", "args": { "CommandLine": "\"ls /repo/src\"" } },
+            { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } }
         ]
     });
     let events = antigravity::decode_ag_line(transcript, "antigravity", v);
@@ -647,26 +647,6 @@ fn ag_planner_response_without_tool_calls_emits_nothing() {
     let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
     let v = json!({ "step_index": 2, "type": "PLANNER_RESPONSE" });
     assert!(antigravity::decode_ag_line(transcript, "antigravity", v).is_empty());
-}
-
-#[test]
-fn ag_grep_search_decodes_to_tool_use_start() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = json!({
-        "step_index": 4,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } }
-        ]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(events.len(), 1);
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected ToolUseStart, got {other:?}"),
-    }
 }
 
 #[test]

@@ -321,8 +321,9 @@ pub(crate) fn hero() -> Script {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixtuoid_core::state::SceneState;
+    use pixtuoid_core::ToolDetail;
     use pixtuoid_core::state::reducer::Reducer;
+    use pixtuoid_core::state::{ActivityState, SceneState, ToolKind};
     use pixtuoid_scene::demo::Playhead;
     use std::time::SystemTime;
 
@@ -363,6 +364,24 @@ mod tests {
             scene.agents.len(),
             "each agent has its own desk"
         );
+    }
+
+    /// A name its CLI doesn't use has no kind, and its monitor no hue.
+    #[test]
+    fn each_member_calls_its_own_clis_tools() {
+        let mut calls = 0;
+        for at in 0..LOOP.as_secs() {
+            let at = Duration::from_secs(at);
+            for slot in played(at, at.max(ms(1))).agents.values() {
+                let ActivityState::Running { item: Some(item) } = &slot.state else {
+                    continue;
+                };
+                calls += 1;
+                let tool = item.detail.as_ref().map(ToolDetail::tool);
+                assert_ne!(item.kind, ToolKind::Other, "{}: {tool:?}", slot.source);
+            }
+        }
+        assert!(calls > 0, "the hero calls no tool");
     }
 
     #[test]

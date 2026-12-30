@@ -111,6 +111,32 @@ pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// As many of `clusters`, from the first on, as `width` cells hold.
+pub fn fitting<'a>(
+    clusters: impl Iterator<Item = (&'a str, u16)>,
+    width: usize,
+) -> impl Iterator<Item = &'a str> {
+    clusters
+        .scan(0, |used, (cluster, n)| {
+            *used += usize::from(n);
+            Some((cluster, *used))
+        })
+        .take_while(move |&(_, used)| used <= width)
+        .map(|(cluster, _)| cluster)
+}
+
+/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
+/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
+pub fn truncate(s: &str, max: usize) -> String {
+    if usize::from(cells(s)) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
+}
+
 /// [`columns`] past all of `text`: where the run after it starts.
 pub(crate) fn advance(text: &str) -> ArtPx {
     columns(cells(text))

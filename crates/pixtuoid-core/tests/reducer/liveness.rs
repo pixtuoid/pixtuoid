@@ -796,18 +796,21 @@ fn unknown_cwd_agent_reaps_faster() {
     let mut reducer = Reducer::new();
     let id = AgentId::from_parts("codex", "/p/ghost.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    reducer.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: id,
-            source: "codex".into(),
-            session_id: "s".into(),
-            cwd: PathBuf::new(),
-            parent_id: None,
-        },
-        t0,
-        Transport::Jsonl,
-    );
+    // Each live read of a transcript that names no folder registers it again.
+    for _ in 0..2 {
+        reducer.apply(
+            &mut scene,
+            AgentEvent::SessionStart {
+                agent_id: id,
+                source: "codex".into(),
+                session_id: "s".into(),
+                cwd: PathBuf::new(),
+                parent_id: None,
+            },
+            t0,
+            Transport::Jsonl,
+        );
+    }
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd, "empty cwd should set unknown_cwd");
     let label = slot.label.clone();
@@ -826,6 +829,42 @@ fn unknown_cwd_agent_reaps_faster() {
         scene.agents.get(&id).unwrap().exiting_at.is_some(),
         "unknown-cwd agent should reap after STALE_UNKNOWN_CWD_TIMEOUT"
     );
+}
+
+/// `/` gives its desk no name, but the session's folder is known.
+#[test]
+fn a_session_in_the_root_folder_keeps_the_ordinary_idle_window() {
+    use pixtuoid_core::state::reducer::{STALE_IDLE_TIMEOUT, STALE_UNKNOWN_CWD_TIMEOUT};
+    let mut scene = SceneState::uniform(4);
+    let mut reducer = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "s");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    reducer.apply(
+        &mut scene,
+        AgentEvent::SessionStart {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "s".into(),
+            cwd: PathBuf::from("/"),
+            parent_id: None,
+        },
+        t0,
+        Transport::Jsonl,
+    );
+    let mut swept = t0;
+    for (window, leaves) in [
+        (STALE_UNKNOWN_CWD_TIMEOUT, false),
+        (STALE_IDLE_TIMEOUT, true),
+    ] {
+        let past = t0 + window + Duration::from_secs(1);
+        sweep_through(&mut reducer, &mut scene, swept, past);
+        swept = past;
+        assert_eq!(
+            scene.agents[&id].exiting_at.is_some(),
+            leaves,
+            "past {window:?}"
+        );
+    }
 }
 
 #[test]
@@ -1277,12 +1316,13 @@ fn stale_sweep_spares_subagent_blocked_under_a_requires_action_parent() {
         &mut scene,
         child,
         Some("c-tool"),
-        Some("WebFetch: /x"),
+        Some("Bash: curl https://example.com"),
         t0 + Duration::from_secs(1),
         Transport::Hook,
     );
-    // The child's tool needs permission, but CC's Notification hook lands on
-    // the PARENT.
+    // The child's sandboxed command asks for a network host, which CC reports
+    // for the session alone, in a `Notification`
+    // (https://code.claude.com/docs/en/hooks#permissionrequest).
     user_action_request(
         &mut r,
         &mut scene,

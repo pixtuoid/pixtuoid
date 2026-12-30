@@ -5,7 +5,7 @@
 // no second cordis instance; its `@import`s are comments only tsc reads.
 //
 // Privacy allowlist: event type, session id, parent link (subagent only),
-// cwd, tool name, tool call id, approval outcome/reason, token counts,
+// cwd, tool name, tool call id, approval id/reason, token counts,
 // model/effort names, and process.pid. Never prompts, messages, tool
 // arguments, tool results, or model output.
 const HOOK_PATH = "{{HOOK_PATH_JSON}}"
@@ -98,10 +98,6 @@ export function apply(ctx) {
   })
   ctx.on("agent/disposed", ({ agent }) => sendEnd(agent))
 
-  // approval/decided carries only {id, outcome}; the asked side owns
-  // callId/toolName, so remember the pair until it resolves.
-  /** @type {Map<string, { callId?: string, toolName?: string }>} */
-  const asked = new Map()
   ctx.on("session/event", (session, event) => {
     try {
       const header = session.header
@@ -126,27 +122,18 @@ export function apply(ctx) {
           })
           break
         case "approval/asked":
-          asked.set(String(d.id), { callId: d.callId, toolName: d.toolName })
           send({
             type: "approval_asked",
             ...base(header),
+            id: d.id,
             ...(d.callId ? { callId: String(d.callId) } : {}),
             toolName: d.toolName,
             ...(d.reason ? { reason: d.reason } : {}),
           })
           break
-        case "approval/decided": {
-          const pair = asked.get(String(d.id))
-          asked.delete(String(d.id))
-          send({
-            type: "approval_decided",
-            ...base(header),
-            outcome: d.outcome,
-            ...(pair?.callId ? { callId: String(pair.callId) } : {}),
-            ...(pair?.toolName ? { toolName: pair.toolName } : {}),
-          })
+        case "approval/decided":
+          send({ type: "approval_decided", ...base(header), id: d.id })
           break
-        }
         case "assistant/message":
           if (d.usage) {
             send({

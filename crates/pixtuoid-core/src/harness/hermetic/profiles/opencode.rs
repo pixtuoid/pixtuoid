@@ -177,6 +177,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "session.execution.started",
                 "session.tool.input.started",
                 "permission.asked",
+                "permission.replied",
                 "session.tool.failed",
                 "session.execution.succeeded",
             ],

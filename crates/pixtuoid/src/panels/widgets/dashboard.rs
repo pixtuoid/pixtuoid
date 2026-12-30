@@ -126,14 +126,12 @@ fn dashboard_line(
 
     let rung = RungKind::from(row.activity.as_ref());
     let text = match &row.activity {
-        Some(
-            ActivityState::Running {
-                item: Some(ToolUse {
-                    detail: Some(text), ..
-                }),
-            }
-            | ActivityState::RequiresAction { reason: Some(text) },
-        ) => one_line(text),
+        Some(ActivityState::Running {
+            item: Some(ToolUse {
+                detail: Some(d), ..
+            }),
+        }) => one_line(&d.display()),
+        Some(ActivityState::RequiresAction { reason: Some(why) }) => one_line(why),
         _ => rung.word().to_lowercase(),
     };
     let color = FooterTone::Rung(rung).rgb(theme);
@@ -187,7 +185,7 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: detail.map(Arc::from),
+                detail: detail.map(Into::into),
                 kind: ToolKind::Other,
             }),
         }

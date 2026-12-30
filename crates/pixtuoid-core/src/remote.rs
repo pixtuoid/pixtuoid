@@ -20,7 +20,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::AgentId;
-use crate::source::decoder::{cwd_basename_label, display_safe, label_prefix_for};
+use crate::source::decoder::display_safe;
 use crate::state::{
     ActivityState, AgentSlot, DaemonInstanceId, DaemonLiveness, DaemonPresence, DaemonRoster,
     DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel, Today, ToolKind,
@@ -279,7 +279,7 @@ impl From<ToolKind> for Tool {
             ToolKind::Task => Self::Task,
             ToolKind::Edit => Self::Edit,
             ToolKind::Read => Self::Read,
-            ToolKind::Bash => Self::Bash,
+            ToolKind::Shell => Self::Bash,
             ToolKind::Search => Self::Search,
             ToolKind::Other => Self::Other,
         }
@@ -292,7 +292,7 @@ impl From<Tool> for ToolKind {
             Tool::Task => Self::Task,
             Tool::Edit => Self::Edit,
             Tool::Read => Self::Read,
-            Tool::Bash => Self::Bash,
+            Tool::Bash => Self::Shell,
             Tool::Search => Self::Search,
             Tool::Other => Self::Other,
         }
@@ -321,7 +321,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         desk: _,
         tool_call_count,
         running_ms,
-        unknown_cwd,
+        unknown_cwd: _,
         parent_id,
         pid: _,
         model,
@@ -334,7 +334,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         id: *agent_id,
         parent: *parent_id,
         source: source.to_string(),
-        cwd_basename: (!unknown_cwd).then(|| cwd_basename(cwd)).flatten(),
+        cwd_basename: cwd_basename(cwd),
         activity: match state {
             ActivityState::Idle => Activity::Idle,
             ActivityState::Running { item } => Activity::Running {
@@ -1004,16 +1004,12 @@ fn inflate_agent(
     local: &impl Fn(u64) -> SystemTime,
 ) -> AgentSlot {
     let source = display_safe(&agent.source);
-    let prefix = label_prefix_for(&source);
     let cwd = (agent.cwd_basename.as_deref())
         .and_then(|name| cwd_basename(Path::new(name)))
         .map(PathBuf::from);
     let unknown_cwd = cwd.is_none();
     let cwd = cwd.unwrap_or_default();
-    let label = cwd_basename_label(prefix, &cwd).map_or_else(
-        || SlotLabel::prefix_fallback(prefix),
-        SlotLabel::cwd_derived,
-    );
+    let label = SlotLabel::from_cwd_or_prefix(&source, &cwd);
     let state_started_at = local(agent.state_since_ms);
     AgentSlot {
         agent_id: agent.id,
@@ -1121,7 +1117,7 @@ mod tests {
             source: Arc::from("claude-code"),
             session_id: Arc::from(format!("session-of-{name}")),
             cwd: Arc::from(Path::new(&format!("/Users/someone/work/{name}"))),
-            label: SlotLabel::cwd_derived(format!("cc·{name}")),
+            label: SlotLabel::derived(format!("cc·{name}")),
             state,
             state_started_at: at(AT - 2_000),
             last_event_at: at(AT - 1_000),
@@ -1148,7 +1144,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("toolu_1")),
-                detail: Some(Arc::from("Edit /Users/someone/work/secret.rs")),
+                detail: Some("Edit: /Users/someone/work/secret.rs".into()),
                 kind: ToolKind::Edit,
             }),
         };
@@ -1166,14 +1162,14 @@ mod tests {
         child.parent_id = Some(lead.agent_id);
         child.exiting_at = Some(at(AT - 100));
         let mut ghost = slot("ghost", ActivityState::Idle);
-        ghost.unknown_cwd = true;
+        ghost.cwd = Arc::from(Path::new(""));
         for s in [lead, child, ghost] {
             scene.agents.insert(s.agent_id, s);
         }
         for (name, kind) in [
             ("task", ToolKind::Task),
             ("read", ToolKind::Read),
-            ("bash", ToolKind::Bash),
+            ("bash", ToolKind::Shell),
             ("search", ToolKind::Search),
             ("other", ToolKind::Other),
         ] {
@@ -1277,6 +1273,13 @@ mod tests {
                 })
             }
         ));
+    }
+
+    #[test]
+    fn a_device_reads_each_tool_kind_the_server_sent() {
+        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
+            assert_eq!(ToolKind::from(Tool::from(kind)), kind);
+        }
     }
 
     /// A day with nothing counted sends no field, and a reader drops the number

@@ -197,17 +197,18 @@ pub(crate) struct EffectColors {
 /// Per-tool monitor-glow hues (the screen glow while a tool runs).
 #[derive(Debug, Clone)]
 pub struct ToolGlowColors {
-    /// Glow while an Edit/Write tool runs.
+    /// [`ToolKind::Edit`](pixtuoid_core::state::ToolKind::Edit)'s.
     pub(crate) edit: Rgb,
-    /// Glow while a Read tool runs.
+    /// [`ToolKind::Read`](pixtuoid_core::state::ToolKind::Read)'s.
     pub(crate) read: Rgb,
-    /// Glow while a Bash tool runs.
-    pub(crate) bash: Rgb,
-    /// Glow while an Agent/subagent tool runs.
-    pub agent: Rgb,
-    /// Glow while a Grep/search tool runs.
-    pub(crate) grep: Rgb,
-    /// Glow for any other tool.
+    /// [`ToolKind::Shell`](pixtuoid_core::state::ToolKind::Shell)'s.
+    pub(crate) shell: Rgb,
+    /// [`ToolKind::Task`](pixtuoid_core::state::ToolKind::Task)'s.
+    pub(crate) task: Rgb,
+    /// [`ToolKind::Search`](pixtuoid_core::state::ToolKind::Search)'s.
+    pub(crate) search: Rgb,
+    /// [`ToolKind::Other`](pixtuoid_core::state::ToolKind::Other)'s, and a turn's
+    /// between items.
     pub(crate) default: Rgb,
 }
 
@@ -219,9 +220,9 @@ impl ToolGlowColors {
         match kind {
             ToolKind::Edit => self.edit,
             ToolKind::Read => self.read,
-            ToolKind::Bash => self.bash,
-            ToolKind::Task => self.agent,
-            ToolKind::Search => self.grep,
+            ToolKind::Shell => self.shell,
+            ToolKind::Task => self.task,
+            ToolKind::Search => self.search,
             ToolKind::Other => self.default,
         }
     }
@@ -510,17 +511,17 @@ mod tests {
             let ToolGlowColors {
                 edit,
                 read,
-                bash,
-                agent,
-                grep,
+                shell,
+                task,
+                search,
                 default,
             } = t.tool_glow;
             let hues = [
                 ("edit", edit),
                 ("read", read),
-                ("bash", bash),
-                ("agent", agent),
-                ("grep", grep),
+                ("shell", shell),
+                ("task", task),
+                ("search", search),
                 ("default", default),
             ];
             for i in 0..hues.len() {
@@ -580,9 +581,9 @@ mod tests {
             let ToolGlowColors {
                 edit,
                 read,
-                bash,
-                agent,
-                grep,
+                shell,
+                task,
+                search,
                 default,
             } = t.tool_glow;
             let lit = |levels| neon_look(levels, t).interior;
@@ -606,9 +607,9 @@ mod tests {
                         ("label_exiting", label_exiting),
                         ("edit", edit),
                         ("read", read),
-                        ("bash", bash),
-                        ("agent", agent),
-                        ("grep", grep),
+                        ("shell", shell),
+                        ("task", task),
+                        ("search", search),
                         ("default", default),
                     ],
                 ),

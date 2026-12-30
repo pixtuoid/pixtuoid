@@ -82,9 +82,9 @@ pub(crate) static GRUVBOX: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x83a598),
         read: Rgb::from_u32(0x8ec07c),
-        bash: Rgb::from_u32(0xfe8019),
-        agent: Rgb::from_u32(0xd3869b),
-        grep: Rgb::from_u32(0xb8bb26),
+        shell: Rgb::from_u32(0xfe8019),
+        task: Rgb::from_u32(0xd3869b),
+        search: Rgb::from_u32(0xb8bb26),
         // Yellow, not the gruvbox blue: that one is byte-identical to `edit`, and
         // the remaining spare accents are all green-family.
         default: Rgb::from_u32(0xfabd2f),

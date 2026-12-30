@@ -6,7 +6,7 @@
   "command": "just hermetic --record hermes",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 1
+    "blanked": 2
   },
   "aimock": "1.59.2",
   "script": "tests/sources/hermes/hermetic/ask.json",

@@ -203,8 +203,13 @@ pub(crate) enum Shape {
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
-    /// the gated call ends, or its turn where the call never started.
+    /// the gated call ends, or its turn where the call never started or, in the
+    /// CLI's own transcript, the turn ended before the answer came (an Esc's
+    /// refusal).
     Permission,
+    /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the
+    /// child waits, and nobody beside it.
+    ChildPermission,
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
@@ -244,6 +249,7 @@ impl Shape {
                 Self::ModelError => true,
                 Self::ToolRun
                 | Self::Permission
+                | Self::ChildPermission
                 | Self::Subagent
                 | Self::Fleet
                 | Self::ChildError
@@ -262,6 +268,7 @@ impl Shape {
         match self {
             Self::ToolRun
             | Self::Permission
+            | Self::ChildPermission
             | Self::Subagent
             | Self::Fleet
             | Self::ModelError
@@ -279,18 +286,28 @@ impl Shape {
             Self::ToolRun | Self::Subagent | Self::Fleet | Self::ChildError | Self::ChildCancel => {
                 "running("
             }
-            Self::Permission => "requires_action",
+            Self::Permission | Self::ChildPermission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
+    }
+
+    /// Whether its turn waits on the user.
+    pub(crate) const fn gates(self) -> bool {
+        matches!(self.answer(), tui::Answer::Gate { .. })
     }
 
     /// How a TUI run answers its turn.
     pub(crate) const fn answer(self) -> tui::Answer {
         match self {
-            Self::Permission => tui::Answer::Gate {
+            Self::Permission | Self::ChildPermission => tui::Answer::Gate {
                 shown: self.shown(),
             },
-            Self::Cancel | Self::ChildCancel => tui::Answer::Cancel,
+            Self::Cancel => tui::Answer::Cancel { shown: None },
+            // Its child streams from its start, which can come before the call
+            // the parent waits on it in (`codewhale/fixtures/child-cancel-hermetic`).
+            Self::ChildCancel => tui::Answer::Cancel {
+                shown: Some("running(Delegating)"),
+            },
             Self::ToolRun
             | Self::Subagent
             | Self::Fleet
@@ -1047,11 +1064,15 @@ mod tests {
         assert_eq!(picked(&scenarios[4..], true), Some("headless"));
     }
 
+    fn cancels(s: &Scenario) -> bool {
+        matches!(s.shape.answer(), tui::Answer::Cancel { .. })
+    }
+
     #[test]
     fn a_cancel_runs_on_a_tui_whose_row_names_its_cancel_keys() {
         // A headless run has no way to cancel its turn.
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let Surface::Tui { row } = s.surface else {
                     panic!("{}/{} runs headless", p.source, s.name);
                 };
@@ -1071,7 +1092,7 @@ mod tests {
         let reply = stream_reply();
         assert!(reply.starts_with(&format!("{STREAM_CUE}\n")));
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1396,7 +1417,7 @@ mod tests {
     fn a_permission_script_calls_no_tool_after_its_gated_call() {
         // A retried tool raises a dialog its row does not list, which the driver never answers.
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| s.shape == Shape::Permission) {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1556,14 +1577,13 @@ mod tests {
         // The recorder's `note_survived` is only evidence of a refusal if the
         // refused call would have removed the note, and an approval's is the
         // note in the gated call's result, which no refused call returns. A
-        // question's gate calls nothing that could, so those rows are held to
-        // the note alone.
-        const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss"];
+        // question's gate, or a plan's, holds no such call, so those rows are held
+        // to the note alone.
+        const GATES_WITHOUT_NOTE_CALL: &[&str] =
+            &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
-            for s in p
-                .scenarios
-                .iter()
-                .filter(|s| s.shape == Shape::Permission && !QUESTIONS.contains(&s.name))
+            for s in (p.scenarios.iter())
+                .filter(|s| s.shape.gates() && !GATES_WITHOUT_NOTE_CALL.contains(&s.name))
             {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),

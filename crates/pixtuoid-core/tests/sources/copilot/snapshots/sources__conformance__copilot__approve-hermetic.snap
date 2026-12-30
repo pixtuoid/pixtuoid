@@ -1,0 +1,48 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- SessionStart:
+    agent_id: 15018930670637321579
+    source: copilot
+    session_id: a3461d8c-7621-4224-aad1-4b815773bdc8
+    cwd: /private/tmp/pixtuoid-capture/proj
+    parent_id: ~
+- ModelInfo:
+    agent_id: 15018930670637321579
+    model: gpt-4.1
+    effort: ~
+- Usage:
+    agent_id: 15018930670637321579
+    fresh_tokens: 17989
+    reading_id: 7ecc8d2e-dec3-451d-986e-30832f7be044
+- ToolUseStart:
+    agent_id: 15018930670637321579
+    tool_use_id: call_o7U6CY9BNNaLU_7z
+    detail:
+      Generic:
+        tool: bash
+        target: tee COPY.txt < NOTE.txt
+        kind: Shell
+- UserActionRequest:
+    agent_id: 15018930670637321579
+    reason: "permission: shell"
+    tool_use_id: aa09f39e-abe1-4fda-b041-2e0697886585
+    parent_tool_use_id: call_o7U6CY9BNNaLU_7z
+- ToolUseEnd:
+    agent_id: 15018930670637321579
+    tool_use_id: aa09f39e-abe1-4fda-b041-2e0697886585
+- ToolUseEnd:
+    agent_id: 15018930670637321579
+    tool_use_id: call_o7U6CY9BNNaLU_7z
+- ModelInfo:
+    agent_id: 15018930670637321579
+    model: gpt-4.1
+    effort: ~
+- Usage:
+    agent_id: 15018930670637321579
+    fresh_tokens: 18001
+    reading_id: bd8f4db3-eeec-42b4-a583-5fa4aa0edbdf
+- SessionEnd:
+    agent_id: 15018930670637321579
+    as_child: false

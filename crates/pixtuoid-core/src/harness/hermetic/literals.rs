@@ -201,12 +201,23 @@ fn walk() -> std::io::Result<BTreeSet<Literal>> {
     Ok(out)
 }
 
-/// Whether `ty` is a source's registry row, whose `asking_tools` alone is read
-/// off the wire. Its id, label and pin are ours, a profiled row's version probe
-/// is one the hermetic run calls, and its home variable is a resolver axis
+/// Whether `ty` is a source's registry row, which holds nothing read off the
+/// wire: its id, label and pin are ours, a profiled row's version probe is one
+/// the hermetic run calls, and its home variable is a resolver axis
 /// ([`PATH_AXIS`]).
 fn is_roster_row(ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "SourceDescriptor"))
+    is_named(ty, "SourceDescriptor")
+}
+
+/// Whether `ty` is a source's `Tools`, whose `asking` names alone decide what a
+/// line decodes to. The others decide how a call is shown: a rename shows the
+/// default hue or the bare tool.
+fn is_tools(ty: &syn::Type) -> bool {
+    is_named(ty, "Tools")
+}
+
+fn is_named(ty: &syn::Type, name: &str) -> bool {
+    matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == name))
 }
 
 /// Whether `attrs` hold a `cfg` only a test build meets: `test`, or an
@@ -399,19 +410,16 @@ impl Collect {
         All(self).visit_expr(e);
     }
 
-    /// The asking tools `row`, a registry row's value, lists.
-    fn asking_tools_in(&mut self, row: &syn::Expr) {
-        struct Rows<'b>(&'b mut Collect);
-        impl<'ast> Visit<'ast> for Rows<'_> {
-            fn visit_field_value(&mut self, f: &'ast syn::FieldValue) {
-                if matches!(&f.member, syn::Member::Named(n) if n == "asking_tools") {
-                    self.0.lits_in(&f.expr);
-                } else {
-                    syn::visit::visit_field_value(self, f);
-                }
+    /// The names `tools`, an [`is_tools`] const's value, lists as `asking`.
+    fn asking_in(&mut self, tools: &syn::Expr) {
+        let syn::Expr::Struct(tools) = tools else {
+            return;
+        };
+        for f in &tools.fields {
+            if matches!(&f.member, syn::Member::Named(n) if n == "asking") {
+                self.lits_in(&f.expr);
             }
         }
-        Rows(self).visit_expr(row);
     }
 }
 
@@ -444,9 +452,9 @@ impl<'ast> Visit<'ast> for Collect {
 
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
         self.within(c.ident.to_string(), |v| {
-            if is_roster_row(&c.ty) {
-                v.asking_tools_in(&c.expr);
-            } else {
+            if is_tools(&c.ty) {
+                v.asking_in(&c.expr);
+            } else if !is_roster_row(&c.ty) {
                 v.lits_in(&c.expr);
             }
         });
@@ -872,15 +880,12 @@ mod tests {
     use super::*;
     use crate::harness::hermetic::PROFILES;
 
-    /// Why a tool-argument name a label shows needs no fixture.
-    const LABEL_DETAIL: &str = "a label's detail: a rename shows the bare tool name";
     /// Why a value an arm matches only to decode it to nothing needs no
     /// fixture: a rename breadcrumbs, and no state hangs on it.
     const IGNORE_ARM: &str = "an ignore arm: it decodes to nothing either way";
     // The loss list the owner signed on 2026-10-19 ("全部签字"): a literal no
     // scenario can reach, each for the reason its const names. A scenario that
     // does reach one makes its row excuse nothing, which the census refuses.
-    const LOSS_APPROVE: &str = "loss list: the tier only refuses, so no run approves";
     const LOSS_SIBLING: &str =
         "loss list: a sibling on one arm of a name a scenario reaches or its profile owes";
     /// Why agy's input steps need none: their line decodes to nothing, so
@@ -935,7 +940,6 @@ mod tests {
     const EXEMPT: &[Exempt] = &[
         item("antigravity.rs", "CLI_APP_DATA_DIR", PATH_AXIS),
         item("antigravity.rs", "TRANSCRIPT", PATH_AXIS),
-        item("antigravity.rs", "KEYS", LABEL_DETAIL),
         item("cc_probe.rs", "cc_sessions_dir", PATH_AXIS),
         item("cc_probe.rs", "scan", PATH_AXIS),
         item(
@@ -969,18 +973,15 @@ mod tests {
         literal("claude_code.rs", "auth_success", IGNORE_ARM),
         literal("claude_code.rs", "auth_storage_failure", IGNORE_ARM),
         literal("claude_code.rs", "elicitation_complete", IGNORE_ARM),
-        literal("claude_code.rs", "elicitation_response", IGNORE_ARM),
         literal("claude_code.rs", "agent_completed", IGNORE_ARM),
         literal("claude_code.rs", "quota_auto_resume_fired", IGNORE_ARM),
         literal("claude_code.rs", "quota_auto_resume_disabled", IGNORE_ARM),
         literal("claude_code.rs", "plugin_notification", IGNORE_ARM),
-        item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",
             "DELEGATING_ACTIONS",
             "an agent call naming one decodes as one naming none, so the strip blanks it",
         ),
-        item("copilot.rs", "KEYS", LABEL_DETAIL),
         item("copilot.rs", "classify_path", PATH_AXIS),
         literal(
             "copilot.rs",
@@ -991,8 +992,12 @@ mod tests {
              rotation threshold; rotation is disabled\"; neither `cli-main.js` nor \
              `changelog.json` names it), which no scenario sets",
         ),
-        item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
+        item(
+            "decoder.rs",
+            "UNNAMED_TOOL",
+            "our name for a tool its line doesn't name, which no wire holds",
+        ),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
         item("codex/native.rs", "SESSIONS_DIR", PATH_AXIS),
@@ -1012,9 +1017,7 @@ mod tests {
         item("grok.rs", "SESSIONS_DIR", GROK_SESSION_RECORD),
         item("grok.rs", "SESSION_RECORD", GROK_SESSION_RECORD),
         item("grok.rs", "grok_cwd_from_path", GROK_SESSION_RECORD),
-        item("grok.rs", "KEYS", LABEL_DETAIL),
         literal("grok.rs", "task_complete", IGNORE_ARM),
-        item("hermes.rs", "KEYS", LABEL_DETAIL),
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
         item("hermes.rs", "active_profile_home", PATH_AXIS),
         item("hermes.rs", "PROFILES_DIR", PATH_AXIS),
@@ -1029,10 +1032,6 @@ mod tests {
         item("omp.rs", "with_omp_dotenv", PATH_AXIS),
         item("omp.rs", "from_process", PATH_AXIS),
         item("omp.rs", "parse_omp_env_file", PATH_AXIS),
-        item("omp.rs", "KEYS", LABEL_DETAIL),
-        item("reasonix.rs", "KEYS", LABEL_DETAIL),
-        literal("copilot.rs", "approved", LOSS_APPROVE),
-        literal("dsh.rs", "allowed-once", LOSS_APPROVE),
         sibling("dsh.rs", "subagent_fork", "subagent"),
         sibling("reasonix.rs", "locate", "explore"),
         sibling("reasonix.rs", "research", "explore"),
@@ -1226,8 +1225,9 @@ mod tests {
         const BOTH: &str = "both_ends";
         const ROW: SourceDescriptor = SourceDescriptor {
             name: "ours",
-            kind: SourceKind::Agent { asking_tools: &["asks"], focus: "ours_too" },
+            kind: SourceKind::Agent { focus: "ours_too" },
         };
+        const TOOLS: Tools = Tools { asking: &["asks"], read: &["shown_only"] };
         fn decode(v: &Value, s: &str, field: impl Fn(&str) -> Option<&str>) {
             let _ = v["indexed"] == *"compared" || s == "rhs" || Some("some") == v.as_str();
             let _ = v.get("got").and_then(|x| x.pointer("/a/b"));
@@ -1291,6 +1291,7 @@ mod tests {
         assert_eq!(got.get(":planner"), Some(&Match::Suffix));
         assert_eq!(got.get(":inline_tail"), Some(&Match::Suffix));
         for absent in [
+            "shown_only",
             "breadcrumb",
             "test_only",
             "unix_test_only",

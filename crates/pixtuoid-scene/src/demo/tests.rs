@@ -65,7 +65,7 @@ fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
     cues.extend(lead().spell(ms(1_000), 3, &["Bash: cargo test", "Read: src/lib.rs"]));
     cues.extend(cx.spell(ms(1_000), 1, &["exec_command"]));
     let mid = |k: u32| ms(1_000) + CALL * k + CALL / 2;
-    for (k, want) in [ToolKind::Bash, ToolKind::Read, ToolKind::Bash]
+    for (k, want) in [ToolKind::Shell, ToolKind::Read, ToolKind::Shell]
         .into_iter()
         .enumerate()
     {
@@ -78,7 +78,7 @@ fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
     }
     assert_eq!(
         kind(&fresh(cues.clone(), mid(0)), &cx),
-        Some(ToolKind::Other)
+        Some(ToolKind::Shell)
     );
     let after = ms(1_000) + CALL * 3 + ms(1);
     assert_eq!(state(&fresh(cues, after), &lead()), ActivityState::Idle);
@@ -433,7 +433,7 @@ fn a_call_open_across_a_long_gap_still_ends() {
     cues.extend(lead().spell(ms(20_000), 1, &["Read: src/lib.rs"]));
     let mut host = Host::new(cues, t0());
     let open = host.at(t0() + ms(1_500)).clone();
-    assert_eq!(kind(&open, &lead()), Some(ToolKind::Bash), "premise");
+    assert_eq!(kind(&open, &lead()), Some(ToolKind::Shell), "premise");
     let after = host.at(t0() + PERIOD * 10 + ms(30_000));
     assert_eq!(state(after, &lead()), ActivityState::Idle);
 }

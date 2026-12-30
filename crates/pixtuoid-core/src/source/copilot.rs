@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, asked, ellipsize, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
@@ -36,6 +36,25 @@ pub use native::CopilotSource;
 
 /// The GitHub Copilot CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "copilot";
+
+/// <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>.
+const TOOLS: Tools = Tools {
+    // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
+    // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
+    // `#L15312-L15325`).
+    asking: &["ask_user", "exit_plan_mode"],
+    edit: &["create", "edit", "apply_patch"],
+    read: &["view"],
+    search: &["glob", "grep", "rg"],
+    shell: &["bash", "powershell", "write_bash", "write_powershell"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -73,10 +92,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
-        // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
-        // `#L15312-L15325`).
-        asking_tools: &["ask_user", "exit_plan_mode"],
+        tools: &TOOLS,
         focus: FocusChannel::Unsupported,
     },
     #[cfg(feature = "native")]
@@ -179,11 +195,16 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
         .get("context")?
         .get("cwd")?
         .as_str()
+        .filter(|cwd| !cwd.is_empty())
         .map(PathBuf::from)
 }
 
 const SESSION_START: &str = "session.start";
 const SESSION_RESUME: &str = "session.resume";
+/// Its `data` is the `context` a start and a resume carry
+/// (<https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L5994-L6033>,
+/// <https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L2880>).
+const SESSION_CONTEXT_CHANGED: &str = "session.context_changed";
 const TOOL_EXECUTION_START: &str = "tool.execution_start";
 const TOOL_EXECUTION_COMPLETE: &str = "tool.execution_complete";
 const PERMISSION_REQUESTED: &str = "permission.requested";
@@ -192,6 +213,7 @@ const SUBAGENT_STARTED: &str = "subagent.started";
 const SUBAGENT_COMPLETED: &str = "subagent.completed";
 const SUBAGENT_FAILED: &str = "subagent.failed";
 const SESSION_TASK_COMPLETE: &str = "session.task_complete";
+const ABORT: &str = "abort";
 const SESSION_USAGE_RECORD: &str = "session.usage_record";
 const SESSION_SHUTDOWN: &str = "session.shutdown";
 const DATA: &str = "data";
@@ -227,6 +249,11 @@ pub(crate) fn decode_copilot_line(
         Some(aid) => AgentId::from_parts(source, aid),
         None => root,
     };
+    let request_id = |event| {
+        required(source, event, "requestId", |k| {
+            non_empty(data?.as_object()?, k)
+        })
+    };
 
     match kind {
         SESSION_START => {
@@ -238,12 +265,29 @@ pub(crate) fn decode_copilot_line(
         }
         // The id rides the path: a resume keeps the sessionId, and its
         // `ResumeData` carries none.
-        SESSION_RESUME => vec![root_start(
-            root,
-            source,
-            &copilot_id_from_path(Path::new(transcript_path)),
-            data,
-        )],
+        SESSION_RESUME => {
+            let id = copilot_id_from_path(Path::new(transcript_path));
+            let start = root_start(root, source, &id, data);
+            // A session moved before it was resumed: its file opens on the old folder.
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Cwd {
+                agent_id: root,
+                cwd,
+            });
+            std::iter::once(start).chain(moved).collect()
+        }
+        // `/cd`, `/worktree` and `/move`
+        // (<https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>);
+        // also written, with the folder as it was, when only the branch changes
+        // (`ContextChangedEvent`, 1.0.129's `schemas/session-events.schema.json:7707`).
+        SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
+            non_empty(data?.as_object()?, k)
+        })
+        .map(|cwd| AgentEvent::Cwd {
+            agent_id: root,
+            cwd: cwd.into(),
+        })
+        .into_iter()
+        .collect(),
         TOOL_EXECUTION_START => {
             let Some(d) = required(source, TOOL_EXECUTION_START, DATA, |k| obj.get(k)) else {
                 return vec![];
@@ -253,8 +297,8 @@ pub(crate) fn decode_copilot_line(
             else {
                 return vec![];
             };
-            let tool_name =
-                required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k)).unwrap_or("");
+            let tool_name = required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k))
+                .unwrap_or_default();
             let detail = copilot_tool_detail(tool_name, d.get("arguments"));
             let mut evs = vec![AgentEvent::ToolUseStart {
                 agent_id: acting,
@@ -291,30 +335,24 @@ pub(crate) fn decode_copilot_line(
             vec![AgentEvent::user_action_request(
                 acting,
                 Some(reason),
-                // The gated call (#951), so its own end resolves the wait.
-                RequestKeys::ended_by(
-                    request
-                        .and_then(|p| str_at(p, TOOL_CALL_ID))
-                        .filter(|id| !id.is_empty()),
-                ),
+                RequestKeys {
+                    parent_tool_use_id: request
+                        .and_then(|p| non_empty(p.as_object()?, TOOL_CALL_ID))
+                        .map(str::to_owned),
+                    ..RequestKeys::ended_by(request_id(PERMISSION_REQUESTED))
+                },
             )]
         }
-        // A refusal ends the gated call: a denial's `tool.execution_complete`
-        // follows, a cancel's (Esc at the prompt) never does, and the second
-        // end is a no-op. An approved call ends on its own.
-        PERMISSION_COMPLETED => {
-            let approved = data
-                .and_then(|d| d.get("result"))
-                .and_then(|r| str_at(r, "kind"))
-                .is_some_and(|k| k.starts_with("approved"));
-            match data.and_then(|d| str_at(d, TOOL_CALL_ID)) {
-                Some(id) if !approved && !id.is_empty() => vec![AgentEvent::ToolUseEnd {
-                    agent_id: acting,
-                    tool_use_id: Some(id.to_owned()),
-                }],
-                _ => vec![],
-            }
-        }
+        // Whatever the outcome: a granted call runs on, and a refused one ends by
+        // its own `tool.execution_complete`, or by the `abort` of an Esc
+        // (`copilot/fixtures/esc-refusal-hermetic`).
+        PERMISSION_COMPLETED => request_id(PERMISSION_COMPLETED)
+            .map(|id| AgentEvent::ToolUseEnd {
+                agent_id: acting,
+                tool_use_id: Some(id.to_owned()),
+            })
+            .into_iter()
+            .collect(),
         SUBAGENT_STARTED => {
             let Some(child_key) = copilot_child_key(obj, data) else {
                 return vec![];
@@ -342,6 +380,8 @@ pub(crate) fn decode_copilot_line(
             }
             evs
         }
+        // One an abort tears down reports `completed` too
+        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L10778-L10781>).
         SUBAGENT_COMPLETED | SUBAGENT_FAILED => {
             let Some(child_key) = copilot_child_key(obj, data) else {
                 return vec![];
@@ -351,10 +391,12 @@ pub(crate) fn decode_copilot_line(
                 as_child: true,
             }]
         }
-        // Only the root's ends its turn: neither listener of it in 1.0.98's
-        // bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`, without
-        // which `SessionClient._dispatchEvent` (:1536) skips one with an `agentId`.
-        SESSION_TASK_COMPLETE if acting == root => vec![AgentEvent::turn_end(root)],
+        // Only the root's ends its turn: neither listener of `session.task_complete`
+        // in 1.0.98's bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`,
+        // without which `SessionClient._dispatchEvent` (:1536) skips one with an
+        // `agentId`. An abort ends the turn whoever stopped it
+        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L1176-L1187>).
+        SESSION_TASK_COMPLETE | ABORT if acting == root => vec![AgentEvent::turn_end(root)],
         // Each call's own usage record (`UsageAccountingRecordData`, 1.0.117's
         // `schemas/session-events.schema.json:30518-30536`), since a shutdown's
         // `modelMetrics` totals every lifetime of a resumed session. Its required
@@ -411,10 +453,7 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
     }
-    // Copilot's own arg vocabulary (bash→command, view/read/write→path,
-    // grep→pattern) — `describe_tool_target` knows only CC's keys.
-    const KEYS: &[&str] = &["command", "path", "filePath", "pattern", "query"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 #[cfg(test)]
@@ -442,6 +481,7 @@ mod tests {
         for kind in [
             SESSION_START,
             SESSION_RESUME,
+            SESSION_CONTEXT_CHANGED,
             TOOL_EXECUTION_START,
             TOOL_EXECUTION_COMPLETE,
             PERMISSION_REQUESTED,
@@ -450,6 +490,7 @@ mod tests {
             SUBAGENT_COMPLETED,
             SUBAGENT_FAILED,
             SESSION_TASK_COMPLETE,
+            ABORT,
             SESSION_USAGE_RECORD,
             SESSION_SHUTDOWN,
         ] {
@@ -564,13 +605,27 @@ mod tests {
                     parent_id,
                     ..
                 },
+                AgentEvent::Cwd { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
                 assert_eq!(cwd, Path::new(r"d:\contentforge-fullstack (1)"));
                 assert_eq!(*parent_id, None);
+                assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
             }
-            other => panic!("expected one SessionStart, got {other:?}"),
+            other => panic!("expected a SessionStart and its move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_folder_moves_no_session() {
+        for line in [
+            r#"{"type":"session.context_changed","data":{"cwd":""}}"#,
+            r#"{"type":"session.resume","data":{"context":{"cwd":""}}}"#,
+        ] {
+            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
+            let events = decode(line);
+            assert!(!events.iter().any(moves), "{line}: {events:?}");
         }
     }
 
@@ -609,13 +664,9 @@ mod tests {
         match &decode(line)[..] {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert!(
-                display.contains("cargo test"),
-                "bash tool should show its command target, got {display:?}"
-            ),
+            ] => assert_eq!(d.display(), "bash: cargo test"),
             other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
     }
@@ -780,7 +831,8 @@ mod tests {
     }
 
     #[test]
-    fn a_permission_waits_on_its_call_and_a_refusal_ends_it() {
+    fn a_permission_waits_under_its_own_id_until_it_is_completed() {
+        let request = "8c508e21-0a6c-4a06-8824-3930476499ea";
         let req = r#"{"type":"permission.requested","data":{"requestId":"8c508e21-0a6c-4a06-8824-3930476499ea","permissionRequest":{"kind":"shell","toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2","fullCommandText":"cat /etc/hostname","intention":"Print /etc/hostname contents","commands":[{"identifier":"cat","readOnly":true}],"possiblePaths":["/etc/hostname"],"possibleUrls":[],"hasWriteFileRedirection":false,"canOfferSessionApproval":true},"promptRequest":{"kind":"path","accessKind":"shell","paths":["/etc/hostname"],"toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2"}},"id":"1f975691-a108-4d6f-924b-d48263d46274","timestamp":"2026-06-14T21:35:55.637Z","parentId":"e0a534c6-d548-4def-b0bd-316c83efe5fd"}"#;
         match &decode(req)[..] {
             [
@@ -788,47 +840,37 @@ mod tests {
                     agent_id,
                     reason: Some(reason),
                     tool_use_id,
+                    parent_tool_use_id,
                     ..
                 },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert!(reason.contains("shell"), "reason names the gate: {reason}");
+                assert_eq!(tool_use_id.as_deref(), Some(request));
                 assert_eq!(
-                    tool_use_id.as_deref(),
+                    parent_tool_use_id.as_deref(),
                     Some("call_K8WLZkwufHsI9bTvkZmMKec2"),
-                    "the wait names the call it gates"
+                    "the call it gates ends it too"
                 );
             }
             other => panic!("expected UserActionRequest, got {other:?}"),
         }
         let approved = r#"{"type":"permission.completed","data":{"requestId":"8c508e21-0a6c-4a06-8824-3930476499ea","toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2","result":{"kind":"approved"}},"id":"8123a44a-3471-4262-9191-b3cddaf5224d","timestamp":"2026-06-14T21:35:58.218Z","parentId":"1f975691-a108-4d6f-924b-d48263d46274"}"#;
-        assert!(
-            decode(approved).is_empty(),
-            "approved → no event (the call ends on its own)"
-        );
-
-        // The REAL refusals: the interactive reject, the non-interactive
-        // no-rule auto-deny, and Esc at the prompt (1.0.98).
-        for (refused, call) in [
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"954afe31-559a-4afc-9eb6-13e30cf48aea","toolCallId":"call_nf1RvU9GxssNg2g7WtPgHqQ4","result":{"kind":"denied-interactively-by-user"}},"id":"60dae716-c76c-45e2-84e1-c3248ce3790c","timestamp":"2026-06-14T21:38:43.086Z","parentId":"5240af45-3ad2-4bf7-bc37-83c329c9c2ea"}"#,
-                "call_nf1RvU9GxssNg2g7WtPgHqQ4",
-            ),
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"eab9bd2c-ca42-4ab6-8567-1c11906500a6","toolCallId":"toolu_bdrk_015JoceQkzNKnLkeCj5NaLzT","result":{"kind":"denied-no-approval-rule-and-could-not-request-from-user"}},"id":"2cc6bffe-6443-4d8b-9765-dbfeda13c4de","timestamp":"2026-06-14T21:27:17.209Z","parentId":"c113f81d-6f12-4080-bd13-8613526543dc"}"#,
-                "toolu_bdrk_015JoceQkzNKnLkeCj5NaLzT",
-            ),
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"b310d4e0-1e0e-4600-955d-871b5a951e13","toolCallId":"call_-Dbzv4Ev_Get6cFh","result":{"kind":"cancelled","reason":"Session aborted"}},"id":"f36f04ef-3c73-4b7e-88a0-f00c036e2185","timestamp":"2026-10-18T08:09:01.252Z","parentId":"571e3185-d040-4403-b319-738711e0bb62"}"#,
-                "call_-Dbzv4Ev_Get6cFh",
-            ),
+        // An approval, the interactive reject, the non-interactive no-rule
+        // auto-deny, and Esc at the prompt (1.0.98).
+        for kind in [
+            "approved",
+            "denied-interactively-by-user",
+            "denied-no-approval-rule-and-could-not-request-from-user",
+            "cancelled",
         ] {
-            match &decode(refused)[..] {
-                [AgentEvent::ToolUseEnd { tool_use_id, .. }] => {
-                    assert_eq!(tool_use_id.as_deref(), Some(call), "{refused}");
-                }
-                other => panic!("a refusal must end the gated call, got {other:?}"),
-            }
+            let line = approved.replace(r#""kind":"approved""#, &format!(r#""kind":"{kind}""#));
+            let evs = decode(&line);
+            assert!(
+                matches!(&evs[..], [AgentEvent::ToolUseEnd { agent_id, tool_use_id: Some(id) }]
+                    if *agent_id == root() && id == request),
+                "{kind}: {evs:?}"
+            );
         }
     }
 
@@ -903,6 +945,19 @@ mod tests {
         assert!(decode_copilot_line(PATH, SOURCE_NAME, json!(["array"])).is_empty());
     }
 
+    /// Its running call gets no end of its own
+    /// (`copilot/fixtures/esc-refusal-hermetic`).
+    #[test]
+    fn an_abort_ends_the_roots_turn_and_a_subagents_none() {
+        let abort = json!({"type": "abort", "data": {"reason": "user_initiated"}, "id": "i",
+            "timestamp": "t", "parentId": null});
+        let decoded = |line| decode_copilot_line(PATH, SOURCE_NAME, line);
+        assert_eq!(decoded(abort.clone()), [AgentEvent::turn_end(root())]);
+        let mut childs = abort;
+        childs["agentId"] = json!("call_1");
+        assert_eq!(decoded(childs), []);
+    }
+
     #[test]
     fn no_event_namespace_breadcrumbs_however_new() {
         for kind in [
@@ -912,7 +967,6 @@ mod tests {
             "hook.progress",
             "session.idle",
             "user.message",
-            "abort",
             "factory.run_updated",
         ] {
             let line = format!(
@@ -983,7 +1037,7 @@ mod tests {
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(tool_use_id.as_deref(), Some("tc1"));
-                assert!(!d.is_task(), "an empty tool name is NOT the task dispatch");
+                assert_eq!(d.tool(), "?");
             }
             other => panic!("expected one ToolUseStart, got {other:?}"),
         }

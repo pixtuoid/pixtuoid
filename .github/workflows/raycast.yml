@@ -21,9 +21,9 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          # setup-npm installs mise.toml's Node and the site's packageManager, so
-          # all three are inputs too.
-          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm mise.toml site/package.json
+          # setup-npm installs mise.toml's Node and package.json's npm, so all
+          # three are inputs too.
+          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm mise.toml package.json
 
   check:
     name: types · lint

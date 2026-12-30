@@ -152,8 +152,8 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from("Bash ls")),
-                    kind: pixtuoid_core::state::ToolKind::Bash,
+                    detail: Some("Bash: ls".into()),
+                    kind: pixtuoid_core::state::ToolKind::Shell,
                 }),
             },
             state_started_at: SystemTime::UNIX_EPOCH,
