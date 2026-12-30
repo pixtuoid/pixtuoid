@@ -87,7 +87,7 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
-  // A `/reload` replaces only this instance, and its successor gets `session_start`
+  // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).
   observe(() =>
     pi.on("session_shutdown", (ev, ctx) => (ev.reason === "reload" ? undefined : forward("session_shutdown", ev, ctx))),

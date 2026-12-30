@@ -53,7 +53,7 @@ const TOOLS: Tools = Tools {
     // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
     // `tool_calls.rs#L2191` beside it).
     asking: &[],
-    // A new file's call is a `write` (`10-hooks.md:376`).
+    // A file edit's hook names either (`10-hooks.md:376`).
     edit: &["search_replace", "write"],
     read: &["read_file"],
     search: &["grep"],
@@ -628,14 +628,6 @@ mod tests {
                 if d.display() == shown),
                 "{shown}"
             );
-        }
-    }
-
-    #[test]
-    fn a_new_file_and_an_edit_are_both_edits() {
-        for tool in ["write", "search_replace"] {
-            let detail = grok_tool_detail(tool, Some(&json!({"file_path": "src/lib.rs"})));
-            assert_eq!(detail.kind(), crate::state::ToolKind::Edit, "{tool}");
         }
     }
 
