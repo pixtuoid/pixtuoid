@@ -43,9 +43,8 @@ pub struct DashboardRow {
 
 impl DashboardRow {
     /// Whether the fold keys act on it: a root with subagents. One without is
-    /// left unpinned, so the subagents it dispatches later still
-    /// auto-evaluate.
-    pub(crate) fn folds(&self) -> bool {
+    /// never pinned, so it still folds by itself once it dispatches enough.
+    pub(crate) fn can_fold(&self) -> bool {
         self.depth == 0 && self.child_count > 0
     }
 }

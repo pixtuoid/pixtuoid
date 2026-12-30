@@ -103,7 +103,7 @@ fn dashboard_line(
 ) -> Line<'static> {
     let texts_w = usize::from(inner_w).saturating_sub(FIXED_W);
     let name_w = texts_w / 2;
-    let (prefix, count) = if !row.folds() {
+    let (prefix, count) = if !row.can_fold() {
         let indent = if row.depth == 0 { "  " } else { "  └ " };
         (indent.to_string(), String::new())
     } else if row.collapsed {
