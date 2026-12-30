@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.full` run'
+        description: 'False skips `run`, and `required` passes it'
         type: boolean
         required: true
       cli:

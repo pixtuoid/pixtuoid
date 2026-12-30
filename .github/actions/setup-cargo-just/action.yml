@@ -42,7 +42,7 @@ runs:
         shared-key: ${{ inputs.shared-key }}
         # Main's caches are what every ref restores, and the cache quota evicts
         # the least recently used first, so another ref's copy only pushes
-        # main's full-tier entries out.
+        # main's entries out.
         save-if: ${{ github.ref == 'refs/heads/main' }}
 
     - uses: pixtuoid/.github/.github/actions/setup-tools@main

@@ -230,9 +230,12 @@ The items:
   no-JS (#455).
 - **Probe** a reducer, liveness or sweep change: a test that drives the
   interleaving the change touches.
-- **Run live, or replay hermetically**, a new source or hook integration (a
-  source's `DESCRIPTOR`), without the capture rig's convenience flags. Event
-  shapes come from canonical upstream docs, never a fork.
+- **Run hermetically**, with `just hermetic <source>`, each source whose
+  decoder, `DESCRIPTOR`, install target, plugin or hermetic profile changes. Run
+  them all, with `just hermetic`, for a change to any other code between a CLI
+  and its run's verdict, such as the installer, the hook shim, core's reducer,
+  the binary's `runtime/` or the harness. Event shapes come from canonical
+  upstream docs, never a fork.
 - **Fetch** another CLI's upstream that is not on GitHub, for its config's
   resolution axes.
 - **Read for PII** each capture the change adds or re-records, as

@@ -1,4 +1,4 @@
-//! The nightly's hermetic issues; the rules are
+//! The nightly's issues; the rules are
 //! `pixtuoid_core::harness::hermetic::issues`'.
 //!
 //! `plan <drift.json> <jobs.json> <issues.json> <verdicts> <run-url>`:

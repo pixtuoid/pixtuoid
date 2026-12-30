@@ -1,9 +1,9 @@
-//! The nightly's hermetic issues: one per source a leg judged anything but
-//! Pass or whose pin bump failed, one per leg that ran and lost its verdicts, and
-//! what each night does to them. The workflow only carries a [`Plan`] out with
-//! `gh`. Every input is untrusted, since the legs ran just-published CLIs: what
-//! one could forge is a `hermetic`-labelled issue's text and whether it is open,
-//! never code.
+//! The nightly's issues: one per source a leg judged anything but Pass or whose
+//! pin bump failed, one per leg that ran and lost its verdicts, one per failed
+//! job of its `ci-builds.yml` and `site.yml` calls, and what each night does to
+//! them. The workflow only carries a [`Plan`] out with `gh`. Every input is
+//! untrusted, since the legs ran just-published CLIs: what one could forge is a
+//! `hermetic`-labelled issue's text and whether it is open, never code.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -91,8 +91,17 @@ fn leg_of(job: &str) -> Option<Leg> {
     Leg::named(os, shard)
 }
 
-/// What opens a bump job's name before its source, as `hermetic-nightly.yml`
-/// names it.
+/// What `nightly.yml` names its calls of `ci-builds.yml` and `site.yml`, each of
+/// whose jobs GitHub names `<call> / <job>`.
+const CALLS: [&str; 2] = ["Builds & Packaging", "Site"];
+
+/// Whether `job` is one of [`CALLS`]'.
+fn called(job: &str) -> bool {
+    job.split_once(" / ")
+        .is_some_and(|(call, _)| CALLS.contains(&call))
+}
+
+/// What opens a bump job's name before its source, as `nightly.yml` names it.
 const BUMP_JOB: &str = "bump ";
 
 /// The profiled source `job` is the bump of, if it is one. GitHub leaves the name
@@ -103,7 +112,7 @@ fn bump_of(job: &str) -> Option<&str> {
         .filter(|source| shard_of(source).is_some())
 }
 
-/// The job that picks the night's bumps, as `hermetic-nightly.yml` names it.
+/// The job that picks the night's bumps, as `nightly.yml` names it.
 const PICK_JOB: &str = "plan the pin bumps";
 
 /// A `hermetic`-labelled issue, as `gh issue list --json number,state,body`
@@ -168,8 +177,8 @@ pub struct Plan {
     /// Why the night's verdicts are incomplete, but for a leg no runner took
     /// ([`Plan::unacquired`]); any entry turns the filing red.
     pub(crate) lost: Vec<String>,
-    /// Each leg or bump whose job no runner took, as run 41662052721's macOS
-    /// shard 2 leg's; the filing logs each as a warning.
+    /// Each leg, bump or called job no runner took, as run 41662052721's macOS
+    /// shard 2 leg; the filing logs each as a warning.
     pub(crate) unacquired: Vec<String>,
 }
 
@@ -183,13 +192,17 @@ pub(crate) fn runs_url_output(leg: Leg) -> String {
 enum Subject {
     Source(String),
     Leg(Leg),
+    /// A job of [`CALLS`]', by its name.
+    Job(String),
 }
 
 /// What opens the hidden line of a source's issue body, before the source.
 const SOURCE_MARKER: &str = "<!-- hermetic-source: ";
 /// What opens the hidden line of a leg's issue body, before `<os>-<shard>`.
 const LEG_MARKER: &str = "<!-- hermetic-leg: ";
-/// What closes either hidden line.
+/// What opens the hidden line of a called job's issue body, before its name.
+const JOB_MARKER: &str = "<!-- nightly-job: ";
+/// What closes any hidden line.
 const MARKER_END: &str = " -->";
 
 impl Subject {
@@ -199,23 +212,21 @@ impl Subject {
         match self {
             Self::Source(source) => format!("{SOURCE_MARKER}{source}{MARKER_END}"),
             Self::Leg(leg) => format!("{LEG_MARKER}{}-{}{MARKER_END}", leg.os, leg.shard),
+            Self::Job(job) => format!("{JOB_MARKER}{job}{MARKER_END}"),
         }
     }
 
     /// The subject `body`'s marker names, if it has one.
     fn of(body: &str) -> Option<Self> {
         body.lines().find_map(|line| {
-            let line = line.trim();
-            if let Some(source) = line
-                .strip_prefix(SOURCE_MARKER)
-                .and_then(|l| l.strip_suffix(MARKER_END))
-            {
+            let line = line.trim().strip_suffix(MARKER_END)?;
+            if let Some(source) = line.strip_prefix(SOURCE_MARKER) {
                 return Some(Self::Source(source.to_owned()));
             }
-            let (os, shard) = line
-                .strip_prefix(LEG_MARKER)?
-                .strip_suffix(MARKER_END)?
-                .rsplit_once('-')?;
+            if let Some(job) = line.strip_prefix(JOB_MARKER) {
+                return Some(Self::Job(job.to_owned()));
+            }
+            let (os, shard) = line.strip_prefix(LEG_MARKER)?.rsplit_once('-')?;
             Leg::named(os, shard).map(Self::Leg)
         })
     }
@@ -224,6 +235,7 @@ impl Subject {
         match self {
             Self::Source(source) => format!("hermetic: {source}"),
             Self::Leg(leg) => format!("hermetic: {leg} lost its verdicts"),
+            Self::Job(job) => format!("nightly: {job} failed"),
         }
     }
 }
@@ -260,7 +272,7 @@ impl Night<'_> {
 /// profiled source's issue closes that night. A profiled source's closes only
 /// on a night no leg is lost, every leg running it reported its runs, each
 /// Pass, the bumps were picked, and a runner took its own, if it had one; a
-/// leg's, once it reported again.
+/// leg's, once it reported again; a called job's, once it passed.
 pub fn plan(
     drift: &Map<String, Value>,
     jobs: &[JobsPage],
@@ -350,7 +362,26 @@ pub fn plan(
     let mut unacquired = Vec::new();
     let mut untaken_bumps = BTreeSet::new();
     let mut bumps_picked = true;
+    let mut passed: BTreeSet<&str> = BTreeSet::new();
     for job in jobs.iter().flat_map(|page| &page.jobs) {
+        if called(&job.name) {
+            match job.conclusion.as_deref() {
+                Some("success") => {
+                    passed.insert(&job.name);
+                }
+                Some("skipped") => {}
+                _ if job.unacquired() => {
+                    unacquired.push(format!("{} got no runner, so it ran nothing", job.name));
+                }
+                _ => {
+                    filed.insert(
+                        Subject::Job(job.name.clone()),
+                        format!("**Failed** in {run_url}.\n"),
+                    );
+                }
+            }
+            continue;
+        }
         let Some(source) = bump_of(&job.name) else {
             bumps_picked &= job.name != PICK_JOB || job.succeeded();
             continue;
@@ -409,6 +440,9 @@ pub fn plan(
         let body = match subject {
             Subject::Leg(leg) if nights[leg].verdicts().is_some() => {
                 format!("{leg} reported its verdicts in {run_url}.")
+            }
+            Subject::Job(job) if passed.contains(job.as_str()) => {
+                format!("It passed in {run_url}.")
             }
             Subject::Source(source)
                 if lost.is_empty()
@@ -862,6 +896,34 @@ mod tests {
     }
 
     #[test]
+    fn a_called_job_files_its_failure_and_closes_it_once_it_passes() {
+        let name = "Site / demos · build · e2e";
+        let subject = Subject::Job(name.into());
+        let open = [issue(7, State::Open, &subject)];
+        let plan_with = |jobs: &[JobsPage], issues: &[Issue]| {
+            super::plan(&drift(&[]), jobs, &night(|_, _| {}), issues, RUN)
+        };
+        let failed = plan_with(&job(name, Some(1), "failure"), &[]);
+        let [Action::Open { title, body }] = &failed.actions[..] else {
+            panic!("one issue for the job: {:?}", failed.actions);
+        };
+        assert_eq!(title, "nightly: Site / demos · build · e2e failed");
+        assert!(body.starts_with(&subject.marker()), "{body}");
+        assert!(closes(&plan_with(&job(name, Some(1), "success"), &open), 7));
+        // A skipped job has no runner either.
+        let skipped = plan_with(&job(name, None, "skipped"), &open);
+        assert!(skipped.actions.is_empty() && skipped.unacquired.is_empty());
+        let untaken = plan_with(&job(name, None, "cancelled"), &open);
+        assert!(untaken.actions.is_empty(), "{:?}", untaken.actions);
+        assert_eq!(
+            untaken.unacquired,
+            [format!("{name} got no runner, so it ran nothing")]
+        );
+        let other = plan_with(&job("check the bump patches", Some(1), "failure"), &[]);
+        assert!(other.actions.is_empty(), "{:?}", other.actions);
+    }
+
+    #[test]
     fn a_source_issue_closes_only_on_a_bump_that_ran() {
         let open = [issue(7, State::Open, &hermes())];
         let plan_with =
@@ -884,10 +946,17 @@ mod tests {
     }
 
     #[test]
-    fn the_nightly_names_its_bump_jobs_as_read_here() {
-        let yml =
-            std::fs::read_to_string(repo_root().join(".github/workflows/hermetic-nightly.yml"))
-                .expect("hermetic-nightly.yml");
+    fn the_nightly_names_its_bump_jobs_and_its_calls_as_read_here() {
+        let yml = std::fs::read_to_string(repo_root().join(".github/workflows/nightly.yml"))
+            .expect("nightly.yml");
+        for call in CALLS {
+            assert!(yml.contains(&format!("    name: {call}\n")), "{call}");
+        }
+        assert_eq!(
+            yml.matches("uses: ./.github/workflows/").count(),
+            CALLS.len() + 1,
+            "a call but drift's that files nothing when it fails"
+        );
         assert!(
             yml.contains(&format!("name: {BUMP_JOB}${{{{ matrix.source }}}}")),
             "the name `bump_of` reads"
@@ -1022,6 +1091,7 @@ mod tests {
                 os: "macos",
                 shard: 2,
             }),
+            Subject::Job("Builds & Packaging / hawk".into()),
         ] {
             assert_eq!(
                 Subject::of(&format!("text\n{}\n", subject.marker())),
@@ -1033,9 +1103,8 @@ mod tests {
     }
 
     fn file_step() -> String {
-        let yml =
-            std::fs::read_to_string(repo_root().join(".github/workflows/hermetic-nightly.yml"))
-                .expect("hermetic-nightly.yml");
+        let yml = std::fs::read_to_string(repo_root().join(".github/workflows/nightly.yml"))
+            .expect("nightly.yml");
         let (_, step) = yml
             .split_once("- name: File the planned issues")
             .expect("the file step");
@@ -1096,6 +1165,7 @@ mod tests {
         for (name, value) in [
             ("source", SOURCE_MARKER),
             ("leg", LEG_MARKER),
+            ("job", JOB_MARKER),
             ("end", MARKER_END),
         ] {
             assert!(

@@ -65,7 +65,10 @@ jobs:
     needs: check
     permissions:
       checks: read
-    uses: ./.github/workflows/wait-ci-gate.yml
+    uses: ./.github/workflows/wait-gate.yml
+    with:
+      # A tester tag's commit has only its PR's light tier.
+      check: ${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}
 
   # A job of its own, so the one tool a release installs beside just runs with a
   # token that only reads and no program to change. `release` and `npm` still take
