@@ -450,7 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_to_a_placeholders_own_text_makes_it_a_real_name() {
+    fn a_rename_to_the_bare_prefix_makes_it_a_real_name() {
         let t0 = SystemTime::now();
         let mut s = running(t0);
         s.label = crate::state::SlotLabel::derived("cc");

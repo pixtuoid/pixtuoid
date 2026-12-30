@@ -153,10 +153,11 @@ pub(crate) fn resolve_boot_caps(
 use crate::strip_control_chars as sanitize_line;
 use pixtuoid_scene::display::text::one_line;
 use pixtuoid_scene::footer::activity;
-use pixtuoid_scene::nameplate::FloorNamesakes;
+use pixtuoid_scene::nameplate::Namesakes;
 
 fn summarize(scene: &SceneState) -> String {
-    let namesakes = FloorNamesakes::of(scene);
+    // One line lists every floor, so it is counted as one.
+    let namesakes = Namesakes::of(scene.agents.values());
     let agents: Vec<String> = scene
         .agents
         .values()
@@ -965,14 +966,14 @@ mod tests {
         }
     }
 
-    /// Two sessions no folder names, neither with a desk, read alike but for
-    /// their suffixes.
+    /// Sessions no folder names read alike but for their suffixes, whichever
+    /// floor each is on.
     #[test]
     fn summarize_tells_namesakes_apart() {
         use pixtuoid_core::AgentId;
         use pixtuoid_core::source::AgentEvent;
         use pixtuoid_scene::nameplate::Suffix;
-        let mut scene = SceneState::uniform(0);
+        let mut scene = SceneState::uniform(1);
         let mut reducer = Reducer::new();
         let ids = ["a", "b"].map(|session| AgentId::from_parts("claude-code", session));
         for agent_id in ids {
@@ -986,8 +987,8 @@ mod tests {
             reducer.apply(&mut scene, start, SystemTime::now(), Transport::Hook);
         }
         let summary = summarize(&scene);
-        for id in ids {
-            let agent = format!("cc{}@-:idle", Suffix::of(id).tail());
+        for (desk, id) in ids.into_iter().enumerate() {
+            let agent = format!("cc{}@{desk}:idle", Suffix::of(id).tail());
             assert!(summary.contains(&agent), "{agent} in {summary}");
         }
     }

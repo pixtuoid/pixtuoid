@@ -359,18 +359,6 @@ async fn collected<F: AsyncFnOnce(&TaggedSender)>(pass: F) -> Vec<(Transport, Ag
     tokio::join!(run, collect).1
 }
 
-/// A network or FUSE home can answer one read with part of what it holds, and
-/// codex's head verdict takes a head short of the cap for the whole file.
-#[tokio::test]
-async fn a_prefix_is_whole_however_short_each_read_comes() {
-    use tokio::io::AsyncReadExt as _;
-    for (cap, want) in [(3, "abc"), (4, "abcd"), (5, "abcd")] {
-        let short = b"ab".chain(&b"cd"[..]);
-        let head = super::walk::prefix_of(short, cap).await.unwrap();
-        assert_eq!(head, want.as_bytes(), "cap {cap}");
-    }
-}
-
 async fn walk_decoded(
     path: &Path,
     window: Duration,
@@ -1401,7 +1389,7 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), ended_at)])));
     let seen = Arc::new(Mutex::new(HashMap::from([(
         path.clone(),
-        Sight::ended(None),
+        Sight::ended(None, None),
     )])));
 
     let mut f = std::fs::OpenOptions::new()
@@ -1453,7 +1441,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), cursor)])));
         let seen = Arc::new(Mutex::new(HashMap::from([(
             path.clone(),
-            Sight::ended(None),
+            Sight::ended(None, None),
         )])));
 
         let mut f = std::fs::OpenOptions::new()
@@ -2275,7 +2263,9 @@ async fn an_oversized_skips_verdicts_leave_drift_to_the_rescan() {
     let cursors = Arc::new(Mutex::new(HashMap::new()));
     let seen = Arc::new(Mutex::new(HashMap::new()));
     walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    seen.lock().await.insert(path.clone(), Sight::ended(None));
+    seen.lock()
+        .await
+        .insert(path.clone(), Sight::ended(None, None));
     let full = oversized_body(&["{\"type\":\"tool_use\"}\n".to_string()]);
     tokio::fs::write(&path, &full).await.unwrap();
 
@@ -2861,7 +2851,7 @@ async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
 }
 
 /// A resume that names no folder starts in the one its last life ended in, not
-/// the one its transcript opens with, whether or not one read holds both lives.
+/// the one its transcript opens with, however its lines fall into reads.
 #[tokio::test]
 async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
     let decoders = SourceDecoders {
@@ -2875,10 +2865,11 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
         serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
     };
     let shutdown = line("session.shutdown", serde_json::json!({}));
-    let moved = line(
+    let start = line(
         "session.start",
         serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    ) + &line(
+    );
+    let moved = line(
         "session.context_changed",
         serde_json::json!({"cwd": "/work/b"}),
     );
@@ -2889,15 +2880,49 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
         );
     // The third life ends on the folder the second kept.
     let again = format!("{resumed}{shutdown}{resumed}");
-    for reads in [
-        vec![format!("{moved}{shutdown}{again}")],
+    let skipped = "\n".repeat(MAX_PENDING);
+    let (a, b) = (Some("/work/a"), Some("/work/b"));
+    // A cursor past the end reads the file again from its top: a replay, which
+    // registers no life that ended.
+    let replay = HashMap::from([(PathBuf::from("events.jsonl"), u64::MAX)]);
+    for (case, cursors, reads, want) in [
+        (
+            "one read",
+            HashMap::new(),
+            vec![format!("{start}{moved}{shutdown}{again}")],
+            [b, b, b],
+        ),
+        (
+            "a replay",
+            replay,
+            vec![format!("{start}{moved}{shutdown}{again}")],
+            [b, None, b],
+        ),
         // The end in a read of its own: a first sight of an ended file is gated.
-        vec![moved.clone(), shutdown.clone(), again.clone()],
+        (
+            "an end alone",
+            HashMap::new(),
+            vec![format!("{start}{moved}"), shutdown.clone(), again.clone()],
+            [b, b, b],
+        ),
+        (
+            "a move a skip buried",
+            HashMap::new(),
+            vec![
+                start.clone(),
+                format!("{skipped}{moved}{shutdown}"),
+                again.clone(),
+            ],
+            [a, b, b],
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sid").join("events.jsonl");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let (cursors, seen) = Default::default();
+        let sid = dir.path().join("sid");
+        std::fs::create_dir_all(&sid).unwrap();
+        let path = sid.join("events.jsonl");
+        let cursors = (cursors.into_iter()).map(|(file, at)| (sid.join(file), at));
+        let cursors = Arc::new(Mutex::new(cursors.collect()));
+        let seen = Default::default();
         let mut events = Vec::new();
         for read in &reads {
             std::fs::OpenOptions::new()
@@ -2913,12 +2938,10 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
         let lives = events
             .split(|(_, e)| matches!(e, AgentEvent::SessionEnd { .. }))
             .map(|life| folders(life).first().cloned());
-        let to = Some(PathBuf::from("/work/b"));
         assert_eq!(
             lives.collect::<Vec<_>>(),
-            [to.clone(), to.clone(), to],
-            "{} reads: {events:?}",
-            reads.len()
+            want.map(|folder| folder.map(PathBuf::from)),
+            "{case}: {events:?}"
         );
     }
 }
@@ -3069,6 +3092,35 @@ async fn a_meta_file_is_read_once_its_registration_stands() {
     append(&path, "{\"type\":\"tool_use\"}\n");
     let third = walk_decoded(&path, window, decoders, &cursors, &seen).await;
     assert_eq!(links(&third), 0, "read once: {third:?}");
+}
+
+/// A FIFO where a meta file goes never holds the watcher waiting for a writer.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_fifo_for_a_meta_file_holds_no_walk() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, fifo) = (dir.path().join("a.jsonl"), dir.path().join("a.meta.json"));
+    std::fs::write(&path, "{\"type\":\"tool_use\"}\n").unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.unwrap().success());
+    let decoders = SourceDecoders {
+        decode_line: t_decode_lifecycle,
+        meta_file: Some(crate::source::decoder::MetaFile {
+            suffix: ".meta.json",
+            has_one: |_| true,
+            decode: |_, _, _| Vec::new(),
+        }),
+        ..t_decoders()
+    };
+    let (cursors, seen) = Default::default();
+    let walk = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let walked = tokio::time::timeout(Duration::from_secs(5), walk).await;
+    // Frees a reader that did wait, or the runtime's drop waits on it.
+    let _ = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&fifo);
+    assert!(walked.is_ok(), "the walk waits on the FIFO");
 }
 
 /// A meta file its CLI writes after the transcript's last line is read on a
@@ -5215,7 +5267,7 @@ mod follow {
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 3)])));
         let seen = Arc::new(Mutex::new(HashMap::from([(
             path.clone(),
-            Sight::ended(None),
+            Sight::ended(None, None),
         )])));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
@@ -5736,12 +5788,12 @@ async fn a_life_after_its_own_end_registers_again_within_one_read() {
     ));
 }
 
-/// A life after its own end on a claimed path registers from the transcript's
-/// head, as any first sight does: the appended lines carry no cwd, and omp
-/// names its session only there.
+/// A life after its own end on a claimed path takes its name from the
+/// transcript's head, the one place omp keeps it.
 #[tokio::test]
-async fn a_claimed_paths_life_after_its_end_registers_from_the_head() {
-    const HEAD: &str = "{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
+async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
+    const HEAD: &str =
+        "{\"type\":\"title\",\"title\":\"Named\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
     const TOOL: &str = "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"tu-1\",\"name\":\"bash\",\"arguments\":{}}]}}\n";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("claimed.jsonl");
@@ -5750,8 +5802,14 @@ async fn a_claimed_paths_life_after_its_end_registers_from_the_head() {
         .unwrap();
     let cursors = Arc::new(Mutex::new(HashMap::new()));
     let seen = Arc::new(Mutex::new(HashMap::new()));
-    let window = Duration::from_secs(3600);
-    walk_omp(&path, window, &cursors, &seen).await;
+    let decoders = SourceDecoders {
+        decode_line: crate::source::omp::decode_omp_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::omp::omp_id_from_path),
+        head_label: Some(crate::source::omp::omp_head_title),
+        ..t_decoders()
+    };
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    walk().await;
     assert!(matches!(
         seen.lock().await.get(&path),
         Some(Sight::Claimed(_))
@@ -5767,14 +5825,14 @@ async fn a_claimed_paths_life_after_its_end_registers_from_the_head() {
         .unwrap();
     tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
     drop(f);
-    let live = walk_omp(&path, window, &cursors, &seen).await;
-    let cwds: Vec<&Path> = (live.iter())
+    let live = walk().await;
+    let names: Vec<&str> = (live.iter())
         .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => Some(cwd.as_path()),
+            AgentEvent::Rename { label, .. } => Some(label.as_str()),
             _ => None,
         })
         .collect();
-    assert_eq!(cwds, [Path::new("/repo/head")], "{live:?}");
+    assert_eq!(names, ["om·Named"], "{live:?}");
 }
 
 /// A claimed path's re-registration hints the last name a read gave its own

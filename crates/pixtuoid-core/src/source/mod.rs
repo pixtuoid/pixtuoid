@@ -901,8 +901,8 @@ pub mod antigravity;
 #[cfg(feature = "native")]
 pub(crate) mod cc_probe;
 
-/// Read a first-party file, bounded to `cap` bytes — the one spelling for every
-/// probe/registry read in `source/`. These files are re-read on every probe
+/// Read a file's first `cap` bytes, fewer only where it ends — the one spelling
+/// for every bounded read in `source/`. Probes re-read theirs on every
 /// refresh, so an unbounded read lets a junk or runaway file balloon a per-scan
 /// allocation; truncated bytes just fail the caller's parse. The CAP stays at
 /// the call site, where its sizing rationale lives.

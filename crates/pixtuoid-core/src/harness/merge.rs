@@ -963,7 +963,10 @@ mod tests {
     fn a_registering_drive_leads_each_line_that_lives() {
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000), output(3_000)]);
         for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-            let registered = (led_by_a_start(&merged), merged.driven.registrations.len());
+            let registered = (
+                led_by_a_start(&merged),
+                merged.driven.registration_events.len(),
+            );
             assert_eq!(registered, (vec![0, 1], 2), "{:?}", merged.steps);
         }
     }
@@ -1001,7 +1004,10 @@ mod tests {
         ];
         for (lines, led, registrations) in recordings {
             for merged in drive.merges(&[], &lines).expect("omp merges") {
-                let registered = (led_by_a_start(&merged), merged.driven.registrations.len());
+                let registered = (
+                    led_by_a_start(&merged),
+                    merged.driven.registration_events.len(),
+                );
                 assert_eq!(
                     registered,
                     (led.clone(), registrations),
@@ -1015,7 +1021,7 @@ mod tests {
     /// Only a registering drive leads its merges with the watcher's registration:
     /// a transcript that carries its own start would get a duplicate.
     #[test]
-    fn an_unregistering_drives_merges_carry_no_registration() {
+    fn a_bare_drives_merges_carry_no_registration() {
         let bare = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000)]);
         for merged in bare.merges(&hooks, &lines).expect("codex merges") {

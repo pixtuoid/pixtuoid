@@ -172,7 +172,7 @@ impl ToolUse {
 /// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Its folder's name, or a placeholder where that names nothing: it follows
+    /// Its folder's name, or the bare prefix where that names nothing: it follows
     /// the session to another folder, and any rename replaces it.
     Derived,
     /// Externally supplied display name (subagent name, a rename).

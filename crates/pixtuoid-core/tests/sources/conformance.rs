@@ -102,8 +102,8 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
         let lines = fixture_lines(transcript);
         let mut driven = drive.lines(&lines);
         // A transcript of no events contributes only the watcher's first
-        // sight, so that registration coalesces. No other source's drive registers, so
-        // the ZERO-events guard still fails it.
+        // sight, so that registration coalesces. No other source's drive
+        // registers, so the ZERO-events guard still fails it.
         if driven.events.is_empty() && EVENTLESS_TRANSCRIPTS.contains(&source) {
             driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
                 .registering()

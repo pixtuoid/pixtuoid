@@ -11,7 +11,7 @@ use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, past_registration, transcript_session,
+    holds_life, last_folder, last_life, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -425,7 +425,8 @@ pub(super) async fn walk_jsonl(
                 .await;
             // Ended AFTER the terminator, as a decoded end is below: a pinned
             // claim kept the path "registered" until a watcher restart.
-            end_sight(path, ctx).await;
+            let buried = rescan_skipped_tail(path, decoders, ctx).await;
+            end_sight(path, ctx, last_folder(&buried, id)).await;
             return;
         }
         // The span is too big to hold, so the tail is the instrument — a
@@ -566,6 +567,7 @@ pub(super) async fn walk_jsonl(
             read
         });
         emit_registration(path, decoders, ctx, head, &life).await;
+        let folder = last_folder(&life, own);
         let life = past_registration(life, own, registers, sends);
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
@@ -580,7 +582,7 @@ pub(super) async fn walk_jsonl(
             }
         }
         if ended {
-            end_sight(path, ctx).await;
+            end_sight(path, ctx, folder).await;
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -591,9 +593,9 @@ pub(super) async fn walk_jsonl(
     read_meta_file(path, decoders, ctx).await;
 }
 
-async fn end_sight(path: &Path, ctx: &WatchCtx<'_>) {
+async fn end_sight(path: &Path, ctx: &WatchCtx<'_>, folder: Option<PathBuf>) {
     let mut seen = ctx.seen.lock().await;
-    let ended = Sight::ended(seen.get(path));
+    let ended = Sight::ended(seen.get(path), folder);
     seen.insert(path.to_path_buf(), ended);
 }
 
@@ -719,18 +721,9 @@ async fn read_head(path: &Path) -> Option<Vec<u8>> {
 }
 
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
-    let file = tokio::fs::File::open(path).await.ok()?;
-    prefix_of(file, cap).await.ok()
-}
-
-/// `reader`'s first `cap` bytes, fewer only where it ends.
-pub(super) async fn prefix_of(
-    reader: impl tokio::io::AsyncRead + Unpin,
-    cap: usize,
-) -> std::io::Result<Vec<u8>> {
-    let mut head = Vec::new();
-    reader.take(cap as u64).read_to_end(&mut head).await?;
-    Ok(head)
+    let path = path.to_path_buf();
+    let read = move || crate::source::read_bounded_bytes(&path, cap as u64);
+    tokio::task::spawn_blocking(read).await.ok()?.ok()
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the
