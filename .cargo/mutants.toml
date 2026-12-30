@@ -9,7 +9,7 @@
 test_tool = "nextest"
 # The binary's tests run the real shim, which only its own package builds.
 additional_cargo_args = ["--package=pixtuoid-hook"]
-# lang_gates lists the tracked files with `git ls-files`.
+# Core's tests list the tracked files with `git ls-files`.
 copy_vcs = true
 
 exclude_globs = [
