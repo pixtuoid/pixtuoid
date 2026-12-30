@@ -3,46 +3,46 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 15018930670637321579
+    agent_id: 15216970797786733747
     source: copilot
-    session_id: a3461d8c-7621-4224-aad1-4b815773bdc8
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 171e6532-3bb7-47f6-b9c5-02d98ea89e13
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 15018930670637321579
+    agent_id: 15216970797786733747
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 15018930670637321579
-    fresh_tokens: 17989
-    reading_id: 7ecc8d2e-dec3-451d-986e-30832f7be044
+    agent_id: 15216970797786733747
+    fresh_tokens: 17951
+    reading_id: 20618fc9-22eb-499d-813a-3b999f774083
 - ToolUseStart:
-    agent_id: 15018930670637321579
-    tool_use_id: call_o7U6CY9BNNaLU_7z
+    agent_id: 15216970797786733747
+    tool_use_id: call_yQ7cb6rwIhXw5wgp
     detail:
       Generic:
         tool: bash
         target: tee COPY.txt < NOTE.txt
         kind: Bash
 - UserActionRequest:
-    agent_id: 15018930670637321579
+    agent_id: 15216970797786733747
     reason: "permission: shell"
-    tool_use_id: aa09f39e-abe1-4fda-b041-2e0697886585
-    parent_tool_use_id: call_o7U6CY9BNNaLU_7z
+    tool_use_id: f596cf87-1ab3-4216-b340-4a3910af2b9f
+    parent_tool_use_id: call_yQ7cb6rwIhXw5wgp
 - ToolUseEnd:
-    agent_id: 15018930670637321579
-    tool_use_id: aa09f39e-abe1-4fda-b041-2e0697886585
+    agent_id: 15216970797786733747
+    tool_use_id: f596cf87-1ab3-4216-b340-4a3910af2b9f
 - ToolUseEnd:
-    agent_id: 15018930670637321579
-    tool_use_id: call_o7U6CY9BNNaLU_7z
+    agent_id: 15216970797786733747
+    tool_use_id: call_yQ7cb6rwIhXw5wgp
 - ModelInfo:
-    agent_id: 15018930670637321579
+    agent_id: 15216970797786733747
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 15018930670637321579
-    fresh_tokens: 18001
-    reading_id: bd8f4db3-eeec-42b4-a583-5fa4aa0edbdf
+    agent_id: 15216970797786733747
+    fresh_tokens: 17963
+    reading_id: c14c3193-3a44-4c0f-8da8-5b4b62834454
 - SessionEnd:
-    agent_id: 15018930670637321579
+    agent_id: 15216970797786733747
     as_child: false
