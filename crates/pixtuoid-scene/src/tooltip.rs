@@ -665,7 +665,7 @@ mod tests {
             item: Some(ToolUse {
                 tool_use_id: None,
                 detail: Some("Bash: cd crates\ncargo\ttest".into()),
-                kind: ToolKind::Bash,
+                kind: ToolKind::Shell,
             }),
         };
         let rows = card_rows(running);

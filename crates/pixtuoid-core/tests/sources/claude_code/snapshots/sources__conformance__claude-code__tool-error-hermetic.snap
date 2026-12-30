@@ -18,7 +18,7 @@ expression: events
       Generic:
         tool: Bash
         target: cat MISSING.txt
-        kind: Bash
+        kind: Shell
     copy_id: toolu_i71s7-PiNBbPxmN-
 - ToolUseEnd:
     agent_id: 11537253816913453997
@@ -54,7 +54,7 @@ expression: events
       Generic:
         tool: Bash
         target: cat MISSING.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 11537253816913453997
     source: claude-code

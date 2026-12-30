@@ -370,7 +370,7 @@ pub(crate) struct Tools {
     pub(crate) read: &'static [&'static str],
     /// The tools of kind [`ToolKind::Search`].
     pub(crate) search: &'static [&'static str],
-    /// The tools of kind [`ToolKind::Bash`], codex's `CODE_MODE_TOOL` among them.
+    /// The tools of kind [`ToolKind::Shell`], codex's `CODE_MODE_TOOL` among them.
     pub(crate) shell: &'static [&'static str],
     /// The arguments a call's target is read from, in priority order: what
     /// tells two calls of a tool apart comes first, as a search's pattern does
@@ -384,7 +384,7 @@ impl Tools {
             (self.edit, ToolKind::Edit),
             (self.read, ToolKind::Read),
             (self.search, ToolKind::Search),
-            (self.shell, ToolKind::Bash),
+            (self.shell, ToolKind::Shell),
         ]
         .into_iter()
         .find(|(names, _)| names.contains(&tool))
@@ -1898,16 +1898,16 @@ mod tests {
     #[test]
     fn a_tool_s_kind_is_its_own_clis_to_say() {
         for (source, tool, kind) in [
-            ("claude-code", "PowerShell", ToolKind::Bash),
+            ("claude-code", "PowerShell", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
             ("omp", "ast_edit", ToolKind::Edit),
             ("omp", "find", ToolKind::Search),
             ("reasonix", "delete_range", ToolKind::Edit),
-            ("codex", "exec", ToolKind::Bash),
-            ("codex", "write_stdin", ToolKind::Bash),
+            ("codex", "exec", ToolKind::Shell),
+            ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
-            ("copilot", "write_bash", ToolKind::Bash),
+            ("copilot", "write_bash", ToolKind::Shell),
             ("copilot", "write_agent", ToolKind::Other),
             ("copilot", "read_agent", ToolKind::Other),
             ("no-such-cli", "Read", ToolKind::Other),

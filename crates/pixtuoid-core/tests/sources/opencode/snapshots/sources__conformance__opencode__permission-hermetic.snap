@@ -28,7 +28,7 @@ expression: events
       Generic:
         tool: shell
         target: ~
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 5524334058304330024
     source: opencode

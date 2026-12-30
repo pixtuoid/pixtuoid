@@ -49,7 +49,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
                     detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Bash,
+                    kind: ToolKind::Shell,
                 }),
             },
         ),

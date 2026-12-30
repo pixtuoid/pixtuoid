@@ -279,7 +279,7 @@ impl From<ToolKind> for Tool {
             ToolKind::Task => Self::Task,
             ToolKind::Edit => Self::Edit,
             ToolKind::Read => Self::Read,
-            ToolKind::Bash => Self::Bash,
+            ToolKind::Shell => Self::Bash,
             ToolKind::Search => Self::Search,
             ToolKind::Other => Self::Other,
         }
@@ -292,7 +292,7 @@ impl From<Tool> for ToolKind {
             Tool::Task => Self::Task,
             Tool::Edit => Self::Edit,
             Tool::Read => Self::Read,
-            Tool::Bash => Self::Bash,
+            Tool::Bash => Self::Shell,
             Tool::Search => Self::Search,
             Tool::Other => Self::Other,
         }
@@ -1169,7 +1169,7 @@ mod tests {
         for (name, kind) in [
             ("task", ToolKind::Task),
             ("read", ToolKind::Read),
-            ("bash", ToolKind::Bash),
+            ("bash", ToolKind::Shell),
             ("search", ToolKind::Search),
             ("other", ToolKind::Other),
         ] {

@@ -113,8 +113,8 @@ pub enum ToolKind {
     Edit,
     /// Reads a text file.
     Read,
-    /// Runs a shell command or a script cell, or talks to one running.
-    Bash,
+    /// Runs a shell command or a code-mode cell, or talks to one running.
+    Shell,
     /// Searches files, by name or by content.
     Search,
     /// Anything else, including a detail-less Running.

@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn a_tool_is_tallied_by_its_whole_name() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/run.jsonl", "run_command: ls", ToolKind::Bash);
+        let slot = running_slot("/p/run.jsonl", "run_command: ls", ToolKind::Shell);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         assert_eq!(tools.len(), 1);
@@ -654,7 +654,7 @@ mod tests {
     #[test]
     fn the_tool_tally_leaves_out_an_agent_walking_out() {
         let mut scene = SceneState::uniform(16);
-        let mut slot = running_slot("/p/out.jsonl", "Bash: ls", ToolKind::Bash);
+        let mut slot = running_slot("/p/out.jsonl", "Bash: ls", ToolKind::Shell);
         slot.exiting_at = Some(SystemTime::UNIX_EPOCH);
         scene.agents.insert(slot.agent_id, slot);
         assert!(footer_tool_tally(&scene).is_empty());
@@ -682,7 +682,7 @@ mod tests {
     #[test]
     fn full_tier_fills_the_width_in_columns_with_multibyte_glyphs() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/mb.jsonl", "Bash: ls", ToolKind::Bash);
+        let slot = running_slot("/p/mb.jsonl", "Bash: ls", ToolKind::Shell);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         let width: u16 = 200;
@@ -806,7 +806,7 @@ mod tests {
     #[test]
     fn neither_a_narrow_row_nor_a_warning_hides_a_prompt() {
         let ask = requires_action_slot;
-        let run = |path: &str| running_slot(path, "Bash", ToolKind::Bash);
+        let run = |path: &str| running_slot(path, "Bash", ToolKind::Shell);
         for (slots, warning, (alarm, cue)) in [
             (vec![ask("/0")], None, (true, false)),
             (vec![ask("/0"), ask("/1")], None, (true, true)),
