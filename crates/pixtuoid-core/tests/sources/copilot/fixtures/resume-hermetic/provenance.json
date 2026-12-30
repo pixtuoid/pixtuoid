@@ -11,7 +11,6 @@
   "aimock": "1.49.2",
   "script": "tests/sources/copilot/hermetic/resume.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/type": [
         "assistant.message",

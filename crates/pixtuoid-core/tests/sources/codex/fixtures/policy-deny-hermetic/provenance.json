@@ -12,7 +12,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/policy-deny.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",

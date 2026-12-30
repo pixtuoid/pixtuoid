@@ -11,7 +11,6 @@
   "aimock": "1.49.2",
   "script": "tests/sources/kimi/hermetic/model-error.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

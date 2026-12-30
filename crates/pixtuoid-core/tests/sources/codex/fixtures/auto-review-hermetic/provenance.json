@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/auto-review.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/approval_policy": [],
       "/payload/approvals_reviewer": [],

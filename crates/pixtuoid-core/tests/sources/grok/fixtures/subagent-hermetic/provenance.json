@@ -11,7 +11,6 @@
   "aimock": "1.50.0",
   "script": "tests/sources/grok/hermetic/subagent.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   },
   "sentinel_reads": {

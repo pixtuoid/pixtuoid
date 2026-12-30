@@ -68,7 +68,14 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 /// own in [`PLATFORM_INHERITED`]: everything else is cleared, so neither an
 /// operator's provider key nor a home override of theirs (`CLAUDE_CONFIG_DIR`)
 /// reaches a CLI the sandbox runs.
-pub(crate) const INHERITED_EVERYWHERE: &[&str] = &["PATH"];
+pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
+    "PATH",
+    // `hermes plugins enable` syncs its venv with uv
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/pm/install.py#L1098),
+    // which trusts a proxy's own CA through this
+    // (https://docs.astral.sh/uv/reference/environment/#ssl_cert_file).
+    "SSL_CERT_FILE",
+];
 /// [`INHERITED_EVERYWHERE`]'s per-platform part.
 pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
     unix: &[
