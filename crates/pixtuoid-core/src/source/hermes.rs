@@ -90,8 +90,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // while its children run on (`run_agent.py:1444-1452` at v1.1.2); a
             // one-shot joins them. Either way a `subagent_stop` ends each child
             // that ran (`agent/subagents/batch.py:275`, same tag). One refused
-            // first gets none (`:724-737` there), and idles out unless its
-            // parent ends sooner.
+            // before it runs gets none (`:724-742` there), and idles out unless
+            // its parent ends sooner.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,

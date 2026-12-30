@@ -755,10 +755,7 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"))
     };
     let agy = transcript_of("antigravity", "antigravity/fixtures/tool-run-hermetic");
-    // `/tmp` as each recording OS resolves it: macOS links it to `/private/tmp`.
-    let workspaces = ["/tmp", "/private/tmp"]
-        .map(|tmp| PathBuf::from(tmp).join(pixtuoid_core::harness::capture_workspace_tail()));
-    let cases = [
+    let cases: [(&str, PathBuf, bool); 4] = [
         (
             "claude-code",
             transcript_of("claude-code", "claude_code/fixtures/tool-run-hermetic"),
@@ -776,7 +773,7 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
         ),
         ("antigravity", agy, false),
     ];
-    for (source, path, names_cwd) in cases {
+    for (source, path, has_cwd) in cases {
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
         let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
@@ -785,9 +782,11 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
+        // A capture's root is its recorder's OS's.
+        let tail = pixtuoid_core::harness::capture_workspace_tail();
         assert_eq!(
-            got.as_ref().map(|cwd| workspaces.contains(cwd)),
-            names_cwd.then_some(true),
+            got.as_ref().map(|cwd| cwd.ends_with(&tail)),
+            has_cwd.then_some(true),
             "cwd extracted from {source}'s real fixture head: {got:?}"
         );
     }

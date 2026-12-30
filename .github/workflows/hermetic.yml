@@ -68,8 +68,7 @@ jobs:
         # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
         shard: [1, 2]
         include:
-          # The recorded workspace's realpath (`/private/tmp`) and kqueue
-          # liveness are macOS's, the platform the corpus was recorded on.
+          # kqueue liveness and `/tmp`'s realpath (`/private/tmp`) are macOS's.
           - { os: macos, runner: macos-latest }
           - { os: linux, runner: ubuntu-latest }
           - { os: windows, runner: windows-latest }
