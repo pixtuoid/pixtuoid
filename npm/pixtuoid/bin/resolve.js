@@ -51,7 +51,10 @@ function binaryPath(bin) {
     }
     const dir = st && st.isDirectory() ? override : path.dirname(override);
     const p = path.join(dir, exeName(bin));
-    if (fs.existsSync(p)) return p;
+    // Absolute: pixtuoid-hook hands it to `sh`, which looks a bare name up on
+    // PATH and could find this launcher, which would run itself again. Resolved
+    // only once it exists, since that throws in a working directory that is gone.
+    if (fs.existsSync(p)) return path.resolve(p);
   }
 
   try {
