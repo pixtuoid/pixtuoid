@@ -2,16 +2,16 @@
 //!
 //! Session transcripts DO exist (`<KIMI_CODE_HOME>/sessions/<workDirKey>/
 //! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`:
-//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L21>)
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/guides/sessions.md?plain=1#L7-L21>)
 //! but the wire format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
 //! `metadata` record from a `wire/migration/` module
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/wire/record.ts#L6-L10>,
-//! `#L60-L67`, `#L80-L87`), docs saying *"do not manually edit files inside
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/wire/record.ts#L7-L11>,
+//! `#L66-L73`, `#L86-L93`), docs saying *"do not manually edit files inside
 //! `sessions/`"*
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L28>),
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/guides/sessions.md?plain=1#L7-L28>),
 //! and undocumented version-specific op `type` strings. So pixtuoid does NOT
 //! tail it. The seam is **hooks** (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`:
-//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
 //! CLAUDE-CODE-SHAPED: snake_case
 //! `hook_event_name`/`session_id`/`cwd`/`tool_name`/`tool_input` with PascalCase
 //! event VALUES — **except the per-call id, which Kimi spells `tool_call_id`**
@@ -157,9 +157,11 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let shared = Hook { event, ..*hook };
     if child.is_some() {
         let evs = subagent_fired(&shared, child_session)?;
-        // Kimi names the parent on every event, so a child first heard mid-turn
-        // links too. Last, once that event has registered it: a sweep between the
-        // two drops a link whose child and parent both hold no slot.
+        // Kimi names the session on every event, so a child first heard mid-turn
+        // links too. None names the agent that dispatched it, so a nested one (a
+        // custom agent's `subagents` allowlist) links to the root as well. Last,
+        // once that event has registered it: a sweep between the two drops a link
+        // whose child and parent both hold no slot.
         let link = AgentEvent::ParentLink {
             agent_id,
             parent_id: root,

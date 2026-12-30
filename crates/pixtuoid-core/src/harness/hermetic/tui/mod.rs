@@ -78,8 +78,8 @@ pub(crate) struct Gate {
 pub(crate) enum Answer {
     /// Answer each dialog with its gate's `keys` once the scene shows an agent
     /// `shown`: kimi notifies of its dialog without awaiting the notice
-    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:178-183`
-    /// at `@moonshot-ai/kimi-code@2.4.1`), which an answer on sight can
+    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:282-287`
+    /// at `@moonshot-ai/kimi-code@2.12.0`), which an answer on sight can
     /// outrun. The turn is over once its row's every gate is answered and the
     /// screen settles.
     Gate { shown: &'static str },
@@ -288,8 +288,8 @@ impl<'a> Driver<'a> {
         }
         if let Phase::Quit { mut enter_at } = self.phase {
             // kimi refuses `/exit` mid-turn and hands it back
-            // (`apps/kimi-code/src/tui/commands/dispatch.ts:270-276` at
-            // `@moonshot-ai/kimi-code@2.4.1`).
+            // (`apps/kimi-code/src/tui/commands/dispatch.ts:245-249` at
+            // `@moonshot-ai/kimi-code@2.12.0`).
             let handed_back = self
                 .tui
                 .quit

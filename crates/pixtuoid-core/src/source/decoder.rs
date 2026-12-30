@@ -844,8 +844,8 @@ pub(crate) fn shared_hook_arms(
         }
         // A failed call fires PostToolUseFailure in PostToolUse's place
         // (<https://code.claude.com/docs/en/hooks#posttoolusefailure>;
-        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:347-361`
-        // at `@moonshot-ai/kimi-code@2.8.0`), and a call auto mode denies,
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:616-631`
+        // at `@moonshot-ai/kimi-code@2.12.0`), and a call auto mode denies,
         // which never runs, PermissionDenied
         // (<https://code.claude.com/docs/en/hooks#permissiondenied>).
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => {
@@ -875,8 +875,8 @@ pub(crate) fn shared_hook_arms(
         // Stop ends a turn, not the session: it fires per turn
         // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
         // completed turn's end
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
-        // at `@moonshot-ai/kimi-code@2.8.0`).
+        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:680-703`
+        // at `@moonshot-ai/kimi-code@2.12.0`).
         "Stop" => vec![AgentEvent::turn_end(agent_id)],
         "SessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
@@ -918,8 +918,8 @@ pub(crate) fn subagent_fired(
             // `Identity` registers is left unlinked here, by which the reducer
             // tells its delayed start from its next turn's
             // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
-            // Kimi's decoder links each child itself, so a child's start that lands
-            // after its own end reads as that child's next turn.
+            // Kimi's decoder links each child itself, so a drawn child's start that
+            // lands after its own end reads as that child's next turn.
             *parent_id = hook
                 .session()
                 .ok()
@@ -1739,7 +1739,7 @@ mod tests {
     }
 
     /// Kimi names Claude Code's tools and gives their file under `path`
-    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>).
+    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.12.0/docs/en/reference/tools.md>).
     #[test]
     fn a_shared_hook_call_shows_its_target() {
         for (source, tool, input, shown) in [
