@@ -148,7 +148,6 @@ jobs:
         with:
           name: patch-${{ matrix.source }}
           path: ${{ runner.temp }}/${{ matrix.source }}.patch
-          retention-days: 1
           if-no-files-found: ignore
 
   check:
@@ -274,7 +273,6 @@ jobs:
         with:
           name: nightly-issues
           path: ${{ runner.temp }}/plan.json
-          retention-days: 1
           if-no-files-found: error
 
   file:

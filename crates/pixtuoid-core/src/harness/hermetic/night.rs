@@ -44,7 +44,7 @@ pub type LegFiles = BTreeMap<Leg, std::io::Result<Verdicts>>;
 /// # Errors
 ///
 /// A file there is named for no leg of the matrix.
-pub fn reported_under(dir: &Path) -> std::io::Result<LegFiles> {
+pub fn leg_files(dir: &Path) -> std::io::Result<LegFiles> {
     files_under(dir)
         .into_iter()
         .map(|file| {
@@ -146,12 +146,12 @@ impl Reported<'_> {
 }
 
 /// What each leg of the matrix reported, given the run's `jobs`.
-pub(super) fn by_leg<'a>(reported: &'a LegFiles, jobs: &[JobsPage]) -> BTreeMap<Leg, Reported<'a>> {
+pub(super) fn by_leg<'a>(files: &'a LegFiles, jobs: &[JobsPage]) -> BTreeMap<Leg, Reported<'a>> {
     let unacquired: BTreeSet<Leg> = (jobs.iter().flat_map(|page| &page.jobs))
         .filter(|job| job.unacquired())
         .filter_map(|job| leg_of(&job.name))
         .collect();
-    let of = |leg: Leg| match reported.get(&leg) {
+    let of = |leg: Leg| match files.get(&leg) {
         None if unacquired.contains(&leg) => Reported::Unacquired,
         None => Reported::Missing,
         Some(Err(e)) => Reported::Invalid(format!("unreadable verdicts: {e}")),
@@ -226,7 +226,7 @@ mod tests {
         assert!(
             workflow("hermetic.yml")
                 .contains("path: target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json\n"),
-            "the name `reported_under` reads"
+            "the name `leg_files` reads"
         );
         let dir = tempfile::tempdir().expect("a tempdir");
         let upload = |file: &str, text: &str| {
@@ -236,8 +236,8 @@ mod tests {
         };
         upload("macos-1.json", r#"{"runs": [], "moved": []}"#);
         upload("hermetic-verdicts-1-linux-2/linux-2.json", "");
-        let reported = reported_under(dir.path()).expect("two legs' files");
-        let read: Vec<(String, bool)> = (reported.iter())
+        let files = leg_files(dir.path()).expect("two legs' files");
+        let read: Vec<(String, bool)> = (files.iter())
             .map(|(leg, file)| (leg.to_string(), file.is_ok()))
             .collect();
         assert_eq!(
@@ -249,7 +249,7 @@ mod tests {
         );
         for stray in ["verdicts.json", "plan9-1.json", "macos-9.json"] {
             upload(stray, "");
-            let e = reported_under(dir.path()).expect_err(stray).to_string();
+            let e = leg_files(dir.path()).expect_err(stray).to_string();
             assert!(e.contains(stray), "{e}");
             std::fs::remove_file(dir.path().join(stray)).expect(stray);
         }

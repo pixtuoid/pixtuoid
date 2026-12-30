@@ -46,11 +46,11 @@ fn plan(
     verdicts: &Path,
     run: &str,
 ) -> std::io::Result<()> {
-    let reported = night::reported_under(verdicts)?;
+    let files = night::leg_files(verdicts)?;
     let issues: Vec<Issue> = read_json(issues)?;
     let artifacts: Vec<ArtifactsPage> = read_json(artifacts)?;
     let jobs: Vec<JobsPage> = read_json(jobs)?;
-    let plan = issues::plan(&artifacts, &jobs, &reported, &issues, run);
+    let plan = issues::plan(&artifacts, &jobs, &files, &issues, run);
     println!("{}", serde_json::to_string(&plan)?);
     Ok(())
 }

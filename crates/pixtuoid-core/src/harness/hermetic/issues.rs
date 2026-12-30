@@ -213,11 +213,11 @@ impl Subject {
 pub fn plan(
     artifacts: &[ArtifactsPage],
     jobs: &[JobsPage],
-    reported: &LegFiles,
+    files: &LegFiles,
     issues: &[Issue],
     run_url: &str,
 ) -> Plan {
-    let legs = by_leg(reported, jobs);
+    let legs = by_leg(files, jobs);
     let runs_urls = runs_urls(artifacts, run_url);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
@@ -412,11 +412,11 @@ mod tests {
     /// The planner on a night a runner took every leg.
     fn plan(
         artifacts: &[ArtifactsPage],
-        reported: &LegFiles,
+        files: &LegFiles,
         issues: &[Issue],
         run_url: &str,
     ) -> Plan {
-        super::plan(artifacts, &[], reported, issues, run_url)
+        super::plan(artifacts, &[], files, issues, run_url)
     }
 
     /// Run 52797896560's uploads while its last bump ran, as `gh api --paginate
@@ -460,15 +460,15 @@ mod tests {
             .collect()
     }
 
-    fn without(mut reported: LegFiles, os: &'static str, shard: usize) -> LegFiles {
-        reported.remove(&Leg { os, shard });
-        reported
+    fn without(mut files: LegFiles, os: &'static str, shard: usize) -> LegFiles {
+        files.remove(&Leg { os, shard });
+        files
     }
 
-    /// `reported`, but that this leg's file is empty: it ran, and wrote no verdicts.
-    fn emptied(mut reported: LegFiles, os: &'static str, shard: usize) -> LegFiles {
-        reported.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
-        reported
+    /// `files`, but that this leg's file is empty: it ran, and wrote no verdicts.
+    fn emptied(mut files: LegFiles, os: &'static str, shard: usize) -> LegFiles {
+        files.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
+        files
     }
 
     fn issue(number: u64, state: State, subject: &Subject) -> Issue {
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn a_source_issue_closes_only_on_a_pass_every_leg_reported() {
         let open = [issue(7, State::Open, &hermes())];
-        let closes = |reported: &LegFiles| closes(&plan(&[], reported, &open, RUN), 7);
+        let closes = |files: &LegFiles| closes(&plan(&[], files, &open, RUN), 7);
         assert!(closes(&night(|_, _| {})), "each of its legs judged it Pass");
         let other = 3 - hermes_shard();
         assert!(
@@ -718,7 +718,7 @@ mod tests {
     #[test]
     fn a_leg_no_runner_took_is_judged_by_its_own_file_alone() {
         let untaken = without(night(|_, _| {}), "macos", 2);
-        let plan = |reported| super::plan(&[], &recorded_jobs(), &reported, &[], RUN);
+        let plan = |files| super::plan(&[], &recorded_jobs(), &files, &[], RUN);
         let excused = plan(emptied(untaken, "windows", 1));
         assert_eq!(
             excused.lost,
@@ -875,8 +875,8 @@ mod tests {
     #[test]
     fn a_leg_whose_verdicts_file_is_unreadable_is_lost_and_closes_no_issue_of_its_sources() {
         let open = [issue(7, State::Open, &hermes())];
-        let reported = emptied(night(|_, _| {}), "macos", hermes_shard());
-        let plan = plan(&[], &reported, &open, RUN);
+        let files = emptied(night(|_, _| {}), "macos", hermes_shard());
+        let plan = plan(&[], &files, &open, RUN);
         let lost = format!(
             "macos, shard {} reported unreadable verdicts: EOF",
             hermes_shard()

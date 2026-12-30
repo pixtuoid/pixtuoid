@@ -91,11 +91,11 @@ pub struct Admitted {
 ///
 /// When the one release a source moved to is not a release or is below its pin.
 pub fn plan(
-    reported: &LegFiles,
+    files: &LegFiles,
     jobs: &[JobsPage],
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
-    let legs = night::by_leg(reported, jobs);
+    let legs = night::by_leg(files, jobs);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -234,16 +234,16 @@ mod tests {
     }
 
     /// The planner on a night a runner took every leg.
-    fn plan(reported: &LegFiles, taken: &[String]) -> Result<Vec<Proposal>, String> {
-        super::plan(reported, &[], taken)
+    fn plan(files: &LegFiles, taken: &[String]) -> Result<Vec<Proposal>, String> {
+        super::plan(files, &[], taken)
     }
 
-    /// `reported`, but that `source`'s leg on `os` lost its verdicts: its file is
+    /// `files`, but that `source`'s leg on `os` lost its verdicts: its file is
     /// empty.
-    fn emptied(mut reported: LegFiles, os: &'static str, source: &str) -> LegFiles {
+    fn emptied(mut files: LegFiles, os: &'static str, source: &str) -> LegFiles {
         let shard = shard_of(source);
-        reported.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
-        reported
+        files.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
+        files
     }
 
     /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a

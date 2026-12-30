@@ -93,6 +93,7 @@ jobs:
         with:
           name: hermetic-verdicts-${{ github.run_id }}-${{ matrix.os }}-${{ matrix.shard }}
           path: target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json
+          if-no-files-found: error
           # Kept for the default retention: up to 30 days on, a re-run of the failed
           # jobs reads the other legs' again
           # (https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
