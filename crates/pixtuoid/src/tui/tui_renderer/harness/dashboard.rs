@@ -807,8 +807,8 @@ fn dashboard_empty_scene_shows_placeholder() {
 /// clamped by `PanelGeometry::compute` to `bounds.height - FOOTER_ROWS`, so
 /// `Panel::paint` windows the list into a viewport SMALLER than that cap — and the
 /// selection has to stay inside it. Reachable ONLY on the footer-only draw path: a
-/// terminal tall enough to lay out the office is also tall enough for `full_h` to
-/// saturate at the content height, so the viewport stays at the cap there.
+/// terminal tall enough to lay out the office is also tall enough for the whole
+/// panel, so the viewport stays at the cap there.
 #[test]
 fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
     let mut agents = Vec::new();
