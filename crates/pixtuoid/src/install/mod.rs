@@ -712,8 +712,9 @@ fn install_target_from(
         }
     };
     let plugin = write_beside(&beside)?;
-    // Independent of whether the content changed — a no-op re-install on a box without
-    // pixtuoid-hook on PATH would otherwise warn nothing. Skipped for an embedded path.
+    // Independent of whether the content changed — a no-op re-install where no
+    // absolute PATH entry holds pixtuoid-hook would otherwise warn nothing.
+    // Skipped for an embedded path.
     let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
         && !explicit_hook
         && io::hook_on_path().is_none();

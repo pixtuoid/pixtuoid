@@ -786,9 +786,10 @@ fn drain(
     Ok(read)
 }
 
-/// What the bare `pixtuoid-hook` name resolves to on PATH: a bare-name target's
-/// hook config stores the name for portability and the CLI spawns hooks via PATH,
-/// so with `None` an installed hook may silently never fire.
+/// The path of the bare `pixtuoid-hook` under the first absolute PATH entry that
+/// holds it. A bare-name target's hook config stores the name for portability and
+/// the CLI spawns hooks via PATH, so with `None` an installed hook may silently
+/// never fire.
 pub(crate) fn hook_on_path() -> Option<PathBuf> {
     // A hook runs in its session's current directory, under `sh`
     // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH

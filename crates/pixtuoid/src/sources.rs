@@ -1057,7 +1057,7 @@ mod tests {
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook not on PATH".into()],
+            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
             ..Default::default()
         });
         for (install, why) in [

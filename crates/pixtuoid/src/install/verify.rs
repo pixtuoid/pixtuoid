@@ -393,7 +393,7 @@ mod tests {
         let clean = SchemaVerifyResult::default();
         assert!(clean.is_sound());
         let soft = SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook not on PATH".into()],
+            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
             ..Default::default()
         };
         assert!(
