@@ -1,7 +1,6 @@
 //! The inks of an agent's name badge, [`badge_ink`]'s [`BadgeInk`]: every
 //! painter draws a badge in them, and a device beside the office marks the
-//! agent as its badge does. A card or a panel row names the source beside its
-//! marker by [`source_letters`].
+//! agent as its badge does.
 
 use crate::sprite::Rgb;
 use pixtuoid_core::AgentSlot;
