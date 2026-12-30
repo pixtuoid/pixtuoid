@@ -14,25 +14,6 @@ on:
         description: '`pinned` (each registry `verified_version`) or `latest`'
         type: string
         default: pinned
-    outputs:
-      runs_url_macos_1:
-        description: 'The URL of the runs the macOS shard 1 leg uploaded, empty when it uploaded none'
-        value: ${{ jobs.run.outputs.runs_url_macos_1 }}
-      runs_url_macos_2:
-        description: 'The macOS shard 2 leg''s uploaded runs'' URL'
-        value: ${{ jobs.run.outputs.runs_url_macos_2 }}
-      runs_url_linux_1:
-        description: 'The Linux shard 1 leg''s uploaded runs'' URL'
-        value: ${{ jobs.run.outputs.runs_url_linux_1 }}
-      runs_url_linux_2:
-        description: 'The Linux shard 2 leg''s uploaded runs'' URL'
-        value: ${{ jobs.run.outputs.runs_url_linux_2 }}
-      runs_url_windows_1:
-        description: 'The Windows shard 1 leg''s uploaded runs'' URL'
-        value: ${{ jobs.run.outputs.runs_url_windows_1 }}
-      runs_url_windows_2:
-        description: 'The Windows shard 2 leg''s uploaded runs'' URL'
-        value: ${{ jobs.run.outputs.runs_url_windows_2 }}
 
 # `run` executes third-party CLIs, so no job here saves a cache
 # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#controlling-cache-access-with-cache-mode).
@@ -61,14 +42,6 @@ jobs:
       run:
         # Windows' default is pwsh.
         shell: bash
-    outputs:
-      # Each leg sets only its own, and a matrix combines its legs' outputs.
-      runs_url_macos_1: ${{ steps.runs-url.outputs.runs_url_macos_1 }}
-      runs_url_macos_2: ${{ steps.runs-url.outputs.runs_url_macos_2 }}
-      runs_url_linux_1: ${{ steps.runs-url.outputs.runs_url_linux_1 }}
-      runs_url_linux_2: ${{ steps.runs-url.outputs.runs_url_linux_2 }}
-      runs_url_windows_1: ${{ steps.runs-url.outputs.runs_url_windows_1 }}
-      runs_url_windows_2: ${{ steps.runs-url.outputs.runs_url_windows_2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,7 +72,6 @@ jobs:
           any=$(jq '.runs | any(.label == "New")' target/hermetic/runs/verdicts.json)
           echo "any=$any" >> "$GITHUB_OUTPUT"
       - if: always() && steps.run.outcome != 'skipped' && (steps.run.outcome != 'success' || steps.run.outputs.exit != '0' || steps.new.outputs.any == 'true')
-        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hermetic-runs-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}-${{ matrix.shard }}
@@ -117,17 +89,6 @@ jobs:
           path: target/hermetic/runs/verdicts.json
           retention-days: 1
           overwrite: true
-      # The issues the nightly files link it (the `artifact-url` output,
-      # https://github.com/actions/upload-artifact/blob/v7.0.2/action.yml#L61-L63,
-      # empty when the upload failed or never ran).
-      - name: Report the uploaded runs
-        id: runs-url
-        if: always()
-        env:
-          OS: ${{ matrix.os }}
-          SHARD: ${{ matrix.shard }}
-          URL: ${{ steps.upload.outputs.artifact-url }}
-        run: echo "runs_url_${OS}_${SHARD}=${URL}" >> "$GITHUB_OUTPUT"
       - name: Fail on a failing verdict
         if: steps.run.outputs.exit != '0'
         env:

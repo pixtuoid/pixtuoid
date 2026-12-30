@@ -69,6 +69,16 @@ impl Proposal {
     }
 }
 
+/// A proposal whose patch check admitted: what publish opens a PR from.
+#[derive(Debug, Serialize)]
+pub struct Admitted {
+    /// What it proposes.
+    #[serde(flatten)]
+    pub proposal: Proposal,
+    /// The paths its patch changed, which publish stages alone.
+    pub paths: Vec<String>,
+}
+
 /// The releases to propose, given every verdicts file the legs uploaded and the
 /// run's `jobs`: each profiled source that moved to one release, above its pin,
 /// on every OS in `OSES` a runner took its leg on, `RECORDING_OS` among them,
@@ -204,6 +214,7 @@ pub fn judge(
 #[cfg(test)]
 mod tests {
     use super::super::SHARDS;
+    use super::super::workflow;
     use super::*;
     use crate::harness::HOOK_PAYLOADS;
     use crate::harness::hermetic::issues::{Moved, job, recorded_jobs};
@@ -537,10 +548,6 @@ mod tests {
         }
     }
 
-    fn workflow(name: &str) -> String {
-        std::fs::read_to_string(repo_root().join(".github/workflows").join(name)).expect(name)
-    }
-
     #[test]
     fn the_nightly_names_each_patch_where_check_reads_it() {
         let yml = workflow("nightly.yml");
@@ -553,12 +560,18 @@ mod tests {
     }
 
     #[test]
-    fn the_nightly_reads_every_key_a_proposal_writes() {
+    fn the_nightly_reads_every_key_an_admitted_proposal_writes() {
         let yml = workflow("nightly.yml");
-        let proposal =
-            serde_json::to_value(Proposal::new("codex", &v("1.0.0"), &[])).expect("JSON");
-        for key in proposal.as_object().expect("an object").keys() {
-            assert!(yml.contains(&format!("${{{{ matrix.{key} }}}}")), "{key}");
+        let admitted = serde_json::to_value(Admitted {
+            proposal: Proposal::new("codex", &v("1.0.0"), &[]),
+            paths: Vec::new(),
+        })
+        .expect("JSON");
+        let read: BTreeSet<&str> = (yml.split("matrix.").skip(1))
+            .filter_map(|rest| rest.split(|c: char| !c.is_ascii_lowercase()).next())
+            .collect();
+        for key in admitted.as_object().expect("an object").keys() {
+            assert!(read.contains(key.as_str()), "{key}");
         }
     }
 

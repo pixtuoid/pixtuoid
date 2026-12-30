@@ -843,6 +843,12 @@ impl Scenario {
     }
 }
 
+/// The text of the workflow `.github/workflows/<name>`.
+#[cfg(test)]
+fn workflow(name: &str) -> String {
+    std::fs::read_to_string(bump::repo_root().join(".github/workflows").join(name)).expect(name)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -852,9 +858,8 @@ mod tests {
     use crate::harness::provenance::Provenance;
 
     #[test]
-    fn hermetic_yml_reads_the_verdicts_and_names_the_upload_of_every_leg() {
-        let yml = std::fs::read_to_string(bump::repo_root().join(".github/workflows/hermetic.yml"))
-            .expect("hermetic.yml");
+    fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
+        let yml = workflow("hermetic.yml");
         assert!(
             yml.contains(&format!("runs/{}", issues::VERDICTS)),
             "the file the tier writes"
@@ -878,14 +883,6 @@ mod tests {
             yml.contains(&format!(".runs | any(.label == {new})")),
             "a run that passed with a New finding uploads only as its verdicts read"
         );
-        for leg in legs() {
-            assert_eq!(
-                yml.matches(&format!("{}:", issues::runs_url_output(leg)))
-                    .count(),
-                2,
-                "{leg}'s uploaded runs, as the job's output and the workflow's"
-            );
-        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]

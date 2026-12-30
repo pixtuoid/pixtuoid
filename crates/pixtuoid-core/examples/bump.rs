@@ -18,12 +18,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pixtuoid_core::harness::hermetic::bump::{self, Proposal};
+use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
 use pixtuoid_core::harness::hermetic::issues::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
 use pixtuoid_core::harness::read_json;
 use semver::Version;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 const USAGE: &str = "usage: bump plan <taken.json> <jobs.json> <verdicts>\n       \
                      bump plugin-types\n       \
@@ -157,14 +157,6 @@ fn patch(source: &str, out: &Path) -> Result<(), String> {
         "--dst-prefix=b/",
     ])?;
     std::fs::write(out, diff).map_err(|e| format!("{out:?}: {e}"))
-}
-
-/// What publish opens: the proposal, and the paths `add-paths` stages.
-#[derive(Serialize)]
-struct Admitted {
-    #[serde(flatten)]
-    proposal: Proposal,
-    paths: Vec<String>,
 }
 
 fn check(proposals: &Path, patches: &Path) -> Result<(), String> {

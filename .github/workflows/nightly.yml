@@ -239,7 +239,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read # the run's jobs: whether a runner took each, and which bump failed
+      actions: read # the run's jobs, for whether a runner took each and which bump failed, and its uploads
       contents: read
       issues: read
     steps:
@@ -259,15 +259,15 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          DRIFT: ${{ toJSON(needs.drift.outputs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
             --json number,state,body >"$RUNNER_TEMP/issues.json"
           gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
             >"$RUNNER_TEMP/jobs.json"
-          printf '%s' "$DRIFT" >"$RUNNER_TEMP/drift.json"
-          target/release/examples/issues plan "$RUNNER_TEMP/drift.json" "$RUNNER_TEMP/jobs.json" \
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            >"$RUNNER_TEMP/artifacts.json"
+          target/release/examples/issues plan "$RUNNER_TEMP/artifacts.json" "$RUNNER_TEMP/jobs.json" \
             "$RUNNER_TEMP/issues.json" "$RUNNER_TEMP/verdicts" "$RUN_URL" \
             >"$RUNNER_TEMP/plan.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -1526,10 +1526,8 @@ fn canonical(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::harness::{CaptureRecord, ProcessExit, ServerStop, capture_workspace_tail};
     use crate::source::decoder::FORWARDED_AT_STAMP;
-
-    const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
     /// A run directory built from a committed recording of `source`'s tool run,
     /// judged as if the tier had just produced it.
@@ -1583,7 +1581,9 @@ mod tests {
             source: source.into(),
             scenario: "tool-run".into(),
             capture: CaptureRecord {
-                workspace: PathBuf::from(RECORDED_WORKSPACE),
+                // A recording holds this one or macOS's `/private` name for it,
+                // which [`canonical`] folds into it.
+                workspace: Path::new("/tmp").join(capture_workspace_tail()),
                 cli: "test".into(),
                 version: "test".into(),
                 end: ProcessExit::Exited(0),

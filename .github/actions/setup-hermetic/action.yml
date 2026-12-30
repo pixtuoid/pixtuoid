@@ -5,7 +5,8 @@ runs:
   using: 'composite'
   steps:
     - uses: ./.github/actions/setup-alsa
-    # reasonix sandboxes its shell with it on Linux, and runs no command without it.
+    # reasonix refuses to run bash on Linux without it
+    # (https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/GUIDE.md#permissions--sandbox).
     - uses: ./.github/actions/apt-install
       with:
         packages: bubblewrap
