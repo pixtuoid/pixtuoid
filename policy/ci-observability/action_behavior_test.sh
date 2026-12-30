@@ -317,6 +317,9 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
+# Each script runs under the flags GitHub's `shell:` gives it: `bash -e` for none,
+# `-eo pipefail` for `bash`
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
 changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
@@ -326,7 +329,7 @@ git -C "$repo" checkout -qb pr && echo b >"$repo/other" && git -C "$repo" rm -q 
 git -C "$repo" checkout -q - && git -C "$repo" merge -q --no-ff --no-edit pr
 changed() {
     : >"$test_dir/changed-output"
-    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -c "$changed_script") ||
+    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -eo pipefail -c "$changed_script") ||
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
@@ -334,7 +337,7 @@ changed() {
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
 [[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
-if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -c "$changed_script") >/dev/null 2>&1; then
+if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -eo pipefail -c "$changed_script") >/dev/null 2>&1; then
     fail "path-changed judged a path that exists on neither side"
 fi
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
@@ -373,7 +376,7 @@ file_plan() {
     [[ -z "$1" ]] || printf '%s' "$1" >"$plans/plan.json"
     (cd "$plans" && PATH="$file_bin:$PATH" GH_LOG="$test_dir/gh.log" GH_BODIES="$test_dir/gh.bodies" FAKE_FAIL="$2" \
         HERMETIC_LABEL=hermetic HERMETIC_LIMIT=1000 GH_TOKEN=t GH_REPO=o/r RUNNER_TEMP="$test_dir" \
-        bash -c "$file_script") >"$test_dir/file.out" 2>&1
+        bash -e -c "$file_script") >"$test_dir/file.out" 2>&1
 }
 opened='<!-- hermetic-source: hermes -->\nopened'
 plan='{"actions":[{"do":"open","title":"hermetic: hermes","body":"'"$opened"'"},{"do":"comment","number":7,"body":"commented"},{"do":"reopen","number":5,"body":"reopened"},{"do":"close","number":8,"body":"closed"}],"lost":[],"unacquired":[]}'
