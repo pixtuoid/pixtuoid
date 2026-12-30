@@ -1123,42 +1123,29 @@ mod tests {
         assert!(matches!(ev, AgentEvent::ToolUseStart { .. }), "got {ev:?}");
     }
 
+    /// What a click on a session no tool call has named yet focuses.
+    #[cfg(feature = "harness")]
     #[tokio::test]
-    async fn handle_conn_stamps_a_tool_less_antigravity_session_s_pid() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
-        let (mut client, server) = tokio::io::duplex(4096);
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        for event in ["SessionStart", "Stop"] {
-            let line = serde_json::json!({
-                SOURCE_STAMP: "antigravity",
-                "hookEventName": event,
-                "conversationId": "c1",
-                "workspacePaths": ["/repo"],
-                "_pid": i32::MAX,
-            });
-            client
-                .write_all(format!("{line}\n").as_bytes())
-                .await
-                .unwrap();
+    async fn a_recorded_start_leaves_its_pid_on_its_slot() {
+        use crate::harness::{HOOK_PAYLOADS, WireLine, fixtures_dir, sources_root};
+        let now = std::time::SystemTime::UNIX_EPOCH;
+        for source in ["antigravity", "dsh", "omp", "reasonix"] {
+            let recording = fixtures_dir(&sources_root(), source)
+                .join("tool-run-hermetic")
+                .join(HOOK_PAYLOADS);
+            let lines = WireLine::read_recorded(&recording).unwrap();
+            let start = lines[0].as_str();
+            let payload: serde_json::Value = serde_json::from_str(start).unwrap();
+            let mut scene = crate::state::SceneState::uniform(1);
+            let mut reducer = crate::state::reducer::Reducer::new();
+            for event in conn_events(start.as_bytes()).await {
+                reducer.apply(&mut scene, event, now, Transport::Hook);
+            }
+            let pids: Vec<_> = (scene.agents.values())
+                .map(|slot| slot.pid.map(|p| i64::from(p.pid)))
+                .collect();
+            assert_eq!(pids, [payload[PID_STAMP].as_i64()], "{source}");
         }
-        drop(client);
-        task.await.unwrap();
-
-        let mut events = Vec::new();
-        while let Ok((_, ev)) = rx.try_recv() {
-            events.push(ev);
-        }
-        assert!(
-            events.iter().any(|ev| matches!(ev,
-                AgentEvent::Identity { pid: Some(p), .. } if p.pid == i32::MAX)),
-            "{events:?}"
-        );
     }
 
     #[tokio::test]

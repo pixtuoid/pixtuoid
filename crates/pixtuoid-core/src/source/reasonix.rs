@@ -185,17 +185,19 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         cwd: cwd.into(),
         parent_id,
     };
+    let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, key, Some(cwd.into()));
     // A subagent fires no start of its own (`reasonix/fixtures/subagent-hermetic`),
     // so each of its events carries the link to its parent.
     let register = || match parent_id {
         Some(_) => start(),
-        None => AgentEvent::identity(agent_id, SOURCE_NAME, key, Some(cwd.into())),
+        None => identity(),
     };
 
     Ok(Some(match event {
         // The `UserPromptSubmit` duplicate re-registers a swept session on its
-        // next prompt.
-        "SessionStart" | "UserPromptSubmit" => vec![start()],
+        // next prompt. The focus pid rides an `Identity`, so a session that only
+        // talks still names it.
+        "SessionStart" | "UserPromptSubmit" => vec![start(), identity()],
         "PreToolUse" => {
             let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
                 .unwrap_or_default();
@@ -352,25 +354,20 @@ mod tests {
     }
 
     #[test]
-    fn session_start_carries_source_cwd_and_the_session_key() {
-        let ev = decode(json!({
-            "event": "SessionStart",
-            "sessionId": "s", "cwd": "/Users/dev/zirs"
-        }));
-        match ev {
-            AgentEvent::SessionStart {
+    fn a_start_and_a_prompt_register_their_session_and_trail_the_pid_carrier() {
+        for event in ["SessionStart", "UserPromptSubmit"] {
+            let cwd = "/Users/dev/zirs";
+            let evs = decode_all(json!({"event": event, "sessionId": "s", "cwd": cwd}));
+            let agent_id = AgentId::from_parts(SOURCE_NAME, "s");
+            let start = AgentEvent::SessionStart {
                 agent_id,
-                source,
-                cwd,
-                parent_id,
-                ..
-            } => {
-                assert_eq!(source, SOURCE_NAME);
-                assert_eq!(agent_id, AgentId::from_parts(SOURCE_NAME, "s"));
-                assert_eq!(cwd, std::path::PathBuf::from("/Users/dev/zirs"));
-                assert_eq!(parent_id, None);
-            }
-            other => panic!("expected SessionStart, got {other:?}"),
+                source: SOURCE_NAME.to_string(),
+                session_id: "s".to_string(),
+                cwd: cwd.into(),
+                parent_id: None,
+            };
+            let identity = AgentEvent::identity(agent_id, SOURCE_NAME, "s", Some(cwd.into()));
+            assert_eq!(evs, [start, identity], "{event}");
         }
     }
 
