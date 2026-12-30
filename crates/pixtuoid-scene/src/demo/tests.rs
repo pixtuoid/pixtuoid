@@ -1,8 +1,8 @@
 use super::*;
 use pixtuoid_core::source::{
-    CopyId, RequestKeys, Resolution, claude_code, codex, copilot, hermes, openclaw, opencode,
+    CopyId, RequestKeys, Resolution, claude_code, codex, copilot, hermes, opencode,
 };
-use pixtuoid_core::state::{ActivityState, DaemonInstanceId, ToolKind};
+use pixtuoid_core::state::{ActivityState, ToolKind};
 
 const PERIOD: Duration = Duration::from_secs(60);
 
@@ -157,10 +157,7 @@ fn a_model_and_a_usage_reading_land_on_the_slot() {
 }
 
 fn gateway() -> DaemonInstanceKey {
-    DaemonInstanceKey::new(
-        openclaw::SOURCE_NAME,
-        DaemonInstanceId::from_port(std::num::NonZeroU16::MIN),
-    )
+    crate::creatures::openclaw_key("18789")
 }
 
 fn presence(at: Duration, update: DaemonPresenceUpdate) -> Cue {
