@@ -5,8 +5,8 @@
 use std::time::{Duration, SystemTime};
 
 use super::{
-    Overflow, Panel, SOURCE_TAG_W, marquee_or_truncate, marquee_window, source_tag, to_color,
-    wrap_options,
+    Overflow, Panel, SOURCE_TAG_W, cursor, marquee_or_truncate, marquee_window, source_tag,
+    to_color, wrap_options,
 };
 
 use crate::panels::connection::{
@@ -187,8 +187,6 @@ fn connection_line(
     inner_w: u16,
     theme: &Theme,
 ) -> Line<'static> {
-    let cursor = if is_selected { "\u{25b8}" } else { "" };
-
     let base = if is_selected {
         Style::default().add_modifier(Modifier::REVERSED)
     } else {
@@ -275,7 +273,7 @@ fn connection_line(
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
     Line::from(vec![
-        Span::raw(format!("{cursor:<CURSOR_W$}")),
+        Span::raw(format!("{:<CURSOR_W$}", cursor(is_selected))),
         marker,
         letters,
         Span::raw(GAP),

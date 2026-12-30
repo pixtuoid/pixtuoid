@@ -1,4 +1,4 @@
-use super::{Overflow, Panel, to_color};
+use super::{Overflow, Panel, cursor, to_color};
 use crate::panels::ui_state::AppearancePick;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -34,11 +34,11 @@ pub(crate) fn paint_appearance(
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let prefix = if i == selected { "\u{25b8} " } else { "  " };
+            let cursor = cursor(i == selected);
             let name_style = if i == selected { accent } else { idle };
             let (brand, surface) = theme_swatch(t);
             Line::from(vec![
-                TSpan::styled(format!("{prefix}{:<name_w$}", t.display_name), name_style),
+                TSpan::styled(format!("{cursor} {:<name_w$}", t.display_name), name_style),
                 TSpan::raw(" "),
                 TSpan::styled("\u{2588}", Style::default().fg(brand)),
                 TSpan::styled("\u{2588}", Style::default().fg(surface)),

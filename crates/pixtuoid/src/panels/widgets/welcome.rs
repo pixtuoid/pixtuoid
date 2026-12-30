@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::{Overflow, Panel, source_tag, to_color};
+use super::{Overflow, Panel, cursor, source_tag, to_color};
 use crate::panels::keys;
 use crate::panels::welcome::OnboardingFrame;
 use pixtuoid_scene::theme::Theme;
@@ -83,7 +83,7 @@ pub(crate) fn paint_welcome(
             }
             let [marker, letters] = source_tag(row.label_prefix, theme);
             Line::from(vec![
-                Span::raw(if is_sel { "  \u{25b8} " } else { "    " }),
+                Span::raw(format!("  {} ", cursor(is_sel))),
                 marker,
                 letters,
                 Span::raw(" "),

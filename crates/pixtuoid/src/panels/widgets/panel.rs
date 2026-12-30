@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{paint_card_backing, to_color};
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::theme::Theme;
 
 /// Uniform inner padding: the breathing room standing in for the removed border.
@@ -152,7 +153,8 @@ pub(crate) fn window_range(
 }
 
 pub(crate) fn overflow_cue(hidden: usize) -> String {
-    format!("  \u{22ee} {hidden} more \u{25be}")
+    let [more, below] = [Icon::More, Icon::Fold].map(Icon::terminal);
+    format!("  {more} {hidden} more {below}")
 }
 
 /// Paint a borderless panel over `area` and return the content `Rect` (the padded

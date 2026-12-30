@@ -12,6 +12,7 @@ use ratatui::text::{Line, Span};
 
 use super::{Overflow, Panel, SOURCE_TAG_W, marquee_or_truncate, source_tag, to_color};
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::text::{cells, one_line};
 use pixtuoid_scene::footer::{FooterTone, RungKind};
 use pixtuoid_scene::theme::Theme;
@@ -99,8 +100,8 @@ fn dashboard_line(
     let name_w = texts_w / 2;
     let prefix = match (row.depth, row.collapsed, row.child_count) {
         (0, _, 0) => "  ".to_string(),
-        (0, true, _) => "▸ ".to_string(),
-        (0, false, _) => "▾ ".to_string(),
+        (0, true, _) => format!("{} ", Icon::Pointer.terminal()),
+        (0, false, _) => format!("{} ", Icon::Fold.terminal()),
         _ => "  └ ".to_string(),
     };
     let count = if row.collapsed && row.child_count > 0 {

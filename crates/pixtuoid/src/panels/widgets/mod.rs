@@ -29,6 +29,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Clear};
 
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::cells::{CARD_SHADOW, CellGrid};
 use pixtuoid_scene::display::text::{cells, clusters, fitting, truncate};
 use pixtuoid_scene::theme::Theme;
@@ -260,6 +261,16 @@ fn source_tag(prefix: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] 
         ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(prefix))),
         ratatui::text::Span::styled(format!("{prefix:<2}"), ink(theme.ui.tooltip_text)),
     ]
+}
+
+/// A list row's cursor cell: [`Icon::Pointer`] on the selected row, else
+/// blank.
+fn cursor(is_selected: bool) -> &'static str {
+    if is_selected {
+        Icon::Pointer.terminal()
+    } else {
+        " "
+    }
 }
 
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:

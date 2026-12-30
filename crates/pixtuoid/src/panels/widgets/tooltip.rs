@@ -6,7 +6,7 @@ use super::to_color;
 use crate::panels::clip_widget_rect;
 use pixtuoid_core::AgentId;
 use pixtuoid_scene::display::cells::{CellMap, CellRect};
-use pixtuoid_scene::display::{Badge, HostText, TextRole, TextRun};
+use pixtuoid_scene::display::{Badge, HostText, Icon, TextRole, TextRun};
 use pixtuoid_scene::layout::Bounds;
 use pixtuoid_scene::look::Dim;
 use pixtuoid_scene::tooltip::Tooltip;
@@ -88,7 +88,8 @@ pub(crate) fn paint_badges(
         let on_plate = Style::default().bg(to_color(*plate));
         let line = if hovered == Some(*agent) {
             let style = on_plate.fg(Color::White).add_modifier(Modifier::BOLD);
-            Line::from(Span::styled(format!("\u{25b8}{}", name.text()), style))
+            let pointer = Icon::Pointer.terminal();
+            Line::from(Span::styled(format!("{pointer}{}", name.text()), style))
         } else {
             Line::from(vec![
                 Span::styled(

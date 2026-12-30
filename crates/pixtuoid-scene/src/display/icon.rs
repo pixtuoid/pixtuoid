@@ -52,9 +52,9 @@ pub enum Icon {
     MeterOn,
     /// A meter's empty step.
     MeterOff,
-    /// The selected row, or a group to open.
+    /// The selected row, the hovered badge, or a group to open.
     Pointer,
-    /// An open group.
+    /// An open group, or more rows below.
     Fold,
     /// Time spent.
     Clock,
@@ -111,7 +111,7 @@ impl Icon {
 
     /// What a terminal writes for it: an arrow with no floor its way is
     /// hollow.
-    pub(crate) fn terminal(self) -> &'static str {
+    pub fn terminal(self) -> &'static str {
         match self {
             Self::Alert | Self::Up => "\u{25b2}",
             Self::Running => "\u{25cf}",
