@@ -21,10 +21,10 @@ pub use native::AntigravitySource;
 /// The Antigravity CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "antigravity";
 
-/// <https://antigravity.google/docs/hooks#supported-tools>.
+/// <https://antigravity.google/docs/hooks#tool-matchers>.
 const TOOLS: Tools = Tools {
-    // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
-    // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.
+    // `ask_question`, and `ask_permission`, which that list omits but agy 1.5.20's
+    // linux-x64 binary declares.
     asking: &["ask_permission", "ask_question"],
     edit: &["write_file", "edit_file"],
     read: &["read_file"],
@@ -65,7 +65,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: Some(cross_fired_by_another_app),
         }),
         caps: SourceCaps {
-            // agy has no session-end hook (https://antigravity.google/docs/hooks#supported-events
+            // agy has no session-end hook (https://antigravity.google/docs/hooks#lifecycle-events-at-a-glance
             // lists none) and the recordings' transcripts no end line
             // (`antigravity/fixtures/tool-run-hermetic`), so an exit rides the shim-stamped pid,
             // which a session no hook stamped lacks.
@@ -156,7 +156,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
 
     if step_type == "PLANNER_RESPONSE" {
         if let Some(Value::Array(tool_calls)) = obj.get("tool_calls") {
-            // agy runs a step's calls in order, each as the next step: two calls
+            // agy numbers a step's calls in order, each as the next step: two calls
             // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each.
             // Closed, since `..` overflows at the wire's largest index.
             let steps = (step_index.checked_add(1).into_iter()).flat_map(|next| next..=i64::MAX);
@@ -226,7 +226,7 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 };
 
 /// Whether another Antigravity app fired the hook: the App and the IDE load installed plugins
-/// too (<https://antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app>,
+/// too (<https://antigravity.google/docs/hooks#where-hooks-are-configured>,
 /// <https://antigravity.google/docs/plugins#standalone-ide-plugin-installation>), each naming
 /// transcripts under an app data dir of its own
 /// (<https://antigravity.google/docs/hooks#common-input-fields>, which lists `hookEventName`
