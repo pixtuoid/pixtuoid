@@ -91,6 +91,15 @@ fn leg_of(job: &str) -> Option<Leg> {
     Leg::named(os, shard)
 }
 
+/// The legs no runner took, among the run's `jobs`.
+pub(super) fn unacquired_legs(jobs: &[JobsPage]) -> BTreeSet<Leg> {
+    jobs.iter()
+        .flat_map(|page| &page.jobs)
+        .filter(|job| job.unacquired())
+        .filter_map(|job| leg_of(&job.name))
+        .collect()
+}
+
 /// What `nightly.yml` names its calls of `ci-builds.yml` and `site.yml`, each of
 /// whose jobs GitHub names `<call> / <job>`.
 const CALLS: [&str; 2] = ["Builds & Packaging", "Site"];
@@ -325,12 +334,7 @@ pub fn plan(
             }
         };
     }
-    let no_runner: BTreeSet<Leg> = jobs
-        .iter()
-        .flat_map(|page| &page.jobs)
-        .filter(|job| job.unacquired())
-        .filter_map(|job| leg_of(&job.name))
-        .collect();
+    let no_runner = unacquired_legs(jobs);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
     for issue in issues {
@@ -516,6 +520,18 @@ fn source_note(
     note
 }
 
+/// Run 41662052721's jobs, as `gh api --paginate --slurp
+/// repos/pixtuoid/pixtuoid/actions/runs/41662052721/jobs` recorded them: no
+/// runner took its macOS shard 2 leg, and a runner took each of the others.
+#[cfg(test)]
+pub(super) fn recorded_jobs() -> Vec<JobsPage> {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/sources/hermetic/jobs/41662052721.json"
+    )))
+    .expect("the recorded jobs")
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::SHARDS;
@@ -532,17 +548,6 @@ mod tests {
         run_url: &str,
     ) -> Plan {
         super::plan(drift, &[], reported, issues, run_url)
-    }
-
-    /// Run 41662052721's jobs, as `gh api --paginate --slurp
-    /// repos/pixtuoid/pixtuoid/actions/runs/41662052721/jobs` recorded them: no
-    /// runner took its macOS shard 2 leg, and a runner took each of the others.
-    fn unacquired_macos_2() -> Vec<JobsPage> {
-        serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/sources/hermetic/jobs/41662052721.json"
-        )))
-        .expect("the recorded jobs")
     }
 
     /// The drift outputs of a night whose legs in `uploaded` uploaded their runs.
@@ -820,7 +825,7 @@ mod tests {
             ];
             let plan = super::plan(
                 &drift(&[]),
-                &unacquired_macos_2(),
+                &recorded_jobs(),
                 &without(night(|_, _| {}), "macos", 2),
                 &issues,
                 RUN,
@@ -848,7 +853,7 @@ mod tests {
     fn a_leg_a_runner_took_that_reported_no_verdicts_is_lost() {
         let plan = super::plan(
             &drift(&[]),
-            &unacquired_macos_2(),
+            &recorded_jobs(),
             &without(night(|_, _| {}), "macos", 1),
             &[],
             RUN,

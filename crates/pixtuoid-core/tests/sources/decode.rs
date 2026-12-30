@@ -775,25 +775,25 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"))
     };
     let agy = transcript_of("antigravity", "antigravity/fixtures/tool-run-hermetic");
-    let cases: [(&str, PathBuf, Option<&str>); 4] = [
+    let cases: [(&str, PathBuf, bool); 4] = [
         (
             "claude-code",
             transcript_of("claude-code", "claude_code/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "codex",
             transcript_of("codex", "codex/fixtures/permission-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "copilot",
             transcript_of("copilot", "copilot/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
-        ("antigravity", agy, None),
+        ("antigravity", agy, false),
     ];
-    for (source, path, expected) in cases {
+    for (source, path, has_cwd) in cases {
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
         let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
@@ -802,10 +802,12 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
+        // A capture's root is its recorder's OS's.
+        let tail = pixtuoid_core::harness::capture_workspace_tail();
         assert_eq!(
-            got,
-            expected.map(PathBuf::from),
-            "cwd extracted from {source}'s real fixture head"
+            got.as_ref().map(|cwd| cwd.ends_with(&tail)),
+            has_cwd.then_some(true),
+            "cwd extracted from {source}'s real fixture head: {got:?}"
         );
     }
 }

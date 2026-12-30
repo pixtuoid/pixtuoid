@@ -73,8 +73,8 @@ jobs:
       full: true
       cli: latest
 
-  # A release that moved on every leg becomes a bot PR. The legs ran the CLIs,
-  # so what they report and record is untrusted; `bump` holds it to a bump.
+  # A release that moved as `bump::plan` asks becomes a bot PR. The legs ran the
+  # CLIs, so what they report and record is untrusted; `bump` holds it to a bump.
   plan:
     name: plan the pin bumps
     needs: drift
@@ -82,6 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      actions: read # the run's jobs: whether a runner took each leg
       contents: read
       pull-requests: read
     outputs:
@@ -98,12 +99,16 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           DRIFT: ${{ toJSON(needs.drift.outputs) }}
         run: |
           gh pr list --state all --limit 200 --search 'in:title "chore(hermetic): pin"' \
             --json title > "$RUNNER_TEMP/taken.json"
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
+            > "$RUNNER_TEMP/jobs.json"
           printf '%s' "$DRIFT" > "$RUNNER_TEMP/drift.json"
-          proposals=$(target/release/examples/bump plan "$RUNNER_TEMP/taken.json" "$RUNNER_TEMP/drift.json")
+          proposals=$(target/release/examples/bump plan "$RUNNER_TEMP/taken.json" "$RUNNER_TEMP/jobs.json" \
+            "$RUNNER_TEMP/drift.json")
           echo "proposals=$proposals" >> "$GITHUB_OUTPUT"
 
   bump:
@@ -116,7 +121,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.proposals) }}
-    runs-on: macos-latest
+    # `bump::RECORDING_OS`'s, set up as hermetic.yml's `run` is.
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -124,6 +130,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-alsa
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: bubblewrap
       - uses: ./.github/actions/setup-cargo-just
         with:
           shared-key: hermetic
@@ -132,7 +142,7 @@ jobs:
       - uses: ./.github/actions/setup-npm
         with:
           directory: crates/pixtuoid-core/tests/sources/hermetic/aimock
-      # The release every drift leg passed, not a `latest` published since.
+      # The release the drift legs passed, not a `latest` published since.
       - env:
           SOURCE: ${{ matrix.source }}
           RELEASE: ${{ matrix.version }}
@@ -218,7 +228,7 @@ jobs:
           sign-commits: true
           commit-message: ${{ matrix.title }}
           title: ${{ matrix.title }}
-          body: "${{ matrix.source }}'s latest release passed every hermetic scenario each OS runs, re-recorded here (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
+          body: ${{ matrix.body }}
 
   # The issues' rules run here, in tested Rust (`hermetic::issues`), with a
   # read-only token; `file` only carries the plan out.
