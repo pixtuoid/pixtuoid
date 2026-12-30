@@ -487,7 +487,7 @@ impl FloatingApp {
                 super::overlays::footer_budget(win_w as usize, chrome_cell(at)),
                 audio_audible,
                 volume_flash,
-                frames.warning.as_deref(),
+                &frames,
             ),
             tooltip: self
                 .renderer
@@ -499,12 +499,7 @@ impl FloatingApp {
                     pixtuoid_scene::tooltip::for_hit(hit, &scene, now, pets)
                 })
                 .map(|tip| (tip, (cursor.0 as i32, cursor.1 as i32))),
-            panels: super::overlays::panels_grid(
-                &frames,
-                super::overlays::panel_cells((win_w, win_h), chrome_cell(at)),
-                now,
-                self.theme,
-            ),
+            panels: super::overlays::panels_grid(&frames, ((win_w, win_h), at), now, self.theme),
         };
         self.overlays.update(next, at, (self.theme, &*self.pack));
         let comp = super::compose::composition(

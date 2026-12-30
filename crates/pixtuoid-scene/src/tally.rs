@@ -5,8 +5,10 @@
 use std::time::SystemTime;
 
 use jiff::civil::Date;
-use pixtuoid_core::state::{ActivityState, DaemonPresence, DaemonState, MAX_FLOORS, Today};
+use pixtuoid_core::state::{DaemonPresence, DaemonState, MAX_FLOORS, Today};
 use pixtuoid_core::{AgentSlot, SceneState};
+
+use crate::footer::RungKind;
 
 /// Per-scene tally of agent activity states, computed once per frame and shared
 /// by the footer and the board so the two surfaces can't disagree. `exiting` is a
@@ -26,26 +28,17 @@ pub struct StateCounts {
     pub total: usize,
 }
 
-/// Add one slot to `c` under the ONE exiting-first bucketing policy: an
-/// **exiting** agent counts as `exiting` regardless of its last activity state.
-fn bucket_slot(c: &mut StateCounts, slot: &AgentSlot) {
-    c.total += 1;
-    if slot.exiting_at.is_some() {
-        c.exiting += 1;
-        return;
-    }
-    match slot.state {
-        ActivityState::Running { .. } => c.running += 1,
-        ActivityState::RequiresAction { .. } => c.requires_action += 1,
-        ActivityState::Idle => c.idle += 1,
-    }
-}
-
-/// [`bucket_slot`] over `slots`.
+/// `slots` counted by their [`RungKind`].
 fn counts<'a>(slots: impl Iterator<Item = &'a AgentSlot>) -> StateCounts {
     let mut c = StateCounts::default();
     for slot in slots {
-        bucket_slot(&mut c, slot);
+        c.total += 1;
+        *match RungKind::of(slot) {
+            RungKind::Running => &mut c.running,
+            RungKind::RequiresAction => &mut c.requires_action,
+            RungKind::Idle => &mut c.idle,
+            RungKind::Exiting => &mut c.exiting,
+        } += 1;
     }
     c
 }
@@ -136,6 +129,7 @@ pub fn today_headline(today: Today) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_core::state::ActivityState;
 
     #[test]
     fn the_headline_is_the_tokens_else_the_calls_else_nothing() {
