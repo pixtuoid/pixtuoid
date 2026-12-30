@@ -716,7 +716,7 @@ pub enum ConnState {
 
 impl ConnState {
     /// The word each of pixtuoid's own surfaces shows it by.
-    pub(crate) fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::Disconnected => "disconnected",

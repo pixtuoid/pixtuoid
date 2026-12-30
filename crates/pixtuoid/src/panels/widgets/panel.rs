@@ -94,7 +94,7 @@ impl PanelGeometry {
         self.inner
     }
 
-    /// Map a content cell — `row` below the title, `col`/`len` chars within
+    /// Map a content cell — `row` below the title, `col`/`len` cells within
     /// `inner` — to a clipped screen `Rect`.
     pub(crate) fn cell_rect(&self, row: u16, col: u16, len: u16) -> Option<Rect> {
         let inner = self.inner;

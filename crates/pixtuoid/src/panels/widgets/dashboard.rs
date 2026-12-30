@@ -11,7 +11,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{
-    Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, source_tag, to_color, up_down,
+    Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, pad, source_tag, to_color,
+    up_down,
 };
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
 use pixtuoid_scene::display::Icon;
@@ -22,9 +23,11 @@ use pixtuoid_scene::theme::Theme;
 /// The floor cell of an unseated agent, on no floor yet.
 const UNSEATED: &str = "—";
 const POPUP_W: u16 = 76;
+/// The floor cell, as wide as the top floor's.
+const FLOOR_W: usize = "F10".len();
 /// A row's cells beside its two texts, which halve the rest: the source's tag
-/// with its gap, ` F1  `, and the state's sign with its gap.
-const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " F1  ".len() + "x ".len();
+/// with its gap, the floor cell between two, and the state's sign with its gap.
+const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " ".len() + FLOOR_W + " ".len() + "x ".len();
 
 pub(crate) fn paint_dashboard(
     f: &mut ratatui::Frame<'_>,
@@ -120,13 +123,11 @@ fn dashboard_line(
         let room = name_w.saturating_sub(usize::from(cells(&prefix) + cells(&count)));
         row.name.fit(u16::try_from(room).unwrap_or(u16::MAX))
     };
-    let mut label_cell =
-        marquee_or_truncate(&format!("{prefix}{shown}{count}"), name_w, is_selected, now);
-    // By cells, since a wide character takes two.
-    label_cell.extend(std::iter::repeat_n(
-        ' ',
-        name_w.saturating_sub(cells(&label_cell).into()),
-    ));
+    let label = format!("{prefix}{shown}{count}");
+    let label_cell = pad(
+        marquee_or_truncate(&label, name_w, is_selected, now),
+        name_w,
+    );
 
     let rung = RungKind::from(row.activity.as_ref());
     let text = match &row.activity {
@@ -151,6 +152,9 @@ fn dashboard_line(
         Style::default()
     };
 
+    let floor = row
+        .floor
+        .map_or_else(|| UNSEATED.to_owned(), |f| format!("F{}", f + 1));
     let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
     let [marker, letters] = source_tag(label_prefix, theme);
@@ -160,11 +164,7 @@ fn dashboard_line(
         Span::raw(" "),
         Span::styled(label_cell, base.fg(to_color(color))),
         Span::styled(
-            format!(
-                " {:<3} ",
-                row.floor
-                    .map_or_else(|| UNSEATED.to_owned(), |f| format!("F{}", f + 1))
-            ),
+            format!(" {} ", pad(floor, FLOOR_W)),
             base.fg(to_color(theme.ui.neon_brand)),
         ),
         Span::styled(state_cell, base.fg(to_color(color))),

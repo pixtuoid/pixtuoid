@@ -373,7 +373,9 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!("{:<12}", row.state().word());
+    /// The longest [`ConnState::word`](crate::sources::ConnState::word).
+    const STATE_W: usize = crate::sources::ConnState::Disconnected.word().len();
+    let conn = format!("{:<STATE_W$}", row.state().word());
     let conn = if row.state() == crate::sources::ConnState::Connected {
         conn
     } else {
@@ -388,11 +390,9 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
     let mut out = format!(
-        "{DETAIL_INDENT}{} {}{}{:<SOURCE_W$} {} {}",
+        "{DETAIL_INDENT}{} {} {} {}",
         verdict_glyph(row, ink),
-        row.desc.label_prefix,
-        SlotLabel::SEP,
-        row.desc.name,
+        name_column(row.desc),
         conn,
         version
     );
@@ -950,9 +950,14 @@ const CONT_INDENT: &str = "          ";
 /// The column a source's registry name fills.
 const SOURCE_W: usize = 13;
 
-/// A source as a detail row names it.
-fn tag(d: &registry::SourceDescriptor) -> String {
+/// A source as a detail row names it: `cc·claude-code`.
+fn prefixed_name(d: &registry::SourceDescriptor) -> String {
     format!("{}{}{}", d.label_prefix, SlotLabel::SEP, d.name)
+}
+
+/// [`prefixed_name`], its name padded to [`SOURCE_W`].
+fn name_column(d: &registry::SourceDescriptor) -> String {
+    format!("{}{}{:<SOURCE_W$}", d.label_prefix, SlotLabel::SEP, d.name)
 }
 
 fn terminal_category(r: &DoctorReport) -> Category {
@@ -1088,8 +1093,8 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
     }
     let row = |(r, installed): &(&DoctorSourceRow, semver::Version), tail: String| {
         format!(
-            "{DETAIL_INDENT}{:<15} {} installed \u{b7} {} verified{tail}",
-            tag(r.desc),
+            "{DETAIL_INDENT}{} {} installed \u{b7} {} verified{tail}",
+            name_column(r.desc),
             installed,
             r.desc.verified_version
         )
@@ -1232,7 +1237,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         });
         let row = format!(
             "{DETAIL_INDENT}{} — pid probe{}",
-            tag(p.source),
+            prefixed_name(p.source),
             if fallback {
                 " (stamp-less fallback)"
             } else {
@@ -1269,15 +1274,15 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         if d.is_daemon() {
             continue;
         }
-        let tag = tag(d);
+        let named = prefixed_name(d);
         match d.focus_channel() {
-            FocusChannel::ShimStamp(_) => shim_stamp.push(tag),
-            FocusChannel::PluginStamp => plugin_stamp.push(tag),
+            FocusChannel::ShimStamp(_) => shim_stamp.push(named),
+            FocusChannel::PluginStamp => plugin_stamp.push(named),
             // Its probe row is above, where this build has the probe.
             FocusChannel::TranscriptProbe if r.probes.iter().any(|p| p.source.name == d.name) => {}
             FocusChannel::TranscriptProbe
             | FocusChannel::Unsupported
-            | FocusChannel::ServerStamp => no_channel.push(tag),
+            | FocusChannel::ServerStamp => no_channel.push(named),
         }
     }
     if !shim_stamp.is_empty() {
@@ -2016,7 +2021,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      cp\u{b7}copilot      {newer_v} installed \u{b7} {pin} verified"
+                "      cp\u{b7}copilot       {newer_v} installed \u{b7} {pin} verified"
             )),
             "the PARSED pair that was compared, not the raw banner: {out}"
         );
@@ -2051,7 +2056,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      oc\u{b7}opencode     {v1_v} installed \u{b7} {} verified — \
+                "      oc\u{b7}opencode      {v1_v} installed \u{b7} {} verified — \
                  unsupported, upgrade opencode",
                 registered("opencode").verified_version
             )),
@@ -2903,6 +2908,25 @@ mod tests {
             format_doctor_row(&row, &Ink { on: false }),
             "      \u{25cb} cc\u{b7}claude-code   disconnected unknown"
         );
+    }
+
+    #[test]
+    fn every_state_leaves_the_version_in_one_column() {
+        let version_col = |(connected, cli_present)| {
+            let row = DoctorSourceRow {
+                connected,
+                cli_present,
+                installed_version: InstalledVersion::Unasked,
+                ..summary_row("claude-code")
+            };
+            let s = format_doctor_row(&row, &Ink { on: false });
+            let (before, _) = s.split_once("unknown").expect("the version");
+            before.chars().count()
+        };
+        let col = version_col((true, true));
+        for state in [(true, false), (false, true), (false, false)] {
+            assert_eq!(version_col(state), col, "(connected, present): {state:?}");
+        }
     }
 
     /// Copilot is connected by pixtuoid's own flag, which outlives Copilot's folder.

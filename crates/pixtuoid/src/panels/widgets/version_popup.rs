@@ -6,7 +6,7 @@ use ratatui::widgets::Paragraph;
 use super::{PanelGeometry, borderless_panel, to_color};
 
 use pixtuoid_scene::display::Icon;
-use pixtuoid_scene::display::text::truncate;
+use pixtuoid_scene::display::text::{cells, truncate};
 use pixtuoid_scene::hit::REPO_URL;
 
 /// The scheme this popup's body row drops. A terminal that cannot click still
@@ -72,7 +72,7 @@ fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
 fn version_title(version: &str, upgraded: bool, inner_w: usize) -> String {
     let named = if upgraded { "Updated to" } else { "pixtuoid" };
     let full = format!("{named} v{version} \u{2014} Enter to close");
-    if full.chars().count() <= inner_w {
+    if usize::from(cells(&full)) <= inner_w {
         return full;
     }
     truncate(&format!("v{version} \u{2014} Enter to close"), inner_w)
@@ -120,11 +120,7 @@ pub(crate) fn paint_version_popup(
 /// Derived from the SAME `version_geometry` the painter uses, so a click can
 /// never land where the link isn't painted.
 pub(crate) fn version_popup_url_rect(bounds: Rect) -> Option<Rect> {
-    version_geometry(bounds)?.cell_rect(
-        FRAME_ROWS - 1,
-        INDENT.len() as u16,
-        link_label().chars().count() as u16,
-    )
+    version_geometry(bounds)?.cell_rect(FRAME_ROWS - 1, INDENT.len() as u16, cells(&link_label()))
 }
 
 #[cfg(test)]
@@ -224,7 +220,7 @@ mod tests {
             .expect("the label");
         let rect = version_popup_url_rect(bounds).expect("clickable");
         assert_eq!((usize::from(rect.y), usize::from(rect.x)), (row, col));
-        assert_eq!(usize::from(rect.width), link_label().chars().count());
+        assert_eq!(rect.width, cells(&link_label()));
     }
 
     /// A panel narrower than the measure: the body must fit the CLAMPED inner

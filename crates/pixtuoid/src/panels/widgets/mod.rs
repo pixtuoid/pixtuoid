@@ -348,5 +348,13 @@ fn marquee_or_truncate(s: &str, width: usize, selected: bool, now: SystemTime) -
     }
 }
 
+/// `s` padded to `width` cells. `format!`'s `{:<N}` counts chars, and a wide one
+/// takes two cells.
+fn pad(mut s: String, width: usize) -> String {
+    let short = width.saturating_sub(cells(&s).into());
+    s.extend(std::iter::repeat_n(' ', short));
+    s
+}
+
 #[cfg(test)]
 mod tests;

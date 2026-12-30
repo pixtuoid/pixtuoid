@@ -5,7 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::{
-    Overflow, Panel, SOURCE_TAG_W, cursor, marquee_or_truncate, marquee_window, source_tag,
+    Overflow, Panel, SOURCE_TAG_W, cursor, marquee_or_truncate, marquee_window, pad, source_tag,
     to_color, wrap_options,
 };
 
@@ -201,7 +201,7 @@ fn connection_line(
         (None, ConnState::Disconnected) => ('\u{25cb}', row.state.word(), theme.ui.label_idle),
         (None, ConnState::NoCli { .. }) => ('\u{2014}', row.state.word(), theme.ui.label_idle),
     };
-    let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - SIGN_W);
+    let conn_cell = pad(format!("{c_glyph} {c_text}"), CONN_W);
 
     let (l_glyph, l_text, l_color) = if live.dead {
         (
@@ -255,17 +255,15 @@ fn connection_line(
         }
     };
 
-    let name_cell = format!(
-        "{:<NAME_FIT$}{GAP}",
-        marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now)
-    );
+    let name = marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now);
+    let name_cell = pad(name, NAME_FIT) + GAP;
 
     let live_w = usize::from(inner_w).saturating_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W + SIGN_W);
     let l_text = marquee_or_truncate(&l_text, live_w, is_selected, now);
 
-    // A fixed 2-col slot — blank rather than absent, to keep the Live column
-    // aligned. SEPARATE from the Connection column on purpose: ConnState is the
-    // lifecycle, health is the sub-state it annotates.
+    // Blank rather than absent, to keep the Live column aligned. SEPARATE from
+    // the Connection column on purpose: ConnState is the lifecycle, health is the
+    // sub-state it annotates.
     let (flag, flag_color) = if row.health.is_some() {
         (Icon::Warning.terminal(), theme.ui.label_warn)
     } else {
@@ -275,13 +273,13 @@ fn connection_line(
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
     Line::from(vec![
-        Span::raw(format!("{:<CURSOR_W$}", cursor(is_selected))),
+        Span::raw(pad(cursor(is_selected).to_owned(), CURSOR_W)),
         marker,
         letters,
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
-        Span::styled(format!("{flag:<SIGN_W$}"), base.fg(to_color(flag_color))),
+        Span::styled(pad(flag.to_owned(), SIGN_W), base.fg(to_color(flag_color))),
         Span::styled(format!("{l_glyph} {l_text}"), base.fg(to_color(l_color))),
     ])
 }
@@ -311,6 +309,7 @@ mod tests {
     use crate::panels::widgets::{MARQUEE_END_PAUSE_MS, MARQUEE_MS_PER_CHAR};
     use crate::sources::Health;
     use pixtuoid_core::state::DaemonState;
+    use pixtuoid_scene::display::text::cells;
     use pixtuoid_scene::theme::NORMAL;
 
     fn row(source_id: &'static str, label_prefix: &'static str, state: ConnState) -> ConnectionRow {
@@ -365,7 +364,6 @@ mod tests {
         assert_eq!(flag.style, connection.style);
     }
 
-    // Char-count == column here only because every glyph is single-width BMP.
     #[test]
     fn live_header_aligns_with_the_live_data_column() {
         let header = column_header();
@@ -398,7 +396,7 @@ mod tests {
             let n = line.spans.len();
             let live_col: usize = line.spans[..n - 1]
                 .iter()
-                .map(|s| s.content.chars().count())
+                .map(|s| usize::from(cells(&s.content)))
                 .sum();
             assert_eq!(
                 header_live_col, live_col,

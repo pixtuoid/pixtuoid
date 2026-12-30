@@ -654,8 +654,8 @@ pub fn footer_warning(
         .map(|p| format!("{p}{}", SlotLabel::SEP))
         .collect::<Vec<_>>()
         .join(" ");
-    // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the
-    // glyph, so embedding one here double-prints it (`⚠ ⚠ decode drift`).
+    // No leading `⚠`: `build_footer` writes `Icon::Warning` before it, so
+    // embedding one here double-prints it (`⚠ ⚠ decode drift`).
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 
