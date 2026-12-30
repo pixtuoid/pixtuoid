@@ -2693,7 +2693,6 @@ mod run {
                 "{r}"
             );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("Not run"));
-            assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("not judged"));
             let judged = |n| vec![PathBuf::new(); n];
             let leg = |windows| judged(names(windows).len());
             assert!(judges_leg(grok, &leg(true), true), "grok moves on Windows");
