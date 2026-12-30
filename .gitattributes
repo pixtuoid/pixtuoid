@@ -2,3 +2,9 @@
 # fixtures are byte-compared; autocrlf=true (Git for Windows default on GHA
 # runners) would corrupt them on checkout.
 * -text
+
+# `just hermetic --record` writes these, so GitHub folds them in a PR's diff
+# (https://docs.github.com/en/repositories/working-with-files/managing-files/customizing-how-changed-files-appear-on-github);
+# what the org's CI review does with them, and why only these are marked, is
+# `what_the_recorder_writes_is_what_is_marked_generated`'s doc.
+crates/pixtuoid-core/tests/sources/*/fixtures/*-hermetic/** linguist-generated

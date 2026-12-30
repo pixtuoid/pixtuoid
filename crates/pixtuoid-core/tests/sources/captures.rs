@@ -189,6 +189,75 @@ fn the_walk_sees_every_provenance_on_disk() {
     );
 }
 
+/// The org's CI review judges no file marked `linguist-generated`
+/// (<https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml>,
+/// its `diff` step), so a mark on anything the recorder did not write hides that
+/// file's defects.
+#[test]
+fn what_the_recorder_writes_is_what_is_marked_generated() {
+    let root = pixtuoid_core::harness::hermetic::bump::repo_root();
+    let no_marks = tempfile::tempdir().expect("a temp dir");
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet", "--bare", "--template="])
+        .arg(no_marks.path())
+        .status()
+        .expect("git init");
+    assert!(init.success(), "git init failed: {init}");
+    let mut ls_files = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["ls-files", "-z"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("git ls-files");
+    let attrs = std::process::Command::new("git")
+        .current_dir(&root)
+        // The tracked marks alone, without the other three files git reads
+        // (https://github.com/git/git/blob/v2.56.1/attr.c#L910-L948): the
+        // machine's, the developer's, and the clone's `info/attributes`, which
+        // it looks for in this empty repository instead.
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .args(["-c", "core.attributesFile=/dev/null", "--work-tree=."])
+        .arg("--git-dir")
+        .arg(no_marks.path())
+        .args(["check-attr", "-z", "--stdin", "linguist-generated"])
+        .stdin(ls_files.stdout.take().expect("its stdout is piped"))
+        .output()
+        .expect("git check-attr");
+    let listed = ls_files.wait().expect("git ls-files");
+    assert!(listed.success(), "git ls-files failed: {listed}");
+    assert!(attrs.status.success(), "git check-attr failed: {attrs:?}");
+
+    let attrs = String::from_utf8(attrs.stdout).expect("tracked paths are UTF-8");
+    let fields: Vec<&str> = attrs.split_terminator('\0').collect();
+    let (mut tracked, mut marked) = (BTreeSet::new(), BTreeSet::new());
+    // Each file's path, the attribute's name and its value
+    // (https://git-scm.com/docs/git-check-attr#_output).
+    for [path, _, value] in fields.as_chunks().0 {
+        let path = root.join(path);
+        // A deletion counts unstaged, and a symlink whatever it points at.
+        if path.symlink_metadata().is_err() {
+            continue;
+        }
+        // The two spellings that the review's `diff` step leaves out: bare, and
+        // `=true`.
+        if matches!(*value, "set" | "true") {
+            marked.insert(path.clone());
+        }
+        tracked.insert(path);
+    }
+    // Tracked files alone, as `marked` is, so a new recording counts once it is
+    // staged.
+    let recorded: BTreeSet<PathBuf> = (every_capture().iter())
+        .flat_map(|c| c.claimed().into_iter().chain([c.provenance_path.clone()]))
+        .filter(|path| tracked.contains(path))
+        .collect();
+    let mismarked: Vec<_> = marked.symmetric_difference(&recorded).collect();
+    assert!(
+        mismarked.is_empty(),
+        "`.gitattributes` marks `linguist-generated` what `just hermetic --record` writes, and nothing else: {mismarked:#?}"
+    );
+}
+
 /// Every capture's layout resolves to a REGISTERED source. A dir name that
 /// matches no source is a typo that would otherwise route the capture's rules
 /// to a descriptor lookup that silently returns `None`.

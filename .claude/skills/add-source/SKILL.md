@@ -18,7 +18,8 @@ check until it passes.
 - [ ] **`just gen-contract`**, only if the `--json`/`SourceStatus`/`OutcomeRow` shape
       changed; adding a row doesn't change it.
 - [ ] **[The must-run](../../../REVIEW.md#must-run)**: `just hermetic <source>`, the
-      real CLI, never a capture rig's flags.
+      real CLI, never a capture rig's flags; and a read for PII of each capture the
+      PR adds.
 - [ ] **The org's local-review skill**, as [the org rules](../../../AGENTS.md#org-rules)'
       Local review says; a fork's PR owes none
       ([the merge gate](../../../docs/CONTRIBUTING.md#the-merge-gate)).
