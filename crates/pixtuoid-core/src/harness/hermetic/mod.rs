@@ -202,8 +202,9 @@ pub(crate) enum Shape {
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
-    /// the gated call ends, or its turn where the call never started or the turn
-    /// ended before the answer came (an Esc's refusal).
+    /// the gated call ends, or its turn where the call never started or, in the
+    /// CLI's own transcript, the turn ended before the answer came (an Esc's
+    /// refusal).
     Permission,
     /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the
     /// child waits, and nobody beside it.
@@ -1585,11 +1586,11 @@ mod tests {
         // note in the gated call's result, which no refused call returns. A
         // question's gate, or a plan's, holds no such call, so those rows are held
         // to the note alone.
-        const GATES_NO_CALL: &[&str] =
+        const GATES_WITHOUT_NOTE_CALL: &[&str] =
             &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
-            for s in
-                (p.scenarios.iter()).filter(|s| s.shape.gates() && !GATES_NO_CALL.contains(&s.name))
+            for s in (p.scenarios.iter())
+                .filter(|s| s.shape.gates() && !GATES_WITHOUT_NOTE_CALL.contains(&s.name))
             {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),

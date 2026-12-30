@@ -2319,6 +2319,43 @@ mod tests {
     }
 
     #[test]
+    fn only_a_turn_that_ends_before_the_answer_excuses_its_open_call() {
+        let agent_id = AgentId::from_parts("copilot", "p");
+        let start = AgentEvent::ToolUseStart {
+            agent_id,
+            tool_use_id: Some("call".into()),
+            detail: None,
+            copy_id: None,
+        };
+        let request = AgentEvent::user_action_request(
+            agent_id,
+            Some("approval".into()),
+            crate::source::RequestKeys {
+                parent_tool_use_id: Some("call".into()),
+                ..crate::source::RequestKeys::ended_by(Some("question"))
+            },
+        );
+        let answer = AgentEvent::ToolUseEnd {
+            agent_id,
+            tool_use_id: Some("question".into()),
+        };
+        let turn = AgentEvent::turn_end(agent_id);
+        let judged = |last: [&AgentEvent; 2]| {
+            let mut events = vec![start.clone(), request.clone()];
+            events.extend(last.map(Clone::clone));
+            let cut_off = calls_cut_off(&events).into_iter().collect();
+            let mut findings = Vec::new();
+            permission(&events, &cut_off, 1, 1, true, &mut findings);
+            findings
+        };
+        assert!(judged([&turn, &answer]).is_empty());
+        assert!(
+            (judged([&answer, &turn]).iter()).any(|f| f.1.contains("never ended")),
+            "the answer let the call run, so it owes an end of its own"
+        );
+    }
+
+    #[test]
     fn the_turns_end_is_counted_apart_from_the_calls_ends() {
         let agent_id = AgentId::from_parts("reasonix", "p");
         let start = AgentEvent::ToolUseStart {
