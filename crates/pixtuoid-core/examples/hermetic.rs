@@ -35,7 +35,6 @@ mod run {
 
     use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::dropped::Unjudged;
     use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
@@ -575,28 +574,6 @@ mod run {
             .collect()
     }
 
-    /// The runs among `(key, why)` that reached the new-type check and could
-    /// not judge it here: each with no baseline named, those recorded on
-    /// another OS counted.
-    fn not_judged<'a>(runs: impl Iterator<Item = (&'a str, Option<&'a Unjudged>)>) -> String {
-        let (mut missing, mut elsewhere) = (Vec::new(), BTreeMap::<&str, usize>::new());
-        for (key, why) in runs {
-            match why {
-                Some(Unjudged::NoBaseline) => missing.push(key),
-                Some(Unjudged::RecordedOn(os)) => *elsewhere.entry(os.as_str()).or_default() += 1,
-                None => {}
-            }
-        }
-        let mut parts = Vec::new();
-        if !missing.is_empty() {
-            parts.push(format!("{} (no baseline)", missing.join(" ")));
-        }
-        for (os, n) in elsewhere {
-            parts.push(format!("{n} recorded on {os}"));
-        }
-        parts.join("; ")
-    }
-
     /// Each of `p`'s runs a leg on `windows` never makes, and why.
     fn not_run_of(p: &Profile, windows: bool) -> Vec<String> {
         let scenarios = p.scenarios.iter().filter_map(|s| {
@@ -821,13 +798,16 @@ mod run {
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
         }
-        let unjudged = not_judged(
-            entries
-                .iter()
-                .map(|e| (e.key.as_str(), e.verdict.unjudged())),
-        );
-        if !unjudged.is_empty() {
-            out += &format!("\nNew types not judged: {unjudged}");
+        let no_baseline: Vec<&str> = entries
+            .iter()
+            .filter(|e| e.verdict.lacks_baseline())
+            .map(|e| e.key.as_str())
+            .collect();
+        if !no_baseline.is_empty() {
+            out += &format!(
+                "\nNew types not judged, with no baseline: {}",
+                no_baseline.join(" ")
+            );
         }
         out + "\n"
     }
@@ -2722,40 +2702,22 @@ mod run {
                 "{r}"
             );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("Not run"));
-            let macos = Unjudged::RecordedOn("macos".into());
-            assert_eq!(
-                not_judged(
-                    [
-                        ("copilot/tool-run", Some(&Unjudged::NoBaseline)),
-                        ("codex/tool-run", Some(&macos)),
-                        ("grok/tool-run", Some(&macos)),
-                        ("kimi/tool-run", None),
-                    ]
-                    .into_iter()
-                ),
-                "copilot/tool-run (no baseline); 2 recorded on macos"
-            );
-            let unjudged = |source, scenario: &str, why| {
-                Entry::new(
-                    source,
-                    format!("{source}/{scenario}"),
-                    None,
-                    Verdict::new(Vec::new()).unjudged_because(why),
-                )
-            };
+            let entry = |key: &str, verdict| Entry::new("copilot", key.to_owned(), None, verdict);
+            let passed = || Verdict::new(Vec::new());
             let r = report(
                 &Versions::Pinned,
                 None,
                 &[],
                 &[
-                    unjudged("copilot", "tool-run", Unjudged::NoBaseline),
-                    unjudged("codex", "tool-run", Unjudged::RecordedOn("macos".into())),
+                    entry("copilot/tool-run", passed().without_baseline()),
+                    entry("copilot/ask", passed()),
+                    entry("copilot/effort", passed().without_baseline()),
                 ],
                 &[],
             );
             assert!(
                 r.ends_with(
-                    "\nNew types not judged: copilot/tool-run (no baseline); 1 recorded on macos\n"
+                    "\nNew types not judged, with no baseline: copilot/tool-run copilot/effort\n"
                 ),
                 "{r}"
             );

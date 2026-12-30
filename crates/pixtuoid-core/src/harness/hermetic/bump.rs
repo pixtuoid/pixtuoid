@@ -222,6 +222,11 @@ mod tests {
         super::super::shard_of(source).unwrap_or(1)
     }
 
+    /// [`drift`], with the same rows from every OS.
+    fn drift_everywhere(rows: &[(&str, &str)]) -> Map<String, Value> {
+        drift(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
+    }
+
     /// The drift job's outputs, each OS's rows as `hermetic.yml` reports them:
     /// from the leg running each row's shard.
     fn drift(legs: &[(&str, &[(&str, &str)])]) -> Map<String, Value> {
@@ -246,11 +251,12 @@ mod tests {
     #[test]
     fn a_release_moved_on_every_os_is_proposed_once() {
         let up = above(codex()).to_string();
-        let both = drift(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]);
+        let both = drift_everywhere(&[("codex", &up)]);
         let proposals = plan(&both, &[]).expect("a plan");
         assert_eq!(proposals, [Proposal::new("codex", &v(&up))]);
         let noisy = drift(&[
             ("macos", &[("nope", &up), ("codex", &up), ("codex", &up)]),
+            ("linux", &[("codex", &up)]),
             ("windows", &[("codex", &up)]),
         ]);
         assert_eq!(
@@ -268,7 +274,7 @@ mod tests {
         assert_ne!(shard_of(codex().source), shard_of(hermes.source));
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
-        let both = drift(&[("macos", rows), ("windows", rows)]);
+        let both = drift_everywhere(rows);
         assert_eq!(
             plan(&both, &[]),
             Ok(vec![
@@ -283,7 +289,7 @@ mod tests {
         let up = above(codex());
         let next = Version::new(up.major, up.minor, up.patch + 1).to_string();
         let up = up.to_string();
-        let mut silent = drift(&[("macos", &[("codex", &up)]), ("windows", &[])]);
+        let mut silent = drift_everywhere(&[("codex", &up)]);
         silent.insert(
             moved_output(Leg {
                 os: "windows",
@@ -292,18 +298,23 @@ mod tests {
             Value::from(""),
         );
         for legs in [
-            drift(&[("macos", &[("codex", &up)]), ("windows", &[])]),
-            drift(&[("macos", &[("codex", &up)])]),
+            drift(&[
+                ("macos", &[("codex", &up)]),
+                ("linux", &[("codex", &up)]),
+                ("windows", &[]),
+            ]),
+            drift(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
             silent,
             drift(&[
                 ("macos", &[("codex", &up)]),
+                ("linux", &[("codex", &up)]),
                 ("windows", &[("codex", &next)]),
             ]),
         ] {
             assert_eq!(plan(&legs, &[]), Ok(vec![]), "{legs:?}");
         }
         let pin = codex().descriptor().verified_version;
-        let at_pin = drift(&[("macos", &[("codex", pin)]), ("windows", &[("codex", pin)])]);
+        let at_pin = drift_everywhere(&[("codex", pin)]);
         assert_eq!(plan(&at_pin, &[]), Ok(vec![]));
     }
 
@@ -315,7 +326,7 @@ mod tests {
             ..pin
         }
         .to_string();
-        let mut garbled = drift(&[("macos", &[]), ("windows", &[])]);
+        let mut garbled = drift_everywhere(&[]);
         garbled.insert(
             moved_output(Leg {
                 os: "macos",
@@ -325,14 +336,8 @@ mod tests {
         );
         for legs in [
             garbled,
-            drift(&[
-                ("macos", &[("codex", "1.x")]),
-                ("windows", &[("codex", "1.x")]),
-            ]),
-            drift(&[
-                ("macos", &[("codex", &below)]),
-                ("windows", &[("codex", &below)]),
-            ]),
+            drift_everywhere(&[("codex", "1.x")]),
+            drift_everywhere(&[("codex", &below)]),
         ] {
             assert!(plan(&legs, &[]).is_err(), "{legs:?}");
         }

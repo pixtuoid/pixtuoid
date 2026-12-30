@@ -21,6 +21,12 @@ on:
       moved_macos_2:
         description: 'The macOS shard 2 leg''s `bump::MOVED` rows'
         value: ${{ jobs.run.outputs.moved_macos_2 }}
+      moved_linux_1:
+        description: 'The Linux shard 1 leg''s `bump::MOVED` rows'
+        value: ${{ jobs.run.outputs.moved_linux_1 }}
+      moved_linux_2:
+        description: 'The Linux shard 2 leg''s `bump::MOVED` rows'
+        value: ${{ jobs.run.outputs.moved_linux_2 }}
       moved_windows_1:
         description: 'The Windows shard 1 leg''s `bump::MOVED` rows'
         value: ${{ jobs.run.outputs.moved_windows_1 }}
@@ -33,6 +39,12 @@ on:
       runs_url_macos_2:
         description: 'The macOS shard 2 leg''s uploaded runs'' URL'
         value: ${{ jobs.run.outputs.runs_url_macos_2 }}
+      runs_url_linux_1:
+        description: 'The Linux shard 1 leg''s uploaded runs'' URL'
+        value: ${{ jobs.run.outputs.runs_url_linux_1 }}
+      runs_url_linux_2:
+        description: 'The Linux shard 2 leg''s uploaded runs'' URL'
+        value: ${{ jobs.run.outputs.runs_url_linux_2 }}
       runs_url_windows_1:
         description: 'The Windows shard 1 leg''s uploaded runs'' URL'
         value: ${{ jobs.run.outputs.runs_url_windows_1 }}
@@ -51,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos, windows]
+        os: [macos, linux, windows]
         # `hermetic::SHARDS`; more legs would hold more of the macOS runners
         # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
         shard: [1, 2]
@@ -59,6 +71,7 @@ jobs:
           # The recorded workspace's realpath (`/private/tmp`) and kqueue
           # liveness are macOS's, the platform the corpus was recorded on.
           - { os: macos, runner: macos-latest }
+          - { os: linux, runner: ubuntu-latest }
           - { os: windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
     # Fits a leg whose build finds no cache, which only the nightly's build job saves.
@@ -71,16 +84,25 @@ jobs:
       # Each leg sets only its own, and a matrix combines its legs' outputs.
       moved_macos_1: ${{ steps.moved.outputs.moved_macos_1 }}
       moved_macos_2: ${{ steps.moved.outputs.moved_macos_2 }}
+      moved_linux_1: ${{ steps.moved.outputs.moved_linux_1 }}
+      moved_linux_2: ${{ steps.moved.outputs.moved_linux_2 }}
       moved_windows_1: ${{ steps.moved.outputs.moved_windows_1 }}
       moved_windows_2: ${{ steps.moved.outputs.moved_windows_2 }}
       runs_url_macos_1: ${{ steps.runs-url.outputs.runs_url_macos_1 }}
       runs_url_macos_2: ${{ steps.runs-url.outputs.runs_url_macos_2 }}
+      runs_url_linux_1: ${{ steps.runs-url.outputs.runs_url_linux_1 }}
+      runs_url_linux_2: ${{ steps.runs-url.outputs.runs_url_linux_2 }}
       runs_url_windows_1: ${{ steps.runs-url.outputs.runs_url_windows_1 }}
       runs_url_windows_2: ${{ steps.runs-url.outputs.runs_url_windows_2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-alsa
+      # reasonix sandboxes its shell with it on Linux, and runs no command without it.
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: bubblewrap
       - uses: ./.github/actions/setup-cargo-just
         with:
           shared-key: hermetic

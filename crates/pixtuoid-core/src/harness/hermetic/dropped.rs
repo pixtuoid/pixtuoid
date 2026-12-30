@@ -49,12 +49,6 @@ impl Dropped {
         })
     }
 
-    /// Whether a run on this OS is judged against it: a type only another OS's
-    /// build writes is not New there.
-    pub(crate) fn judges_here(&self) -> bool {
-        self.os.as_str() == std::env::consts::OS
-    }
-
     /// Each `(pointer, value)` `pairs` drop at this baseline's discriminators
     /// that it lacks.
     ///
@@ -95,15 +89,6 @@ pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair
         }
     }
     Ok(out)
-}
-
-/// Why a run judged no new types.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unjudged {
-    /// It has no recording yet: one `--record` writes its baseline.
-    NoBaseline,
-    /// Its baseline was recorded on this other OS.
-    RecordedOn(String),
 }
 
 /// The baseline `s`'s recording wrote; none for a scenario not yet recorded.
