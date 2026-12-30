@@ -7,10 +7,11 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::{Drive, Fold, HOOK_PAYLOADS, WireLine};
+use pixtuoid_core::source::kimi::SOURCE_NAME;
 use pixtuoid_core::state::{ActivityState, AgentSlot};
 use serde_json::Value;
 
-use super::captures::{fixture_lines, sources_root};
+use super::captures::{fixture_lines, scenario_dir};
 
 /// What the strip leaves of the main agent's `agent_id`, which decodes as none.
 const MAIN: &str = "";
@@ -23,8 +24,7 @@ struct Run {
 
 impl Run {
     fn recorded(scenario: &str) -> Self {
-        let fixtures = sources_root().join("kimi/fixtures");
-        let lines = fixture_lines(&fixtures.join(scenario).join(HOOK_PAYLOADS));
+        let lines = fixture_lines(&scenario_dir(SOURCE_NAME, scenario).join(HOOK_PAYLOADS));
         let wire = (lines.iter())
             .map(|l| serde_json::from_str(l.as_str()).expect("valid json"))
             .collect();
@@ -43,11 +43,11 @@ impl Run {
     }
 
     fn root(&self) -> AgentId {
-        AgentId::from_parts("kimi", self.session())
+        AgentId::from_parts(SOURCE_NAME, self.session())
     }
 
     fn child(&self) -> AgentId {
-        AgentId::from_parts("kimi", &format!("{}/agent-0", self.session()))
+        AgentId::from_parts(SOURCE_NAME, &format!("{}/agent-0", self.session()))
     }
 }
 

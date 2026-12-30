@@ -21,8 +21,9 @@
 //! would silently stop tracking whatever they learn next.
 //!
 //! So every CC-shaped event rides the SHARED arms
-//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames what Kimi
-//! spells unlike CC, and decodes `PermissionResult`, which no shared arm reads.
+//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames the turn
+//! events Kimi names unlike CC, and decodes a subagent's end and
+//! `PermissionResult`, which no shared arm reads.
 //!
 //! **Subagents**: an event an agent fires names it in `agent_id` beside the
 //! session's `session_id`, the session's own agent too
