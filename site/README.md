@@ -113,8 +113,9 @@ judge the rest. `.github/workflows/pages.yml` deploys.
 repo root, `just site-demos` renders it when it is missing, or when
 `scripts/gen-media.py` or a manifest it reads changed, and
 `just gen-media --only site` renders it again after a change to the look. Both
-run that script over `scripts/media.json`, through the real TuiRenderer; a clip
-is encoded to `.mp4` and `.webm` with a poster.
+run that script over `scripts/media.json`, through the real TuiRenderer, or
+pixtuoid-web's `hero_still` for a `wasm-still` job; a clip is encoded to `.mp4`
+and `.webm` with a poster.
 
 Pixel art lives in `public/`, which Astro leaves unprocessed
 ([Images](https://docs.astro.build/en/guides/images/#src-vs-public)), not in `src/assets/`,

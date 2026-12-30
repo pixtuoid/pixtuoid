@@ -18,7 +18,7 @@ const backdrop = readFileSync(
 );
 const index = readFileSync(join(here, '..', 'src', 'pages', 'index.astro'), 'utf8');
 
-/** The job that renders `still`, which gen-media.py names for its job's id. */
+/** The wasm-still job whose `<id>.png` is `still`. */
 const jobOf = (still) => media.find((j) => j.kind === 'wasm-still' && `${j.id}.png` === still);
 
 const vibing = showcase.find((c) => c.id === 'vibing');
@@ -26,7 +26,7 @@ const poster = jobOf(vibing?.poster);
 
 test('vibing poster job mirrors the live canvas (dims + seed)', () => {
   assert.ok(vibing, 'showcase.json has a vibing channel');
-  assert.ok(poster, `media.json has a job for the channel's ${vibing.poster}`);
+  assert.ok(poster, `media.json has a wasm-still job for the channel's ${vibing.poster}`);
   assert.equal(poster.w, vibing.w, 'poster width == canvas width, in layout units');
   assert.equal(poster.h, vibing.h, 'poster height == canvas height, in layout units');
   const seedMatch = astro.match(/const VIBING_SEED = (\d+)/);
@@ -50,7 +50,7 @@ test('hero poster job draws the backdrop office (seed)', () => {
   const stillMatch = index.match(/const poster = demo\('([^']+)'\);/);
   assert.ok(stillMatch, 'index.astro names `poster` as a string literal');
   const hero = jobOf(stillMatch[1]);
-  assert.ok(hero, `media.json has a job for the backdrop's ${stillMatch[1]}`);
+  assert.ok(hero, `media.json has a wasm-still job for the backdrop's ${stillMatch[1]}`);
   const seedMatch = backdrop.match(/const SEED = (\d+);/);
   assert.ok(seedMatch, 'OfficeBackdrop.astro declares SEED as a numeric literal');
   assert.equal(hero.seed, Number(seedMatch[1]), 'poster layout seed == the live backdrop seed');
