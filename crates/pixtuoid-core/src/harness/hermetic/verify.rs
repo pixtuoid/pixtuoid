@@ -781,6 +781,7 @@ fn judge(
         | Shape::ChildError
         | Shape::ChildCancel
         | Shape::Succession => 2,
+        Shape::NestedSubagent => 3,
     };
     started_in(
         &events,
@@ -825,6 +826,16 @@ fn judge(
             ChildStart::Called,
             findings,
         ),
+        Shape::NestedSubagent => {
+            subagent(
+                &events,
+                &reaches,
+                p.descriptor().caps().child_end_inference,
+                ChildStart::Called,
+                findings,
+            );
+            nested(&events, findings);
+        }
         Shape::Fleet => subagent(
             &events,
             &reaches,
@@ -1382,6 +1393,18 @@ fn subagent(
     }
 }
 
+/// A child's child registers under it, not beside it.
+fn nested(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
+    let children = children_of(events);
+    let is_child = |id: AgentId| children.iter().any(|&(child, _)| child == id);
+    if !children.iter().any(|&(_, parent)| is_child(parent)) {
+        findings.push((
+            Label::Fail,
+            "no child registered under another child".into(),
+        ));
+    }
+}
+
 /// A child that ends early, by its model's error or the user's cancel: it
 /// ends, and so does its parent's turn or session. A child's failure is the
 /// script's to show: the parent's reply matches only its error
@@ -1532,6 +1555,7 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::Permission
         | Shape::ChildPermission
         | Shape::Subagent
+        | Shape::NestedSubagent
         | Shape::Fleet
         | Shape::ChildError
         | Shape::Succession
@@ -3079,6 +3103,8 @@ mod tests {
             ("autopilot", CP_AUTOPILOT_SCENE),
             ("permission", CP_REQUIRES_ACTION_SCENE),
             ("subagent", CP_DELEGATE_SCENE),
+            ("background-subagent", CP_DELEGATE_SCENE),
+            ("subagent-stop-hook", CP_DELEGATE_SCENE),
             ("child-error", CP_CHILD_ERROR_SCENE),
         ] {
             let d = recorded("copilot", name, scene);
@@ -3124,6 +3150,30 @@ mod tests {
             "a first turn that never ran is the CLI's, not pixtuoid's: {:?}",
             v.findings()
         );
+    }
+
+    #[test]
+    fn a_nested_run_whose_children_all_sit_under_the_root_fails() {
+        let d = recorded("copilot", "background-subagent", CP_DELEGATE_SCENE);
+        for t in crate::harness::capture_files_under("copilot", d.path()) {
+            let text = std::fs::read_to_string(&t).expect("read");
+            let flat: String = text
+                .lines()
+                .map(|l| {
+                    let mut v: Value = serde_json::from_str(l).expect("recorded JSON");
+                    if let Some(data) = v["data"].as_object_mut() {
+                        data.remove("parentId");
+                    }
+                    format!("{v}\n")
+                })
+                .collect();
+            std::fs::write(&t, flat).expect("write");
+        }
+        assert!(has(
+            &verify(d.path()).expect("verify"),
+            Label::Fail,
+            "no child registered under another child"
+        ));
     }
 
     #[test]
