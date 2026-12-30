@@ -268,7 +268,7 @@ mod recorder {
             Invocation::Promote(run) => match promote_here(
                 &run,
                 &sources_root(),
-                &identity_needles(git_config, true),
+                |d| identity_needles(git_config, true, Some(d)),
                 today(),
                 &mut std::io::stderr(),
             ) {
@@ -503,7 +503,7 @@ mod recorder {
     fn promote_here(
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
@@ -516,7 +516,7 @@ mod recorder {
         refusal: Option<&'static str>,
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
@@ -532,15 +532,15 @@ mod recorder {
     fn promote(
         run: &Path,
         root: &Path,
-        needles: &BTreeSet<String>,
+        needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> std::io::Result<()> {
         let manifest: Manifest =
             serde_json::from_str(&std::fs::read_to_string(run.join(MANIFEST))?)?;
         let named = format!("{}/{}", manifest.source, manifest.scenario);
-        let scenario = hermetic::profile(&manifest.source)
-            .and_then(|p| p.scenario(&manifest.scenario))
+        let (profile, scenario) = hermetic::profile(&manifest.source)
+            .and_then(|p| Some((p, p.scenario(&manifest.scenario)?)))
             .ok_or_else(|| std::io::Error::other(format!("{named}: no profiled scenario")))?;
         let hooks = run.join(HOOK_PAYLOADS);
         let text = match std::fs::read_to_string(&hooks) {
@@ -604,7 +604,7 @@ mod recorder {
             sentinel_reads,
         };
         fresh.push(write_provenance(staged.path(), fresh_record.clone())?);
-        refuse_on_pii(run, staged.path(), &fresh, needles)?;
+        refuse_on_pii(run, staged.path(), &fresh, &needles(profile.descriptor()))?;
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
                 == (Recorded {
@@ -1099,7 +1099,12 @@ mod recorder {
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
     /// The `HOME` is the operator's own except in a sandbox, where it is a temp
     /// path of the run's.
-    fn identity_needles(git: impl Fn(&str) -> Option<String>, own_home: bool) -> BTreeSet<String> {
+    /// `recorded` is the source whose capture is scanned, where there is one.
+    fn identity_needles(
+        git: impl Fn(&str) -> Option<String>,
+        own_home: bool,
+        recorded: Option<&registry::SourceDescriptor>,
+    ) -> BTreeSet<String> {
         let mut needles: BTreeSet<String> = BTreeSet::new();
         let vars: &[&str] = if own_home {
             &["HOME", "USER", "LOGNAME"]
@@ -1113,18 +1118,20 @@ mod recorder {
                 needles.insert(v);
             }
         }
-        for key in ["user.name", "user.email"] {
-            if let Some(v) = git(key).filter(|v| !v.is_empty()) {
-                needles.insert(v);
-            }
-        }
+        // A CLI writes its own name itself, so a word of it says nothing about the
+        // operator.
+        let by_the_cli = |v: &str| {
+            recorded.is_some_and(|d| d.display_name.split_whitespace().any(|word| word == v))
+        };
+        needles.extend(git("user.name").filter(|v| !v.is_empty() && !by_the_cli(v)));
+        needles.extend(git("user.email").filter(|v| !v.is_empty()));
         needles
     }
 
     /// The identity a sandboxed run's logs may carry: [`identity_needles`] but
     /// for the `HOME`, which is the run's own there.
     fn operator_identity() -> BTreeSet<String> {
-        identity_needles(git_config, false)
+        identity_needles(git_config, false, None)
     }
 
     fn git_config(key: &str) -> Option<String> {
@@ -1254,7 +1261,13 @@ mod recorder {
         }
 
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
-            promote(run, root, &needles(), captured(), &mut std::io::sink())
+            let raw = std::fs::read_to_string(run.join(MANIFEST))?;
+            let manifest: Manifest = serde_json::from_str(&raw)?;
+            let needles = |d: &registry::SourceDescriptor| {
+                assert_eq!(d.name, manifest.source, "the run's own source");
+                needles()
+            };
+            promote(run, root, needles, captured(), &mut std::io::sink())
         }
 
         #[test]
@@ -1479,7 +1492,7 @@ mod recorder {
             text.push_str("not json\n");
             std::fs::write(&raw, text).expect("write");
             let mut notices = Vec::new();
-            promote(&p.run, &p.root, &needles(), captured(), &mut notices).expect("promote");
+            promote(&p.run, &p.root, |_| needles(), captured(), &mut notices).expect("promote");
             let notices = String::from_utf8(notices).expect("text");
             let named = format!("not stripping {}:", p.dest.join(HOOK_PAYLOADS).display());
             assert!(
@@ -2000,7 +2013,7 @@ mod recorder {
                 Some("not this host"),
                 &p.run,
                 &p.root,
-                &needles(),
+                |_| needles(),
                 captured(),
                 &mut std::io::sink(),
             );
@@ -2018,7 +2031,7 @@ mod recorder {
             let here = promote_here(
                 &p.run,
                 &p.root,
-                &needles(),
+                |_| needles(),
                 captured(),
                 &mut std::io::sink(),
             );
@@ -2183,10 +2196,11 @@ mod recorder {
                     _ => None,
                 },
                 true,
+                None,
             );
             assert!(needles.contains("Ada Lovelace"), "{needles:?}");
             assert!(needles.contains("ada@example.org"), "{needles:?}");
-            assert!(!identity_needles(|_| None, true).contains("Ada Lovelace"));
+            assert!(!identity_needles(|_| None, true, None).contains("Ada Lovelace"));
         }
 
         #[test]
@@ -2199,7 +2213,7 @@ mod recorder {
                         ("USER", Some("ada")),
                         ("LOGNAME", None),
                     ],
-                    || identity_needles(|_| None, own_home),
+                    || identity_needles(|_| None, own_home, None),
                 )
             };
             assert!(needles(true).contains(home));
@@ -2218,6 +2232,34 @@ mod recorder {
             let needles = BTreeSet::from(["Ada Lovelace".to_string()]);
             let body = r#"{"gitStatus":"Current branch: main\nGit user: Ada Lovelace"}"#;
             assert_eq!(pii_hits(body, &needles), vec!["Ada Lovelace".to_string()]);
+        }
+
+        #[test]
+        fn a_git_name_that_is_a_word_of_the_recorded_clis_name_is_no_needle() {
+            const HOME: &str = "/home/claude";
+            const EMAIL: &str = "claude@example.org";
+            let hits = |source: &str, name: &str, body: &str| {
+                let git =
+                    |key: &str| Some(if key == "user.name" { name } else { EMAIL }.to_string());
+                let recorded = registry::descriptor_for(source);
+                assert!(recorded.is_some(), "{source}");
+                temp_env::with_vars(
+                    [("HOME", Some(HOME)), ("USER", None), ("LOGNAME", None)],
+                    || pii_hits(body, &identity_needles(git, true, recorded)),
+                )
+            };
+            // `claude_code/fixtures/permission-hermetic`'s `Notification`.
+            let asks = r#"{"message":"Claude needs your permission"}"#;
+            assert!(hits("claude-code", "Claude", asks).is_empty());
+            assert_eq!(hits("dsh", "Claude", asks), ["Claude"], "another source's");
+            assert_eq!(
+                hits("claude-code", "Claud", asks),
+                ["Claud"],
+                "part of a word"
+            );
+            for own in [HOME, EMAIL] {
+                assert_eq!(hits("claude-code", "Claude", own), [own]);
+            }
         }
 
         #[test]
