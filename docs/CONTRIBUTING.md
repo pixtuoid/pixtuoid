@@ -354,9 +354,10 @@ the reply that resolves it, and the reply starts with its state:
   case is reachable. When a test or sweep shows it isn't, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
-- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect inside
-  code this change already touches, pulling in no new must-run item. A breach
-  of a written rule there is fixed in place whatever it pulls in (AGENTS.md's
+- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect that pulls
+  in no new must-run item, inside code this change already touches or, for a
+  `pre-existing` one, in a commit of its own. A breach of a written rule in
+  code this change touches is fixed in place whatever it pulls in (AGENTS.md's
   org rules: Refactor).
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
@@ -379,7 +380,10 @@ A **fold** is the one commit that takes a review round's accepted findings.
 - **Deletion census**: before deleting N members of a class, land the full
   list and its criterion in the first commit or the PR body (#943).
 - **Fixes are never put off.**
-  - Each fold takes every accepted finding, whatever code it names.
+  - Each fold takes every accepted finding, whatever code it names, but a
+    `pre-existing` one: that is fixed in a commit of its own
+    ([the org rules](../AGENTS.md#org-rules)' Refactor) or in another PR
+    ([Dispositions](#dispositions)).
   - A defect this change introduced is FIXED in it, since a clean-up left for
     later rarely lands
     ([Google](https://google.github.io/eng-practices/review/reviewer/pushback.html#cleaning-it-up-later)).
@@ -389,7 +393,7 @@ A **fold** is the one commit that takes a review round's accepted findings.
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
     scope), so a fold's findings are the fold's, but for a `pre-existing` one,
-    which never blocks.
+    which is never `blocking`.
   - A blocking issue confirmed in a fold stops the loop: revert the fold and
     re-land smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
