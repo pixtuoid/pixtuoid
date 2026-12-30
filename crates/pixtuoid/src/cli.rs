@@ -179,7 +179,7 @@ pub(crate) enum Cmd {
         #[arg(long)]
         reset: bool,
     },
-    /// Diagnose source health: connection, hooks, and decode drift.
+    /// Diagnose source health (connection, hooks, decode drift) and terminal graphics.
     ///
     /// It reads decode drift from the log. Changes no config.
     // Doctor paints nothing, so `run`'s help for the flags they share misleads.
