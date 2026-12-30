@@ -16,11 +16,12 @@ import { demo } from '../demos';
 import { floorById, floorName } from '../../config/floors.mjs';
 
 const amenities = floorById('amenities');
+const poster = demo('hero-wide.png');
 ---
 
-<Base preloadImage={demo('hero-wide.png')}>
+<Base preloadImage={poster}>
   <span id="top"></span>
-  <OfficeBackdrop />
+  <OfficeBackdrop {poster} />
   <Nav floating />
   <main id="main" tabindex="-1">
     <Hero />

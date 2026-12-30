@@ -781,7 +781,7 @@ site-setup:
     npm --prefix site ci
     npx --prefix site playwright install chromium chromium-headless-shell
 
-# The site's config asserts each demo the site names exists, and they are
+# A page that names an absent demo throws (site/src/demos.ts), and the demos are
 # gitignored; a look change re-renders with `just gen-media --only site`.
 [doc('Render site/public/demos when absent or its manifests changed')]
 [group('site')]

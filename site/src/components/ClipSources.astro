@@ -4,8 +4,8 @@ import { demo } from '../demos';
 
 interface Props {
   clip: string;
-  /** Held in `data-src` until the clip's own script promotes it, so an offscreen
-   *  clip fetches nothing. */
+  /** Holds each URL in `data-src`, which `hydrate` in Showcase.astro and
+   *  ProofSplit.astro promotes to `src`, so an offscreen clip fetches nothing. */
   deferred?: boolean;
 }
 const { clip, deferred = false } = Astro.props;
