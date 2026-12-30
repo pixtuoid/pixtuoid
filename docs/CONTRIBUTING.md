@@ -282,7 +282,8 @@ Two special cases:
 
 #### The CI tiers
 
-Each tier runs what the ones above it do, and more:
+Each tier adds to the ones above it. A check scoped to a PR's paths, Raycast's
+or the site's, runs on no push or dispatch, but for the site's in the full tier.
 
 | Tier | Runs | On |
 | --- | --- | --- |
@@ -291,9 +292,7 @@ Each tier runs what the ones above it do, and more:
 | Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
-  files an issue per failing source and per failing job of its `ci-builds.yml`
-  and `site.yml` calls. One no runner took is only a warning on the run, and its
-  own jobs that plan, check and open the bump PRs file nothing.
+  files the issues `hermetic::issues` plans. A job no runner took files none.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
   CLI's pinned release shows it. A PR that changes a CLI's integration owes the
