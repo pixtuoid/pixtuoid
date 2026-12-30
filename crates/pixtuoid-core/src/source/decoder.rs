@@ -917,8 +917,9 @@ pub(crate) fn subagent_fired(
             // Read for a start alone: no other arm names the root. A child an
             // `Identity` registers is left unlinked here, by which the reducer
             // tells its delayed start from its next turn's
-            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`);
-            // kimi's decoder links its own, and gives that up.
+            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
+            // Kimi's decoder links each child itself, so a start of its that lands
+            // after the child's end reads as the next turn's.
             *parent_id = hook
                 .session()
                 .ok()

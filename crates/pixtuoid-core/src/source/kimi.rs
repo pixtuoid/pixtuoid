@@ -33,7 +33,7 @@
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_identity,
-    non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
+    hook_tool_id_key, non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
 };
 
 use crate::AgentId;
@@ -129,10 +129,12 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     // Two sessions can each run an `agent-0`
     // (`packages/agent-core-v2/src/session/agentLifecycle/agentLifecycleService.ts:76`,
     // `:186-200` at `@moonshot-ai/kimi-code@2.12.0`).
-    let own_session = |agent: &str| format!("{session}/{agent}");
+    let child_session = |agent: &str| format!("{session}/{agent}");
     let child = non_empty(hook.obj, SUBAGENT_ID).filter(|agent| *agent != MAIN_AGENT);
     let root = AgentId::from_parts(SOURCE_NAME, session);
-    let agent_id = child.map_or(root, |c| AgentId::from_parts(SOURCE_NAME, &own_session(c)));
+    let agent_id = child.map_or(root, |c| {
+        AgentId::from_parts(SOURCE_NAME, &child_session(c))
+    });
     let (event, is_turn_edge) = match hook.event {
         "PermissionResult" => return approval(hook, agent_id).map(Some),
         "TurnStarted" => ("UserPromptSubmit", true),
@@ -145,7 +147,7 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     };
     let shared = Hook { event, ..*hook };
     if child.is_some() {
-        let evs = subagent_fired(&shared, own_session)?;
+        let evs = subagent_fired(&shared, child_session)?;
         // Kimi names the parent on every event, so a child first heard mid-turn
         // links too. Last, once that event has registered it: a sweep between the
         // two drops a link whose child and parent both hold no slot.
@@ -156,8 +158,9 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
     }
     // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
-    // pid a click focuses and registers a session first heard at a turn's end.
-    // Never a subagent's, whose end can trail its session's, which took it along.
+    // pid a click focuses and registers a session first heard at a turn's end. A
+    // subagent's gets none: its `Stop` can follow its root's end, which removed it,
+    // and an `Identity` would bring it back.
     let identity = is_turn_edge.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
     let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
     Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
@@ -172,7 +175,7 @@ fn approval(hook: &Hook<'_>, agent_id: AgentId) -> Result<Vec<AgentEvent>> {
     if required(SOURCE_NAME, hook.event, "decision", field) != Some("approved") {
         return Ok(Vec::new());
     }
-    let id_key = ToolIdKey::ToolCall.wire_name();
+    let id_key = hook_tool_id_key(registry::descriptor_for(SOURCE_NAME));
     let call = required_or_err(SOURCE_NAME, Some(hook.event), id_key, field)?.to_owned();
     Ok(Vec::from_iter(approved(
         SOURCE_NAME,

@@ -103,7 +103,9 @@ fn a_subagent_first_heard_mid_turn_joins_its_session() {
     assert_eq!(child.parent_id, Some(run.root()));
 }
 
-/// `Agent`'s `resume` runs a finished subagent's next turn.
+/// `Agent`'s `resume` takes the "ID of an existing Agent to resume"
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>).
+/// No recording holds one, so the subagent's first start stands in for its next.
 #[test]
 fn a_resumed_subagent_comes_back() {
     let run = Run::recorded("subagent-hermetic");
