@@ -47,6 +47,7 @@ const requiredDemos = [
   { file: 'hero-poster.png', owner: 'Base.astro' },
   { file: 'hero-wide.png', owner: 'OfficeBackdrop.astro' },
   { file: 'empty.png', owner: '404.astro' },
+  { file: 'space_pantry.png', owner: 'PantryFaq.astro' },
   ...['proof', 'proof-tall'].flatMap((clip) =>
     clipFiles(clip).map((file) => ({ file, owner: 'ProofSplit.astro' }))
   ),
