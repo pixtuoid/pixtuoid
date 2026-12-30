@@ -1627,7 +1627,7 @@ mod tests {
             .collect();
         assert_eq!(moves, [Path::new("/")], "{:?}", d.events);
         let labels: Vec<_> = d.scene.agents.values().map(|s| &*s.label).collect();
-        assert_eq!(labels, ["cp#1"]);
+        assert_eq!(labels, ["cp"]);
     }
 
     /// A move the wire made counts as the wire's, though the registration sends

@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
@@ -285,7 +284,6 @@ pub struct Reducer {
     /// [`Self::fire_pending_b1_cascades`] fires or discards (#151).
     pending_b1_cascades: HashMap<AgentId, SystemTime>,
 
-    next_label_n: u32,
     /// What [`Self::counting`] was given; `None` keeps no count.
     day_of: Option<fn(SystemTime) -> jiff::civil::Date>,
 }
@@ -311,13 +309,10 @@ impl Reducer {
         let Self {
             corr,
             pending_b1_cascades,
-            next_label_n,
             // It dates `SceneState::today`, which the scenes compare.
             day_of: _,
         } = self;
-        *corr == other.corr
-            && *pending_b1_cascades == other.pending_b1_cascades
-            && *next_label_n == other.next_label_n
+        *corr == other.corr && *pending_b1_cascades == other.pending_b1_cascades
     }
 
     /// Run the GC + exit-sweep without applying an event. Must be called
@@ -586,7 +581,7 @@ impl Reducer {
             }
             AgentEvent::Cwd { agent_id, cwd } => {
                 if let Some(slot) = scene.agents.get_mut(&agent_id) {
-                    self.move_slot(slot, &cwd);
+                    Self::move_slot(slot, &cwd);
                 }
             }
             AgentEvent::Ultracode { agent_id, on } => {
@@ -1179,7 +1174,7 @@ impl Reducer {
             return;
         }
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            self.backfill_cwd(slot, ctx.cwd);
+            Self::backfill_cwd(slot, ctx.cwd);
             // A pid-less Identity must never DOWNGRADE a cached Some (e.g. an
             // opencode plugin event following a shim-stamped one).
             if pid.is_some() {
@@ -1431,7 +1426,7 @@ impl Reducer {
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
-        self.backfill_cwd(slot, ctx.cwd);
+        Self::backfill_cwd(slot, ctx.cwd);
         slot.last_event_at = now;
         if revive {
             self.revive_in_place(scene, agent_id, now);
@@ -1461,32 +1456,19 @@ impl Reducer {
 
     /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
     /// established one.
-    fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
+    fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
         if slot.cwd.as_os_str().is_empty() && !cwd.as_os_str().is_empty() {
-            self.move_slot(slot, cwd);
+            Self::move_slot(slot, cwd);
         }
     }
 
     /// Take `slot` to `cwd`, and its name too unless a rename gave it.
-    fn move_slot(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
-        let named = |cwd| crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_some();
-        // The CLIs repeat the folder they are in, and each `/` would draw
-        // another number.
-        if !slot.label.is_renamed() && (named(&slot.cwd) || named(cwd)) {
-            slot.label = self.label_in(&slot.source, cwd);
+    fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
+        if !slot.label.is_renamed() {
+            slot.label = crate::state::SlotLabel::from_cwd_or_prefix(&slot.source, cwd);
         }
         slot.unknown_cwd = false;
         slot.cwd = Arc::from(cwd);
-    }
-
-    /// The label of a `source` desk in `cwd`, numbered where that names nothing,
-    /// since the bare prefix would tell no two apart.
-    fn label_in(&mut self, source: &str, cwd: &std::path::Path) -> crate::state::SlotLabel {
-        crate::state::SlotLabel::from_cwd(source, cwd).unwrap_or_else(|| {
-            self.next_label_n += 1;
-            let prefix = label_prefix_for(source);
-            crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
-        })
     }
 
     /// [`Reducer::register_slot`], recording the link it applies.
@@ -1520,8 +1502,8 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        let label = self.label_in(source, cwd);
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
+        let label = crate::state::SlotLabel::from_cwd_or_prefix(source, cwd);
         scene.agents.insert(
             agent_id,
             AgentSlot {
