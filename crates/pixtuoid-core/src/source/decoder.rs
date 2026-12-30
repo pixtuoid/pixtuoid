@@ -1905,7 +1905,6 @@ mod tests {
             ("omp", "find", ToolKind::Search),
             ("reasonix", "delete_range", ToolKind::Edit),
             ("codex", "exec", ToolKind::Bash),
-            ("codex", "Bash", ToolKind::Bash),
             ("codex", "write_stdin", ToolKind::Bash),
             ("codex", "view_image", ToolKind::Other),
             ("copilot", "write_bash", ToolKind::Bash),

@@ -14,9 +14,8 @@ use serde_json::{Map, Value};
 
 use crate::AgentId;
 use crate::source::decoder::{
-    HEAD_BYTES, HeadVerdict, Hook, TargetKey, Tools, asked, every_path_a_session,
-    generic_tool_detail, hook_identity, hook_tool_id_key, hook_tool_name, make_tool_detail,
-    non_empty, required,
+    HEAD_BYTES, HeadVerdict, Hook, Tools, asked, every_path_a_session, generic_tool_detail,
+    hook_identity, hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
@@ -33,8 +32,8 @@ pub use native::CodexSource;
 /// The Codex source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codex";
 
-/// <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>, and `Bash`,
-/// what its hooks call a command (`codex/fixtures/tool-run-hermetic`).
+/// <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>, as its
+/// rollout names them, since none of its hooks starts a call.
 const TOOLS: Tools = Tools {
     // Each awaits its answer
     // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
@@ -45,8 +44,8 @@ const TOOLS: Tools = Tools {
     edit: &["apply_patch"],
     read: &[],
     search: &[],
-    shell: &["Bash", CODE_MODE_TOOL, "exec_command", "write_stdin"],
-    targets: &[TargetKey::Text("command")],
+    shell: &[CODE_MODE_TOOL, "exec_command", "write_stdin"],
+    targets: &[],
 };
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
