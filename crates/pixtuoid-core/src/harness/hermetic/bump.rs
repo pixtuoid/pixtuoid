@@ -82,10 +82,9 @@ pub struct Admitted {
 /// The releases to propose, given every verdicts file the legs uploaded and the
 /// run's `jobs`: each profiled source that moved to one release, above its pin,
 /// on every OS in `OSES`, under a title no PR has taken (an open one proposes it,
-/// a closed one declined it). A leg that reported nothing moved nothing. One
-/// GitHub cancelled for want of a runner is left out instead, but for
-/// `RECORDING_OS`'s, when every file uploaded is some leg's verdicts: that it was
-/// is GitHub's word, never a leg's.
+/// a closed one declined it). A leg that reported nothing moved nothing, but the
+/// OS of a `Reported::Unacquired` one is not required, unless it is
+/// `RECORDING_OS`.
 ///
 /// # Errors
 ///
@@ -95,8 +94,7 @@ pub fn plan(
     jobs: &[JobsPage],
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
-    let no_runner = issues::unacquired_legs(jobs);
-    let (legs, lost) = issues::by_leg(reported);
+    let (legs, _) = issues::by_leg(reported, jobs);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -106,10 +104,7 @@ pub fn plan(
         for &os in OSES {
             let leg = Leg { os, shard };
             match &legs[&leg] {
-                // A lost file may be what an earlier attempt of this leg left.
-                Reported::Missing if lost.is_empty() && no_runner.contains(&leg) => {
-                    unacquired.push(os);
-                }
+                Reported::Unacquired => unacquired.push(os),
                 reported => {
                     let moved = reported.verdicts().map_or(&[][..], |v| &v.moved);
                     let row = moved.iter().find(|m| m.source == p.source);

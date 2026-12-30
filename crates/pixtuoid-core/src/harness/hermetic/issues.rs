@@ -1,5 +1,5 @@
 //! The nightly's issues: one per source a leg judged anything but Pass or whose
-//! pin bump failed, one per leg that lost its verdicts, one per failed job of its
+//! pin bump failed, one per leg with no valid verdicts, one per failed job of its
 //! `ci-builds.yml` and `site.yml` calls, and what each night does to them. The
 //! workflow only carries a [`Plan`] out with `gh`. Every input is
 //! untrusted, since the legs ran just-published CLIs: what one could forge is a
@@ -165,15 +165,6 @@ fn leg_of(job: &str) -> Option<Leg> {
     Leg::named(os, shard)
 }
 
-/// The legs GitHub cancelled for want of a runner, among the run's `jobs`.
-pub(super) fn unacquired_legs(jobs: &[JobsPage]) -> BTreeSet<Leg> {
-    jobs.iter()
-        .flat_map(|page| &page.jobs)
-        .filter(|job| job.unacquired())
-        .filter_map(|job| leg_of(&job.name))
-        .collect()
-}
-
 /// What `nightly.yml` names its calls of `ci-builds.yml` and `site.yml`, each of
 /// whose jobs GitHub names `<call> / <job>`.
 const CALLS: [&str; 2] = ["Builds & Packaging", "Site"];
@@ -312,7 +303,7 @@ impl Subject {
     pub(super) fn title(&self) -> String {
         match self {
             Self::Source(source) => format!("hermetic: {source}"),
-            Self::Leg(leg) => format!("hermetic: {leg} lost its verdicts"),
+            Self::Leg(leg) => format!("hermetic: {leg} has no valid verdicts"),
             Self::Job(job) => format!("nightly: {job} failed"),
         }
     }
@@ -327,6 +318,10 @@ struct Night<'a> {
 /// What a leg reported.
 pub(super) enum Reported<'a> {
     Missing,
+    /// Nothing, since GitHub cancelled its job for want of a runner. It counts
+    /// only while every file uploaded is some leg's: one that isn't may be what
+    /// an earlier attempt of this leg left.
+    Unacquired,
     /// Verdicts of the sources its shard runs.
     Valid(&'a Verdicts),
     /// Verdicts it could not have reported, and why: a leg's are untrusted.
@@ -337,16 +332,17 @@ impl Reported<'_> {
     pub(super) fn verdicts(&self) -> Option<&Verdicts> {
         match self {
             Self::Valid(v) => Some(v),
-            Self::Missing | Self::Invalid(_) => None,
+            Self::Missing | Self::Unacquired | Self::Invalid(_) => None,
         }
     }
 }
 
-/// What each leg of the matrix reported, and why each file that is no leg's was
-/// refused.
-pub(super) fn by_leg(
-    reported: &[std::io::Result<Verdicts>],
-) -> (BTreeMap<Leg, Reported<'_>>, Vec<String>) {
+/// What each leg of the matrix reported, given every verdicts file they uploaded
+/// and the run's `jobs`, and why each file that is no leg's was refused.
+pub(super) fn by_leg<'a>(
+    reported: &'a [std::io::Result<Verdicts>],
+    jobs: &[JobsPage],
+) -> (BTreeMap<Leg, Reported<'a>>, Vec<String>) {
     let mut legs: BTreeMap<Leg, Reported<'_>> =
         legs().map(|leg| (leg, Reported::Missing)).collect();
     let mut lost = Vec::new();
@@ -379,22 +375,32 @@ pub(super) fn by_leg(
                 "a run of {}, which its shard does not run",
                 r.source
             )),
-            (Reported::Valid(_) | Reported::Invalid(_), _) => {
-                Reported::Invalid("its verdicts twice".into())
-            }
+            _ => Reported::Invalid("its verdicts twice".into()),
         };
+    }
+    if lost.is_empty() {
+        let unacquired = jobs
+            .iter()
+            .flat_map(|page| &page.jobs)
+            .filter(|job| job.unacquired())
+            .filter_map(|job| leg_of(&job.name));
+        for leg in unacquired {
+            if let Some(was @ Reported::Missing) = legs.get_mut(&leg) {
+                *was = Reported::Unacquired;
+            }
+        }
     }
     (legs, lost)
 }
 
 /// What to do with the `hermetic` issues `issues`, given the run's `artifacts`
 /// and `jobs`, every verdicts file the legs uploaded and the run's URL. A leg that
-/// uploaded no verdicts is lost, unless GitHub cancelled its job for want of a
-/// runner, and so is one that uploaded them twice or of a source its shard does
-/// not run: each files an issue of its own. A profiled source's closes only on a
-/// night every file is some leg's and no leg is lost, every leg running it
-/// reported its runs, each Pass, the bumps were picked, and a runner took its own,
-/// if it had one; a leg's, once it reported again; a called job's, once it passed.
+/// uploaded no verdicts is lost, unless it is `Reported::Unacquired`, and so is
+/// one that uploaded them twice or of a source its shard does not run: each files
+/// an issue of its own. A profiled source's closes only on a night every file is
+/// some leg's and no leg is lost, every leg running it reported its runs, each
+/// Pass, the bumps were picked, and a runner took its own, if it had one; a leg's,
+/// once it reported again; a called job's, once it passed.
 pub fn plan(
     artifacts: &[ArtifactsPage],
     jobs: &[JobsPage],
@@ -402,7 +408,7 @@ pub fn plan(
     issues: &[Issue],
     run_url: &str,
 ) -> Plan {
-    let (legs, mut lost) = by_leg(reported);
+    let (legs, mut lost) = by_leg(reported, jobs);
     let mut runs_urls = runs_urls(artifacts, run_url);
     let nights: BTreeMap<Leg, Night<'_>> = legs
         .into_iter()
@@ -411,7 +417,6 @@ pub fn plan(
             (leg, Night { reported, runs_url })
         })
         .collect();
-    let no_runner = unacquired_legs(jobs);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
     for issue in issues {
@@ -479,7 +484,7 @@ pub fn plan(
     }
     for (leg, night) in &nights {
         let why = match &night.reported {
-            Reported::Missing if no_runner.contains(leg) => {
+            Reported::Unacquired => {
                 unacquired.push(format!("{leg} got no runner, so it ran nothing"));
                 continue;
             }
@@ -885,8 +890,8 @@ mod tests {
         assert_eq!(
             opened.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
             [
-                "hermetic: macos, shard 1 lost its verdicts",
-                "hermetic: windows, shard 2 lost its verdicts",
+                "hermetic: macos, shard 1 has no valid verdicts",
+                "hermetic: windows, shard 2 has no valid verdicts",
             ]
         );
         assert!(
@@ -940,6 +945,21 @@ mod tests {
     }
 
     #[test]
+    fn a_leg_no_runner_took_is_lost_on_a_night_a_file_is_no_legs() {
+        let mut reported = without(night(|_, _| {}), "macos", 2);
+        reported.push(Err(std::io::Error::other("verdicts.json: EOF")));
+        let plan = super::plan(&[], &recorded_jobs(), &reported, &[], RUN);
+        assert_eq!(
+            plan.lost,
+            [
+                "unreadable verdicts: verdicts.json: EOF",
+                "macos, shard 2 reported no verdicts",
+            ]
+        );
+        assert!(plan.unacquired.is_empty(), "{:?}", plan.unacquired);
+    }
+
+    #[test]
     fn a_leg_a_runner_took_that_reported_no_verdicts_is_lost() {
         let plan = super::plan(
             &[],
@@ -952,7 +972,7 @@ mod tests {
         assert!(plan.unacquired.is_empty());
         assert!(matches!(
             &plan.actions[..],
-            [Action::Open { title, .. }] if title == "hermetic: macos, shard 1 lost its verdicts"
+            [Action::Open { title, .. }] if title == "hermetic: macos, shard 1 has no valid verdicts"
         ));
     }
 
@@ -1159,7 +1179,7 @@ mod tests {
             ["windows, shard 1 reported a run of fake0, which its shard does not run"]
         );
         assert!(
-            matches!(&p.actions[..], [Action::Open { title, .. }] if title == "hermetic: windows, shard 1 lost its verdicts"),
+            matches!(&p.actions[..], [Action::Open { title, .. }] if title == "hermetic: windows, shard 1 has no valid verdicts"),
             "one issue for the leg, none for what it forged, and no close: {:?}",
             p.actions
         );
