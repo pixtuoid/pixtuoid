@@ -354,11 +354,10 @@ the reply that resolves it, and the reply starts with its state:
   case is reachable. When a test or sweep shows it isn't, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
-- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect that pulls
-  in no new must-run item, inside code this change already touches or, for a
-  `pre-existing` one, in a commit of its own. A breach of a written rule in
-  code this change touches is fixed in place whatever it pulls in (AGENTS.md's
-  org rules: Refactor).
+- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect, in code
+  this change already touches or `pre-existing`, whose fix pulls in no new
+  must-run item. A breach of a written rule in code this change touches is
+  fixed in place whatever it pulls in (AGENTS.md's org rules: Refactor).
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
@@ -371,7 +370,9 @@ the reply that resolves it, and the reply starts with its state:
 
 ### Convergence contract
 
-A **fold** is the one commit that takes a review round's accepted findings.
+A **fold** is a commit that takes a review round's accepted findings. One takes
+them all, but a `pre-existing` one fixed in place gets its own
+([the org rules](../AGENTS.md#org-rules)' Refactor).
 
 - **Churn budget**: split a diff whose added + modified lines exceed ~1500
   into stacked PRs before review.
@@ -380,10 +381,8 @@ A **fold** is the one commit that takes a review round's accepted findings.
 - **Deletion census**: before deleting N members of a class, land the full
   list and its criterion in the first commit or the PR body (#943).
 - **Fixes are never put off.**
-  - Each fold takes every accepted finding, whatever code it names, but a
-    `pre-existing` one: that is fixed in a commit of its own
-    ([the org rules](../AGENTS.md#org-rules)' Refactor) or in another PR
-    ([Dispositions](#dispositions)).
+  - A round's folds take every accepted finding, whatever code it names, that
+    [Dispositions](#dispositions) doesn't send to another PR.
   - A defect this change introduced is FIXED in it, since a clean-up left for
     later rarely lands
     ([Google](https://google.github.io/eng-practices/review/reviewer/pushback.html#cleaning-it-up-later)).
