@@ -4103,6 +4103,56 @@ mod tests {
         );
     }
 
+    /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
+    /// decoder reads, or in place of the line's own type, a new type is New.
+    #[test]
+    fn a_type_inside_a_line_of_a_type_no_decoder_reads_is_not_new() {
+        let p = profile("claude-code").expect("profile");
+        let s = (p.scenarios.iter())
+            .find(|s| s.name == "subagent-permission")
+            .expect("scenario");
+        let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
+        let new_with = |line: &str| {
+            let d = recorded("claude-code", "subagent-permission", "");
+            let transcript = crate::harness::capture_files_under("claude-code", d.path())
+                .into_iter()
+                .find(|f| {
+                    f.extension().is_some_and(|e| e == "jsonl")
+                        && f.parent() == Some(d.path())
+                        && !crate::harness::reads::is_hook_payloads(f)
+                })
+                .expect("a transcript");
+            let mut text = std::fs::read_to_string(&transcript).expect("read");
+            text.push_str(line);
+            text.push('\n');
+            std::fs::write(transcript, text).expect("write");
+            let mut findings = Vec::new();
+            new_types(p, d.path(), &baseline, &mut findings).expect("judge");
+            findings
+        };
+        let blob = r#"{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"user","content":[{"tool_use_id":"toolu_TN62AfantT_SFg-o","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#;
+        assert_eq!(new_with(blob), vec![]);
+        for ty in ["user", "assistant"] {
+            let line = format!(
+                r#"{{"type":"{ty}","timestamp":"2026-12-30T22:23:47.680Z","message":{{"role":"{ty}","content":[{{"type":"brand_new"}}]}}}}"#
+            );
+            let v = Verdict::new(new_with(&line));
+            assert!(
+                has(&v, Label::New, "/message/content/*/type: `brand_new`"),
+                "{ty}: {:?}",
+                v.findings()
+            );
+        }
+        let v = Verdict::new(new_with(
+            &blob.replace("api-request-blob", "api-request-new"),
+        ));
+        assert!(
+            has(&v, Label::New, "/type: `api-request-new`"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
     /// A key a fixture holds, blank or not, must arrive: grok's `subagentType`
     /// is held only blank, so no value census would see it renamed.
     #[test]

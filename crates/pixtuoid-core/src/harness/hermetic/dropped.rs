@@ -13,7 +13,7 @@ use super::{Profile, Scenario, literals};
 use crate::harness::PROVENANCE;
 use crate::harness::captures::json_units;
 use crate::harness::provenance::{Dropped, Provenance};
-use crate::harness::reads::{is_hook_payloads, string_leaves, strip_units};
+use crate::harness::reads::{child_pointer, is_hook_payloads, string_leaves, strip_units};
 
 /// One file's units, raw and as the strip keeps them.
 pub(crate) type Pair = (Vec<Value>, Vec<Value>);
@@ -38,7 +38,7 @@ impl Dropped {
             .filter(|(p, s)| named.contains(s) && !shown.contains(p))
             .map(|(p, _)| (p, BTreeSet::new()))
             .collect();
-        for (p, v) in blanked(&at, pairs) {
+        for (p, v) in blanked(&named, &at, pairs) {
             at.entry(p).or_default().insert(v);
         }
         Ok(Self { at })
@@ -55,10 +55,11 @@ impl Dropped {
         source: &str,
         pairs: &[Pair],
     ) -> std::io::Result<BTreeSet<(String, String)>> {
+        let named = literals::own_exact(source)?;
         // Judged again on the run, so a baseline recorded before a pointer
         // proved to be text names nothing New there.
-        let shown = shown_at(&literals::own_exact(source)?, pairs);
-        Ok(blanked(&self.at, pairs)
+        let shown = shown_at(&named, pairs);
+        Ok(blanked(&named, &self.at, pairs)
             .into_iter()
             .filter(|(p, v)| {
                 !shown.contains(p) && !self.at.get(p).is_some_and(|seen| seen.contains(v))
@@ -103,20 +104,59 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
 }
 
 /// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its
-/// kept unit does not: what the strip blanked there.
-fn blanked(at: &BTreeMap<String, BTreeSet<String>>, pairs: &[Pair]) -> BTreeSet<(String, String)> {
+/// kept unit does not: what the strip blanked there, [`prune_unread`] aside.
+fn blanked(
+    named: &BTreeSet<String>,
+    at: &BTreeMap<String, BTreeSet<String>>,
+    pairs: &[Pair],
+) -> BTreeSet<(String, String)> {
     let mut out = BTreeSet::new();
     for (raw, kept) in pairs {
         for (r, k) in raw.iter().zip(kept) {
             let kept = string_set(k);
+            let mut judged = r.clone();
+            prune_unread(named, at, &mut judged, "");
             out.extend(
-                string_set(r)
+                string_set(&judged)
                     .into_iter()
                     .filter(|leaf| at.contains_key(&leaf.0) && !kept.contains(leaf)),
             );
         }
     }
     out
+}
+
+/// Empty each object of `v` whose own type no decoder names of its nested
+/// values, which no decoder reads: only the type is judged. Claude Code writes
+/// an `api-request-blob` holding a `user` line's `tool_result` only in a run
+/// that logs the request ahead of that line.
+fn prune_unread(
+    named: &BTreeSet<String>,
+    at: &BTreeMap<String, BTreeSet<String>>,
+    v: &mut Value,
+    here: &str,
+) {
+    match v {
+        Value::Object(m) => {
+            let types: Vec<&str> = m
+                .iter()
+                .filter(|(k, _)| at.contains_key(&child_pointer(here, k)))
+                .filter_map(|(_, x)| x.as_str())
+                .collect();
+            if !types.is_empty() && !types.iter().any(|t| named.contains(*t)) {
+                m.retain(|_, x| !x.is_object() && !x.is_array());
+            }
+            for (k, x) in m {
+                prune_unread(named, at, x, &child_pointer(here, k));
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                prune_unread(named, at, x, &format!("{here}/*"));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Each pointer where `pairs` keep a string no decoder names: text a decoder
@@ -244,6 +284,25 @@ mod tests {
             ]),
             "only at the baseline's pointers: `/data/turnId` is none"
         );
+    }
+
+    /// omp's `customType` sits beside the `type` its decoder dispatches on.
+    #[test]
+    fn a_named_type_is_read_on_whatever_another_beside_it_holds() {
+        let named = BTreeSet::from(["message".to_owned()]);
+        let at = BTreeMap::from(["/type", "/customType"].map(|p| (p.to_owned(), BTreeSet::new())));
+        let pruned = |mut v: Value| {
+            prune_unread(&named, &at, &mut v, "");
+            v
+        };
+        let read = json!({"type": "message", "customType": "zz", "message": {"role": "user"}});
+        assert_eq!(pruned(read.clone()), read);
+        assert_eq!(
+            pruned(json!({"type": "yy", "customType": "zz", "message": {"role": "user"}})),
+            json!({"type": "yy", "customType": "zz"})
+        );
+        let untyped = json!({"message": {"role": "user"}});
+        assert_eq!(pruned(untyped.clone()), untyped);
     }
 
     #[test]
