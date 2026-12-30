@@ -28,7 +28,7 @@ It activates the git hooks (`pre-commit` runs `just fmt-check`, `pre-push` runs
 `just preflight`), then installs rust-analyzer, the system packages on Debian
 and Ubuntu, and the dev tools, all as [`mise.toml`](../mise.toml) lists them. On
 another Linux, install those packages' equivalents yourself. On Windows, work in
-WSL2: neither the dev tools nor the pre-push hook works on Windows itself.
+WSL2: neither `mise bootstrap` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes

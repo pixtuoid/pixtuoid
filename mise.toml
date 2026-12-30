@@ -6,10 +6,10 @@ min_version = "2026.10.11"
 idiomatic_version_file_enable_tools = ["npm"]
 
 [bootstrap.packages]
-# rustc links with its `cc` (https://doc.rust-lang.org/book/ch01-01-installation.html),
-# and Node loads the libatomic it brings
-# (https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md).
+# rustc links with its `cc` (https://doc.rust-lang.org/book/ch01-01-installation.html).
 "apt:build-essential" = "latest"
+# Node's Linux binaries load it (https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md).
+"apt:libatomic1" = "latest"
 # cargo-public-api has no arm64 Linux binary, upstream
 # (https://github.com/cargo-public-api/cargo-public-api/blob/v0.52.0/.github/workflows/Release-cargo-public-api.yml)
 # or in cargo-quickinstall
