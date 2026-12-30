@@ -124,7 +124,7 @@ pub(crate) fn paint_welcome(
         // A busy card takes no mute key, so it offers none.
         below.push(if shown_hints && !busy {
             Line::from(Span::styled(
-                // Must fit WELCOME_W incl. the 2-col indent, or it clips mid-word.
+                // Must fit WELCOME_W incl. the 2-col indent, or it is cut.
                 // Absent on no-audio builds: a dead mute key reads as broken.
                 format!(
                     "  {} office sound \u{2014} press {} anytime",

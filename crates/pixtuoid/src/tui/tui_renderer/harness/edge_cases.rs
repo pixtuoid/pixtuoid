@@ -237,7 +237,7 @@ fn modal_overlays_still_paint_when_the_office_cannot_lay_out() {
     r.set_frames(RenderFrames {
         connection: ConnectionFrame {
             open: true,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()

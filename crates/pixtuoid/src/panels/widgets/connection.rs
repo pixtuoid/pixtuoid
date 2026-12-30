@@ -14,6 +14,7 @@ use crate::panels::connection::{
 };
 use crate::panels::keys;
 use pixtuoid_scene::display::Icon;
+use pixtuoid_scene::display::text::{cells, truncate_start};
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -41,7 +42,7 @@ const INDENT: &str = "  ";
 const LIVE: &str = "Live";
 
 /// The cells the Live column has in a panel `inner_w` wide; `None` where they
-/// don't hold its header, which the panel's edge would cut with no mark.
+/// don't hold its header: a column left out says more than a `…` on every row.
 fn live_room(inner_w: u16) -> Option<usize> {
     usize::from(inner_w)
         .checked_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W)
@@ -71,7 +72,7 @@ pub(crate) fn paint_connection_panel(
         selected,
         confirm,
         ref result,
-        ref socket_line,
+        ref socket_path,
     } = frame;
     let dim = Style::default().fg(to_color(theme.ui.label_idle));
 
@@ -82,8 +83,17 @@ pub(crate) fn paint_connection_panel(
         return;
     };
 
+    let socket = format!("{INDENT}socket  ");
+    // NOT "(listening)": a second pixtuoid instance subscribes to the
+    // lock-holding owner, so THIS process may own no socket at all.
+    // Don't assert what we haven't checked.
+    let path = truncate_start(
+        &socket_path.to_string_lossy(),
+        usize::from(inner_w.saturating_sub(cells(&socket))),
+    );
+
     let above = vec![
-        Line::from(Span::styled(format!("{INDENT}{socket_line}"), dim)),
+        Line::from(Span::styled(socket + &path, dim)),
         Line::from(""),
         Line::from(Span::styled(column_header(inner_w), dim)),
     ];
@@ -421,10 +431,10 @@ mod tests {
         }
     }
 
-    /// The desktop window lays its office out down to a panel too narrow for
-    /// the Live column, whose header and cells are then left out.
+    /// A row of a narrow panel is whole or shows its cut: the Live column goes
+    /// whole, its header and its cells, and the socket's path keeps its end.
     #[test]
-    fn the_live_column_is_left_out_where_it_has_no_room() {
+    fn a_narrow_panel_shows_what_it_cuts() {
         use ratatui::{Terminal, backend::TestBackend};
         let live = LiveInfo {
             facet: LiveFacet::Agents {
@@ -433,18 +443,24 @@ mod tests {
             },
             ..Default::default()
         };
+        let ill = ConnectionRow {
+            health: Some(Health::Drift(1)),
+            ..row("claude", "cc", ConnState::Connected)
+        };
         let frame = ConnectionFrame {
             open: true,
             // The first is selected, so it scrolls.
             rows: vec![
                 (row("codex", "cx", ConnState::Disconnected), live.clone()),
-                (row("claude", "cc", ConnState::Connected), live),
+                (ill, live.clone()),
+                (row("kimi", "km", ConnState::Connected), live),
             ],
+            socket_path: format!("/run/{}/pixtuoid.sock", "user/".repeat(12)).into(),
             ..Default::default()
         };
         let mut kept = std::collections::BTreeSet::new();
-        // From where the columns before it just fit.
-        for cols in 40..=CONNECTION_POPUP_W + 4 {
+        // From a desktop window's narrowest.
+        for cols in 27..=CONNECTION_POPUP_W + 4 {
             let mut term = Terminal::new(TestBackend::new(cols, 24)).expect("a terminal");
             term.draw(|f| {
                 paint_connection_panel(f, &frame, SystemTime::UNIX_EPOCH, f.area(), &NORMAL);
@@ -455,16 +471,30 @@ mod tests {
                 let mut rows = (0..buf.area.height)
                     .map(|y| -> String { (0..cols).map(|x| buf[(x, y)].symbol()).collect() });
                 let row = rows.find(|r| r.contains(of));
-                row.expect("the row").trim_end().to_owned()
+                row.expect("the row").trim().to_owned()
             };
-            let (header, source) = (painted("CLI"), painted("cc Name"));
-            let live = header.ends_with(LIVE);
-            let whole = if live {
-                source.ends_with("12 agents \u{b7} 3s ago") || source.ends_with('\u{2026}')
+            let live = painted("CLI").ends_with(LIVE);
+            let stub = !live && painted("CLI").contains("Connection ");
+            assert!(!stub, "{cols} cells: {:?}", painted("CLI"));
+            let [header, state] = if live {
+                [LIVE, "12 agents \u{b7} 3s ago"]
             } else {
-                header.ends_with("Connection") && source.ends_with("connected")
+                ["Connection", "connected"]
             };
-            assert!(whole, "{cols} cells:\n{header}\n{source}");
+            let flagged = if live { state } else { "\u{26a0}" };
+            for (of, end) in [
+                ("CLI", header),
+                ("km Name", state),
+                ("cc Name", flagged),
+                ("j/k", "s/esc close"),
+            ] {
+                let row = painted(of);
+                let whole = row.ends_with(end) || row.ends_with('\u{2026}');
+                assert!(whole, "{cols} cells: {row:?} ends {end:?}");
+            }
+            let socket = painted("socket");
+            let named = socket.starts_with("socket  \u{2026}") && socket.ends_with("oid.sock");
+            assert!(named, "{cols} cells: {socket:?}");
             kept.insert(live);
         }
         assert_eq!(kept.len(), 2, "kept, and left out");

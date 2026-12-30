@@ -73,9 +73,8 @@ fn key_col_width(rows: &[Shortcut]) -> usize {
         + 1
 }
 
-/// DERIVED from the rows it lists, never a literal — a hardcoded width hard-clips
-/// every long row mid-word at ANY terminal size (the panel is centered, not
-/// edge-limited).
+/// DERIVED from the rows it lists, never a literal — a hardcoded width cuts every
+/// long row at ANY terminal size (the panel is centered, not edge-limited).
 fn content_width(rows: &[Shortcut]) -> u16 {
     let widest_desc = rows
         .iter()
