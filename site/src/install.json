@@ -2,8 +2,7 @@
   {
     "id": "brew",
     "label": "Homebrew",
-    "blurb": "Linux, macOS, or WSL2",
-    "cmds": ["brew install pixtuoid"],
+    "cmds": ["# Linux, macOS, or WSL2", "brew install pixtuoid"],
     "readme": true
   },
   {
