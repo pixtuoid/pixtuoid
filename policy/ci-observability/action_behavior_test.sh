@@ -345,6 +345,23 @@ git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
 
+# ── ci-lint.yml: a PR that changes no path the `licenses` step compares skips the
+# notices, so those paths cover each workspace manifest, which can turn a
+# dependency on with no Cargo.lock change, and each file the recipes name.
+license_paths="$(yq -e -r '.jobs.hygiene.steps[] | select(.id == "licenses") | .with.paths' .github/workflows/ci-lint.yml | tr ' ' '\n')" ||
+    fail "ci-lint.yml has no \`licenses\` step with paths"
+member_manifests="$(yq -e -p toml -o=json '.workspace.members' Cargo.toml | jq -r '.[] + "/Cargo.toml"')" ||
+    fail "Cargo.toml lists no workspace members"
+notice_recipes="$(just --show crate-licenses && just --show stage-notices)" || fail "a notices recipe is gone"
+notice_files="$(comm -12 <(grep -oE '[[:alnum:]_./-]+' <<<"$notice_recipes" | sort -u) <(git ls-files | sort))"
+[[ -n "$notice_files" ]] || fail "the notices recipes name no tracked file"
+unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files") <(sort <<<"$license_paths"))"
+[[ -z "$unlisted_inputs" ]] || fail "ci-lint.yml's \`licenses\` paths lack these inputs of the notices: $unlisted_inputs"
+# path-changed fails every later PR on a path that is gone.
+while IFS= read -r path; do
+    [[ -e "$path" ]] || fail "ci-lint.yml's \`licenses\` paths name $path, which does not exist"
+done <<<"$license_paths"
+
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
 file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"
 file_bin="$test_dir/file-bin"
