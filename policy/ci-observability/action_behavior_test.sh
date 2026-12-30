@@ -372,6 +372,7 @@ npm_inputs="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs
 npm_inputs+=$'\n'.github/actions/setup-npm
 npm_recipes="$(just --dump --dump-format json | jq -c '[.recipes[] | select(any(.dependencies[]; .recipe == "_npm")) | .name]')" ||
     fail "cannot read the recipes that need _npm"
+[[ "$npm_recipes" != '[]' ]] || fail "no recipe needs _npm"
 npm_gates="$(
     for f in .github/workflows/*.yml; do
         yq -o=json '.' "$f" | jq -r --arg f "$f" --argjson recipes "$npm_recipes" '

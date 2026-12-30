@@ -70,9 +70,9 @@ jobs:
       # A tester tag's commit has only its PR's light tier.
       check: ${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}
 
-  # A job of its own, so the two tools a release installs beside just run with a
+  # A job of its own, so the tools a release installs beside just run with a
   # token that only reads and no program to change. `release` and `npm` still take
-  # every artifact of the run, so `crate-licenses` checks both tools first.
+  # every artifact of the run, so `crate-licenses` checks each such tool first.
   notices:
     needs: check
     runs-on: ubuntu-latest
