@@ -1277,7 +1277,7 @@ fn stale_sweep_spares_subagent_blocked_under_a_requires_action_parent() {
         &mut scene,
         child,
         Some("c-tool"),
-        Some("WebFetch: /x"),
+        Some("Bash: curl https://example.com"),
         t0 + Duration::from_secs(1),
         Transport::Hook,
     );

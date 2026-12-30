@@ -867,10 +867,10 @@ fn judge(
     }
     let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
     let (who, owed) = match scenario.shape {
-        Shape::Permission => (prefix.as_str(), scenario.waits()),
+        Shape::Permission => (Some(prefix.as_str()), scenario.waits()),
         // The child waits under its own label.
-        Shape::ChildPermission => ("", scenario.waits()),
-        _ => (prefix.as_str(), 1),
+        Shape::ChildPermission => (None, scenario.waits()),
+        _ => (Some(prefix.as_str()), 1),
     };
     judge_scene(scene, who, scenario.shape.shown(), owed, findings);
     asks_nobody(scenario, scene, findings);
@@ -1445,15 +1445,15 @@ fn switched(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 }
 
 /// The scene a headless pixtuoid painted, and every drift breadcrumb it logged.
-/// An agent whose label starts with `who` must be seen in the `shown` state its
-/// shape is about, and every agent, a child under its own label included, gone
+/// An agent whose label starts with `who`, any agent without one, must be seen in
+/// the `shown` state its shape is about, and every agent, a child under its own label included, gone
 /// once the run's last step exited: every profiled CLI's clean exit, or its
 /// server's stop, ends its sprites, whether by an end event, a drain or a
 /// process's death, so one left standing is a session pixtuoid lost track of.
 /// `owed` is how many times the scene must show one rise into `shown`.
 fn judge_scene(
     scene: &str,
-    who: &str,
+    who: Option<&str>,
     shown: &str,
     owed: usize,
     findings: &mut Vec<(Label, String)>,
@@ -1462,19 +1462,20 @@ fn judge_scene(
     let mut rises = 0;
     let mut was = false;
     for f in &frames {
-        let now = holds(f, who, shown);
+        let now = holds(f, who.unwrap_or_default(), shown);
         rises += usize::from(now && !was);
         was = now;
     }
+    let agent = who.map_or("an agent".to_owned(), |who| format!("a {who} agent"));
     if rises == 0 {
         findings.push((
             Label::Fail,
-            format!("the scene never showed a {who} agent {shown}"),
+            format!("the scene never showed {agent} {shown}"),
         ));
     } else if rises < owed {
         findings.push((
             Label::Fail,
-            format!("the scene showed a {who} agent {shown} {rises} time(s), short of {owed}"),
+            format!("the scene showed {agent} {shown} {rises} time(s), short of {owed}"),
         ));
     }
     if frames.last().is_some_and(|last| !last.starts_with(']')) {
@@ -2113,6 +2114,19 @@ mod tests {
                 Some(f) => assert!(has(&v, Label::Fail, f), "{case}: {:?}", v.findings()),
             }
         }
+    }
+
+    #[test]
+    fn a_child_whose_wait_the_scene_never_shows_fails() {
+        let scene = "agents=[cc\u{b7}proj@0:running(Delegating), \
+                     general-purpose@1:running(Bash)]\nagents=[] daemons=[]\n";
+        let d = recorded("claude-code", "subagent-permission", scene);
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "never showed an agent requires_action"),
+            "{:?}",
+            v.findings()
+        );
     }
 
     #[test]
