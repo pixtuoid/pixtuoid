@@ -21,6 +21,7 @@ use pixtuoid_scene::hit::HoverTarget;
 use pixtuoid_scene::layout::Viewport;
 use pixtuoid_scene::look::{FloorPicture, Hits, Look, RenderInputs};
 
+use crate::panels::ui_state::RenderFrames;
 use crate::panels::widgets::to_color;
 pub(crate) use crate::panels::widgets::{TooltipAt, paint_tooltip};
 pub(super) use crate::panels::widgets::{paint_footer, paint_host_text, star_area};
@@ -49,10 +50,11 @@ pub struct DrawCtx<'a> {
     /// persisted to config.
     pub debug_walkable: bool,
     pub theme: &'static pixtuoid_scene::theme::Theme,
-    /// The footer's office-wide context, as [`Self::offscreen`] builds it.
-    pub footer: FooterContext<'a>,
+    /// The footer's office-wide context, its keys the ones `overlays` leave:
+    /// both are private, so [`Self::set_frames`] alone sets the pair.
+    footer: FooterContext<'a>,
     /// The panels open over the frame.
-    pub overlays: crate::panels::OverlayFrame<'a>,
+    overlays: crate::panels::OverlayFrame<'a>,
 }
 
 impl<'a> DrawCtx<'a> {
@@ -80,9 +82,20 @@ impl<'a> DrawCtx<'a> {
             mouse_pos: None,
             debug_walkable: false,
             theme,
-            footer: crate::panels::widgets::footer_context(full, false, None, None),
-            overlays: crate::panels::OverlayFrame::closed(),
+            footer: crate::panels::widgets::footer_context(
+                full,
+                false,
+                None,
+                RenderFrames::closed(),
+            ),
+            overlays: RenderFrames::closed().overlays(&[]),
         }
+    }
+
+    /// Draw it under `frames`: their panels, and the footer they leave.
+    pub fn set_frames(&mut self, frames: &'a RenderFrames) {
+        self.footer = crate::panels::widgets::footer_context(self.scene, false, None, frames);
+        self.overlays = frames.overlays(&[]);
     }
 
     /// The whole office its floor is projected from.
@@ -128,9 +141,8 @@ pub(crate) fn draw_footer_only_frame<B: Backend<Error: Send + Sync + 'static>>(
         let actual = f.area();
         paint_footer(f, footer, actual, theme);
         crate::panels::paint_overlays(f, overlays, now, actual, theme);
-        // LAST: a modal centres on the same rows, and first run opens one here —
-        // so painting the notice first left the black screen unexplained in the
-        // one case it exists for.
+        // LAST: a panel as tall as the terminal pads the notice's row, and first
+        // run opens one here, the case the notice exists for.
         paint_too_small_notice(f, actual, theme);
     })?;
     Ok(())
@@ -192,40 +204,40 @@ fn paint_too_small_notice(
     area: Rect,
     theme: &pixtuoid_scene::theme::Theme,
 ) {
-    let (need_cols, need_rows) = min_terminal_size();
+    let (cols, rows) = min_terminal_size();
+    let needs = format!("{cols}x{rows}");
     // Widest form that FITS: a terminal narrow enough to trigger this is often
     // too narrow to hold the sentence explaining it, and skipping the line then
     // leaves exactly the blank screen this exists to prevent.
-    let long = format!(
-        "needs {need_cols}x{need_rows}, this is {}x{}",
-        area.width, area.height
-    );
-    let short = format!("{need_cols}x{need_rows} min");
-    let lines: Vec<String> = if long.chars().count() as u16 <= area.width {
-        vec!["terminal too small".to_string(), long]
-    } else {
-        vec!["too small".to_string(), short]
+    let forms = [
+        format!(
+            "terminal too small: needs {needs}, this is {}x{}",
+            area.width, area.height
+        ),
+        format!("too small, min {needs}"),
+        format!("min {needs}"),
+    ];
+    let fits = |text: &&String| text.len() <= usize::from(area.width);
+    // The row above the footer: an open panel's text never reaches it, since
+    // the panel keeps off the footer and pads its own last row.
+    let y = area.height.checked_sub(FOOTER_ROWS + 1);
+    let (Some(text), Some(y)) = (forms.iter().find(fits), y) else {
+        return;
     };
-    let top = area.height.saturating_sub(FOOTER_ROWS) / 2;
-    for (i, text) in lines.iter().enumerate() {
-        let w = text.chars().count() as u16;
-        if w > area.width || top + i as u16 >= area.height {
-            continue;
-        }
-        f.render_widget(
-            ratatui::widgets::Paragraph::new(text.as_str()).style(
-                ratatui::style::Style::default()
-                    .fg(to_color(theme.ui.tooltip_dim))
-                    .bg(to_color(theme.ui.tooltip_bg)),
-            ),
-            Rect {
-                x: (area.width - w) / 2,
-                y: top + i as u16,
-                width: w,
-                height: 1,
-            },
-        );
-    }
+    let w = text.len() as u16;
+    f.render_widget(
+        ratatui::widgets::Paragraph::new(text.as_str()).style(
+            ratatui::style::Style::default()
+                .fg(to_color(theme.ui.tooltip_dim))
+                .bg(to_color(theme.ui.tooltip_bg)),
+        ),
+        Rect {
+            x: (area.width - w) / 2,
+            y,
+            width: w,
+            height: 1,
+        },
+    );
 }
 
 /// Draw one classic-look frame (scene, footer, overlays): what it answers a
