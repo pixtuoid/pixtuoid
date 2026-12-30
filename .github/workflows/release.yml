@@ -70,9 +70,9 @@ jobs:
       # A tester tag's commit has only its PR's light tier.
       check: ${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}
 
-  # A job of its own, so the one tool a release installs beside just runs with a
+  # A job of its own, so the two tools a release installs beside just run with a
   # token that only reads and no program to change. `release` and `npm` still take
-  # every artifact of the run, so `crate-licenses` checks that tool first.
+  # every artifact of the run, so `crate-licenses` checks both tools first.
   notices:
     needs: check
     runs-on: ubuntu-latest
@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
-          tools: just github:EmbarkStudios/cargo-about
+          tools: just yq github:EmbarkStudios/cargo-about
       - run: just crate-licenses notices
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

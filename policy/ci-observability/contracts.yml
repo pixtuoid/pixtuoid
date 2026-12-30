@@ -581,16 +581,16 @@
     These jobs build and publish with the release tokens in scope (see
     release-workflows-restore-no-cache), and most of mise.toml's tools are
     unpinned `latest`: past just, setup-cargo-just's default, nothing it
-    downloads runs here. release.yml's `notices` may run cargo-about: that
-    job's token only reads, and its one recipe compiles nothing and checks the
-    binary's sha256 first.
+    downloads runs here. release.yml's `notices` may run yq and cargo-about:
+    that job's token only reads, and its one recipe compiles nothing and checks
+    each binary's sha256 first.
   assert: |
     all(.jobs | to_entries[]; .key as $name | .value as $job
         | all($job.steps[]?;
             if (.uses // "") | test("/setup-tools@") then
               .with.tools == "just"
               or ($name == "notices"
-                  and .with.tools == "just github:EmbarkStudios/cargo-about"
+                  and .with.tools == "just yq github:EmbarkStudios/cargo-about"
                   and $job.permissions == {contents: "read"}
                   and [$job.steps[].run // empty] == ["just crate-licenses notices"])
             elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
@@ -598,9 +598,9 @@
   break:
     - '(.jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
     - 'limit(1; .jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
-    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
-    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
-    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
+    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
 
 - id: release-publishes-after-the-full-tier
   file: .github/workflows/release-plz.yml
