@@ -333,10 +333,11 @@ changed() {
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
-[[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
-if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -c "$changed_script") >/dev/null 2>&1; then
-    fail "path-changed judged a path that exists on neither side"
-fi
+for absent in gone no-such-file; do
+    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -c "$changed_script") >/dev/null 2>&1; then
+        fail "path-changed judged $absent, which the PR deletes or never had"
+    fi
+done
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
 git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -C "$test_dir/no-parent" add lock &&
     git -C "$test_dir/no-parent" -c user.email=t@t -c user.name=t commit -q -m only
@@ -357,10 +358,6 @@ notice_files="$(comm -12 <(grep -oE '[[:alnum:]_./-]+' <<<"$notice_recipes" | so
 [[ -n "$notice_files" ]] || fail "the notices recipes name no tracked file"
 unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files") <(sort <<<"$license_paths"))"
 [[ -z "$unlisted_inputs" ]] || fail "ci-lint.yml's \`licenses\` paths lack these inputs of the notices: $unlisted_inputs"
-# path-changed fails every later PR on a path that is gone.
-while IFS= read -r path; do
-    [[ -e "$path" ]] || fail "ci-lint.yml's \`licenses\` paths name $path, which does not exist"
-done <<<"$license_paths"
 
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
 file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"

@@ -285,8 +285,8 @@ Two special cases:
 #### The CI tiers
 
 Each tier adds to the ones above it. A check scoped to a PR's paths (Raycast's,
-the site's, or a `ci-lint.yml` step's) runs on no push or dispatch, but for the
-site's in the full tier.
+the site's, or a `ci-lint.yml` step's) runs on no push to `main` and no
+dispatch, but for the site's in the full tier.
 
 | Tier | Runs | On |
 | --- | --- | --- |
