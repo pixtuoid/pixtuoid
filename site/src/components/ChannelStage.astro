@@ -1,12 +1,13 @@
 ---
 import ClipSources from './ClipSources.astro';
-import {
-  asset,
-  type EnrichedShowcaseChannel,
-  type EnrichedVariantGroup,
-  type LiveVariant,
-  type StillVariant,
+import type {
+  EnrichedShowcaseChannel,
+  EnrichedVariantGroup,
+  LiveVariant,
+  StillVariant,
 } from '../consts';
+import { clipPoster } from '../../config/clip-sources.mjs';
+import { demo } from '../demos';
 
 const { channel: c, active } = Astro.props as {
   channel: EnrichedShowcaseChannel;
@@ -66,8 +67,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       loop
       playsinline
       preload={active ? 'metadata' : 'none'}
-      poster={active ? asset(`demos/${c.asset}-poster.png`) : undefined}
-      data-poster={active ? undefined : asset(`demos/${c.asset}-poster.png`)}
+      poster={active ? demo(clipPoster(c.asset!)) : undefined}
+      data-poster={active ? undefined : demo(clipPoster(c.asset!))}
       aria-label={`pixtuoid demo: ${description}`}
     >
       <ClipSources clip={c.asset!} deferred={!active} />
@@ -78,8 +79,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
         class="terminal__screen px vibing__poster"
         width={c.w ?? 320}
         height={c.h ?? 180}
-        src={active && c.poster ? asset(`demos/${c.poster}`) : undefined}
-        data-src={active || !c.poster ? undefined : asset(`demos/${c.poster}`)}
+        src={active && c.poster ? demo(c.poster) : undefined}
+        data-src={active || !c.poster ? undefined : demo(c.poster)}
         data-vibing-poster
         alt={imgAlt}
         loading="lazy"
@@ -98,8 +99,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       class="terminal__screen px"
       width={c.w ?? 1600}
       height={c.h ?? 1440}
-      src={active ? asset(`demos/${defVariant!.src}`) : undefined}
-      data-src={active ? undefined : asset(`demos/${defVariant!.src}`)}
+      src={active ? demo(defVariant!.src) : undefined}
+      data-src={active ? undefined : demo(defVariant!.src)}
       alt={imgAlt}
       loading="lazy"
     />
@@ -161,7 +162,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       {c.variants.map((v: StillVariant) => <button
         class:list={['osd__chip', { 'is-active': v.id === defVariant!.id }]}
         aria-pressed={v.id === defVariant!.id ? 'true' : 'false'}
-        data-src={asset(`demos/${v.src}`)}
+        data-src={demo(v.src)}
         data-title={`pixtuoid — CH ${c.ch} ${c.label} · ${v.name}`}
         data-alt={`pixtuoid office — ${v.name} (${c.label.toLowerCase()})`}
       >

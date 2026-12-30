@@ -4,7 +4,7 @@
 // from the shared amenities .container, and role="region" restores the landmark a bare
 // div's generic role would drop its aria-label from.
 import faq from '../faq.json';
-import { asset } from '../consts';
+import { demo } from '../demos';
 import { REPO_BLOB } from '../../config/github.mjs';
 ---
 
@@ -18,7 +18,7 @@ import { REPO_BLOB } from '../../config/github.mjs';
     <figure class="pantry__still">
       <img
         class="px"
-        src={asset('demos/space_pantry.png')}
+        src={demo('space_pantry.png')}
         width="800"
         height="620"
         alt="the office pantry: pixel-art coworkers by the coffee machine"

@@ -4,12 +4,13 @@ import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
 import Statusline from '../components/Statusline.astro';
 import { asset, floorHref, pageTitle } from '../consts';
+import { demo } from '../demos';
 ---
 
 <Base
   title={pageTitle('404')}
   description="Session not found — this desk has been swept."
-  preloadImage={asset('demos/empty.png')}
+  preloadImage={demo('empty.png')}
 >
   <Nav />
   <main id="main" tabindex="-1" class="lost">
@@ -39,7 +40,7 @@ import { asset, floorHref, pageTitle } from '../consts';
           class="terminal__screen px"
           width="1600"
           height="1440"
-          src={asset('demos/empty.png')}
+          src={demo('empty.png')}
           alt="An empty pixel-art office at 3 a.m. — dark desks, city lights in the windows, nobody home"
         />
         <span class="terminal__scan" aria-hidden="true"></span>

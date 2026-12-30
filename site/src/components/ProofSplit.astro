@@ -4,7 +4,8 @@
 // so the halves can never desync. The tall clip is that same render composed
 // vertically.
 import ClipSources from './ClipSources.astro';
-import { asset } from '../consts';
+import { clipPoster } from '../../config/clip-sources.mjs';
+import { demo } from '../demos';
 ---
 
 {/* role="region": a bare div's implicit role (generic) PROHIBITS an
@@ -28,7 +29,7 @@ import { asset } from '../consts';
       loop
       playsinline
       preload="none"
-      data-poster={asset('demos/proof-poster.png')}
+      data-poster={demo(clipPoster('proof'))}
       aria-label="split screen: a Claude Code session types on the left; on the right the pixel office reacts — a sprite walks in, its monitor lights per tool call"
     >
       <ClipSources clip="proof" deferred />
@@ -42,7 +43,7 @@ import { asset } from '../consts';
       loop
       playsinline
       preload="none"
-      data-poster={asset('demos/proof-tall-poster.png')}
+      data-poster={demo(clipPoster('proof-tall'))}
       aria-label="the same replay stacked vertically: the session above, the office below"
     >
       <ClipSources clip="proof-tall" deferred />
@@ -50,7 +51,7 @@ import { asset } from '../consts';
     <noscript>
       <img
         class="proof__video px"
-        src={asset('demos/proof-poster.png')}
+        src={demo(clipPoster('proof'))}
         width="1720"
         height="902"
         decoding="async"

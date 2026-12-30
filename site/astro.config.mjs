@@ -1,12 +1,11 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
-import { readFileSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import sitemap from '@astrojs/sitemap';
 import { unified } from '@astrojs/markdown-remark';
 import { rewriteCspMeta } from './config/csp-hashes.mjs';
-import { clipFiles } from './config/clip-sources.mjs';
 import rehypeCallouts from './config/rehype-callouts.mjs';
 import rehypeBeautifulMermaid from './config/rehype-beautiful-mermaid.mjs';
 import rehypeFigures from './config/rehype-figures.mjs';
@@ -42,16 +41,6 @@ if (scDefaults.length !== 1 || scDefaults[0].status !== 'live') {
   );
 }
 const scIds = new Set();
-/** @type {{ file: string, owner: string }[]} */
-const requiredDemos = [
-  { file: 'hero-poster.png', owner: 'Base.astro' },
-  { file: 'hero-wide.png', owner: 'OfficeBackdrop.astro' },
-  { file: 'empty.png', owner: '404.astro' },
-  { file: 'space_pantry.png', owner: 'PantryFaq.astro' },
-  ...['proof', 'proof-tall'].flatMap((clip) =>
-    clipFiles(clip).map((file) => ({ file, owner: 'ProofSplit.astro' }))
-  ),
-];
 for (const c of showcase) {
   if (scIds.has(c.id)) throw new Error(`astro.config: showcase.json duplicate id "${c.id}"`);
   scIds.add(c.id);
@@ -65,8 +54,6 @@ for (const c of showcase) {
       throw new Error(
         `astro.config: showcase.json live clip "${c.id}" is missing the required "asset" field`
       );
-    for (const file of clipFiles(c.asset))
-      requiredDemos.push({ file, owner: `live clip "${c.id}"` });
     if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
       throw new Error(
         `astro.config: showcase.json live clip "${c.id}" needs numeric "w"/"h" (intrinsic video dims, for CLS)`
@@ -74,8 +61,6 @@ for (const c of showcase) {
   } else if (c.kind === 'variant-set') {
     if (!(c.variants && c.variants.length))
       throw new Error(`astro.config: showcase.json variant-set "${c.id}" has no "variants"`);
-    for (const v of c.variants)
-      requiredDemos.push({ file: v.src, owner: `"${c.id}" variant "${v.id}"` });
   } else if (c.kind === 'live') {
     // A `live` channel is rendered by the wasm office canvas, not static demo
     // assets — no asset/w/h required, but the fallback poster IS.
@@ -83,7 +68,6 @@ for (const c of showcase) {
       throw new Error(
         `astro.config: showcase.json live channel "${c.id}" needs a "poster" — the no-JS/no-wasm/reduced-motion fallback image`
       );
-    requiredDemos.push({ file: c.poster, owner: `live channel "${c.id}"` });
     for (const g of c.variantGroups ?? [])
       if (g.variantsRef !== 'themes' && g.variantsRef !== 'weather')
         throw new Error(
@@ -155,25 +139,6 @@ function cspInlineHashes() {
   };
 }
 
-// The demos render apart from the site (CI per build, `just site-demos` locally),
-// so their absence fails a build or dev server, not the config load `astro check`
-// and knip share.
-function demoAssets() {
-  const assertRendered = () => {
-    const missing = requiredDemos.filter(
-      ({ file }) => !existsSync(fileURLToPath(new URL(`./public/demos/${file}`, import.meta.url)))
-    );
-    if (missing.length)
-      throw new Error(
-        `astro.config: demos missing from public/demos/: ${missing.map(({ file, owner }) => `${file} (${owner})`).join(', ')} — run just site-demos (just gen-media --only site after a look change)`
-      );
-  };
-  return {
-    name: 'demo-assets',
-    hooks: { 'astro:build:start': assertRendered, 'astro:server:setup': assertRendered },
-  };
-}
-
 const BASE = '/';
 
 // The custom domain lives in the repo's Settings → Pages, not in the artifact —
@@ -206,7 +171,7 @@ export default defineConfig({
       ],
     }),
   },
-  integrations: [sitemap(), cspInlineHashes(), demoAssets()],
+  integrations: [sitemap(), cspInlineHashes()],
   // Neither script-src nor style-src carries 'unsafe-inline': cspInlineHashes()
   // above supplies the hashes, a style attribute's under 'unsafe-hashes'.
   // 'wasm-unsafe-eval' permits WebAssembly.instantiate for the live-office hero

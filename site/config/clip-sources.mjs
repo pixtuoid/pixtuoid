@@ -10,8 +10,5 @@ export const CLIP_SOURCES = [
   { ext: 'mp4', type: 'video/mp4' },
 ];
 
-/** Every file a clip's `<video>` names: its sources and its poster. */
-export const clipFiles = (clip) => [
-  ...CLIP_SOURCES.map(({ ext }) => `${clip}.${ext}`),
-  `${clip}-poster.png`,
-];
+/** The still `gen-media.py` writes beside a clip's encodes. */
+export const clipPoster = (clip) => `${clip}-poster.png`;

@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { clipPoster } from './clip-sources.mjs';
+
 const component = readFileSync(
   new URL('../src/components/ProofSplit.astro', import.meta.url),
   'utf8'
@@ -25,8 +27,8 @@ function declaredSize(variant) {
 }
 
 test("each proof video declares its own poster's pixel size", () => {
-  assert.deepEqual(declaredSize('wide'), pngSize('proof-poster.png'));
-  assert.deepEqual(declaredSize('tall'), pngSize('proof-tall-poster.png'));
+  assert.deepEqual(declaredSize('wide'), pngSize(clipPoster('proof')));
+  assert.deepEqual(declaredSize('tall'), pngSize(clipPoster('proof-tall')));
 });
 
 test("the no-JS fallback image declares the wide poster's size too", () => {
@@ -36,6 +38,6 @@ test("the no-JS fallback image declares the wide poster's size too", () => {
       width: Number(/width="(\d+)"/.exec(img)?.[1]),
       height: Number(/height="(\d+)"/.exec(img)?.[1]),
     },
-    pngSize('proof-poster.png')
+    pngSize(clipPoster('proof'))
   );
 });

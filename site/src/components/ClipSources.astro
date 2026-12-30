@@ -1,6 +1,6 @@
 ---
 import { CLIP_SOURCES } from '../../config/clip-sources.mjs';
-import { asset } from '../consts';
+import { demo } from '../demos';
 
 interface Props {
   clip: string;
@@ -12,7 +12,7 @@ const { clip, deferred = false } = Astro.props;
 ---
 
 {CLIP_SOURCES.map(({ ext, type }) => {
-  const url = asset(`demos/${clip}.${ext}`);
+  const url = demo(`${clip}.${ext}`);
   return (
     <source src={deferred ? undefined : url} data-src={deferred ? url : undefined} type={type} />
   );

@@ -145,14 +145,22 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     // Promote data-src media on first pick/hover — zero offscreen video bytes.
     function hydrate(stage) {
-      stage.querySelectorAll('img[data-src], source[data-src]').forEach(function (el) {
-        el.src = el.dataset.src;
-        el.removeAttribute('data-src');
+      stage.querySelectorAll('img[data-src]').forEach(function (img) {
+        img.src = img.dataset.src;
+        img.removeAttribute('data-src');
       });
-      // the poster defers too: browsers fetch it even on a [hidden] video
-      stage.querySelectorAll('video[data-poster]').forEach(function (v) {
-        v.poster = v.dataset.poster;
-        v.removeAttribute('data-poster');
+      stage.querySelectorAll('video').forEach(function (v) {
+        // the poster defers too: browsers fetch it even on a [hidden] video
+        if (v.dataset.poster) {
+          v.poster = v.dataset.poster;
+          v.removeAttribute('data-poster');
+        }
+        const sources = v.querySelectorAll('source[data-src]');
+        if (!sources.length) return;
+        sources.forEach(function (s) {
+          s.src = s.dataset.src;
+          s.removeAttribute('data-src');
+        });
         v.load();
       });
     }
