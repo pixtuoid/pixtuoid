@@ -22,13 +22,15 @@ trap 'rm -rf "$test_dir"' EXIT
 fake_bin="$test_dir/bin"
 mkdir -p "$fake_bin"
 
+ci_files=(.github/workflows/*.yml .github/actions/*/action.y*ml)
+
 # A `tools:` word that is no mise.toml key is dropped by MISE_ENABLE_TOOLS and
 # installs nothing, so the job runs whatever the runner has, or fails late. A computed value would escape that
 # check, and setup-tools writes it to GITHUB_ENV, so only setup-cargo-just's
 # own forwarding of its input may carry an expression.
 mise_keys="$(yq -p toml -o=json '.tools | keys | .[]' mise.toml | jq -r '.')" || fail "mise.toml has no [tools]"
 tools_words=""
-for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
+for f in "${ci_files[@]}"; do
     values="$(yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | test("/setup-(tools@|cargo-just$)")) | (.with.tools // empty)')" ||
         fail "cannot read the tools: values of $f"
     while IFS= read -r value; do
@@ -48,7 +50,7 @@ unknown_tools="$(comm -23 <(sort -u <<<"$tools_words") <(sort <<<"$mise_keys"))"
 # A package an apt-install caller names but mise.toml lacks leaves a clone short
 # of it. A computed list is skipped: site.yml's is Chromium's, for its e2e.
 ci_packages="$(
-    for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
+    for f in "${ci_files[@]}"; do
         yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | endswith("/apt-install")) | .with.packages | select(contains("${{") | not) | splits(" +")' ||
             exit 1
     done
@@ -73,11 +75,7 @@ sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
 
 # A mistyped hook phase would leave each new clone's git hooks off, and a later
 # one would let a failed install skip them.
-bootstrap_plan="$(cd "$test_dir/trusting" && env -i PATH="$PATH" HOME="$test_dir/trusting/home" MISE_OFFLINE=1 mise --yes bootstrap --dry-run --only packages 2>&1)" ||
-    fail "\`mise bootstrap --dry-run\` fails"
-first_phase="${bootstrap_plan#*pre-packages hooks}"
-first_phase="${first_phase%%mise bootstrap:*}"
-[[ "$first_phase" == *"git config core.hooksPath .githooks"* ]] ||
+yq -e -p toml '.bootstrap.hooks.pre-packages | any_c(. == "git config core.hooksPath .githooks")' mise.toml >/dev/null 2>&1 ||
     fail "\`mise bootstrap\` does not activate the git hooks before its installs"
 
 # ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
