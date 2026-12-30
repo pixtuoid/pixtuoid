@@ -206,6 +206,7 @@ fn override_env(event: &str) -> String {
 /// Whether the override `value` still runs our command: a TOML array holds commands,
 /// anything else is one.
 fn override_keeps_ours(value: &str) -> bool {
+    let value = value.trim();
     toml::from_str::<BTreeMap<String, Vec<String>>>(&format!("commands = {value}"))
         .map_or_else(
             |_| vec![value.to_owned()],
@@ -297,7 +298,8 @@ mod tests {
     fn verify_notes_each_environment_override_that_displaces_our_hook() {
         let command = command();
         let installed = merge_install("", &command).unwrap().content;
-        let ours_among = Value::Array(vec!["notify".into(), command.clone().into()]).to_string();
+        let ours_among =
+            Value::Array(vec!["notify".into(), format!(" {command} ").into()]).to_string();
         let sets = |vars: &[(&str, &str)]| {
             let ambient = std::iter::once(HOOKS_OFF_ENV.to_owned())
                 .chain(JCODE_EVENTS.iter().map(|event| override_env(event)))
@@ -333,7 +335,12 @@ mod tests {
             ]),
             displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
         );
-        for kept in [&command, &format!(" {command} "), &ours_among] {
+        for kept in [
+            &command,
+            &format!(" {command} "),
+            &ours_among,
+            &format!("\n{ours_among}"),
+        ] {
             assert!(
                 sets(&[("JCODE_HOOK_TURN_START", kept)]).is_empty(),
                 "{kept}"
