@@ -220,7 +220,7 @@ command = '''node -e "const s='./.kimi-code/stop-once.js';require('fs').existsSy
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    not_yet_literals: &["AgentSwarm"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

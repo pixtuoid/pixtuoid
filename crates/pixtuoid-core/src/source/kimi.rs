@@ -56,7 +56,7 @@ const TOOLS: Tools = Tools {
     // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:32`), all at
     // `@moonshot-ai/kimi-code@2.12.0`.
     asking: &["AskUserQuestion"],
-    dispatch: &["Agent"],
+    dispatch: &["Agent", "AgentSwarm"],
     edit: &["Edit", "Write"],
     read: &["Read"],
     search: &["Glob", "Grep"],

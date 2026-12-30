@@ -1900,6 +1900,7 @@ mod tests {
             ("claude-code", "search_replace", ToolKind::Other),
             ("claude-code", "Agent", ToolKind::Task),
             ("codex", "spawn_agent", ToolKind::Task),
+            ("kimi", "AgentSwarm", ToolKind::Task),
             ("codex", "Agent", ToolKind::Other),
             ("codewhale", "agent", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
