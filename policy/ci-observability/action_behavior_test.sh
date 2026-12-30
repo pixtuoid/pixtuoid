@@ -22,13 +22,15 @@ trap 'rm -rf "$test_dir"' EXIT
 fake_bin="$test_dir/bin"
 mkdir -p "$fake_bin"
 
+ci_files=(.github/workflows/*.yml .github/actions/*/action.y*ml)
+
 # A `tools:` word that is no mise.toml key is dropped by MISE_ENABLE_TOOLS and
 # installs nothing, so the job runs whatever the runner has, or fails late. A computed value would escape that
 # check, and setup-tools writes it to GITHUB_ENV, so only setup-cargo-just's
 # own forwarding of its input may carry an expression.
 mise_keys="$(yq -p toml -o=json '.tools | keys | .[]' mise.toml | jq -r '.')" || fail "mise.toml has no [tools]"
 tools_words=""
-for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
+for f in "${ci_files[@]}"; do
     values="$(yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | test("/setup-(tools@|cargo-just$)")) | (.with.tools // empty)')" ||
         fail "cannot read the tools: values of $f"
     while IFS= read -r value; do
@@ -45,28 +47,45 @@ done
 [[ -n "$tools_words" ]] || fail "no setup-tools/setup-cargo-just caller passes tools"
 unknown_tools="$(comm -23 <(sort -u <<<"$tools_words") <(sort <<<"$mise_keys"))"
 [[ -z "$unknown_tools" ]] || fail "tools: words that are no mise.toml [tools] key: $unknown_tools"
-# The justfile reads `mise env` on every run, so a mise.toml that needs `mise
-# trust` (a `[tool_alias]` table does) breaks just in each fresh checkout.
-# A clean env: mise trusts every file under CI=true, and a caller's mise
-# config or state could trust it too.
-mise_untrusted() {
-    mkdir -p "$test_dir/$1/home" && cp "$2" "$test_dir/$1/mise.toml"
-    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_OFFLINE=1 mise env --paths >/dev/null 2>&1)
+# A package an apt-install caller names but mise.toml lacks leaves a clone short
+# of it. A computed list is skipped: site.yml's is Chromium's, for its e2e.
+ci_packages="$(
+    for f in "${ci_files[@]}"; do
+        yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | endswith("/apt-install")) | .with.packages | select(contains("${{") | not) | splits(" +")' ||
+            exit 1
+    done
+)" || fail "cannot read CI's apt packages"
+[[ -n "$ci_packages" ]] || fail "no apt-install caller names a package"
+clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.toml | jq -r 'ltrimstr("apt:")')" || fail "mise.toml has no [bootstrap.packages]"
+unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
+[[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
+# mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI
+# and a caller's own mise state each trust it too
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
+just_untrusted() {
+    mkdir -p "$test_dir/$1/home" && cp mise.toml "$2" "$test_dir/$1/"
+    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
 }
-mise_untrusted untrusted mise.toml ||
-    fail "mise.toml needs \`mise trust\`, so a fresh checkout's just fails"
-{ cat mise.toml && printf '\n[tool_alias]\nprobe = "aqua:jqlang/jq"\n'; } >"$test_dir/aliased.toml"
-! mise_untrusted aliased "$test_dir/aliased.toml" ||
-    fail "the untrusted-mise probe passes a [tool_alias] table, so it cannot fire"
+just_untrusted trusting justfile ||
+    fail "just fails in a fresh checkout, whose mise.toml nobody has trusted"
+sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
+! just_untrusted asking "$test_dir/asking.just" ||
+    fail "the fresh-checkout probe passes a justfile without \`--yes\`, so it cannot fire"
 
-# ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
-wait_workflow=.github/workflows/wait-ci-gate.yml
-wait_step="Wait for ci-gate on this commit"
+# A mistyped hook phase would leave each new clone's git hooks off, and a later
+# place, in the phase or out, would let a failed install skip them.
+yq -e -p toml '.bootstrap.hooks.pre-packages[0] == "git config core.hooksPath .githooks"' mise.toml >/dev/null 2>&1 ||
+    fail "\`mise bootstrap\` does not activate the git hooks before its installs"
+
+# ── wait-gate.yml: both release paths wait for a gate of their own commit ──
+wait_workflow=.github/workflows/wait-gate.yml
+wait_step="Wait for the gate on this commit"
 wait_script="$(workflow_step_script "$wait_workflow" "$wait_step")"
 wait_env() { STEP_NAME="$wait_step" yq -e -r ".jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .env.$1" "$wait_workflow"; }
-wait_check="$(wait_env CHECK_NAME)" || fail "\"$wait_step\" has no CHECK_NAME"
-[[ "$wait_check" == "$(yq -e -r '.jobs.gate.name' .github/workflows/ci.yml)" ]] ||
-    fail "\"$wait_step\" waits for $wait_check, not ci.yml's gate"
+[[ "$(wait_env CHECK_NAME)" == "\${{ inputs.check }}" ]] || fail "\"$wait_step\" waits for another check than its caller names"
+[[ "$(yq -e -r '.jobs.gate.name + " " + .jobs.full-gate.name' .github/workflows/ci.yml)" == "ci-gate full-gate" ]] ||
+    fail "ci.yml names its gates otherwise than the release workflows wait for them"
 [[ "$(wait_env SHA)" == "\${{ github.sha }}" ]] || fail "\"$wait_step\" waits on another commit than its caller's"
 
 # Each call answers the next of FAKE_CHECK_PAGES, the last one repeating, and
@@ -105,7 +124,7 @@ no_runs='{"check_runs":[]}'
 assert_wait() {
     local expect="$1" label="$2" pages="$3"
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.sleeps"
-    if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME="$wait_check" \
+    if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME=full-gate \
         FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token POLL_SECONDS=0 REPOSITORY=owner/repo SHA=abc1234 \
         bash -c "$wait_script" >/dev/null 2>&1; then
         [[ "$expect" == pass ]] || fail "the release wait passed $label"
@@ -113,12 +132,12 @@ assert_wait() {
         [[ "$expect" == fail ]] || fail "the release wait failed $label"
     fi
 }
-assert_wait pass "a ci-gate that passes after running" \
+assert_wait pass "a gate that passes after running" \
     "$no_runs"$'\n'"$(check_page github-actions in_progress "")"$'\n'"$(check_page github-actions completed success)"
 assert_wait fail "an API failure" error
-assert_wait fail "a failed ci-gate" "$(check_page github-actions completed failure)"
-assert_wait fail "a cancelled ci-gate" "$(check_page github-actions completed cancelled)"
-assert_wait fail "a skipped ci-gate" "$(check_page github-actions completed skipped)"
+assert_wait fail "a failed gate" "$(check_page github-actions completed failure)"
+assert_wait fail "a cancelled gate" "$(check_page github-actions completed cancelled)"
+assert_wait fail "a skipped gate" "$(check_page github-actions completed skipped)"
 assert_wait fail "another app's passing check of that name" "$(check_page impostor completed success)"
 
 # ── release-plz.yml: only a merged release PR waits for CI and publishes ──
@@ -326,8 +345,8 @@ git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
 
-# ── hermetic-nightly.yml: the file job carries out the plan `hermetic::issues` made ──
-file_script="$(workflow_step_script .github/workflows/hermetic-nightly.yml "File the planned issues")"
+# ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
+file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"
 file_bin="$test_dir/file-bin"
 mkdir -p "$file_bin"
 cat >"$file_bin/gh" <<'STUB'
@@ -335,7 +354,7 @@ cat >"$file_bin/gh" <<'STUB'
 printf '%s\n' "$*" >>"$GH_LOG"
 [[ "$*" != "${FAKE_FAIL:-}" ]] || exit 1
 if [ "$1 $2" = "issue list" ]; then
-    printf '%s' '[{"number":5,"body":"<!-- hermetic-source: hermes -->\nx"},{"number":7,"body":"y\n  <!-- hermetic-leg: macos-1 -->  "},{"number":8,"body":"<!-- hermetic-source: codex -->"},{"number":1658,"body":"hermetic: a pin bump failed"}]'
+    printf '%s' '[{"number":5,"body":"<!-- hermetic-source: hermes -->\nx"},{"number":7,"body":"y\n  <!-- hermetic-leg: macos-1 -->  "},{"number":8,"body":"<!-- nightly-job: Site / e2e -->"},{"number":1658,"body":"hermetic: a pin bump failed"}]'
 fi
 while [ $# -gt 1 ]; do
     if [ "$1" = --body-file ]; then cat "$2" >>"$GH_BODIES"; fi
@@ -386,9 +405,9 @@ for refused in 'close issue 1658' 'reopen issue 99' 'open issue t'; do
 done
 [[ "$(<"$test_dir/gh.log")" == "$listed"$'\n'"issue comment 7 --body-file $test_dir/body.md" ]] ||
     fail "a refused action reached gh, or stopped the rest: $(<"$test_dir/gh.log")"
-# With no list of the hermetic issues, every number is refused, and an open still files.
+# With no list of the nightly's issues, every number is refused, and an open still files.
 if file_plan "$plan" "$listed"; then
-    fail "the file step passed without the hermetic issues listed"
+    fail "the file step passed without the nightly's issues listed"
 fi
 [[ "$(grep -c '^issue \(comment\|reopen\|close\)' "$test_dir/gh.log")" == 0 ]] ||
     fail "an unlisted number reached gh: $(<"$test_dir/gh.log")"

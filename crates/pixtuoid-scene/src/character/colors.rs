@@ -479,11 +479,11 @@ mod tests {
         let id = pixtuoid_core::AgentId::from_transcript_path("/g.jsonl");
         let glow = &crate::theme::NORMAL.tool_glow;
         for (kind, hue) in [
-            (ToolKind::Task, glow.agent),
+            (ToolKind::Task, glow.task),
             (ToolKind::Edit, glow.edit),
             (ToolKind::Read, glow.read),
-            (ToolKind::Shell, glow.bash),
-            (ToolKind::Search, glow.grep),
+            (ToolKind::Shell, glow.shell),
+            (ToolKind::Search, glow.search),
             (ToolKind::Other, glow.default),
         ] {
             let item = Some(ToolUse {

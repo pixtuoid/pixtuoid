@@ -15,19 +15,26 @@ this file first.
 
 ## Build & test
 
-You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
-[activated](https://mise.jdx.dev/getting-started.html#activate-mise): its
-`mise install` brings `just` and the other dev tools. On Linux you also need
-`pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
-and, with no GPU driver, Mesa's software Vulkan for the GPU
-tests (`apt install mesa-vulkan-drivers`). On Windows, work in WSL2 as on Linux:
-neither `mise install` nor the pre-push hook passes on Windows itself.
+You need [`rustup`](https://rustup.rs) 1.28 or later and
+[`mise`](https://mise.jdx.dev),
+[activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
+per clone:
+
+```bash
+mise bootstrap   # `--yes` where nobody can answer its prompts
+```
+
+It activates the git hooks (`pre-commit` runs `just fmt-check`, `pre-push` runs
+`just preflight`), then installs rust-analyzer, the system packages on Debian
+and Ubuntu, and the dev tools, all as [`mise.toml`](../mise.toml) lists them. On
+another Linux, install those packages' equivalents yourself. On Windows, work in
+WSL2: neither `mise bootstrap` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes
 just preflight    # the pre-push gate; `full` adds some of CI's other Rust recipes (`just --list` shows which)
 just fmt          # auto-format
-just test         # the suite, under cargo-nextest (`just setup-tools`)
+just test         # the suite, under cargo-nextest
 just test -p <crate> <filter>   # fast loop while iterating on one crate
 ```
 
@@ -35,15 +42,10 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-Run `just setup-tools` once per clone. It activates the git hooks (`pre-commit`
-runs `just fmt-check`, `pre-push` runs `just preflight`), then installs the dev
-tools, rust-analyzer included.
-
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest. On
-Linux, reasonix runs no shell command without `bubblewrap` installed.
+and a daemon's live tier, all with a headless pixtuoid. The full tier runs
+it at each `verified_version`; the nightly at each CLI's latest.
 
 ## Releasing
 
@@ -111,9 +113,11 @@ steps:
 ### What guards a release
 
 - **The crates.io upload waits for CI.** It runs in the `release` job on the
-  merge push, which first waits for that commit's own `ci-gate`: a failure or
-  a timeout publishes nothing, and re-running the workflow after a passing
-  `ci.yml` re-run resumes it. The wait is in the workflow because the queue
+  merge push, which first waits for that commit's own `full-gate`, the check
+  only a run of [the full tier](#the-ci-tiers) passes: a failure or a timeout
+  publishes nothing. Re-run `ci.yml`, or dispatch it on a ref at that commit
+  where its run skipped the full tier; once `full-gate` passes, re-running the
+  workflow resumes it. The wait is in the workflow because the queue
   can land other PRs while a release PR is open, so no merge-time check
   proves the tree it publishes.
 - **Credentials.** `release-plz.yml`'s `release-pr` and `release` jobs
@@ -133,8 +137,8 @@ features on macOS *and* Linux: the one configuration our release never builds.
 
 - [`pixtuoid.rb`](../.github/actions/packaging-build/pixtuoid.rb) is the
   formula we hold them to. packaging-build runs Homebrew's own
-  `brew install --build-from-source` and `brew test` of it in the full tier
-  (`main` and the merge queue), sandboxes included. A new system-library
+  `brew install --build-from-source` and `brew test` of it in the nightly and
+  before a release publishes, sandboxes included. A new system-library
   dependency, or a `test do` this tree breaks (see the "homebrew-core
   contract" comments), fails there and is fixed in that file.
 - A dispatch warns with the diff wherever homebrew-core's copy differs, and
@@ -275,14 +279,33 @@ Two special cases:
   ([queue](https://docs.mergify.com/commands/queue/#pushing-while-the-command-waits)),
   so comment again after one.
 - A session or the owner queues a bot's PR only after reading what no review
-  sees: `media-regen.yml`'s images, and `hermetic-nightly.yml`'s whole diff,
+  sees: `media-regen.yml`'s images, and `nightly.yml`'s whole diff,
   fixtures included.
+
+#### The CI tiers
+
+Each tier adds to the ones above it. A check scoped to a PR's paths, Raycast's
+or the site's, runs on no push or dispatch, but for the site's in the full tier.
+
+| Tier | Runs | On |
+| --- | --- | --- |
+| Light | The jobs of `ci.yml`'s groups with no tier `if:` | Every push to a PR |
+| Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+
+- `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
+  files the issues `hermetic::issues` plans. A job no runner took files none.
+- So a break only the full tier sees can reach `main`, and the site's deploy,
+  until a nightly's job runs and files it, or until a release's run where only a
+  CLI's pinned release shows it. That is why
+  [REVIEW.md's must-run](../REVIEW.md#must-run) asks some PRs for a
+  `just hermetic` run.
 
 #### How Mergify merges
 
 - It tests up to `batch_size` PRs together on a draft PR
-  (`mergify/merge-queue/…`) running the full tier, then merges the PRs
-  themselves.
+  (`mergify/merge-queue/…`) running [the merge tier](#the-ci-tiers), then
+  merges the PRs themselves.
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
   ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),

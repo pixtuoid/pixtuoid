@@ -81,9 +81,9 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x89b4fa),
         read: Rgb::from_u32(0x74c7ec),
-        bash: Rgb::from_u32(0xfab387),
-        agent: Rgb::from_u32(0xcba6f7),
-        grep: Rgb::from_u32(0xa6e3a1),
+        shell: Rgb::from_u32(0xfab387),
+        task: Rgb::from_u32(0xcba6f7),
+        search: Rgb::from_u32(0xa6e3a1),
         default: Rgb::from_u32(0x94e2d5),
     },
     ui: UiColors {
