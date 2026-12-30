@@ -39,7 +39,7 @@ expression: events
       Generic:
         tool: Bash
         target: tee COPY.txt < NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 12574615965678973100
     source: kimi
