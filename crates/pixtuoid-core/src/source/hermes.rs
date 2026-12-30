@@ -81,7 +81,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `on_human_input_request`, whose arm has the source.
+        // A question fires `on_human_input_request`, whose arm cites it.
         asking_tools: &[],
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).

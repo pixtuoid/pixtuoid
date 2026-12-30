@@ -425,7 +425,7 @@ impl RequestKeys {
 
 /// Who raises a [`AgentEvent::UserActionRequest`]: its wire can name a session
 /// for a request of one of that session's subagents. The decoder of a CLI named
-/// below has the source.
+/// below cites the wire it reads.
 ///
 /// `#[non_exhaustive]`: keeps adding an asker non-breaking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -450,8 +450,8 @@ impl Asker {
     }
 }
 
-/// What answered an agent's request. The decoder of a CLI named below has the
-/// source.
+/// What answered an agent's request. The decoder of a CLI named below cites the
+/// wire it reads.
 ///
 /// `#[non_exhaustive]`: keeps adding a resolution non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

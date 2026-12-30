@@ -758,6 +758,7 @@ fn judge(
     if !payloads.is_empty() {
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
+    let mut cut_off = BTreeSet::new();
     let mut files = Vec::new();
     for file in crate::harness::capture_files_under(p.source, dir) {
         let body = WireBody::unchecked(std::fs::read(&file)?);
@@ -770,11 +771,9 @@ fn judge(
         else {
             continue;
         };
-        absorb(
-            &t.display().to_string(),
-            drive.seeded().body(body),
-            findings,
-        );
+        let driven = drive.seeded().body(body);
+        cut_off.extend(calls_cut_off(&driven.events));
+        absorb(&t.display().to_string(), driven, findings);
     }
     for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
@@ -816,6 +815,7 @@ fn judge(
         Shape::ToolRun => tool_run(&events, &reached, findings),
         Shape::Permission => permission(
             &events,
+            &cut_off,
             waits,
             scenario.waits(),
             manifest.capture.note_survived,
@@ -824,6 +824,7 @@ fn judge(
         Shape::ChildPermission => {
             permission(
                 &events,
+                &cut_off,
                 waits,
                 scenario.waits(),
                 manifest.capture.note_survived,
@@ -1011,10 +1012,35 @@ fn tool_run(events: &[AgentEvent], reached: &[Reach], findings: &mut Vec<(Label,
     }
 }
 
-/// `waits` is how many times the slot went RequiresAction, and `owed` how many
-/// its turn raises.
+/// Each call of `transcript` whose turn ended before the answer to the request
+/// about it, and took it along: an Esc's refusal
+/// (`copilot/fixtures/esc-refusal-hermetic`). Only a transcript's events come in
+/// the CLI's own order.
+fn calls_cut_off(transcript: &[AgentEvent]) -> Vec<String> {
+    let cut_off = |(at, e): (usize, &AgentEvent)| {
+        let AgentEvent::UserActionRequest {
+            tool_use_id: Some(question),
+            parent_tool_use_id: Some(call),
+            ..
+        } = e
+        else {
+            return None;
+        };
+        let first = transcript[at..].iter().find(|e| match e {
+            AgentEvent::TurnEnd { .. } => true,
+            AgentEvent::ToolUseEnd { tool_use_id, .. } => tool_use_id.as_ref() == Some(question),
+            _ => false,
+        });
+        matches!(first, Some(AgentEvent::TurnEnd { .. })).then(|| call.clone())
+    };
+    transcript.iter().enumerate().filter_map(cut_off).collect()
+}
+
+/// `cut_off` is every [`calls_cut_off`], `waits` how many times the slot went
+/// RequiresAction, and `owed` how many its turn raises.
 fn permission(
     events: &[AgentEvent],
+    cut_off: &BTreeSet<String>,
     waits: usize,
     owed: usize,
     note_survived: bool,
@@ -1036,15 +1062,14 @@ fn permission(
     let calls = |pick: fn(&AgentEvent) -> Option<&String>| -> BTreeSet<&String> {
         events.iter().filter_map(pick).collect()
     };
-    let asked: Vec<(usize, &String, Option<&String>)> = events
+    let asked: Vec<(&String, Option<&String>)> = events
         .iter()
-        .enumerate()
-        .filter_map(|(at, e)| match e {
+        .filter_map(|e| match e {
             AgentEvent::UserActionRequest {
                 tool_use_id: Some(question),
                 parent_tool_use_id,
                 ..
-            } => Some((at, question, parent_tool_use_id.as_ref())),
+            } => Some((question, parent_tool_use_id.as_ref())),
             _ => None,
         })
         .collect();
@@ -1062,20 +1087,6 @@ fn permission(
         } => Some(t),
         _ => None,
     });
-    // A turn that ends before the answer took the call asked about with it: an
-    // Esc's refusal (`copilot/fixtures/esc-refusal-hermetic`).
-    let cut_off = |call: &String| {
-        asked.iter().any(|&(at, question, parent)| {
-            let first = events[at..].iter().find(|e| match e {
-                AgentEvent::TurnEnd { .. } => true,
-                AgentEvent::ToolUseEnd { tool_use_id, .. } => {
-                    tool_use_id.as_ref() == Some(question)
-                }
-                _ => false,
-            });
-            parent == Some(call) && matches!(first, Some(AgentEvent::TurnEnd { .. }))
-        })
-    };
     let ended = if asked.is_empty() && started.is_empty() {
         // No start carries a call id (reasonix): one End per Start (a
         // guardian's read before the wait) plus the turn's, counted not paired
@@ -1097,10 +1108,10 @@ fn permission(
         };
         started
             .iter()
-            .all(|t| ended_calls.contains(t) || cut_off(t))
+            .all(|t| ended_calls.contains(t) || cut_off.contains(*t))
             && asked
                 .iter()
-                .all(|&(_, question, parent)| answered(question, parent))
+                .all(|&(question, parent)| answered(question, parent))
     };
     if !ended {
         findings.push((
@@ -1468,9 +1479,9 @@ fn switched(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 }
 
 /// The scene a headless pixtuoid painted, and every drift breadcrumb it logged.
-/// An agent whose label starts with `who`, any agent without one, must be seen in
-/// the `shown` state its shape is about, and every agent, a child under its own
-/// label included, gone once the run's last step exited: every profiled CLI's
+/// An agent whose label starts with `who`, or any agent where `who` is `None`,
+/// must be seen in the `shown` state its shape is about, and every agent, a child
+/// under its own label included, gone once the run's last step exited: every profiled CLI's
 /// clean exit, or its server's stop, ends its sprites, whether by an end event, a
 /// drain or a process's death, so one left standing is a session pixtuoid lost
 /// track of. `owed` is how many times the scene must show one rise into `shown`.
@@ -2060,6 +2071,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hook_turn_end_that_arrives_before_the_answer_excuses_no_open_call() {
+        let d = recorded("dsh", "permission", "agents=[] daemons=[]\n");
+        reorder_hooks(d.path(), |lines| {
+            lines.retain(|v| v["type"] != "tool_result");
+            let at = |lines: &[Value], kind| lines.iter().position(|v| v["type"] == kind);
+            let turn_end = lines.remove(at(lines, "turn_end").expect("a turn's end"));
+            let answer = at(lines, "approval_decided").expect("an answer");
+            lines.insert(answer, turn_end);
+        });
+        let v = verify(d.path()).expect("verify");
+        assert!(has(&v, Label::Fail, "never ended"), "{:?}", v.findings());
+    }
+
+    #[test]
     fn every_recorded_gated_run_ends_its_calls() {
         for p in PROFILES {
             for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
@@ -2274,7 +2299,14 @@ mod tests {
         };
         let judged = |read_ends_as| {
             let mut findings = Vec::new();
-            permission(&events(read_ends_as), 1, 1, true, &mut findings);
+            permission(
+                &events(read_ends_as),
+                &BTreeSet::new(),
+                1,
+                1,
+                true,
+                &mut findings,
+            );
             findings
         };
         assert!(judged(None).is_empty(), "the start and the turn each ended");
@@ -2307,7 +2339,7 @@ mod tests {
         let turn = AgentEvent::turn_end(agent_id);
         let judged = |events: Vec<AgentEvent>| {
             let mut findings = Vec::new();
-            permission(&events, 1, 1, true, &mut findings);
+            permission(&events, &BTreeSet::new(), 1, 1, true, &mut findings);
             findings
         };
         let lost_turn = vec![start.clone(), end.clone(), end.clone(), wait.clone()];
