@@ -1712,7 +1712,8 @@ mod tests {
         );
     }
 
-    /// `exit-refused` is the screen main's run 41550335031 gave up at.
+    /// `exit-refused` is of a kimi stopped for 3.6 s mid-turn, its reply slowed: the
+    /// freeze main's run 41550335031 met.
     #[test]
     fn a_quit_handed_back_to_the_composer_is_entered_again() {
         let t0 = Instant::now();
