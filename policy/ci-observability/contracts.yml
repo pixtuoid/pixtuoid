@@ -573,7 +573,7 @@
     - '.["cache-mode"] = "read"'
     - '.jobs.release["cache-mode"] = "write"'
 
-- id: release-workflows-install-only-just-from-mise
+- id: release-workflows-install-only-just-and-checked-tools-from-mise
   file:
     - .github/workflows/release.yml
     - .github/workflows/release-plz.yml
