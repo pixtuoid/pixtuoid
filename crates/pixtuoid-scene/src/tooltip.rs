@@ -336,9 +336,7 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
     }
     // Fresh agents show no running-% meter — the % is noise before ~5s of accounting.
     if kind == RungKind::Running && session_secs >= 5 {
-        // `running_ms` takes in a span only when it ends.
-        let running_ms = agent.running_ms + crate::anim::elapsed_ms(now, agent.state_started_at);
-        let pct = ((running_ms / 1000) * 100 / session_secs).min(100);
+        let pct = ((agent.running_ms_at(now) / 1000) * 100 / session_secs).min(100);
         let filled = (pct as usize * 5).div_ceil(100).min(5);
         let meter =
             Icon::MeterOn.terminal().repeat(filled) + &Icon::MeterOff.terminal().repeat(5 - filled);

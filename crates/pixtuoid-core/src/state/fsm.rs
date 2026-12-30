@@ -16,13 +16,7 @@ use crate::state::{ActivityState, AgentSlot, ToolKind, ToolUse};
 /// Fold the time the slot has spent Running into `running_ms`, after which it is
 /// safe to overwrite `state`/`state_started_at`.
 fn accumulate_running_ms(slot: &mut AgentSlot, now: SystemTime) {
-    if matches!(slot.state, ActivityState::Running { .. }) {
-        let elapsed = now
-            .duration_since(slot.state_started_at)
-            .unwrap_or_default()
-            .as_millis() as u64;
-        slot.running_ms += elapsed;
-    }
+    slot.running_ms = slot.running_ms_at(now);
 }
 
 /// Enter `Running` with a concrete item — the general `ToolUseStart` path.
