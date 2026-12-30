@@ -74,6 +74,7 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::badge::BadgeInk
 pub fn pixtuoid_scene::badge::badge_ink(&pixtuoid_core::state::AgentSlot, &pixtuoid_scene::theme::Theme) -> pixtuoid_scene::badge::BadgeInk
+pub fn pixtuoid_scene::badge::source_letters(&str) -> &'static str
 pub mod pixtuoid_scene::chitchat
 pub const pixtuoid_scene::chitchat::CHITCHAT_LINES: &[&str]
 pub mod pixtuoid_scene::demo

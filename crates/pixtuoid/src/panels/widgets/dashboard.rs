@@ -4,7 +4,6 @@
 
 use std::time::SystemTime;
 
-use pixtuoid_core::source::registry::descriptor_for;
 use pixtuoid_core::state::{ActivityState, ToolUse};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -14,6 +13,7 @@ use super::{
     Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, source_tag, to_color, up_down,
 };
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
+use pixtuoid_scene::badge::source_letters;
 use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::text::{cells, one_line};
 use pixtuoid_scene::footer::{FooterTone, RungKind};
@@ -151,9 +151,7 @@ fn dashboard_line(
         Style::default()
     };
 
-    let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
-
-    let [marker, letters] = source_tag(label_prefix, theme);
+    let [marker, letters] = source_tag(source_letters(&row.source), theme);
     Line::from(vec![
         marker,
         letters,

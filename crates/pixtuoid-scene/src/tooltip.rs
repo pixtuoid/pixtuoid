@@ -5,10 +5,10 @@
 use std::time::SystemTime;
 
 use crate::sprite::Rgb;
-use pixtuoid_core::source::registry::descriptor_for;
 use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
+use crate::badge::source_letters;
 use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, clusters, fitting, one_line, truncate};
 use crate::display::{BADGE_MARKER, GatewayCard, Icon};
@@ -281,12 +281,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         _ => {}
     }
     let dim = |text: String| TipRow::Spans(vec![TipSpan::new(text, TipTone::Dim)]);
-    let prefix = descriptor_for(agent.source.as_ref()).map_or("??", |d| d.label_prefix);
+    let letters = source_letters(&agent.source);
     let mut rows = vec![
         TipRow::Heading {
             left: vec![
-                TipSpan::new(BADGE_MARKER, TipTone::Source(prefix)),
-                TipSpan::new(format!("{prefix:<2} {}", agent.label), TipTone::Title),
+                TipSpan::new(BADGE_MARKER, TipTone::Source(letters)),
+                TipSpan::new(format!("{letters} {}", agent.label), TipTone::Title),
             ],
             right: TipSpan::new(Suffix::of(agent.agent_id).tail(), TipTone::Dim),
         },
