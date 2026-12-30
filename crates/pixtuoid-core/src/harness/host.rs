@@ -68,7 +68,12 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 /// own in [`PLATFORM_INHERITED`]: everything else is cleared, so neither an
 /// operator's provider key nor a home override of theirs (`CLAUDE_CONFIG_DIR`)
 /// reaches a CLI the sandbox runs.
-pub(crate) const INHERITED_EVERYWHERE: &[&str] = &["PATH"];
+pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
+    "PATH",
+    // Behind a proxy that signs with its own CA, `hermes plugins enable` can't
+    // download its Python packages without it.
+    "SSL_CERT_FILE",
+];
 /// [`INHERITED_EVERYWHERE`]'s per-platform part.
 pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
     unix: &[

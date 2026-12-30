@@ -84,7 +84,6 @@ mod run {
         "https_proxy",
         "no_proxy",
         "NODE_EXTRA_CA_CERTS",
-        "SSL_CERT_FILE",
         "UV_SYSTEM_CERTS",
     ];
     /// npm's and uv's homes, whose caches are `~/.npm` and `~/.cache/uv`, or
