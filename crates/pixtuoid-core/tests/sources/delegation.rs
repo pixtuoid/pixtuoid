@@ -11,8 +11,7 @@ use pixtuoid_core::harness::{HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 
 fn subagent_dir(cli: &str) -> PathBuf {
-    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), cli)
-        .join("subagent-hermetic")
+    super::captures::scenario_dir(cli, "subagent-hermetic")
 }
 
 fn lines(cli: &str, name: &str) -> Vec<WireLine> {
