@@ -15,8 +15,11 @@
 //!
 //! - **Key on `session_id`.** Every event of one TUI session carries the same
 //!   `CODEWHALE_SESSION_ID` (`crates/engine/src/hooks/executor.rs:416-419`), so two
-//!   sessions in one workspace are two sprites. A tool call's before and after
-//!   share `CODEWHALE_TOOL_CALL_ID` (`:372-375`).
+//!   sessions in one workspace are two sprites. The desktop and web threads of one
+//!   `codewhale app-server` share its id
+//!   (`crates/engine/src/runtime_threads/manager.rs:4262-4282`) and send none of
+//!   their own, so they are one sprite. A tool call's before and after share
+//!   `CODEWHALE_TOOL_CALL_ID` (`:372-375`).
 //!
 //! - **[`AgentEvent::UserActionRequest`].** `waiting_for_user` fires as an approval prompt opens, a
 //!   question is asked or a goal continuation parks (`docs/HOOKS.md:264`); its
@@ -33,8 +36,8 @@
 //!   thread fires only engine events, none at its end (`docs/HOOKS.md:26-36`), and
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
 //!   outlives it. An editor's ACP session and `codewhale exec --hooks` fire
-//!   `tool_call_before` alone (`docs/HOOKS.md:39`, `:35`), so their last tool shows
-//!   until the next, their process's exit or the stale sweep.
+//!   `tool_call_before` and no tool end (`docs/HOOKS.md:39`, `:35`), so their last
+//!   tool shows until the next, their process's exit or the stale sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
@@ -52,7 +55,8 @@ use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 /// The CodeWhale CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codewhale";
 
-/// `crates/engine/src/tools/registry.rs:978-1081`.
+/// `crates/engine/src/tools/registry.rs:978-1081`, which reserves retired names too
+/// (`js_execution`: `CHANGELOG.md:1042`).
 const TOOLS: Tools = Tools {
     // A question fires `waiting_for_user`.
     asking: &[],
@@ -67,10 +71,10 @@ const TOOLS: Tools = Tools {
     read: &["read", "read_file"],
     search: &["file_search", "grep_files"],
     shell: &[
+        "Run",
         "bash",
         "code_execution",
         "execute_tools",
-        "js_execution",
         "terminal_run",
         "terminal_send",
     ],

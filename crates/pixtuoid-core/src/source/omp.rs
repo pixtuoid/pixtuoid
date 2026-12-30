@@ -44,14 +44,14 @@ pub use native::OmpSource;
 /// The Oh My Pi (omp) source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "omp";
 
-/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>.
+/// <https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/tools/builtin-names.ts>.
 const TOOLS: Tools = Tools {
     // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
     asking: &["ask"],
     edit: &["edit", "write", "ast_edit"],
     read: &["read"],
     search: &["glob", "grep", "find", "ast_grep"],
-    shell: &["bash"],
+    shell: &["bash", "eval"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),

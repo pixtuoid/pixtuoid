@@ -44,18 +44,18 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
 
-/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.
+/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.4.0-rc.2/docs/tool-catalog.md>.
 const TOOLS: Tools = Tools {
     // Both ask through the user-questions service
     // (`packages/interaction/tool-ask-user/src/index.ts:101`,
-    // `packages/plan/plan-mode/src/index.ts:354`), whose one event, a waterfall, stops at
+    // `packages/plan/plan-mode/src/index.ts:335`), whose one event, a waterfall, stops at
     // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
-    // all at `dsh-v0.3.0-rc.4`.
+    // all at `dsh-v0.4.0-rc.2`.
     asking: &["ask_user_question", "exit_plan_mode"],
     edit: &["edit", "write", "apply_patch", "str_replace_editor"],
     read: &["read"],
     search: &["glob", "grep"],
-    shell: &["bash", "pwsh", "terminal_send"],
+    shell: &["bash", "pwsh", "run_code", "terminal_send"],
     targets: &[],
 };
 
