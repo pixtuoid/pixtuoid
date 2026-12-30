@@ -87,11 +87,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // own hooks keep the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
             // An interactive session's top-level delegation can return its handle
-            // while its children run on (`run_agent.py:1399-1402` at v0.23.3); a
-            // one-shot joins them. Either way each child's
-            // `subagent_stop` ends it (`tools/delegate_tool_results.py:361-391`,
-            // on the path a joined and a background run share,
-            // `tools/delegate_tool_dispatch.py:222-226`, both at v0.23.3).
+            // while its children run on (`run_agent.py:1444-1452` at v1.1.2); a
+            // one-shot joins them. Either way a `subagent_stop` ends each child
+            // that ran (`agent/subagents/batch.py:275`, same tag). One refused
+            // first gets none (`:724-737` there), and idles out unless its
+            // parent ends sooner.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
