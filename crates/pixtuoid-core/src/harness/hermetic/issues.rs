@@ -414,9 +414,7 @@ pub fn plan(
                     passed.insert(&job.name);
                 }
                 Some("skipped") => {}
-                _ if job.unacquired() => {
-                    unacquired.push(format!("{} got no runner, so it ran nothing", job.name));
-                }
+                _ if job.unacquired() => unacquired.push(job.name.clone()),
                 _ => {
                     filed.insert(
                         Subject::Job(job.name.clone()),
@@ -431,7 +429,7 @@ pub fn plan(
             continue;
         };
         if job.unacquired() {
-            unacquired.push(format!("{} got no runner, so it ran nothing", job.name));
+            unacquired.push(job.name.clone());
             untaken_bumps.insert(source);
         } else if !job.succeeded() {
             *filed.entry(Subject::Source(source.to_owned())).or_default() += &format!(
@@ -444,7 +442,7 @@ pub fn plan(
     for (leg, reported) in &legs {
         let why = match reported {
             Reported::Unacquired => {
-                unacquired.push(format!("{leg} got no runner, so it ran nothing"));
+                unacquired.push(leg.to_string());
                 continue;
             }
             Reported::Missing => "reported no verdicts".to_owned(),
@@ -504,7 +502,9 @@ pub fn plan(
     Plan {
         actions,
         lost,
-        unacquired,
+        unacquired: (unacquired.iter())
+            .map(|untaken| format!("{untaken} got no runner, so it ran nothing"))
+            .collect(),
     }
 }
 
