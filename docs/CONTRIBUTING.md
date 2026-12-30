@@ -15,19 +15,26 @@ this file first.
 
 ## Build & test
 
-You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
-[activated](https://mise.jdx.dev/getting-started.html#activate-mise): its
-`mise install` brings `just` and the other dev tools. On Linux you also need
-`pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
-and, with no GPU driver, Mesa's software Vulkan for the GPU
-tests (`apt install mesa-vulkan-drivers`). On Windows, work in WSL2 as on Linux:
-neither `mise install` nor the pre-push hook passes on Windows itself.
+You need [`rustup`](https://rustup.rs) 1.28 or later and
+[`mise`](https://mise.jdx.dev),
+[activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
+per clone:
+
+```bash
+mise bootstrap   # `--yes` where nobody can answer its prompts
+```
+
+It activates the git hooks (`pre-commit` runs `just fmt-check`, `pre-push` runs
+`just preflight`), then installs rust-analyzer, the system packages on Debian
+and Ubuntu, and the dev tools, all as [`mise.toml`](../mise.toml) lists them. On
+another Linux, install those packages' equivalents yourself. On Windows, work in
+WSL2: neither `mise bootstrap` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes
 just preflight    # the pre-push gate; `full` adds some of CI's other Rust recipes (`just --list` shows which)
 just fmt          # auto-format
-just test         # the suite, under cargo-nextest (`just setup-tools`)
+just test         # the suite, under cargo-nextest
 just test -p <crate> <filter>   # fast loop while iterating on one crate
 ```
 
@@ -35,15 +42,10 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-Run `just setup-tools` once per clone. It activates the git hooks (`pre-commit`
-runs `just fmt-check`, `pre-push` runs `just preflight`), then installs the dev
-tools, rust-analyzer included.
-
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
 and a daemon's live tier, all with a headless pixtuoid. The full tier runs
-it at each `verified_version`; the nightly at each CLI's latest. On
-Linux, reasonix runs no shell command without `bubblewrap` installed.
+it at each `verified_version`; the nightly at each CLI's latest.
 
 ## Releasing
 
