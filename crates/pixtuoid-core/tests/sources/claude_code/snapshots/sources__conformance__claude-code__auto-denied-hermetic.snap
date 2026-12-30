@@ -3,66 +3,66 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 1198823409504993477
-    model: claude-opus-5-5
+    agent_id: 5223190930197385258
+    model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     fresh_tokens: 19
-    reading_id: msg_ph_QqQnHqi2LiCvE
-    copy_id: msg_ph_QqQnHqi2LiCvE
+    reading_id: msg_0rs1gKU7OS7aeX0j
+    copy_id: msg_0rs1gKU7OS7aeX0j
 - ToolUseStart:
-    agent_id: 1198823409504993477
-    tool_use_id: toolu_IxebRAlQQFT3FL5I
+    agent_id: 5223190930197385258
+    tool_use_id: toolu_JICtqQwTqvt_Zn9r
     detail:
       Generic:
         tool: Bash
         target: git push origin main
         kind: Bash
-    copy_id: toolu_IxebRAlQQFT3FL5I
+    copy_id: toolu_JICtqQwTqvt_Zn9r
 - ToolUseEnd:
-    agent_id: 1198823409504993477
-    tool_use_id: toolu_IxebRAlQQFT3FL5I
+    agent_id: 5223190930197385258
+    tool_use_id: toolu_JICtqQwTqvt_Zn9r
 - ModelInfo:
-    agent_id: 1198823409504993477
-    model: claude-opus-5-5
+    agent_id: 5223190930197385258
+    model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     fresh_tokens: 19
-    reading_id: msg_6UPzUqlnXDLSsaOz
-    copy_id: msg_6UPzUqlnXDLSsaOz
+    reading_id: msg_uVq-eAJsFuu96sfs
+    copy_id: msg_uVq-eAJsFuu96sfs
 - SessionStart:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     source: claude-code
-    session_id: ce3a8e3e-6419-4383-8aee-e619a7b5b54d
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 2b2b84dd-d91c-473f-b9a2-a8ccdaca9219
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     source: claude-code
-    session_id: ce3a8e3e-6419-4383-8aee-e619a7b5b54d
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 2b2b84dd-d91c-473f-b9a2-a8ccdaca9219
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 1198823409504993477
-    tool_use_id: toolu_IxebRAlQQFT3FL5I
+    agent_id: 5223190930197385258
+    tool_use_id: toolu_JICtqQwTqvt_Zn9r
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 1198823409504993477
-    tool_use_id: toolu_IxebRAlQQFT3FL5I
+    agent_id: 5223190930197385258
+    tool_use_id: toolu_JICtqQwTqvt_Zn9r
     detail:
       Generic:
         tool: Bash
         target: git push origin main
         kind: Bash
 - Identity:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     source: claude-code
-    session_id: ce3a8e3e-6419-4383-8aee-e619a7b5b54d
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 2b2b84dd-d91c-473f-b9a2-a8ccdaca9219
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1198823409504993477
-    tool_use_id: toolu_IxebRAlQQFT3FL5I
+    agent_id: 5223190930197385258
+    tool_use_id: toolu_JICtqQwTqvt_Zn9r
 - SessionEnd:
-    agent_id: 1198823409504993477
+    agent_id: 5223190930197385258
     as_child: false
