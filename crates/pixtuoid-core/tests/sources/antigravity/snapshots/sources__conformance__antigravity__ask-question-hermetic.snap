@@ -3,7 +3,7 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ToolUseStart:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     tool_use_id: ag-2
     detail:
       Generic:
@@ -11,30 +11,30 @@ expression: events
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     reason: ask_question
     tool_use_id: ag-2
 - ToolUseEnd:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     tool_use_id: ag-2
 - SessionStart:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     source: antigravity
-    session_id: 45218f15-c9d9-440a-9304-19d54ab968a2
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     source: antigravity
-    session_id: 45218f15-c9d9-440a-9304-19d54ab968a2
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    cwd: /tmp/pixtuoid-capture/proj
 - Identity:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     source: antigravity
-    session_id: 45218f15-c9d9-440a-9304-19d54ab968a2
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     tool_use_id: ag-2
     detail:
       Generic:
@@ -42,16 +42,16 @@ expression: events
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     reason: ask_question
     tool_use_id: ag-2
 - Identity:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     source: antigravity
-    session_id: 45218f15-c9d9-440a-9304-19d54ab968a2
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009
     tool_use_id: ag-2
 - TurnEnd:
-    agent_id: 1391326449640429644
+    agent_id: 8971747800572398009

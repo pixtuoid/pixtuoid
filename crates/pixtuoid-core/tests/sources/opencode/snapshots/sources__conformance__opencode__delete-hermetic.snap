@@ -3,49 +3,49 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d518f620fffecskzCD987cEfOx
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     turn:
       Seq: 2
 - Identity:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d518f620fffecskzCD987cEfOx
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 8901446098619571793
-    tool_use_id: call_8PP9cxMr43Kz0RyX
+    agent_id: 17353114852776371868
+    tool_use_id: call_FWV7ReNHBOSf5Q9A
     detail:
       Generic:
         tool: read
         target: ~
         kind: Read
 - Identity:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d518f620fffecskzCD987cEfOx
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 8901446098619571793
-    tool_use_id: call_8PP9cxMr43Kz0RyX
+    agent_id: 17353114852776371868
+    tool_use_id: call_FWV7ReNHBOSf5Q9A
 - Identity:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d518f620fffecskzCD987cEfOx
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
     cwd: ~
 - TurnEnd:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     turn:
       Seq: 2
 - SessionEnd:
-    agent_id: 8901446098619571793
+    agent_id: 17353114852776371868
     as_child: false

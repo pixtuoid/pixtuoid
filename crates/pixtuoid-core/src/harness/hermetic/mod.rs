@@ -212,6 +212,9 @@ pub(crate) enum Shape {
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
+    /// A [`Shape::Subagent`] turn whose child dispatches a child of its own,
+    /// which registers under that child and runs a tool.
+    NestedSubagent,
     /// A turn that launches a run whose one agent a script starts, not a dispatch
     /// call (Claude Code's Workflow): the agent registers as the session's child
     /// and reads, and both end.
@@ -250,6 +253,7 @@ impl Shape {
                 | Self::Permission
                 | Self::ChildPermission
                 | Self::Subagent
+                | Self::NestedSubagent
                 | Self::Fleet
                 | Self::ChildError
                 | Self::Succession
@@ -269,6 +273,7 @@ impl Shape {
             | Self::Permission
             | Self::ChildPermission
             | Self::Subagent
+            | Self::NestedSubagent
             | Self::Fleet
             | Self::ModelError
             | Self::ChildError
@@ -282,9 +287,12 @@ impl Shape {
     pub(crate) const fn shown(self) -> &'static str {
         match self {
             // An item, not a bare open turn: the live pipeline delivered its start.
-            Self::ToolRun | Self::Subagent | Self::Fleet | Self::ChildError | Self::ChildCancel => {
-                "running("
-            }
+            Self::ToolRun
+            | Self::Subagent
+            | Self::NestedSubagent
+            | Self::Fleet
+            | Self::ChildError
+            | Self::ChildCancel => "running(",
             Self::Permission | Self::ChildPermission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
@@ -309,6 +317,7 @@ impl Shape {
             },
             Self::ToolRun
             | Self::Subagent
+            | Self::NestedSubagent
             | Self::Fleet
             | Self::ModelError
             | Self::ChildError
@@ -1745,7 +1754,10 @@ mod tests {
                 let errors: Vec<&str> = replies
                     .iter()
                     .filter(|f| {
-                        f["match"]["userMessage"].is_string()
+                        // A script tells the child by its task or by its system prompt.
+                        ["userMessage", "systemMessage"]
+                            .iter()
+                            .any(|k| f["match"][k].is_string())
                             && f["response"]["status"]
                                 .as_u64()
                                 .is_some_and(|status| status >= 400)

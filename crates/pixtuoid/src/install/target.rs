@@ -49,7 +49,7 @@ impl OwnedFiles {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BinaryStrategy {
     /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
-    /// (falls back to the bare name); warn if not on PATH.
+    /// (falls back to the bare name); warn if no absolute PATH entry holds it.
     BareNameOnPath,
     /// EMBED the resolved absolute path. An unresolvable binary is FATAL.
     EmbedAbsolute,
@@ -708,8 +708,8 @@ pub(crate) const OMP: Target = Target {
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
     own_step: None,
-    // A session loads the extensions it discovers once, as it starts
-    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
+    // A running session finds a new extension once restarted, or on a `/reload`
+    // (`packages/coding-agent/src/sdk.ts:6908-6918` @ v19.9.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || pixtuoid_core::source::omp::DECODED_HOOK_EVENTS.to_vec(),

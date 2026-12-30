@@ -96,6 +96,15 @@ test("each event reaches the shim as its own type, with only the allowlist", { s
   await assertShimContract(SOURCE, argvFile, payloads);
 });
 
+test("a reload's shutdown is not the session's end", { skip: !POSIX }, async (t) => {
+  const { module, outFile } = await render(t, SOURCE);
+  const { session_shutdown } = load(module);
+  await session_shutdown({ type: "session_shutdown", reason: "reload" }, ctx);
+  assert.ok(!existsSync(outFile));
+  await session_shutdown({ type: "session_shutdown", reason: "shutdown" }, ctx);
+  assert.equal((await recorded(outFile)).length, 1);
+});
+
 test("a broken session manager or shim never rejects into omp", async (t) => {
   const { module } = await render(t, SOURCE, { shim: "missing" });
   const handlers = load(module);

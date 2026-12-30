@@ -1,0 +1,34 @@
+{
+  "fixtures": [
+    {
+      "match": {"userMessage": "HERMETIC-STOP", "toolResultContains": "{note}", "sequenceIndex": 1},
+      "response": {"content": "{note}"},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "HERMETIC-STOP", "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "view", "arguments": {"path": "{workspace}/NOTE.txt"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "CHILD-TASK", "toolResultContains": "{note}"},
+      "response": {"content": "{note}"},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "view", "arguments": {"path": "{workspace}/NOTE.txt"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"toolResultContains": "{note}"},
+      "response": {"content": "pong"},
+      "latency": 300
+    },
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "task", "arguments": {"name": "reader", "description": "Read the note", "agent_type": "explore", "prompt": "CHILD-TASK: read NOTE.txt and report its text."}}]},
+      "latency": 300
+    }
+  ]
+}

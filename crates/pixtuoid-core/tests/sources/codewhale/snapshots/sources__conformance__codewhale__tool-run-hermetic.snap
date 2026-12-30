@@ -3,53 +3,53 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionResolved:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     by: Answered
 - Identity:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 9578714279062025918
-    tool_use_id: ec84e440-35cb-4a88-b493-955498d37762
+    agent_id: 15884385643179992574
+    tool_use_id: a1215169-516a-4d81-a43f-35e2218baceb
     detail:
       Generic:
         tool: read
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 9578714279062025918
-    tool_use_id: ec84e440-35cb-4a88-b493-955498d37762
+    agent_id: 15884385643179992574
+    tool_use_id: a1215169-516a-4d81-a43f-35e2218baceb
 - Identity:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     source: codewhale
-    session_id: sess_319f5216
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
 - SessionEnd:
-    agent_id: 9578714279062025918
+    agent_id: 15884385643179992574
     as_child: false

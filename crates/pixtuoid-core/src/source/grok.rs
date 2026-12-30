@@ -53,7 +53,9 @@ const TOOLS: Tools = Tools {
     // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
     // `tool_calls.rs#L2191` beside it).
     asking: &[],
-    edit: &["search_replace"],
+    // On grok's own daemon route, a file edit's hook names either
+    // (`10-hooks.md:385` at 2.0.31).
+    edit: &["search_replace", "write"],
     read: &["read_file"],
     search: &["grep"],
     shell: &["run_terminal_command", "monitor"],
@@ -73,7 +75,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Grok Build",
     label_prefix: "gk",
-    verified_version: "2.0.25",
+    verified_version: "2.0.31",
     version_probe: Some(&["grok", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {

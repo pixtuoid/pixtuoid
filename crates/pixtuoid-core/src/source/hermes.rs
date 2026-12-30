@@ -41,7 +41,7 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
 
-/// <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>.
+/// <https://github.com/NousResearch/hermes-agent/tree/v1.1.2/tools>.
 const TOOLS: Tools = Tools {
     // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
     asking: &[],
@@ -62,7 +62,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Hermes Agent",
     label_prefix: "hm",
-    verified_version: "1.0.8",
+    verified_version: "1.1.2",
     version_probe: Some(&["hermes", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -87,11 +87,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // own hooks keep the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
             // An interactive session's top-level delegation can return its handle
-            // while its children run on (`run_agent.py:1399-1402` at v0.23.3); a
-            // one-shot joins them. Either way each child's
-            // `subagent_stop` ends it (`tools/delegate_tool_results.py:361-391`,
-            // on the path a joined and a background run share,
-            // `tools/delegate_tool_dispatch.py:222-226`, both at v0.23.3).
+            // while its children run on (`run_agent.py:1444-1452` at v1.1.2); a
+            // one-shot joins them. Either way a `subagent_stop` ends each child
+            // that ran (`agent/subagents/batch.py:275`, same tag). One refused
+            // before it runs gets none (`:724-742` there), and idles out unless
+            // its parent ends sooner.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,

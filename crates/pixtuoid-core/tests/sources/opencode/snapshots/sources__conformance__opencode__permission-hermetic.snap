@@ -3,64 +3,64 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     turn:
       Seq: 2
 - Identity:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 5524334058304330024
-    tool_use_id: call_qhI4Ec4l748noaSJ
+    agent_id: 1417600859055151198
+    tool_use_id: call_qjztxw0zlDxv1T9Q
     detail:
       Generic:
         tool: shell
         target: ~
         kind: Shell
 - Identity:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     reason: shell
-    tool_use_id: per_2ae6fb88a001q3ETqMZ3RCLZAw
-    parent_tool_use_id: call_qhI4Ec4l748noaSJ
+    tool_use_id: per_2c7780248001eslw8NxN76d8Z4
+    parent_tool_use_id: call_qjztxw0zlDxv1T9Q
 - Identity:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 5524334058304330024
-    tool_use_id: per_2ae6fb88a001q3ETqMZ3RCLZAw
+    agent_id: 1417600859055151198
+    tool_use_id: per_2c7780248001eslw8NxN76d8Z4
 - Identity:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 5524334058304330024
-    tool_use_id: call_qhI4Ec4l748noaSJ
+    agent_id: 1417600859055151198
+    tool_use_id: call_qjztxw0zlDxv1T9Q
 - Identity:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     source: opencode
-    session_id: ses_d51904a96ffeLMwHlxoT5eFvWQ
+    session_id: ses_d3887fffeffeprqX7RRIKw0duq
     cwd: ~
 - TurnEnd:
-    agent_id: 5524334058304330024
+    agent_id: 1417600859055151198
     turn:
       Seq: 2

@@ -1420,7 +1420,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
     const RESUME: &str =
         r#"{"type":"session.resume","data":{"context":{"cwd":"/repo"}},"id":"r1","timestamp":"t"}"#;
     const CALL: &str = r#"{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"view","arguments":{"path":"/repo"}}}"#;
-    const SPAWN: &str = r#"{"type":"subagent.started","data":{"toolCallId":"call_c","agentName":"a","agentDisplayName":"A"},"id":"a1","timestamp":"t","parentId":"r1","agentId":"call_c"}"#;
+    const SPAWN: &str = r#"{"type":"subagent.started","data":{"toolCallId":"call_c","agentName":"a","agentDisplayName":"A"},"id":"a1","timestamp":"t","parentId":"r1","agentId":"9fa86eb1-23a6-4234-b2a1-968a568d34af"}"#;
     let decoders = SourceDecoders {
         decode_line: crate::source::copilot::decode_copilot_line,
         id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),

@@ -3,13 +3,13 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 4082327056683425137
+    agent_id: 8182500422833619170
     source: copilot
-    session_id: 7d8e96e4-324c-4178-b80b-50904841fec2
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 1f0f5b5c-6b66-4b6b-8230-50f04ea3ffcb
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnEnd:
-    agent_id: 4082327056683425137
+    agent_id: 8182500422833619170
 - SessionEnd:
-    agent_id: 4082327056683425137
+    agent_id: 8182500422833619170
     as_child: false
