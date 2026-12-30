@@ -755,25 +755,28 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"))
     };
     let agy = transcript_of("antigravity", "antigravity/fixtures/tool-run-hermetic");
-    let cases: [(&str, PathBuf, Option<&str>); 4] = [
+    // `/tmp` as each recording OS resolves it: macOS links it to `/private/tmp`.
+    let workspaces = ["/tmp", "/private/tmp"]
+        .map(|tmp| PathBuf::from(tmp).join(pixtuoid_core::harness::capture_workspace_tail()));
+    let cases = [
         (
             "claude-code",
             transcript_of("claude-code", "claude_code/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "codex",
             transcript_of("codex", "codex/fixtures/permission-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
         (
             "copilot",
             transcript_of("copilot", "copilot/fixtures/tool-run-hermetic"),
-            Some("/private/tmp/pixtuoid-capture/proj"),
+            true,
         ),
-        ("antigravity", agy, None),
+        ("antigravity", agy, false),
     ];
-    for (source, path, expected) in cases {
+    for (source, path, names_cwd) in cases {
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
         let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
@@ -782,10 +785,10 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
-        assert_eq!(
-            got,
-            expected.map(PathBuf::from),
-            "cwd extracted from {source}'s real fixture head"
+        assert!(
+            got.as_ref()
+                .map_or(!names_cwd, |cwd| names_cwd && workspaces.contains(cwd)),
+            "cwd extracted from {source}'s real fixture head: {got:?}"
         );
     }
 }
