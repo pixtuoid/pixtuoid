@@ -8,7 +8,8 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-use pixtuoid_core::harness::{repo_root, z_fields};
+use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::harness::z_fields;
 use serde_json::Value;
 
 const PLUGIN_DIR: &str = "crates/pixtuoid/src/install";

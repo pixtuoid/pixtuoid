@@ -76,16 +76,6 @@ pub fn sources_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources")
 }
 
-/// The repository root.
-pub fn repo_root() -> PathBuf {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .to_path_buf()
-}
-
 /// The fields of git's `-z` output.
 pub fn z_fields(out: &[u8]) -> Vec<String> {
     let out = String::from_utf8_lossy(out);

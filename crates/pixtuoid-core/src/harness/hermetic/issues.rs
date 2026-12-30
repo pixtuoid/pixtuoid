@@ -519,8 +519,8 @@ fn source_note(
 #[cfg(test)]
 mod tests {
     use super::super::SHARDS;
+    use super::super::bump::repo_root;
     use super::*;
-    use crate::harness::repo_root;
 
     const RUN: &str = "https://github.com/o/r/actions/runs/1";
 

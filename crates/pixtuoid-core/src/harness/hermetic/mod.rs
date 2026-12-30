@@ -870,10 +870,8 @@ mod tests {
 
     #[test]
     fn hermetic_yml_reads_the_verdicts_and_names_the_upload_of_every_leg() {
-        let yml = std::fs::read_to_string(
-            crate::harness::repo_root().join(".github/workflows/hermetic.yml"),
-        )
-        .expect("hermetic.yml");
+        let yml = std::fs::read_to_string(bump::repo_root().join(".github/workflows/hermetic.yml"))
+            .expect("hermetic.yml");
         assert!(
             yml.contains(&format!("runs/{}", issues::VERDICTS)),
             "the file the tier writes"
@@ -983,7 +981,7 @@ mod tests {
             let Some(live) = &p.live else {
                 continue;
             };
-            let script = std::fs::read_to_string(crate::harness::repo_root().join(live.script))
+            let script = std::fs::read_to_string(super::bump::repo_root().join(live.script))
                 .expect("script");
             assert!(
                 script.contains(&format!("${{{LIVE_PIXTUOID_ENV}:-")),

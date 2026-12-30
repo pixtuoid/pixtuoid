@@ -848,9 +848,10 @@ mod tests {
     /// capture's every path under it.
     #[test]
     fn no_sandbox_home_reads_as_a_persons_home() {
-        let config =
-            std::fs::read_to_string(crate::harness::repo_root().join(".gitleaks-identity.toml"))
-                .expect(".gitleaks-identity.toml");
+        let config = std::fs::read_to_string(
+            crate::harness::hermetic::bump::repo_root().join(".gitleaks-identity.toml"),
+        )
+        .expect(".gitleaks-identity.toml");
         let config: toml::Table = toml::from_str(&config).expect("toml");
         let rule = config["rules"]
             .as_array()
