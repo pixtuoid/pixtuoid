@@ -365,8 +365,9 @@ pub(crate) struct Tools {
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
     /// The tools whose every call dispatches a subagent, of kind
-    /// [`ToolKind::Task`]. A tool that does so by its arguments is the decoder's
-    /// to tell.
+    /// [`ToolKind::Task`]: by name, since a model writes the arguments and can
+    /// invent a `subagent_type` on any call. A tool that dispatches on some calls
+    /// alone is the decoder's to tell.
     pub(crate) dispatch: &'static [&'static str],
     /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
