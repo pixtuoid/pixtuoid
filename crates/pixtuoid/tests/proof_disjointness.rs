@@ -5,8 +5,9 @@
 //! Runtime read of `site/...`, NOT `include_str!`: a published `.crate` tarball
 //! has no sibling `site/` tree.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use pixtuoid_core::harness::hermetic::bump::repo_root;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::claude_code::{SOURCE_NAME, decode_cc_line};
 
@@ -15,10 +16,16 @@ const STATUSLINE_PATH: &str = concat!(
     "/../../site/src/components/Statusline.astro"
 );
 
-/// The session the proof clip types, beside its renderer.
+/// The session the proof clip types, as `gen-media.py`'s manifest names it.
 fn proof_session() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("examples/snapshot/proof-session/01000000-0000-7000-8000-0000000000f4.jsonl")
+    let root = repo_root();
+    let manifest =
+        std::fs::read_to_string(root.join("scripts/media.json")).expect("read media.json");
+    let jobs: serde_json::Value = serde_json::from_str(&manifest).expect("media.json is JSON");
+    let job = (jobs.as_array().expect("media.json is an array").iter())
+        .find(|job| job["kind"] == "proof")
+        .expect("media.json renders the proof clip");
+    root.join(job["session"].as_str().expect("the proof job's session"))
 }
 
 /// What the proof panel types of the session: each prompt, and each call's

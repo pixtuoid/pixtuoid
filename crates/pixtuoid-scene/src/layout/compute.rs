@@ -773,7 +773,7 @@ fn place_wall_decor(
         })
         .map(|f| (f.visual.x, f.visual.right()))
         .collect();
-    let band_east = pod_grid.band.right();
+    let band_right = pod_grid.band.right();
     // The westmost spot in the aisle east of the divider that hides no desk, chair,
     // cabinet or pod decor behind the board, or no board.
     let snapped = wb_def
@@ -782,7 +782,7 @@ fn place_wall_decor(
             let y = pod_grid
                 .snap_inter_pod_ground_y(ground.y, size.h)?
                 .saturating_sub(ground.y - hint.y);
-            (hint.x..=band_east.saturating_sub(wb_def.visual.w))
+            (hint.x..=band_right.saturating_sub(wb_def.visual.w))
                 .map(|x| Point { x, y })
                 .find(|&at| {
                     let east = at.x + wb_def.visual.w;
@@ -1595,7 +1595,7 @@ const VENDING_WEST_GAP: u16 = 3;
 /// The centre `y` of a corridor piece `h` tall: its base one row off the aisle's
 /// south edge, its art overhanging north (invariant #6).
 fn corridor_centre_y(aisle: &Bounds, h: u16) -> u16 {
-    super::placement::centre_y_standing_on((aisle.y + aisle.height).saturating_sub(2), h)
+    super::placement::centre_y_standing_on(aisle.bottom().saturating_sub(2), h)
 }
 
 /// Every waypoint but the pantry's island and snack-shelf slots (pushed by `rooms::pantry`);
