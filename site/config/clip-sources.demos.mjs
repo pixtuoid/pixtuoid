@@ -1,5 +1,6 @@
-// A clip that outgrows the profile, level or bit depth its `type` declares is
-// offered to a device that said it can decode the declared one alone.
+// A clip beyond the profile, tier, level or bit depth its `type` declares is
+// still offered to a device that decodes no more than that, which then can't
+// play it.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { readFileSync, readdirSync } from 'node:fs';

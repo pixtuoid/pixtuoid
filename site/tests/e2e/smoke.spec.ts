@@ -2652,7 +2652,9 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     /space_pantry\.png/
   );
   // Muted autoplay is gesture-free in chromium, so the clip plays inline.
-  // `paused` alone is false on a video no source of which decodes.
+  // play() sets `paused` false before any source decodes
+  // (https://html.spec.whatwg.org/multipage/media.html#internal-play-steps),
+  // so only a moving `currentTime` shows that it does.
   await page.locator('button.mon[data-ch="agents"]').click();
   await page.evaluate(() =>
     document.getElementById('studio')!.scrollIntoView({ block: 'center', behavior: 'instant' })
