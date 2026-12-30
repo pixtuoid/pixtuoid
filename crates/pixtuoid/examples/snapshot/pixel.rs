@@ -297,7 +297,7 @@ mod tests {
             epoch(),
             Conditions::default(),
         );
-        ctx.overlays = frames.overlays(0.0, &[]);
+        ctx.set_frames(frames);
         let mut term = Terminal::new(TestBackend::new(COLS, ROWS)).unwrap();
         draw_frame(&mut term, &mut ctx, None).unwrap();
         let cells = term.backend().buffer();

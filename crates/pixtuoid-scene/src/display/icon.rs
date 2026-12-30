@@ -2,9 +2,10 @@
 //! painter draws an icon's art from the pack's `[icons]`; a terminal writes
 //! its [`Icon::terminal`] glyph, in the cells that glyph takes.
 
-/// What a terminal leads a badge with, in
-/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker); a pixel painter draws
-/// the plate's [`ring`](super::TextRun::ring) in its place.
+/// What leads a badge on a terminal, in
+/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker), where a pixel painter
+/// draws the plate's [`ring`](super::TextRun::ring); and what leads a source's
+/// letters in a card or a panel, on every painter.
 pub const BADGE_MARKER: char = '\u{258c}';
 
 /// A symbol in a line of text, named by what it means.

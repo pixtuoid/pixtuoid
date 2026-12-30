@@ -44,8 +44,8 @@ pub(crate) fn compact_hms(secs: u64) -> String {
 }
 
 /// The board text's tone — backend-agnostic. Deliberately NOT
-/// `badge::BadgeTone`: the variant sets are disjoint (labels never show
-/// Brand/Star/Dim; the board never shows a per-agent Exiting).
+/// [`FooterTone`](crate::footer::FooterTone): no footer shows Brand/Star/Dim,
+/// and the board never shows a per-agent Exiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BoardTone {
     /// L1 brand — `neon_brand`.
