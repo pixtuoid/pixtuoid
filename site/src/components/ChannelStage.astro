@@ -99,8 +99,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     ) : (
       <img
         class="terminal__screen px"
-        width={c.w ?? 1600}
-        height={c.h ?? 1440}
+        width={c.w}
+        height={c.h}
         src={active ? demo(defVariant!.src) : undefined}
         data-src={active ? undefined : demo(defVariant!.src)}
         alt={imgAlt}

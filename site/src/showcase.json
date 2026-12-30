@@ -23,6 +23,8 @@
     "id": "dashboard",
     "label": "DASHBOARD",
     "kind": "variant-set",
+    "w": 1600,
+    "h": 1440,
     "variants": [
       {
         "id": "tree",

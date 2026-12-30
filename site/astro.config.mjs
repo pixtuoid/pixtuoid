@@ -49,9 +49,9 @@ for (const c of showcase) {
     throw new Error(
       `astro.config: showcase.json "${c.id}" has a channel-level variantsRef, retired in #468 — variant-set channels use inline "variants", live channels use variantGroups`
     );
-  if ((c.kind === 'clip' || c.kind === 'live') && (!Number.isFinite(c.w) || !Number.isFinite(c.h)))
+  if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
     throw new Error(
-      `astro.config: showcase.json ${c.kind} "${c.id}" needs numeric "w"/"h" (a clip's intrinsic dims, for CLS; the live office's layout units)`
+      `astro.config: showcase.json "${c.id}" needs numeric "w"/"h" (a clip's or still's intrinsic dims, for CLS; the live office's layout units)`
     );
   if (c.kind === 'clip') {
     if (!c.asset)
