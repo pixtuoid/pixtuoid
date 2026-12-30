@@ -22,8 +22,8 @@ const TUI: tui::Tui = tui::Tui {
         // `n` denies; the band's `[d]` beside it toggles details
         // (`crates/tui/src/tui/approval/view.rs:671-677`, `:607-610` at `v0.10.6`).
         keys: &[tui::Key::Text("n")],
-        // `ENTER_ARMING_DELAY`, which it is ignored for once the band can be
-        // answered (`:39`, `:592-603` at `v0.10.6`).
+        // `ENTER_ARMING_DELAY`, which `n` is ignored for once the band is the top
+        // view (`:39`, `:592-603`, `:772-776` at `v0.10.6`).
         dwell: std::time::Duration::from_millis(750),
     }],
     // `crates/tui/src/tui/composer_ui.rs:18-44`.
@@ -67,16 +67,15 @@ pub(crate) const PROFILE: Profile = Profile {
         ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
-    // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`.
+    // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`. On Windows both sit under
+    // `env.ProgramData` (`crates/paths/src/lib.rs:225-229`), which the sandbox
+    // leaves unset.
     system_config: PerOs {
         unix: &[
             HostConfig::Path("/etc/codewhale/managed_config.toml"),
             HostConfig::Path("/etc/codewhale/requirements.toml"),
         ],
-        windows: &[
-            HostConfig::Path(r"{FOLDERID_ProgramData}\Codewhale\managed_config.toml"),
-            HostConfig::Path(r"{FOLDERID_ProgramData}\Codewhale\requirements.toml"),
-        ],
+        windows: &[],
     },
     // Instructions stop at the git root (`crates/engine/src/project_context.rs:1487-1553`),
     // which the recorder's `git init` makes the workspace.
