@@ -53,7 +53,8 @@ pub enum ToolDetail {
     Task,
     /// Any other tool.
     Generic {
-        /// The tool's name, as its CLI spells it; `?` where the line names none.
+        /// The tool's name, as its CLI spells it; a placeholder where the line names
+        /// none.
         #[serde(with = "crate::state::arc_str_serde")]
         tool: Arc<str>,
         /// What this call is on: a command, a file's name, a pattern.

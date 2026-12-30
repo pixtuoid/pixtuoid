@@ -555,7 +555,8 @@ enum Unkeyed {
     /// ordered across turns.
     TurnStart,
     TurnEnd,
-    /// A wait naming no call: a tool's name binds every call pending under it.
+    /// A wait naming no call, since a tool's name binds every call pending under
+    /// it, or an answer naming no wait.
     Wait,
     Tool,
     Usage,

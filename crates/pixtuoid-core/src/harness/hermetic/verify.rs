@@ -30,7 +30,7 @@ use crate::harness::{
 use crate::source::ToolDetail;
 use crate::source::decoder::UNNAMED_TOOL;
 use crate::source::registry::ChildEndInference;
-use crate::state::ToolKind;
+use crate::state::{SlotLabel, ToolKind};
 use crate::{AgentEvent, AgentId};
 
 /// The tracing target every drift breadcrumb rides (`source::drift::TARGET`).
@@ -845,7 +845,7 @@ fn judge(
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
     }
-    let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
+    let prefix = format!("{}{}", p.descriptor().label_prefix, SlotLabel::SEP);
     let (who, owed) = match scenario.shape {
         Shape::Permission => (Some(prefix.as_str()), scenario.waits()),
         // The child waits under its own label.
