@@ -719,13 +719,18 @@ async fn read_head(path: &Path) -> Option<Vec<u8>> {
 }
 
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
-    let file_len = tokio::fs::metadata(path).await.ok()?.len();
-    let mut file = tokio::fs::File::open(path).await.ok()?;
-    let len = usize::try_from(file_len).map_or(cap, |len| len.min(cap));
-    let mut head = vec![0u8; len];
-    let n = file.read(&mut head).await.ok()?;
-    head.truncate(n);
-    Some(head)
+    let file = tokio::fs::File::open(path).await.ok()?;
+    prefix_of(file, cap).await.ok()
+}
+
+/// `reader`'s first `cap` bytes, fewer only where it ends.
+pub(super) async fn prefix_of(
+    reader: impl tokio::io::AsyncRead + Unpin,
+    cap: usize,
+) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    reader.take(cap as u64).read_to_end(&mut head).await?;
+    Ok(head)
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the

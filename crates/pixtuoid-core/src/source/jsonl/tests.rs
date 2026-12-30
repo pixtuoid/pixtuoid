@@ -359,6 +359,18 @@ async fn collected<F: AsyncFnOnce(&TaggedSender)>(pass: F) -> Vec<(Transport, Ag
     tokio::join!(run, collect).1
 }
 
+/// A network or FUSE home can answer one read with part of what it holds, and
+/// codex's head verdict takes a head short of the cap for the whole file.
+#[tokio::test]
+async fn a_prefix_is_whole_however_short_each_read_comes() {
+    use tokio::io::AsyncReadExt as _;
+    for (cap, want) in [(3, "abc"), (4, "abcd"), (5, "abcd")] {
+        let short = b"ab".chain(&b"cd"[..]);
+        let head = super::walk::prefix_of(short, cap).await.unwrap();
+        assert_eq!(head, want.as_bytes(), "cap {cap}");
+    }
+}
+
 async fn walk_decoded(
     path: &Path,
     window: Duration,
