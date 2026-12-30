@@ -11,8 +11,8 @@
 //! - **Sub-agents INTERLEAVE in the root file**: each line of a child carries its
 //!   own top-level `agentId` (a UUID, not the spawning `task` call's id, which rides
 //!   `data.toolCallId` / `data.parentToolCallId`); there is no per-agent file split.
-//! - `subagent.completed` is **minimal** on disk (`toolCallId`/`agentName`/
-//!   `agentDisplayName` only) — never require model/token/duration fields.
+//! - `subagent.completed`'s `data` promises only `toolCallId`, `agentName` and
+//!   `agentDisplayName`: never require its model, token or duration fields.
 //! - The top-level `ephemeral` flag is inconsistent across CLI versions — never
 //!   rely on it; map by `type` and ignore the rest.
 
@@ -507,6 +507,14 @@ mod tests {
     fn root() -> AgentId {
         AgentId::from_parts(SOURCE_NAME, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3")
     }
+
+    /// A subagent's `agentId`, as `copilot/fixtures/subagent-hermetic` has it.
+    const CHILD: &str = "9fa86eb1-23a6-4234-b2a1-968a568d34af";
+
+    fn child() -> AgentId {
+        AgentId::from_parts(SOURCE_NAME, CHILD)
+    }
+
     fn decode(line: &str) -> Vec<AgentEvent> {
         decode_copilot_line(PATH, SOURCE_NAME, serde_json::from_str(line).unwrap())
     }
@@ -572,18 +580,6 @@ mod tests {
             ),
             "{out}"
         );
-    }
-
-    #[test]
-    fn subagent_completed_keys_off_the_top_level_agent_id() {
-        let line = r#"{"type":"subagent.completed","agentId":"call_7","data":{}}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(*agent_id, AgentId::from_parts(SOURCE_NAME, "call_7"));
-                assert!(as_child);
-            }
-            other => panic!("expected one child SessionEnd, got {other:?}"),
-        }
     }
 
     /// A `--resume` keeps the sessionId and appends to the same events.jsonl
@@ -685,10 +681,13 @@ mod tests {
     }
 
     #[test]
-    fn real_subagent_started_registers_child_parented_to_root_then_renamed() {
-        let line = r#"{"type":"subagent.started","data":{"toolCallId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk","agentName":"sisko","agentDisplayName":"Sisko - Incident Commander / SRE Lead","agentDescription":"Sisko"},"id":"d171d290","timestamp":"2026-05-26T14:14:22.773Z","parentId":"83d641f1","agentId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk"}"#;
-        let child = AgentId::from_parts(SOURCE_NAME, "call_SGMJ1yjMtpgFUbZct2fEo2Hk");
-        match &decode(line)[..] {
+    fn a_subagent_registers_under_the_root_then_takes_its_display_name() {
+        let line = json!({
+            "type": SUBAGENT_STARTED,
+            "data": {"toolCallId": "call_1", "agentDisplayName": "reader"},
+            "agentId": CHILD,
+        });
+        match &decode(&line.to_string())[..] {
             [
                 AgentEvent::SessionStart {
                     agent_id,
@@ -697,10 +696,10 @@ mod tests {
                 },
                 AgentEvent::Rename { agent_id: r, label },
             ] => {
-                assert_eq!(*agent_id, child);
+                assert_eq!(*agent_id, child());
                 assert_eq!(*parent_id, Some(root()));
-                assert_eq!(*r, child);
-                assert_eq!(label, "Sisko - Incident Commander / SRE Lead");
+                assert_eq!(*r, child());
+                assert_eq!(label, "reader");
             }
             other => panic!("expected SessionStart+Rename, got {other:?}"),
         }
@@ -713,7 +712,7 @@ mod tests {
             "type": "subagent.started",
             "data": {"toolCallId": "call_X", "agentDisplayName": over},
             "parentId": "p",
-            "agentId": "call_X"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&line)[..] {
@@ -737,7 +736,7 @@ mod tests {
             "type": "subagent.started",
             "data": {"toolCallId": "call_Y", "agentDisplayName": ""},
             "parentId": "p",
-            "agentId": "call_Y"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&empty)[..] {
@@ -747,32 +746,17 @@ mod tests {
     }
 
     #[test]
-    fn real_subagent_completed_ends_child_as_child() {
-        let line = r#"{"type":"subagent.completed","data":{"toolCallId":"call_kuB1BVYZyE3ih6ClBvbyKtZk","agentName":"rom","agentDisplayName":"Rom - Database Reliability Engineer"},"id":"e7ab205e","timestamp":"2026-05-26T14:14:43.099Z","parentId":"f85ba2bd","agentId":"call_kuB1BVYZyE3ih6ClBvbyKtZk"}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "call_kuB1BVYZyE3ih6ClBvbyKtZk")
-                );
-                assert!(*as_child);
-            }
-            other => panic!("expected child SessionEnd, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn real_subagent_failed_ends_child_as_child() {
-        let line = r#"{"type":"subagent.failed","data":{"toolCallId":"toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb","agentName":"general-purpose","agentDisplayName":"General Purpose Agent","model":"claude-haiku-4.5","totalToolCalls":0,"durationMs":2183,"error":"No response generated"},"id":"225a0bef-8b18-4d4d-a643-4cedd7f2e603","timestamp":"2026-06-14T21:30:31.494Z","parentId":"5a8b7e5e-9d2c-43b7-82b2-1d8f98f820de","agentId":"toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb"}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb")
-                );
-                assert!(*as_child, "a subagent failure is a child end");
-            }
-            other => panic!("expected child SessionEnd, got {other:?}"),
+    fn a_subagent_ends_as_a_child_under_its_own_agent_id() {
+        for kind in [SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
+            let line = json!({"type": kind, "data": {"toolCallId": "call_1"}, "agentId": CHILD});
+            assert_eq!(
+                decode(&line.to_string()),
+                [AgentEvent::SessionEnd {
+                    agent_id: child(),
+                    as_child: true,
+                }],
+                "{kind}"
+            );
         }
     }
 
@@ -782,13 +766,13 @@ mod tests {
             "type": "tool.execution_start",
             "data": {"toolCallId": "tooluse_child1", "toolName": "view", "arguments": {}},
             "id": "x", "timestamp": "t", "parentId": null,
-            "agentId": "call_SGMJ1yjMtpgFUbZct2fEo2Hk"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&line)[..] {
             [AgentEvent::ToolUseStart { agent_id, .. }] => assert_eq!(
                 *agent_id,
-                AgentId::from_parts(SOURCE_NAME, "call_SGMJ1yjMtpgFUbZct2fEo2Hk"),
+                child(),
                 "a line with a top-level agentId must attribute to the CHILD, not root"
             ),
             other => panic!("expected child ToolUseStart, got {other:?}"),
@@ -919,7 +903,7 @@ mod tests {
         let decoded = |line| decode_copilot_line(PATH, SOURCE_NAME, line);
         assert_eq!(decoded(abort.clone()), [AgentEvent::turn_end(root())]);
         let mut childs = abort;
-        childs["agentId"] = json!("call_1");
+        childs["agentId"] = json!(CHILD);
         assert_eq!(decoded(childs), []);
     }
 
@@ -1022,7 +1006,7 @@ mod tests {
         let line = serde_json::json!({
             "type": "session.task_complete",
             "data": {"summary": "done", "success": true},
-            "agentId": "call_X",
+            "agentId": CHILD,
             "parentId": "p"
         })
         .to_string();
