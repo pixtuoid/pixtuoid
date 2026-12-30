@@ -226,10 +226,12 @@ def main():
     elif args.live:
         code = run_live(argv, env, args.secs)
     else:
-        # No pty answers the probe: a terminal the environment names plans
-        # without one, and `--protocol` then picks it.
-        env.update(TERM="xterm-256color", TERM_PROGRAM="WezTerm")
-        env.pop("TMUX", None)
+        # A local terminal, whatever this script runs in: ssh and tmux calm the
+        # motion. This pty never answers the probe, and `--protocol` draws
+        # without an answer.
+        for name in ("TERM_PROGRAM", "TMUX", "STY", "SSH_CONNECTION", "SSH_TTY"):
+            env.pop(name, None)
+        env["TERM"] = "xterm-256color"
         geometry = tuple(
             int(n)
             for n in pacing("terminal", "16" if args.scale == "classic" else args.scale)

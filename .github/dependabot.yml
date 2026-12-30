@@ -170,8 +170,7 @@ updates:
         patterns: ["*"]
     open-pull-requests-limit: 5
     ignore:
-      # @raycast/api peers @types/node EXACTLY; a major ahead of that types APIs
-      # Raycast's Node 22 runtime doesn't have.
+      # Held to the major of Raycast's Node runtime (integrations/AGENTS.md).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # typescript major (→7) is peer-rejected by @raycast/eslint-config's

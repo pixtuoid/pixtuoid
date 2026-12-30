@@ -48,29 +48,29 @@
   {
     "icon": "💡",
     "name": "Per-tool monitor glow",
-    "desc": "Each desk's monitor glows with the tool in use — Edit blue, Bash orange, Read cyan — so you can read the whole room at a glance",
+    "desc": "Each desk's monitor glows in the color of the tool in use, so you can read the whole room at a glance",
     "pix": "glow",
     "card": {
-      "blurb": "edit glows blue, bash orange, read cyan — you can read the room from across the floor."
+      "blurb": "every monitor glows in the color of the tool in use — you can read the room from across the floor."
     }
   },
   {
     "icon": "📄",
     "name": "Token meter",
-    "desc": "Paper piles up on a desk as its session uses tokens; hover for the running total",
+    "desc": "Paper piles up on a desk as its session uses tokens, where its CLI reports them; hover for the total pixtuoid has counted",
     "pix": "tokens",
     "card": {
-      "blurb": "paper piles up on a desk as its agent burns tokens — a big spend drops a sheet onto the stack; hover for the running Σ total."
+      "blurb": "paper piles up on a desk as its agent burns tokens, where its CLI reports them — a big spend drops a sheet onto the stack; hover for the Σ counted so far."
     }
   },
   {
     "icon": "🔎",
     "name": "Hover tooltips",
-    "desc": "Hover an agent for session duration, tool-call count and running-time %; hover any furniture — desks, sofas, plants, vending machine, printer — for its name",
+    "desc": "Hover an agent for its time in the office, tool-call count and running-time %; hover any furniture — desks, sofas, plants, vending machine, printer — for its name",
     "featured": false,
     "pix": "magnify",
     "card": {
-      "blurb": "hover a coworker for session length, tool-call count and running-time %, or any desk or plant for its name."
+      "blurb": "hover a coworker for time in the office, tool-call count and running-time %, or any desk or plant for its name."
     }
   },
   {

@@ -367,7 +367,7 @@ where
         let doc = contents.parse::<toml_edit::DocumentMut>().map_err(|e| {
             anyhow::anyhow!(
                 "refusing to rewrite {}: it exists but is not valid TOML; fix or delete it: {e}",
-                real_path.display()
+                crate::display_path(real_path)
             )
         })?;
         // Syntax alone isn't enough: a type-invalid value (`max-desks = "oops"`)
@@ -377,7 +377,7 @@ where
         toml::from_str::<AppConfig>(&contents).map_err(|e| {
             anyhow::anyhow!(
                 "refusing to rewrite {}: it exists but has invalid values; fix or delete it: {e}",
-                real_path.display()
+                crate::display_path(real_path)
             )
         })?;
         doc
@@ -599,7 +599,7 @@ pub(crate) enum MotionMode {
     Full,
     /// Every ambient loop, at a quarter of the pace.
     Calm,
-    /// No ambient loop, no flash, no walk and no elevator opening.
+    /// No ambient loop, no flash, no walk, no floor slide and no elevator opening.
     Still,
 }
 

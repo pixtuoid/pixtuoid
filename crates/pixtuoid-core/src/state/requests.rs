@@ -54,7 +54,7 @@ pub(crate) struct Raise<'a> {
 }
 
 /// What a raise holds on, its members, by the strongest key it has.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Binding {
     /// The id it waits under.
     Id {
@@ -86,7 +86,7 @@ enum Binding {
 }
 
 /// A raise no event answered yet.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ActionRequest {
     binding: Binding,
     turns: Option<CallTurns>,
@@ -176,7 +176,7 @@ impl ActionRequest {
 
 /// Every agent's open requests, oldest first. An agent waits while it has any,
 /// and its slot's `RequiresAction` gives the newest one's reason.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, Vec<ActionRequest>>,
 }

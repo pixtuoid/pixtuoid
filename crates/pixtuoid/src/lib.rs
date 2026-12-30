@@ -86,12 +86,6 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
-/// `s`'s first line, stripped, for a one-line summary. The cut comes first
-/// because [`strip_control_chars`] joins the lines.
-pub(crate) fn strip_first_line(s: &str) -> String {
-    strip_control_chars(s.lines().next().unwrap_or_default())
-}
-
 /// A path as a terminal shows it, stripped. A path from config, env or a
 /// hand-editable hook command is stripped where it enters the text that
 /// quotes it; per-output-site stripping already missed the `doctor` stdout
@@ -680,13 +674,5 @@ mod tests {
     fn keeps_ordinary_text_and_non_bidi_unicode() {
         let s = "hello wörld café 日本語 🦞";
         assert_eq!(strip_control_chars(s), s);
-    }
-
-    #[test]
-    fn a_first_line_drops_the_rest() {
-        let report = "parse error at line 1, column 7\n  |\n1 | not = =\n  |       ^";
-        assert_eq!(strip_first_line(report), "parse error at line 1, column 7");
-        assert_eq!(strip_first_line("one line\u{202e}"), "one line");
-        assert_eq!(strip_first_line(""), "");
     }
 }

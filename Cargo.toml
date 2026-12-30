@@ -155,8 +155,6 @@ enum-map           = "3.1"
 # A Vec of at least one element: an animation's frames.
 vec1               = { version = "1.12", features = ["serde"] }
 semver             = "1"
-# 0.61 to match the major tokio already pulls (via mio) on Windows — a second
-# windows-sys major would double-compile the bindings.
 windows-sys        = "0.101"
 # Already in the tree through notify's walkdir: a Windows file id.
 winapi-util        = "0.1"

@@ -33,7 +33,8 @@ jobs:
     with: &tier
       # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
       # pushes run the light tier and pass ci-gate on it; the full tier runs on
-      # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
+      # every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges) and, but
+      # for site.yml's `check`, on main.
       # The queue's branches live in this repo; a fork's same-named branch must
       # not buy itself the full tier's runners.
       full: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}

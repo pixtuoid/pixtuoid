@@ -161,7 +161,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
     use std::collections::HashSet;
 
     use pixtuoid_core::SceneState;
-    use pixtuoid_core::harness::{Drive, WireLine};
+    use pixtuoid_core::harness::{Drive, WireLine, sweep_through};
     use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT};
 
     const DESKS: usize = 8;
@@ -170,7 +170,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
     let forgets: [Forget; 2] = [
         ("the stale sweep", |fold| {
             let swept = fold.at + STALE_BLOCKED_TIMEOUT * 2;
-            fold.reducer.tick(&mut fold.scene, swept);
+            sweep_through(&mut fold.reducer, &mut fold.scene, fold.at, swept);
             fold.at = swept + EXIT_GRACE_WINDOW * 2;
             fold.reducer.tick(&mut fold.scene, fold.at);
         }),

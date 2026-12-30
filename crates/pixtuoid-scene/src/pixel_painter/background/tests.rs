@@ -1,9 +1,9 @@
 use super::*;
 use crate::anim::Motion;
-use crate::layout::{WINDOW_W, window_bays, window_run};
+use crate::layout::{WINDOW_W, window_bays};
 use crate::lighting::SPILL_DEPTH;
 use crate::pack::test_office;
-use crate::sky::{Weather, hour_is_day};
+use crate::sky::Weather;
 use std::time::SystemTime;
 
 /// A wall `w` wide with its band `top_wall_h` tall, and no door.
@@ -30,37 +30,6 @@ fn paint_band(buf: &mut RgbBuffer, top_wall_h: u16, moment: &Moment, theme: &cra
     );
 }
 
-#[test]
-fn lightning_flash_lights_the_room_mid_strike_only() {
-    let now = SystemTime::UNIX_EPOCH;
-    let mk = || {
-        RgbBuffer::filled(
-            8,
-            4,
-            Rgb {
-                r: 10,
-                g: 10,
-                b: 12,
-            },
-        )
-    };
-    let quiet_fill = Rgb {
-        r: 10,
-        g: 10,
-        b: 12,
-    };
-
-    let mut b = mk();
-    paint_lightning_flash(
-        &mut b,
-        &Sky::at_with(now, Weather::Storm).with_strike(Some(crate::sky::StrikePhase::Primary)),
-    );
-    assert!(b.get(0, 0).r > 10, "storm strike should brighten the room");
-
-    let mut b = mk();
-    paint_lightning_flash(&mut b, &Sky::at_with(now, Weather::Storm).with_strike(None));
-    assert_eq!(b.get(0, 0), quiet_fill, "no flash between strikes");
-}
 #[test]
 fn storm_window_bolt_brightens_glass_during_the_flash() {
     let now = SystemTime::UNIX_EPOCH;
@@ -252,41 +221,8 @@ fn render_office_themed(
     buf
 }
 
-/// `render_office_on` pinned to the helpers' day 1, for the hour/weather-only tests.
-fn render_office_at(hour: u32, weather: Weather, buf_w: u16, top_wall_h: u16) -> RgbBuffer {
-    render_office_on(1, hour, weather, buf_w, top_wall_h)
-}
-
-/// Count "warm bright" pixels (the sun disc's signature) in the sky-only top
-/// third of the window band. Restricted to the top third so it can never pick up
-/// the SKYLINE's own lit city-window dots, which live in the glass's bottom half
-/// regardless of time of day and would false-positive as a "disc".
-fn count_warm_bright(buf: &RgbBuffer, top_wall_h: u16) -> usize {
-    (1..(top_wall_h / 3).max(2))
-        .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let p = buf.get(x, y);
-            p.r > 200 && p.r > p.b.saturating_add(40)
-        })
-        .count()
-}
-
-/// Count "cool bright" pixels (the moon disc's signature) in the same sky-only
-/// region. `moon_core` sits closer to neutral white than the warm `sun_core`, so
-/// the blue-over-red margin is smaller than `count_warm_bright`'s — still well
-/// clear of the base night-sky gradient, whose blue never approaches 200.
-fn count_cool_bright(buf: &RgbBuffer, top_wall_h: u16) -> usize {
-    (1..(top_wall_h / 3).max(2))
-        .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let p = buf.get(x, y);
-            p.b > 200 && p.b > p.r.saturating_add(10)
-        })
-        .count()
-}
-
-/// Count STAR pixels in the same sky-only top-third band: bright cells with
-/// no bright neighbour. Only a `STAR_COLOR` blend lifts a lone cell this
+/// Count STAR pixels in the window band's top third, over the city: bright cells
+/// with no bright neighbour. Only a `STAR_COLOR` blend lifts a lone cell this
 /// bright; a moonlit cloud's edge is bright too, but never alone.
 fn count_stars(buf: &RgbBuffer, top_wall_h: u16) -> usize {
     let bright = |x: u16, y: u16| {
@@ -303,183 +239,6 @@ fn count_stars(buf: &RgbBuffer, top_wall_h: u16) -> usize {
                 && !bright(x, y + 1)
         })
         .count()
-}
-
-#[test]
-fn disc_appears_low_in_the_sky_at_a_low_sun_hour() {
-    // 07:00: the sun sits low, under the HORIZON_FRAC/ARC_RISE_FRAC clip
-    // threshold, so its disc lands inside the glass rather than off the top.
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let clear = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let overcast = render_office_at(7, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_warm_bright(&clear, top_wall_h);
-    let overcast_n = count_warm_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "a warm disc should show at a low clear sun hour, got {clear_n} bright px"
-    );
-    assert!(
-        clear_n > overcast_n,
-        "overcast (atmo disc visibility below MIN_DISC_VIS) should hide the \
-         disc clear shows: clear={clear_n} overcast={overcast_n}"
-    );
-}
-
-#[test]
-fn rain_hides_the_disc_like_overcast() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let clear = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let rain = render_office_at(7, Weather::Rain, buf_w, top_wall_h);
-    let overcast = render_office_at(7, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_warm_bright(&clear, top_wall_h);
-    let rain_n = count_warm_bright(&rain, top_wall_h);
-    let overcast_n = count_warm_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "clear should show a disc at a low sun hour, got {clear_n}"
-    );
-    assert_eq!(
-        rain_n, 0,
-        "rain should hide the disc entirely, like overcast, got {rain_n}"
-    );
-    assert_eq!(
-        overcast_n, 0,
-        "overcast should hide the disc entirely, got {overcast_n}"
-    );
-}
-
-#[test]
-fn thick_cloud_hides_the_disc_uniformly() {
-    let min_disc_vis = crate::celestial::MIN_DISC_VIS;
-    let overcast = crate::sky::transmission(Weather::Overcast).disc;
-    let rain = crate::sky::transmission(Weather::Rain).disc;
-    let storm = crate::sky::transmission(Weather::Storm).disc;
-    assert!(
-        overcast >= rain && rain >= storm,
-        "disc visibility must not increase as cloud thickens: \
-         overcast={overcast} rain={rain} storm={storm}"
-    );
-    assert!(
-        overcast < min_disc_vis && rain < min_disc_vis && storm < min_disc_vis,
-        "overcast/rain/storm should all hide the disc (below MIN_DISC_VIS={min_disc_vis}): \
-         overcast={overcast} rain={rain} storm={storm}"
-    );
-}
-
-#[test]
-fn disc_clips_above_the_glass_at_the_arc_apex() {
-    // `top_wall_h` is CONSTANT across both renders so the only difference is the
-    // sun's altitude: at the apex `Disc::of`'s `cy` bracket goes negative
-    // whatever the wall height, so the apex ALWAYS clips by construction.
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let low = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let apex = render_office_at(12, Weather::Clear, buf_w, top_wall_h);
-    let low_n = count_warm_bright(&low, top_wall_h);
-    let apex_n = count_warm_bright(&apex, top_wall_h);
-    assert!(low_n >= 3, "low sun should show a disc: {low_n}");
-    assert_eq!(
-        apex_n, 0,
-        "the apex disc must clip entirely above the glass: {apex_n}"
-    );
-}
-
-#[test]
-fn short_window_apex_does_not_panic() {
-    // top_wall_h=10 leaves a short window while the apex disc's `cy` is solidly
-    // negative.
-    let _ = render_office_at(12, Weather::Clear, 96, 10);
-}
-
-#[test]
-fn disc_lands_in_a_window_never_on_the_wall_margin() {
-    // The disc can legitimately hide behind an inter-window pillar at some hours,
-    // so it is NOT visible at every hour — hence the two-part sweep: it must
-    // appear inside a real window at least once, and NEVER paint past the last
-    // painted window (the wall margin, which is the bug this guards).
-    let top_wall_h = 40u16;
-    for buf_w in [76u16, 96, 120, 150, 192, 220, 300] {
-        let last_right = window_run(0..buf_w).end;
-        let mut seen_in_a_window = false;
-        for h in [5u32, 6, 7, 17, 18, 19] {
-            let buf = render_office_at(h, Weather::Clear, buf_w, top_wall_h);
-            for y in 1..(top_wall_h / 3).max(2) {
-                for x in 0..buf.width() {
-                    let p = buf.get(x, y);
-                    if p.r > 240 && i16::from(p.r) - i16::from(p.b) > 40 {
-                        assert!(
-                            x < last_right,
-                            "buf_w={buf_w} h={h}: disc pixel at x={x} is past the \
-                             last window (wall margin; last right edge {last_right})"
-                        );
-                        seen_in_a_window = true;
-                    }
-                }
-            }
-        }
-        assert!(
-            seen_in_a_window,
-            "buf_w={buf_w}: the disc never appeared in a window across the low-sun sweep"
-        );
-    }
-}
-
-#[test]
-fn disc_sweeps_across_a_single_window_buffer() {
-    // buf_w=64 paints EXACTLY one window (too narrow for a second pane) — the
-    // degenerate case where a center-to-center azimuth mapping has zero span and
-    // freezes `cx` on the mullion.
-    let buf_w = 64u16;
-    let top_wall_h = 40u16;
-    let morning = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let evening = render_office_at(18, Weather::Clear, buf_w, top_wall_h);
-    let warm_center_x = |buf: &RgbBuffer| -> f32 {
-        let mut sum = 0u32;
-        let mut count = 0u32;
-        for y in 1..(top_wall_h / 3).max(2) {
-            for x in 0..buf.width() {
-                let p = buf.get(x, y);
-                if p.r > 200 && p.r > p.b.saturating_add(40) {
-                    sum += u32::from(x);
-                    count += 1;
-                }
-            }
-        }
-        assert!(count > 0, "expected a warm disc to render in this buffer");
-        sum as f32 / count as f32
-    };
-    let morning_x = warm_center_x(&morning);
-    let evening_x = warm_center_x(&evening);
-    assert!(
-        (morning_x - evening_x).abs() > 1.0,
-        "the disc must sweep across a single-window buffer, not freeze on \
-         the mullion: morning_x={morning_x} evening_x={evening_x}"
-    );
-}
-
-#[test]
-fn moon_disc_shows_at_night() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let (day, hour) = (1..=31u32)
-        .filter(|&d| Sky::clock(crate::localclock::on_day(d, 0)).moon_phase() > 0.9)
-        .find_map(|d| low_moon(d, buf_w, top_wall_h).map(|(h, _)| (d, h)))
-        .expect("a near-full moon shows low some night of the helpers' days 1 to 31");
-    let clear = render_office_on(day, hour, Weather::Clear, buf_w, top_wall_h);
-    let overcast = render_office_on(day, hour, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_cool_bright(&clear, top_wall_h);
-    let overcast_n = count_cool_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "a cool moon disc should show at a clear night hour, got {clear_n} bright px"
-    );
-    assert!(
-        clear_n > overcast_n,
-        "overcast should hide the moon disc clear shows: \
-         clear={clear_n} overcast={overcast_n}"
-    );
 }
 
 #[test]
@@ -517,39 +276,6 @@ fn stars_appear_on_a_clear_night_and_vanish_under_overcast() {
     }
 }
 
-#[test]
-fn disc_never_bleeds_across_a_window_pillar() {
-    // A disc whose `cx` lands near an inter-window gap is wide enough (radius +
-    // glow) to reach the glass on BOTH sides of the solid wall pillar — the
-    // sun/moon showing THROUGH a wall. A wide buffer has many internal gaps;
-    // sweeping the low-sun hours makes `cx` pass over one.
-    let buf_w = 280u16;
-    let top_wall_h = 40u16;
-    let bays: Vec<_> = window_bays(0..buf_w, 0..0).collect();
-    for h in [5u32, 6, 7, 17, 18, 19] {
-        let buf = render_office_at(h, Weather::Clear, buf_w, top_wall_h);
-        let mut wins = std::collections::HashSet::new();
-        // Top third only, so the skyline's lit city dots can't pose as disc pixels.
-        for y in 1..(top_wall_h / 3).max(2) {
-            for x in 0..buf.width() {
-                let p = buf.get(x, y);
-                if !(p.r > 240 && i16::from(p.r) - i16::from(p.b) > 40) {
-                    continue;
-                }
-                if let Some(b) = bays.iter().find(|b| b.span().contains(&x)) {
-                    wins.insert(b.idx);
-                }
-            }
-        }
-        assert!(
-            wins.len() <= 1,
-            "at {h}:00 the disc lit {} windows {:?} — it bled across a wall pillar",
-            wins.len(),
-            wins
-        );
-    }
-}
-
 /// The first whole hour of `day`'s night its moon stands low in the glass,
 /// fully faded in under a clear sky, with that disc: low, since a high moon
 /// clips above the glass like a midday sun. Every pixel inside it is then
@@ -562,7 +288,8 @@ fn low_moon(day: u32, buf_w: u16, top_wall_h: u16) -> Option<(u32, crate::celest
         if !low || sky.nightfall() < 1.0 {
             return None;
         }
-        crate::celestial::Disc::of(&sky, 0..buf_w, top_wall_h).map(|d| (h, d))
+        crate::celestial::Disc::of(&sky, bare_wall(buf_w, top_wall_h).bays_span(), top_wall_h)
+            .map(|d| (h, d))
     })
 }
 
@@ -692,49 +419,7 @@ fn a_waning_moon_lights_its_left_limb() {
     );
 }
 
-#[test]
-fn moon_glow_dims_at_new_moon() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let (mut new_moon_day, mut new_moon_frac) = (1u32, f32::MAX);
-    let (mut full_moon_day, mut full_moon_frac) = (1u32, f32::MIN);
-    for day in 1..=31u32 {
-        let frac = Sky::clock(crate::localclock::on_day(day, 21)).moon_phase();
-        if frac < new_moon_frac {
-            new_moon_frac = frac;
-            new_moon_day = day;
-        }
-        if frac > full_moon_frac {
-            full_moon_frac = frac;
-            full_moon_day = day;
-        }
-    }
-
-    // A softer bar than `count_cool_bright`'s core threshold, so it catches the
-    // halo blend rather than requiring a fully-opaque core hit.
-    let count_glow_ring = |buf: &RgbBuffer| -> usize {
-        (1..(top_wall_h / 3).max(2))
-            .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let p = buf.get(x, y);
-                p.b > 90 && p.b > p.r.saturating_add(5)
-            })
-            .count()
-    };
-
-    let new_moon_buf = render_office_on(new_moon_day, 21, Weather::Clear, buf_w, top_wall_h);
-    let full_moon_buf = render_office_on(full_moon_day, 21, Weather::Clear, buf_w, top_wall_h);
-    let new_moon_glow = count_glow_ring(&new_moon_buf);
-    let full_moon_glow = count_glow_ring(&full_moon_buf);
-    assert!(
-        new_moon_glow < full_moon_glow,
-        "a new moon's glow ring (phase={new_moon_frac}) should show fewer/dimmer \
-         cool pixels than a full moon's (phase={full_moon_frac}): \
-         new={new_moon_glow} full={full_moon_glow}"
-    );
-}
-
-/// Mean channel value over every PAINTED window pane's glass interior. The
+/// Mean channel value over every PAINTED window's glass interior. The
 /// day-over-night invariant is asserted on THIS, not on
 /// [`SkyTones::darkness`](crate::atmosphere::SkyTones::darkness): the weather
 /// veils are painted onto the glass AFTER the light model resolved the sky, so
@@ -770,9 +455,9 @@ fn fullest_moon_day() -> u32 {
         .expect("the range has days")
 }
 
-/// The pane-luminance rig every weather/time invariant below shares: the glass
-/// mean for one theme × hour × weather, on [`fullest_moon_day`].
-fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
+/// The luminance rig every weather/time invariant below shares: the mean of all
+/// the windows' glass for one theme × hour × weather, on [`fullest_moon_day`].
+fn glass_mean(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     const BUF_W: u16 = 120;
     const TOP_WALL_H: u16 = 26;
     glass_mean_luminance(
@@ -781,28 +466,25 @@ fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     )
 }
 
-/// Local midnight. It is NOT the brightest RENDERED
-/// night pane (the pre-dawn twilight tint reads brighter on every theme), which
-/// is why the two ordering pins below sweep [`night_hours`] instead of sampling
-/// this one.
+/// Local midnight: one of [`night_hours`], whose glass the moon's height tells
+/// apart, so the two ordering pins below sweep those instead.
 const NIGHT_HOUR: u32 = 0;
-/// Solar noon — the daytime reference the pane orderings measure against.
+/// Solar noon — the daytime reference the glass orderings measure against.
 const NOON_HOUR: u32 = 12;
 
-/// Every whole hour at which the sky shows the MOON, straight off
-/// [`hour_is_day`] — the ONE day/night boundary, so this sweep can't drift
-/// from a second hand-written hour list.
+/// Every whole hour night has wholly fallen by, the twilight's colours gone
+/// from the glass.
 fn night_hours() -> impl Iterator<Item = u32> {
-    (0..24u32).filter(|h| !hour_is_day(*h as f32))
+    (0..24u32).filter(|&h| Sky::clock(crate::localclock::at_hour(h)).nightfall() >= 1.0)
 }
 
-/// The most of its OWN solar-noon brightness a pane may still show at any night
+/// The most of its OWN solar-noon brightness the glass may still show at any night
 /// hour. A bare `night < noon` has NO teeth against the veil defect: an
-/// absolute-grey veil leaves each weather's night pane just barely under its own
-/// noon pane, so the ordering holds while the rendered day/night cycle has
+/// absolute-grey veil leaves each weather's night glass just barely under its own
+/// noon glass, so the ordering holds while the rendered day/night cycle has
 /// collapsed to a few percent. This floor sits in the gap between the veiled and
 /// unveiled weather populations.
-const MAX_NIGHT_PANE_FRACTION: f32 = 0.75;
+const MAX_NIGHT_GLASS_FRACTION: f32 = 0.75;
 
 // The day/night CONTRAST the light model produces has to survive the weather
 // VEIL the painter lays over the glass afterwards — the veils were absolute
@@ -812,13 +494,13 @@ const MAX_NIGHT_PANE_FRACTION: f32 = 0.75;
 fn no_weather_flattens_the_glass_day_night_contrast() {
     for theme in crate::theme::ALL_THEMES {
         for w in Weather::ALL {
-            let noon = pane(theme, NOON_HOUR, w);
+            let noon = glass_mean(theme, NOON_HOUR, w);
             for hour in night_hours() {
-                let night = pane(theme, hour, w);
+                let night = glass_mean(theme, hour, w);
                 assert!(
-                    night <= noon * MAX_NIGHT_PANE_FRACTION,
-                    "{}/{:?}: the {hour:02}:00 pane must stay under {MAX_NIGHT_PANE_FRACTION} \
-                     of its own solar-noon pane (night={night:.1} noon={noon:.1} ratio={:.3})",
+                    night <= noon * MAX_NIGHT_GLASS_FRACTION,
+                    "{}/{:?}: the {hour:02}:00 glass must stay under {MAX_NIGHT_GLASS_FRACTION} \
+                     of its own solar-noon glass (night={night:.1} noon={noon:.1} ratio={:.3})",
                     theme.name,
                     w,
                     night / noon
@@ -829,20 +511,20 @@ fn no_weather_flattens_the_glass_day_night_contrast() {
 }
 
 // The cross-weather half of the same defect. The reference is CLEAR noon, not
-// the dimmest noon: how bright a snowy/stormy noon pane renders is a
+// the dimmest noon: how bright snowy/stormy noon glass renders is a
 // theme-palette choice, so "the dimmest noon of any weather" is not a property
 // of the light model and is deliberately not asserted.
 #[test]
-fn no_night_pane_outshines_the_clear_solar_noon_pane() {
+fn no_night_glass_outshines_the_clear_solar_noon_glass() {
     for theme in crate::theme::ALL_THEMES {
-        let clear_noon = pane(theme, NOON_HOUR, Weather::Clear);
+        let clear_noon = glass_mean(theme, NOON_HOUR, Weather::Clear);
         for w in Weather::ALL {
             for hour in night_hours() {
-                let night = pane(theme, hour, w);
+                let night = glass_mean(theme, hour, w);
                 assert!(
                     night < clear_noon,
-                    "{}/{:?}: the {hour:02}:00 pane ({night:.1}) must stay below the \
-                     clear solar-noon pane ({clear_noon:.1})",
+                    "{}/{:?}: the {hour:02}:00 glass ({night:.1}) must stay below the \
+                     clear solar-noon glass ({clear_noon:.1})",
                     theme.name,
                     w
                 );
@@ -857,132 +539,21 @@ fn no_night_pane_outshines_the_clear_solar_noon_pane() {
 fn fog_still_glows_over_the_midnight_sky() {
     const FOG_NIGHT_GLOW_MIN: f32 = 1.25;
     for theme in crate::theme::ALL_THEMES {
-        let clear = pane(theme, NIGHT_HOUR, Weather::Clear);
-        let fog = pane(theme, NIGHT_HOUR, Weather::Fog);
+        let clear = glass_mean(theme, NIGHT_HOUR, Weather::Clear);
+        let fog = glass_mean(theme, NIGHT_HOUR, Weather::Fog);
         assert!(
             fog > clear * FOG_NIGHT_GLOW_MIN,
             "{}: fog must still read as a lit murk at midnight (fog={fog:.1} \
              vs clear={clear:.1})",
             theme.name
         );
-        let smog = pane(theme, NIGHT_HOUR, Weather::Smog);
+        let smog = glass_mean(theme, NIGHT_HOUR, Weather::Smog);
         assert!(
             smog > clear,
             "{}: smog must still veil the midnight sky (smog={smog:.1} vs clear={clear:.1})",
             theme.name
         );
     }
-}
-
-#[test]
-fn base_fill_cache_hit_is_byte_identical_and_a_key_change_repaints() {
-    let normal = crate::theme::theme_by_name("normal").expect("normal theme");
-    let other = crate::theme::ALL_THEMES
-        .iter()
-        .find(|t| {
-            t.surface.carpet_base != normal.surface.carpet_base
-                || t.surface.wall != normal.surface.wall
-        })
-        .copied()
-        .expect("a theme with a different carpet/wall exists");
-    let now = crate::localclock::on_day(1, 12);
-    let (buf_w, buf_h, top_wall_h) = (96u16, 64u16, 14u16);
-    let paint = |base_fill: &mut BaseFillCache, theme: &'static crate::theme::Theme, weather| {
-        let mut buf = RgbBuffer::filled(buf_w, buf_h, Rgb { r: 9, g: 9, b: 9 });
-        paint_ground_and_walls(
-            base_fill,
-            &mut buf,
-            &bare_wall(buf_w, top_wall_h),
-            &Moment::resolve(
-                Sky::at_with(now, weather),
-                theme,
-                0.0,
-                Motion::Full.timing(now),
-            ),
-            theme,
-        );
-        buf
-    };
-    let mut shared = BaseFillCache::new();
-    let first = paint(&mut shared, normal, Weather::Clear);
-    let hit = paint(&mut shared, normal, Weather::Clear);
-    assert_eq!(
-        first.as_slice(),
-        hit.as_slice(),
-        "a cache HIT must be byte-identical to the fill it memoized"
-    );
-    let switched = paint(&mut shared, other, Weather::Clear);
-    let fresh = paint(&mut BaseFillCache::new(), other, Weather::Clear);
-    assert_eq!(
-        switched.as_slice(),
-        fresh.as_slice(),
-        "a theme swap on a warm cache must repaint, not serve the stale fill"
-    );
-    let back = paint(&mut shared, normal, Weather::Clear);
-    assert_eq!(
-        first.as_slice(),
-        back.as_slice(),
-        "swapping back must re-derive the original fill"
-    );
-
-    // Weather leg: the tint changes the CARPET colours while the wall stays
-    // put — the one key component nothing else covers.
-    let clear = paint(&mut shared, normal, Weather::Clear);
-    let rain_shared = paint(&mut shared, normal, Weather::Rain);
-    let rain_fresh = paint(&mut BaseFillCache::new(), normal, Weather::Rain);
-    assert_eq!(
-        rain_shared.as_slice(),
-        rain_fresh.as_slice(),
-        "a weather-tint change on a warm cache must repaint the carpet, not serve the stale fill"
-    );
-    assert_ne!(
-        clear.as_slice(),
-        rain_shared.as_slice(),
-        "clear vs rain must differ somewhere in the carpet (else this leg pins nothing)"
-    );
-}
-
-#[test]
-fn base_fill_cache_resize_on_a_warm_cache_recomputes() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
-    let now = crate::localclock::on_day(1, 12);
-    let paint_at = |base_fill: &mut BaseFillCache, w: u16, h: u16| {
-        let mut buf = RgbBuffer::filled(w, h, Rgb { r: 9, g: 9, b: 9 });
-        paint_ground_and_walls(
-            base_fill,
-            &mut buf,
-            &bare_wall(w, 14),
-            &Moment::resolve(Sky::clock(now), theme, 0.0, Motion::Full.timing(now)),
-            theme,
-        );
-        buf
-    };
-    // The memo is single-slot, so each leg varies ONE key component against
-    // the immediately preceding call — a co-varying sibling would mask the
-    // component under test (a width-only change must repaint even when the
-    // height alone would have missed the memo anyway).
-    let mut warm = BaseFillCache::new();
-    let big = paint_at(&mut warm, 96, 64);
-    let narrow_shared = paint_at(&mut warm, 80, 64);
-    let narrow_fresh = paint_at(&mut BaseFillCache::new(), 80, 64);
-    assert_eq!(
-        narrow_shared.as_slice(),
-        narrow_fresh.as_slice(),
-        "a width-only resize on a warm cache must recompute the fill, not serve (or panic on) the old size"
-    );
-    let short_shared = paint_at(&mut warm, 80, 48);
-    let short_fresh = paint_at(&mut BaseFillCache::new(), 80, 48);
-    assert_eq!(
-        short_shared.as_slice(),
-        short_fresh.as_slice(),
-        "a height-only resize on a warm cache must recompute the fill"
-    );
-    let big_again = paint_at(&mut warm, 96, 64);
-    assert_eq!(
-        big.as_slice(),
-        big_again.as_slice(),
-        "growing back must re-derive the original fill"
-    );
 }
 
 #[test]

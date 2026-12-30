@@ -4634,16 +4634,14 @@ async fn root_watch_never_anchors_a_filesystem_root() {
 #[cfg(unix)]
 #[tokio::test]
 async fn root_watch_fails_on_a_root_it_cannot_read() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let sealed = dir.path().join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
     let root_fake = FakeWatcher::default();
-    let (mut watch, _anchor, _nudges) = fake_root_watch(&sealed.join("root"), &root_fake);
+    let (mut watch, _anchor, _nudges) = fake_root_watch(&looped.join("root"), &root_fake);
     let result = watch.reconcile(Wake::Poll).await;
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(result.is_err(), "an EACCES stat is a watch failure (#157)");
+    assert!(result.is_err(), "only NotFound reads as absent (#157)");
 }
 
 /// [`root_watch::watch_config`] admits no access event, so [`Nudge`] needn't

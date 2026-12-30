@@ -5,21 +5,9 @@ use anyhow::Result;
 use serde_json::Value;
 
 mod windows;
-#[cfg(windows)]
-pub(crate) use windows::windows_word;
 pub(crate) use windows::{is_windows_hook_command, windows_program};
-
-/// The DOS 8.3 short form of an existing path, `None` when the call fails. It
-/// can keep a metacharacter: a component with no short name comes back long,
-/// and one that already fits 8.3 is its own short name
-/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
-/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
-/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
-/// So every consumer re-checks it.
 #[cfg(windows)]
-pub(crate) fn windows_short_path(long: &str) -> Option<String> {
-    windows::short_path_windows(long)
-}
+pub(crate) use windows::{windows_short_path, windows_word};
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
 /// and, for `--source`, the READERS. Both surrounding spaces are part of the token,
@@ -117,7 +105,7 @@ fn shell_form_runs_shim(command: &str) -> bool {
 
 /// Whether `path`'s last segment is the shim's binary in any case, as Windows names
 /// a file ("Do not assume case sensitivity",
-/// <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file>), and as
+/// <https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>), and as
 /// the whole `command` of an exec-form entry is the program it spawns.
 pub(crate) fn is_shim(path: &str) -> bool {
     let bin = crate::install::io::HOOK_BIN;
@@ -172,7 +160,7 @@ mod tests {
             "pixtuoid-hook",
             "PIXTUOID_SOURCE=reasonix '/Users/Jane Doe/bin/pixtuoid-hook'",
             "'/opt/bin/pixtuoid-hook' --source hermes",
-            "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --event Stop",
+            "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --hook-event Stop",
             r"C:\tools\pixtuoid-hook.exe --source claude-code",
             r#""C:\Program Files\pixtuoid\pixtuoid-hook.exe""#,
             r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",

@@ -243,7 +243,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         host_plugin::remove_if_ours(root, &marketplace_manifest(root), host_plugin::names_us)?;
         return Ok(Unregistered::Absent);
     }
-    if CLI.locate().is_none() {
+    if CLI.find()?.is_none() {
         // A marketplace Codex still lists must keep its manifest.
         tracing::warn!("codex not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
@@ -280,7 +280,7 @@ fn plugin_entry(doc: &toml::Table) -> Option<&toml::Value> {
 fn read_codex_config() -> Result<toml::Table> {
     let path = config_toml()?;
     let content = io::read_config(&path)?;
-    merge::parse_toml(&content).with_context(|| format!("parsing {}", path.display()))
+    merge::parse_toml(&content).with_context(|| format!("parsing {}", crate::display_path(&path)))
 }
 
 #[cfg(test)]

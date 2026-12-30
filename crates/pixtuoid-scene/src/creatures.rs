@@ -1460,6 +1460,75 @@ mod tests {
         }
     }
 
+    /// On a held clock whoever sets off is at once where it was going, though
+    /// the clock that stamps it runs on: an agent called back from an errand,
+    /// one coming in, and a mascot coming in, past a door that stays shut.
+    #[test]
+    fn on_a_held_clock_whoever_sets_off_is_where_it_was_going() {
+        use crate::character::test_support::make_slot;
+        use crate::pose::Pose;
+        use pixtuoid_core::AgentId;
+        use pixtuoid_core::state::{ActivityState, FloorDesk};
+        let agent = |name: &str, desk: usize, arrived: SystemTime| AgentSlot {
+            desk: Some(FloorDesk::new(0, desk)),
+            arrived_at: Some(arrived),
+            ..make_slot(AgentId::from_transcript_path(name), ActivityState::Idle)
+        };
+        let called = agent("/called.jsonl", 0, at(0));
+        let called_id = called.agent_id;
+        let mut before = SceneState::uniform(4);
+        before.agents.insert(called_id, called);
+        let seen = |paused: bool| {
+            let mut office = Office::new(192, 80);
+            let mut held = 10_000;
+            while !matches!(
+                office.frame(&before, None, None, held).poses[&called_id],
+                Some(Pose::AtWaypoint { .. })
+            ) {
+                held += PAINT_FRAME_MS;
+                assert!(held < 600_000, "premise: it goes on an errand");
+            }
+            let since = at(held + 5_000);
+            let newcomer = agent("/in.jsonl", 1, since);
+            let in_id = newcomer.agent_id;
+            let mut after = before.clone();
+            after.agents.insert(in_id, newcomer);
+            gateway(
+                &mut after,
+                "18789",
+                DaemonLiveness::UP,
+                held + 5_000,
+                held + 5_000,
+            );
+            let slot = after.agents.get_mut(&called_id).expect("inserted");
+            slot.state = ActivityState::Running { item: None };
+            slot.state_started_at = since;
+            office.conditions.paused = paused;
+            let f = office.frame(&after, None, None, held);
+            (
+                [called_id, in_id].map(|id| f.poses[&id]),
+                f.mascots.iter().map(|m| m.anim_name).collect::<Vec<_>>(),
+                f.door_frame,
+            )
+        };
+        let (running, mascots, _) = seen(false);
+        assert!(
+            running
+                .iter()
+                .all(|p| matches!(p, Some(Pose::Walking { .. })))
+                && mascots.is_empty(),
+            "premise: on a clock that runs on, each still has its way to go: {running:?}, {mascots:?}"
+        );
+        assert_eq!(
+            seen(true),
+            (
+                [Some(Pose::SeatedTyping), Some(Pose::SeatedIdle)],
+                vec![Piece::LobsterRest],
+                0
+            )
+        );
+    }
+
     /// A gateway's mascot walks in from the elevator once its stagger is up,
     /// and walks out from where it stands when the gateway dies — on past the
     /// roster dropping it, until it is through the door.

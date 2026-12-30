@@ -225,7 +225,7 @@ async function officeGrounds(
 
 /**
  * The worst contrast ratio the element's text, or with `inkOf: 'outlineColor'` its outline, ACTUALLY renders at: every ancestor background composited down and every ancestor
- * `opacity` folded into the ink, over the office composite where a live office is the ground and the page's own plate where it is not.
+ * `opacity` folded into the ink beside its own alpha, over the office composite where a live office is the ground and the page's own plate where it is not.
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
  */
 async function paintedContrast(
@@ -260,7 +260,7 @@ async function paintedContrast(
   const inkRgb = parseRgb(ink).slice(0, 3) as [number, number, number];
   // `opacity` fades a node's OWN background and everything inside it, never an
   // ancestor's — so a layer's group factor is the product from the ROOT down.
-  const inkAlpha = chain.reduce((p, c) => p * c.opacity, 1);
+  const inkAlpha = chain.reduce((p, c) => p * c.opacity, parseRgb(ink)[3]);
   const groupAt = chain.map((_, k) => chain.slice(k).reduce((p, c) => p * c.opacity, 1));
   // An opaque plate makes whatever is under the page immaterial, so only a
   // chain translucent all the way out pays for the office sample's scroll.
@@ -3236,6 +3236,7 @@ atOfficeMoments('plate and chip text clears WCAG AA', VALID_THEMES, async (page,
       '.footer__sep',
       '.nav__version',
       '.nav__install',
+      '.install__panel .line > span',
       '.app__copy .eyebrow',
       '.app__copy .statement',
       '.app__lead',
