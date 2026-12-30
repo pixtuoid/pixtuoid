@@ -20,7 +20,8 @@ idiomatic_version_file_enable_tools = ["npm"]
 "apt:bubblewrap" = "latest"
 
 [bootstrap.hooks]
-# The first phase, so a failed install below can't skip these.
+# The first phase, before any package or tool install, so a failed one can't
+# skip these (https://github.com/jdx/mise/blob/v2026.10.11/docs/bootstrap.md#how-it-runs).
 pre-packages = [
   # A fresh clone runs no hook, which leaves CI the only gate.
   "git config core.hooksPath .githooks",

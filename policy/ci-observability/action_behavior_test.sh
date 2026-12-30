@@ -71,6 +71,13 @@ sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
 ! just_untrusted asking "$test_dir/asking.just" ||
     fail "the fresh-checkout probe passes a justfile without \`--yes\`, so it cannot fire"
 
+# mise only warns on a hook phase it doesn't know, so a mistyped one would leave
+# each new clone's git hooks off.
+bootstrap_plan="$(cd "$test_dir/trusting" && env -i PATH="$PATH" HOME="$test_dir/trusting/home" MISE_OFFLINE=1 mise --yes bootstrap --dry-run --only packages 2>/dev/null)" ||
+    fail "\`mise bootstrap --dry-run\` fails"
+[[ "$bootstrap_plan" == *"git config core.hooksPath .githooks"* ]] ||
+    fail "\`mise bootstrap\` does not activate the git hooks"
+
 # ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
 wait_workflow=.github/workflows/wait-ci-gate.yml
 wait_step="Wait for ci-gate on this commit"
