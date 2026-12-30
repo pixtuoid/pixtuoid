@@ -16,12 +16,7 @@ const TUI: tui::Tui = tui::Tui {
         marker: "❯",
         border: tui::Border::Rules { glyph: '─' },
     },
-    gates: &[tui::Gate {
-        shows: "Do you want to run this command?",
-        // "No, and tell Copilot what to do differently (Esc to stop)".
-        keys: &[tui::Key::Esc],
-        dwell: std::time::Duration::ZERO,
-    }],
+    gates: &[GATE],
     // Esc: "Press twice to interrupt the running turn"
     // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#global-shortcuts-in-the-interactive-interface).
     cancel: &[tui::Key::Esc, tui::Key::Esc],
@@ -29,13 +24,19 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Unverified,
 };
 
-/// [`TUI`] answering its dialog "Yes", the choice it opens on
-/// (`copilot/screens/gate.txt`).
+/// The dialog a shell call raises, answered "No, and tell Copilot what to do
+/// differently (Esc to stop)" (`copilot/screens/gate.txt`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Do you want to run this command?",
+    keys: &[tui::Key::Esc],
+    dwell: std::time::Duration::ZERO,
+};
+
+/// [`TUI`] answering its dialog "Yes", the choice it opens on.
 const TUI_APPROVE: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
-        shows: "Do you want to run this command?",
         keys: &[tui::Key::Enter],
-        dwell: std::time::Duration::ZERO,
+        ..GATE
     }],
     ..TUI
 };

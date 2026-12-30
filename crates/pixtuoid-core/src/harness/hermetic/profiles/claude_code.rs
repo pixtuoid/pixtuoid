@@ -16,14 +16,7 @@ const TUI: tui::Tui = tui::Tui {
             corners: None,
         },
     },
-    gates: &[tui::Gate {
-        shows: "Do you want to proceed?",
-        keys: &[tui::Key::Esc],
-        // Past the 6 s an unanswered dialog waits before it fires `Notification`
-        // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
-        // 150 ms it ignores keys for (`AM=150`).
-        dwell: std::time::Duration::from_secs(7),
-    }],
+    gates: &[GATE],
     // Esc interrupts the running turn, a subagent's with it
     // (`claude_code/fixtures/subagent-interrupt-hermetic`).
     cancel: &[tui::Key::Esc],
@@ -31,13 +24,21 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
-/// [`TUI`] answering its dialog "Yes", the choice it opens on
-/// (`claude_code/screens/gate.txt`).
+/// The dialog a Bash call raises, cancelled (`claude_code/screens/gate.txt`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Do you want to proceed?",
+    keys: &[tui::Key::Esc],
+    // Past the 6 s an unanswered dialog waits before it fires `Notification`
+    // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
+    // 150 ms it ignores keys for (`AM=150`).
+    dwell: std::time::Duration::from_secs(7),
+};
+
+/// [`TUI`] answering its dialog "Yes", the choice it opens on.
 const TUI_APPROVE: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
-        shows: "Do you want to proceed?",
         keys: &[tui::Key::Enter],
-        dwell: std::time::Duration::from_secs(7),
+        ..GATE
     }],
     ..TUI
 };
