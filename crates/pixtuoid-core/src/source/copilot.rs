@@ -177,18 +177,6 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
 }
 
-fn copilot_child_key<'a>(
-    obj: &'a serde_json::Map<String, Value>,
-    data: Option<&'a Value>,
-) -> Option<&'a str> {
-    // BOTH branches filter empty: an empty `toolCallId` would otherwise mint a
-    // child `AgentId` keyed on "", colliding every such child onto one slot.
-    non_empty(obj, "agentId").or_else(|| {
-        data.and_then(|d| str_at(d, TOOL_CALL_ID))
-            .filter(|s| !s.is_empty())
-    })
-}
-
 /// First-sight cwd extractor for the walker's head scan. Without it a copilot
 /// transcript gated at first sight then tail-revived registers an empty-cwd root
 /// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to `cp#N`.
@@ -220,6 +208,8 @@ const SESSION_USAGE_RECORD: &str = "session.usage_record";
 const SESSION_SHUTDOWN: &str = "session.shutdown";
 const DATA: &str = "data";
 const TOOL_CALL_ID: &str = "toolCallId";
+/// The line's own agent, which only a subagent's line names.
+const AGENT_ID: &str = "agentId";
 
 /// Decode one `events.jsonl` line into zero or more `AgentEvent`s. Unknown,
 /// ephemeral, or malformed shapes return `vec![]` and never panic — real files
@@ -247,7 +237,7 @@ pub(crate) fn decode_copilot_line(
     let kind = obj.get("type").and_then(|s| s.as_str()).unwrap_or("");
     let data = obj.get(DATA);
 
-    let acting = match non_empty(obj, "agentId") {
+    let acting = match non_empty(obj, AGENT_ID) {
         Some(aid) => AgentId::from_parts(source, aid),
         None => root,
     };
@@ -356,7 +346,9 @@ pub(crate) fn decode_copilot_line(
             .into_iter()
             .collect(),
         SUBAGENT_STARTED => {
-            let Some(child_key) = copilot_child_key(obj, data) else {
+            let Some(child_key) =
+                required(source, SUBAGENT_STARTED, AGENT_ID, |k| non_empty(obj, k))
+            else {
                 return vec![];
             };
             let child = AgentId::from_parts(source, child_key);
@@ -390,7 +382,7 @@ pub(crate) fn decode_copilot_line(
         // One an abort tears down reports `completed` too
         // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L10778-L10781>).
         SUBAGENT_COMPLETED | SUBAGENT_FAILED => {
-            let Some(child_key) = copilot_child_key(obj, data) else {
+            let Some(child_key) = required(source, kind, AGENT_ID, |k| non_empty(obj, k)) else {
                 return vec![];
             };
             vec![AgentEvent::SessionEnd {
@@ -784,39 +776,6 @@ mod tests {
         }
     }
 
-    /// BOTH `copilot_child_key` branches must reject an empty string. The
-    /// primary (`agentId`) always did; the `data.toolCallId` fallback did not,
-    /// so an empty id minted a child `AgentId` keyed on "" — every such child
-    /// colliding onto one slot.
-    #[test]
-    fn an_empty_child_key_is_rejected_on_both_branches() {
-        for line in [
-            r#"{"type":"subagent.completed","agentId":"","data":{"toolCallId":""}}"#,
-            r#"{"type":"subagent.completed","data":{"toolCallId":""}}"#,
-            r#"{"type":"subagent.failed","agentId":"","data":{"toolCallId":""}}"#,
-            // The STARTED arm is the other `copilot_child_key` call site, and
-            // `data.toolCallId` is its fallback key without an `agentId` — the
-            // existing started-arm test omits the key entirely, so the
-            // empty-string shape was unpinned there.
-            r#"{"type":"subagent.started","data":{"toolCallId":"","agentName":"x"}}"#,
-        ] {
-            assert!(
-                decode(line).is_empty(),
-                "an empty child key must emit nothing, not a \"\"-keyed child: {line}"
-            );
-        }
-        // The FIRST filter's whole job, and nothing else pins it: an empty
-        // top-level `agentId` must FALL THROUGH to `data.toolCallId` rather than
-        // short-circuit the `or_else` into `None`. Delete it and the assertions
-        // above still pass, while every real child silently stops registering.
-        let line = r#"{"type":"subagent.completed","agentId":"","data":{"toolCallId":"call_1"}}"#;
-        assert_eq!(
-            decode(line).len(),
-            1,
-            "an empty agentId must fall back to toolCallId, not drop the child"
-        );
-    }
-
     #[test]
     fn child_tool_line_attributes_to_the_child_via_its_top_level_agent_id() {
         let line = json!({
@@ -1071,32 +1030,29 @@ mod tests {
         assert!(evs.is_empty(), "got {evs:?}");
     }
 
+    /// Never keyed on the call that spawned it, which its other lines aren't keyed
+    /// on.
     #[test]
-    fn subagent_started_without_any_child_key_is_ignored() {
-        let line = r#"{"type":"subagent.started","data":{"agentDisplayName":"X"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(line).is_empty(),
-            "un-keyable child → no SessionStart/Rename"
-        );
-        let empty_aid = r#"{"type":"subagent.started","data":{"agentDisplayName":"X"},"id":"x","timestamp":"t","parentId":null,"agentId":""}"#;
-        assert!(
-            decode(empty_aid).is_empty(),
-            "an empty agentId is not a usable key"
-        );
-    }
-
-    #[test]
-    fn subagent_completed_without_any_child_key_is_ignored() {
-        let completed = r#"{"type":"subagent.completed","data":{"agentName":"rom"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(completed).is_empty(),
-            "un-keyable completed child → no SessionEnd"
-        );
-        let failed = r#"{"type":"subagent.failed","data":{"agentName":"rom"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(failed).is_empty(),
-            "the failed arm shares the same keying gate"
-        );
+    fn a_subagent_line_that_names_no_agent_moves_nothing_and_leaves_a_breadcrumb() {
+        for kind in [SUBAGENT_STARTED, SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
+            for agent in [None, Some("")] {
+                let mut line = json!({"type": kind, "data": {"toolCallId": "call_1"}});
+                if let Some(id) = agent {
+                    line[AGENT_ID] = json!(id);
+                }
+                let line = line.to_string();
+                let out = crate::test_capture::capture_logs(|| assert_eq!(decode(&line), []));
+                assert!(
+                    crate::source::drift::breadcrumbed(
+                        &out,
+                        SOURCE_NAME,
+                        crate::source::drift::DriftKind::MissingField,
+                        &[("event", kind), ("field", AGENT_ID)]
+                    ),
+                    "{line}: {out}"
+                );
+            }
+        }
     }
 
     #[cfg(feature = "native")]
