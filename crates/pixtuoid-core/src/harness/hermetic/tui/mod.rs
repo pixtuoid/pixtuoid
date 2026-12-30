@@ -1712,8 +1712,8 @@ mod tests {
         );
     }
 
-    /// `exit-refused` is of a kimi stopped for 3.6 s mid-turn, its reply slowed: the
-    /// freeze main's run 41550335031 met.
+    /// `exit-refused` is of a kimi stopped mid-turn past [`SETTLE`], its reply slowed,
+    /// to reproduce the freeze main's run 41550335031 met.
     #[test]
     fn a_quit_handed_back_to_the_composer_is_entered_again() {
         let t0 = Instant::now();
