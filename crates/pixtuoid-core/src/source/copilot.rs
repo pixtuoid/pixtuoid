@@ -9,8 +9,8 @@
 //! - **Session id = the PARENT-DIR UUID** of `events.jsonl` (the filename stem is
 //!   the constant `events`, NOT the id).
 //! - **Sub-agents INTERLEAVE in the root file**: each line of a child carries its
-//!   own top-level `agentId` (a UUID, not the spawning `task` call's id, which rides
-//!   `data.toolCallId` / `data.parentToolCallId`); there is no per-agent file split.
+//!   own top-level `agentId` (a UUID, not the spawning `task` call's id); there is
+//!   no per-agent file split.
 //! - The top-level `ephemeral` flag is inconsistent across CLI versions — never
 //!   rely on it; map by `type` and ignore the rest.
 
@@ -1015,7 +1015,7 @@ mod tests {
     /// A subagent is keyed on its `agentId` alone, never on the `task` call that
     /// spawned it, so a `toolCallId` is no fallback.
     #[test]
-    fn a_subagent_line_that_names_no_agent_moves_nothing_and_leaves_a_breadcrumb() {
+    fn a_subagent_line_without_an_agent_id_decodes_to_nothing_and_breadcrumbs() {
         for kind in [SUBAGENT_STARTED, SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
             for agent in [None, Some("")] {
                 let mut line = json!({"type": kind, "data": {"toolCallId": "call_1"}});
