@@ -153,8 +153,9 @@ pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
     /// Every event folded for the reads fed, in order: each life's decoded
-    /// events, led by its seed when the drive is [`Drive::seeded`] and
-    /// `Sight::registers` admits it.
+    /// events, all of them unless the drive is [`Drive::seeded`]. Then its seed
+    /// leads it where `Sight::registers` admits it, and `past_registration`
+    /// drops what the watcher would.
     pub events: Vec<AgentEvent>,
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
@@ -241,13 +242,13 @@ impl Driven {
         })
     }
 
-    /// Events the WIRE produced, excluding the registration seeds — the honest
+    /// How many of [`Self::events`] are not registration seeds: the honest
     /// numerator for any census.
     pub fn wire_events(&self) -> usize {
         self.events.len() - self.seeds.len()
     }
 
-    /// [`Self::events`] less its seeds, in order: what the wire alone produced.
+    /// The events [`Self::wire_events`] counts, in order.
     pub(crate) fn into_wire(self) -> impl Iterator<Item = AgentEvent> {
         let seeds = self.seeds;
         (self.events.into_iter().enumerate())

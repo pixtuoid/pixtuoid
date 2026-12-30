@@ -50,13 +50,13 @@ impl Sight {
 /// reads no head.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
-    /// The [`first_sight_start`] its first sight built, in the folder a read
-    /// last named.
+    /// The [`first_sight_start`] its first sight built, in the folder that sight
+    /// resolved or the last `Cwd` decoded since.
     pub(crate) start: SessionStart,
-    /// Whether the session can be elsewhere than `start`'s folder: a read has left
-    /// out lines since the one that named it, or the claim was made after the
-    /// session's own end, and no `Cwd` has been decoded since. It still names a
-    /// new desk, and moves none.
+    /// Whether `start`'s folder is not known to hold the session: it is the
+    /// harness's stand-in, a read has left out lines since the one that named it,
+    /// or the claim was made after the session's own end, and no `Cwd` has been
+    /// decoded since. It still names a new desk, and moves none.
     pub(crate) folder_may_be_left: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
