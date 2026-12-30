@@ -1036,11 +1036,14 @@ fn permission(
     let calls = |pick: fn(&AgentEvent) -> Option<&String>| -> BTreeSet<&String> {
         events.iter().filter_map(pick).collect()
     };
+    // The call asked about, where the request waits under an id of its own, which
+    // its answer ends.
     let waited = calls(|e| match e {
         AgentEvent::UserActionRequest {
-            tool_use_id: Some(t),
+            tool_use_id,
+            parent_tool_use_id,
             ..
-        } => Some(t),
+        } => parent_tool_use_id.as_ref().or(tool_use_id.as_ref()),
         _ => None,
     });
     let ended_calls = calls(|e| match e {
@@ -2012,6 +2015,14 @@ mod tests {
             "{:?}",
             v.findings()
         );
+    }
+
+    #[test]
+    fn a_gated_call_left_open_after_its_answer_fails() {
+        let d = recorded("dsh", "permission", DS_REQUIRES_ACTION_SCENE);
+        edit_hooks(d.path(), |v| (v["type"] != "tool_result").then_some(v));
+        let v = verify(d.path()).expect("verify");
+        assert!(has(&v, Label::Fail, "never ended"), "{:?}", v.findings());
     }
 
     #[test]

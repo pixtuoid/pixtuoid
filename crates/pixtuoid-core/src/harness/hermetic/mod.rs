@@ -1064,6 +1064,10 @@ mod tests {
         assert_eq!(picked(&scenarios[4..], true), Some("headless"));
     }
 
+    fn gates(s: &Scenario) -> bool {
+        matches!(s.shape.answer(), tui::Answer::Gate { .. })
+    }
+
     fn cancels(s: &Scenario) -> bool {
         matches!(s.shape.answer(), tui::Answer::Cancel { .. })
     }
@@ -1417,9 +1421,7 @@ mod tests {
     fn a_permission_script_calls_no_tool_after_its_gated_call() {
         // A retried tool raises a dialog its row does not list, which the driver never answers.
         for p in PROFILES {
-            for s in (p.scenarios.iter())
-                .filter(|s| [Shape::Permission, Shape::ChildPermission].contains(&s.shape))
-            {
+            for s in p.scenarios.iter().filter(|s| gates(s)) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1583,10 +1585,7 @@ mod tests {
         // the note alone.
         const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| {
-                [Shape::Permission, Shape::ChildPermission].contains(&s.shape)
-                    && !QUESTIONS.contains(&s.name)
-            }) {
+            for s in (p.scenarios.iter()).filter(|s| gates(s) && !QUESTIONS.contains(&s.name)) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
