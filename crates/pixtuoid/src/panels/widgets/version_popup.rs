@@ -5,6 +5,7 @@ use ratatui::widgets::Paragraph;
 
 use super::{PanelGeometry, borderless_panel, to_color};
 
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::text::truncate;
 use pixtuoid_scene::hit::REPO_URL;
 
@@ -42,7 +43,9 @@ const INDENT: &str = "  ";
 /// The clickable link's VISIBLE text — a compact label decouples display width
 /// from the link, so it fits any usable terminal, where the raw URL
 /// hard-clipped.
-const LINK_LABEL: &str = "\u{2197} Release notes";
+fn link_label() -> String {
+    format!("{} Release notes", Icon::Link.terminal())
+}
 
 /// Target content width. Sized so the indented body row holds the whole release
 /// URL unclipped at this measure — `the_release_url_fits_the_measure_unclipped`
@@ -98,7 +101,7 @@ pub(crate) fn paint_version_popup(
         Line::from(vec![
             Span::raw(INDENT),
             Span::styled(
-                LINK_LABEL,
+                link_label(),
                 Style::default()
                     .fg(to_color(theme.ui.neon_brand))
                     .add_modifier(Modifier::UNDERLINED),
@@ -120,7 +123,7 @@ pub(crate) fn version_popup_url_rect(bounds: Rect) -> Option<Rect> {
     version_geometry(bounds)?.cell_rect(
         FRAME_ROWS - 1,
         INDENT.len() as u16,
-        LINK_LABEL.chars().count() as u16,
+        link_label().chars().count() as u16,
     )
 }
 
@@ -213,7 +216,7 @@ mod tests {
         let screen = painted(bounds);
         let row = screen
             .iter()
-            .position(|r| r.contains(LINK_LABEL))
+            .position(|r| r.contains(&link_label()))
             .unwrap_or_else(|| panic!("the link is painted: {screen:#?}"));
         let col = screen[row]
             .chars()
@@ -221,7 +224,7 @@ mod tests {
             .expect("the label");
         let rect = version_popup_url_rect(bounds).expect("clickable");
         assert_eq!((usize::from(rect.y), usize::from(rect.x)), (row, col));
-        assert_eq!(usize::from(rect.width), LINK_LABEL.chars().count());
+        assert_eq!(usize::from(rect.width), link_label().chars().count());
     }
 
     /// A panel narrower than the measure: the body must fit the CLAMPED inner

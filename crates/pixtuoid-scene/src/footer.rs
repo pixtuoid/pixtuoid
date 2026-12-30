@@ -364,9 +364,9 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         } else {
             format!(" ·{here}{cue}")
         };
-        let prefix = " \u{26a0} ";
+        let prefix = format!(" {} ", Icon::Warning.terminal());
         let suffix = " ";
-        let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
+        let chrome = cols(&prefix) + cols(suffix) + cols(&alarm);
         let body_budget = avail.saturating_sub(chrome);
         // With no room for any of it beside a prompt, the tiers below keep the
         // prompt, which clipping would cut.
