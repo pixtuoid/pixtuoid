@@ -157,7 +157,8 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     if step_type == "PLANNER_RESPONSE" {
         if let Some(Value::Array(tool_calls)) = obj.get("tool_calls") {
             // agy numbers a step's calls in order, each as the next step: two calls
-            // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each.
+            // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each
+            // (`antigravity/fixtures/tool-run-hermetic`, where they overlap).
             // Closed, since `..` overflows at the wire's largest index.
             let steps = (step_index.checked_add(1).into_iter()).flat_map(|next| next..=i64::MAX);
             for (step, tc) in steps.zip(tool_calls) {
