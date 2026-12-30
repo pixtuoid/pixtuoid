@@ -68,8 +68,8 @@ pub(crate) const PROFILE: Profile = Profile {
     ],
     homes: &[],
     // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`. On Windows both sit under
-    // `env.ProgramData` (`crates/paths/src/lib.rs:225-229`), which the sandbox
-    // leaves unset.
+    // `env.ProgramData` (`crates/paths/src/lib.rs:225-229` at `v0.10.6`), which
+    // the sandbox leaves unset.
     system_config: PerOs {
         unix: &[
             HostConfig::Path("/etc/codewhale/managed_config.toml"),

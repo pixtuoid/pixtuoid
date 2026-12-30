@@ -785,9 +785,9 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
-        assert!(
-            got.as_ref()
-                .map_or(!names_cwd, |cwd| names_cwd && workspaces.contains(cwd)),
+        assert_eq!(
+            got.as_ref().map(|cwd| workspaces.contains(cwd)),
+            names_cwd.then_some(true),
             "cwd extracted from {source}'s real fixture head: {got:?}"
         );
     }
