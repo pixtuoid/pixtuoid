@@ -185,7 +185,7 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
         Cmd::Doctor { look, protocol } => {
             let report = doctor::run(
                 &crate::run_log::LogLocation::from_env(),
-                crate::graphics::LookChoice::new(look, protocol),
+                crate::cli::LookArgs { look, protocol },
             )?;
             write!(crate::cli_stdout(), "{report}")?;
             None
@@ -262,7 +262,7 @@ fn build_run_config(
         &cfg,
         cli_paint.theme.as_deref(),
         cli_max_desks,
-        cli_look.look,
+        cli_look,
         &mut cfg_warnings,
     )?;
     let connected = sources::connected(&cfg);
@@ -290,7 +290,7 @@ fn build_run_config(
         drift,
         first_run,
         audio: settings.audio,
-        look: crate::graphics::LookChoice::new(settings.look, cli_look.protocol),
+        look: settings.look,
         motion: settings.motion,
         floating: settings.floating,
     })

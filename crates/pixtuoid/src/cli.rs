@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use pixtuoid_scene::look::LookKind;
 
 #[derive(Debug, Parser)]
 #[command(name = "pixtuoid", version, about)]
@@ -37,8 +36,8 @@ fn theme_help() -> String {
     format!("Color theme: {}.", names.join(", "))
 }
 
-/// `run`'s look flags: `--look` is resolved over the `look` config key by
-/// [`crate::config::resolve_look`].
+/// `run`'s look flags, which [`crate::config::resolve`] resolves over the `look`
+/// config key.
 #[derive(Debug, Default, Clone, Copy, clap::Args)]
 pub(crate) struct LookArgs {
     /// Which office to paint: the cutaway or the classic.
@@ -187,8 +186,8 @@ pub(crate) enum Cmd {
         ///
         /// Defaults to `cutaway` whatever the `look` config key says: the row
         /// reports what this terminal can do.
-        #[arg(long, value_enum, default_value_t = crate::graphics::LookMode::Named(LookKind::Cutaway))]
-        look: crate::graphics::LookMode,
+        #[arg(long, value_enum)]
+        look: Option<crate::graphics::LookMode>,
         /// The protocol the row plans the cutaway in, as `run --protocol`
         /// takes it.
         #[arg(long, value_enum, conflicts_with = "look")]
@@ -391,6 +390,7 @@ fn parse_nonempty_path(s: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_scene::look::LookKind;
 
     // The description is the tagline's source: a literal here would be a second.
     #[test]
@@ -436,21 +436,14 @@ mod tests {
             Some(Cmd::Doctor { look, protocol }) => (look, protocol),
             other => panic!("{other:?}"),
         };
-        assert_eq!(
-            doctor(&["pixtuoid", "doctor"]),
-            (LookMode::Named(LookKind::Cutaway), None),
-            "absent is what this terminal can do"
-        );
+        assert_eq!(doctor(&["pixtuoid", "doctor"]), (None, None));
         assert_eq!(
             doctor(&["pixtuoid", "doctor", "--look", "classic"]),
-            (LookMode::Named(LookKind::Classic), None)
+            (Some(LookMode::Named(LookKind::Classic)), None)
         );
         assert_eq!(
             doctor(&["pixtuoid", "doctor", "--protocol", "sixel"]),
-            (
-                LookMode::Named(LookKind::Cutaway),
-                Some(ImageProtocol::Sixel)
-            )
+            (None, Some(ImageProtocol::Sixel))
         );
     }
 
@@ -612,7 +605,7 @@ mod tests {
     fn cmd_or_default_preserves_explicit_subcommand() {
         let cli = Cli {
             cmd: Some(Cmd::Doctor {
-                look: crate::graphics::LookMode::Named(LookKind::Classic),
+                look: None,
                 protocol: None,
             }),
             log_level: LogLevel::Debug,

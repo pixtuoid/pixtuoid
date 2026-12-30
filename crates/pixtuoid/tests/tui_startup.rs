@@ -733,7 +733,7 @@ fn a_redirected_stdin_leaves_the_office_its_keys() {
 /// This terminal answers nothing, so each question runs out its budget.
 #[test]
 fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
-    let out = doctor_on_a_silent_terminal(&["doctor"], SIZE);
+    let out = doctor_on_a_silent_terminal(&["doctor"], SIZE, "");
     let normal = on_the_normal_screen(&out);
     for question in [ANSWERS[DECRQSS].0, b"\x1b_Ga=q,"] {
         let asked = question.escape_ascii();
@@ -749,7 +749,7 @@ fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
 }
 
 /// `--protocol` draws on a terminal that answers nothing, its cell read from
-/// the window's size.
+/// the window's size, and over a config that names the classic.
 #[test]
 fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
     let size = PtySize {
@@ -757,17 +757,22 @@ fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
         pixel_height: SIZE.rows * 20,
         ..SIZE
     };
-    let out = doctor_on_a_silent_terminal(&["doctor", "--protocol", "kitty"], size);
+    let args = ["doctor", "--protocol", "kitty"];
+    let out = doctor_on_a_silent_terminal(&args, size, "look = \"classic\"\n");
     let report = String::from_utf8_lossy(&out);
     assert!(
         report.contains("graphics: kitty (forced by --protocol) on a 10x20 cell"),
         "{report}"
     );
+    assert!(!report.contains("`run` paints classic"), "{report}");
 }
 
-/// What `args`' doctor writes to a `size`d terminal that answers nothing.
-fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize) -> Vec<u8> {
+/// What `args`' doctor, reading `config`, writes to a `size`d terminal that
+/// answers nothing.
+fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize, config: &str) -> Vec<u8> {
     let home = tempfile::tempdir().expect("home");
+    let (path, _) = seed_config(home.path());
+    std::fs::write(path, config).expect("config");
     let mut doctor = common::isolated(args, home.path());
     doctor.env("TERM", "xterm-256color");
     let pty = NativePtySystem::default().openpty(size).expect("openpty");
