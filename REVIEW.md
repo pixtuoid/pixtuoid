@@ -232,14 +232,10 @@ The items:
   interleaving the change touches.
 - **Run live**, with `just hermetic <source>`, each source whose decoder,
   `DESCRIPTOR`, install target, plugin or hermetic profile changes. Run them
-  all, with `just hermetic`, when code they share changes:
-  `crates/pixtuoid-hook/`, core's `source/hook/`, `source/jsonl/` and
-  `source/decoder.rs`, the files of `crates/pixtuoid/src/install/` that are no
-  one target's, or what drives the runs: core's `src/harness/`, but for
-  `hermetic/bump.rs` and `hermetic/issues.rs`, which plan for the nightly; its
-  `tests/sources/hermetic/aimock/`; and its examples `hermetic`,
-  `capture_fixture` and `tui_drive`. Event shapes come from canonical upstream
-  docs, never a fork.
+  all, with `just hermetic`, for a change to what is no one source's in
+  `crates/pixtuoid-hook/`, `crates/pixtuoid/src/install/`, or core's `src/` and
+  `examples/`, but for what only the nightly's examples `bump` and `issues`
+  call. Event shapes come from canonical upstream docs, never a fork.
 - **Fetch** another CLI's upstream that is not on GitHub, for its config's
   resolution axes.
 - **`cargo tree -e normal`** for a new dependency.

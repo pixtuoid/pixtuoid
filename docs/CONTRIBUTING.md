@@ -295,9 +295,9 @@ Each tier runs what the ones above it do, and more:
   and `site.yml` calls. One no runner took is only a warning on the run, and its
   own jobs that plan, check and open the bump PRs file nothing.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
-  until a nightly's job runs and files it. A PR that changes a CLI's integration
-  owes the live run in [REVIEW.md's must-run](../REVIEW.md#must-run) for that
-  reason.
+  until a nightly's job runs and files it, or until a release's run where only a
+  CLI's pinned release shows it. A PR that changes a CLI's integration owes the
+  live run in [REVIEW.md's must-run](../REVIEW.md#must-run) for that reason.
 
 #### How Mergify merges
 
