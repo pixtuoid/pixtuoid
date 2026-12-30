@@ -1586,24 +1586,35 @@ mod tests {
         // note in the gated call's result, which no refused call returns. A
         // question's gate, or a plan's, holds no such call, so those rows are held
         // to the note alone.
-        const GATES_WITHOUT_NOTE_CALL: &[&str] =
-            &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
+        const GATES_WITHOUT_NOTE_CALL: &[(&str, &str)] = &[
+            ("antigravity", "ask-question"),
+            ("codex", "ask"),
+            ("copilot", "ask"),
+            ("grok", "ask-user"),
+            ("hermes", "ask"),
+            ("kimi", "ask"),
+            ("omp", "ask"),
+            ("omp", "plan-review"),
+            ("opencode", "ask"),
+            ("opencode", "dismiss"),
+        ];
+        let mut without = Vec::new();
         for p in PROFILES {
-            for s in (p.scenarios.iter())
-                .filter(|s| s.shape.gates() && !GATES_WITHOUT_NOTE_CALL.contains(&s.name))
-            {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
                 .expect("json");
-                assert!(
-                    script_deletes_the_note(&script) || script_waits_on_the_note(&script),
-                    "{}/{}: no scripted tool call deletes the note, and no reply waits on it",
-                    p.source,
-                    s.name
-                );
+                if !script_deletes_the_note(&script) && !script_waits_on_the_note(&script) {
+                    without.push((p.source, s.name));
+                }
             }
         }
+        without.sort_unstable();
+        assert_eq!(
+            without, GATES_WITHOUT_NOTE_CALL,
+            "the gates where no scripted tool call deletes the note and no reply waits on it"
+        );
     }
 
     #[test]
