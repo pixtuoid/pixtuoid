@@ -441,7 +441,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         // decides doesn't
         // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1662-L1670>).
         // Nor does a secret's or a password manager's, though a person answers it
-        // (`#L1750` there).
+        // (`#L1754` there).
         ON_HUMAN_INPUT_REQUEST => {
             let kind = required(SOURCE_NAME, event, "kind", |k| field(obj, k));
             vec![

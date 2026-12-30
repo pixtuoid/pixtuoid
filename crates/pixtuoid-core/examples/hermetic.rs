@@ -55,8 +55,8 @@ mod run {
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
-        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
-        wait_until,
+        capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
+        version_answer, wait_until,
     };
     use semver::Version;
 
@@ -518,7 +518,7 @@ mod run {
         let banner = cli_version(&sandbox, p, &cli.launch)?;
         let status = sandbox
             .command("bash")
-            .arg(bump::repo_root().join(live.script))
+            .arg(repo_root().join(live.script))
             .args(extra.iter().map(u16::to_string))
             .env(LIVE_PIXTUOID_ENV, &ctx.built.pixtuoid)
             .current_dir(sandbox.dir.path())
@@ -2057,7 +2057,7 @@ mod run {
                 // Codex's subagent tools are namespaced Responses tools
                 // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
+                // (https://github.com/CopilotKit/aimock/blob/v1.62.0/CHANGELOG.md?plain=1#L585).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)

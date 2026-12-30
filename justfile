@@ -143,7 +143,7 @@ shellcheck:
     shellcheck -x {{ SHELL_SOURCES }}
 
 # action_behavior_test.sh runs what no static contract can: the workflows' own
-# shell against stubs, and a recipe in a fresh checkout.
+# shell against stubs, this justfile in a fresh checkout, and api-leaks.jq.
 [doc('Check the CI contracts actionlint and zizmor cannot see')]
 [group('rust')]
 ci-observability:

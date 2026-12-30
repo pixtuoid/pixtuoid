@@ -119,7 +119,7 @@ transcript and no desk, shown as one wandering mascot per running instance.
 
 Before changing a seam, read
 [AGENTS.md's invariants](../AGENTS.md#architecture-invariants-load-bearing) and
-the nested guides. Two more hold in the reducer:
+the nested guides. Two more hold in `pixtuoid-core`:
 
 - **Cross-source facts live in ONE registry row** (its module's `DESCRIPTOR`):
   prefix, decoders, hook decoding, capability flags. The reducer derives

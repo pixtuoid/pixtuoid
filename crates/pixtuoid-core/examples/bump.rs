@@ -19,7 +19,7 @@ use std::process::Command;
 
 use pixtuoid_core::harness::hermetic::bump::{self, Proposal};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
-use pixtuoid_core::harness::read_json;
+use pixtuoid_core::harness::{read_json, repo_root, z_fields};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
@@ -79,7 +79,7 @@ fn profile(source: &str) -> Result<&'static Profile, String> {
 /// `git` at the repository root; its stdout.
 fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
-        .current_dir(bump::repo_root())
+        .current_dir(repo_root())
         .args(args)
         .output()
         .map_err(|e| format!("git {args:?}: {e}"))?;
@@ -96,7 +96,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>, String> {
 
 /// The paths in git's `-z` output.
 fn paths(z: &[u8]) -> Vec<PathBuf> {
-    bump::z_fields(z).into_iter().map(PathBuf::from).collect()
+    z_fields(z).into_iter().map(PathBuf::from).collect()
 }
 
 /// What the tree changed against HEAD, once each untracked file `marks` is in

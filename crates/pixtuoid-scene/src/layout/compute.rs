@@ -773,7 +773,7 @@ fn place_wall_decor(
         })
         .map(|f| (f.visual.x, f.visual.x + f.visual.width))
         .collect();
-    let band_east = pod_grid.band.x + pod_grid.band.width;
+    let band_east = pod_grid.band.right();
     // The westmost spot in the aisle east of the divider that hides no desk, chair,
     // cabinet or pod decor behind the board, or no board.
     let snapped = wb_def

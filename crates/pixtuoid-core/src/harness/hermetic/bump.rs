@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{Leg, OSES, PROFILES, Profile, legs, pin};
-use crate::harness::sources_root;
+use crate::harness::{repo_root, sources_root};
 
 /// The file beside a run's reports naming each source that moved.
 pub const MOVED: &str = "moved.json";
@@ -116,22 +116,6 @@ pub fn plan(drift: &Map<String, Value>, taken: &[String]) -> Result<Vec<Proposal
         }
     }
     Ok(proposals)
-}
-
-/// The repository root, which a patch's paths are relative to.
-pub fn repo_root() -> PathBuf {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .to_path_buf()
-}
-
-/// The fields of git's `-z` output.
-pub fn z_fields(out: &[u8]) -> Vec<String> {
-    let out = String::from_utf8_lossy(out);
-    out.split_terminator('\0').map(str::to_owned).collect()
 }
 
 fn relative(abs: &Path) -> PathBuf {
