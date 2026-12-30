@@ -20,7 +20,7 @@ tests/
 │   ├── decode.rs        cross-CLI decoder unit tests; decode/fixtures/{hooks,jsonl}/ are
 │   │                    hand-built decoder inputs, not captures (`harness::captures` skips it)
 │   ├── conformance.rs   per-source SessionStart→tool snapshot harness (insta), a
-│   │                    `harness::Drive` shell; also pins first-sight seed ↔ decoder keying
+│   │                    `harness::Drive` shell; also pins first sight ↔ decoder keying
 │   ├── manager.rs       SourceManager spawn
 │   ├── merge.rs         a run's hook and transcript lines in every arrival order (`harness::merge`),
 │   │                    and each unkeyed fact a capture decodes from one transport alone
@@ -64,7 +64,7 @@ feature): every `tests/sources/` shell over captured bytes,
 - supplies wire bytes (`harness::WireLine`, `WireBody`), reordered or cut,
   never decoded events, over time through a `harness::Fold`, and asserts;
 - does not re-roll decode→reduce;
-- never re-derives the first-sight seed's `AgentId`, which comes from the
+- never re-derives the first sight's `AgentId`, which comes from the
   source's `DESCRIPTOR`: a driver keyed off anything else registers nothing.
 
 ## Adding a new agent CLI — the test steps
@@ -80,7 +80,7 @@ which holds every other step.
      `claude`).
    - `conformance.rs` auto-discovers the dir, and `cargo insta review` accepts
      the snapshot.
-   - A transcript-bearing fixture is driven with the first-sight seed, so a
+   - A transcript-bearing fixture is driven `seeded()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
    - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`

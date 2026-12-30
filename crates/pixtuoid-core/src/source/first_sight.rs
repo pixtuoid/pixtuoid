@@ -1,6 +1,6 @@
 //! A transcript's first sight: the head scan, the `SessionStart` the JSONL
 //! watcher registers it with, and the lifecycle verdict on when it registers
-//! again, which the harness's seed runs through the same code. A wasm-clean
+//! again, which the harness runs through the same code. A wasm-clean
 //! build has neither caller.
 
 use std::path::{Path, PathBuf};
