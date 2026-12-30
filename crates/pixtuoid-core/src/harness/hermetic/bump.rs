@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[test]
-    fn a_release_moved_on_one_os_or_at_two_versions_is_not() {
+    fn a_release_not_moved_on_every_os_or_at_two_versions_is_not() {
         let up = above(codex());
         let next = Version::new(up.major, up.minor, up.patch + 1).to_string();
         let up = up.to_string();
