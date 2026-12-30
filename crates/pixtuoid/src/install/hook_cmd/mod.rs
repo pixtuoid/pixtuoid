@@ -65,6 +65,9 @@ pub(crate) fn invokes_shim(command: &str) -> bool {
 /// the shim's own argument contract, tell from any other program's.
 fn windows_form_runs_shim(command: &str) -> bool {
     let program = windows_program(command.trim_ascii_start());
+    if assigned_name(&program).is_some() {
+        return false;
+    }
     is_shim(&program)
         || (is_short_alias(last_segment(&program))
             && command
@@ -91,16 +94,23 @@ fn shell_form_runs_shim(command: &str) -> bool {
         return false;
     };
     for word in words {
-        match word.split_once('=') {
-            Some((name, _)) if is_env_name(name) => {
-                if name == SOURCE_ENV {
-                    return true;
-                }
-            }
-            _ => return is_shim(&word),
+        match assigned_name(&word) {
+            Some(SOURCE_ENV) => return true,
+            Some(_) => {}
+            None => return is_shim(&word),
         }
     }
     false
+}
+
+/// The variable `word` sets, in `sh` (`NAME=value`) or PowerShell
+/// (`$env:NAME=value`,
+/// <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-variable-syntax>):
+/// its value is no program.
+fn assigned_name(word: &str) -> Option<&str> {
+    let (name, _) = word.split_once('=')?;
+    let name = name.strip_prefix("$env:").unwrap_or(name);
+    is_env_name(name).then_some(name)
 }
 
 /// Whether `path`'s last segment is the shim's binary in any case, as Windows names
@@ -181,6 +191,8 @@ mod tests {
             "my-tool --hook /opt/bin/pixtuoid-hook",
             "'my tool' 'pixtuoid-hook' --source x",
             "FOO=1 echo PIXTUOID_SOURCE=x",
+            "FOO=/opt/bin/pixtuoid-hook my-relay",
+            r#"$env:X="C:\bin\pixtuoid-hook.exe" ; wrapper"#,
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE",
             r"C:\PIXTUO~.EXE --source codex",
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE --source notasource",
