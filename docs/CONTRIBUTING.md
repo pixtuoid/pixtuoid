@@ -45,7 +45,8 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
 and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest.
+it at each `verified_version`; the nightly runs it at each CLI's latest. On
+Linux, reasonix runs no shell command without `bubblewrap` installed.
 
 ## Releasing
 
@@ -480,8 +481,8 @@ that fails without it.
 10. **Add the per-source badge hue**: a brand const in `pixtuoid-scene`'s
     `theme/mod.rs` with its `by_prefix` arm, and `badge_color` in the manifest
     row. A hue that can't stay legible in every theme is a `SourceColors` field
-    instead, set in each theme file. The legibility and site-bridge tests fail
-    until it exists.
+    instead, set in each theme file. The hue-separation and site-bridge tests
+    fail until it exists.
 11. **Add the roster literal in a second test binary**: a case row in
     `crates/pixtuoid/tests/wire_to_pixels.rs`'s `agent_cases()`. `just test`
     fails without it, but a scoped run misses it.

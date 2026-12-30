@@ -547,7 +547,6 @@ fn main() -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
-    let warning_text = pixtuoid::dev::footer_warning(&deaths, &[], false, &drifted);
     let mut office = pixtuoid_scene::floor::PerOffice::new();
     if args.empty {
         settle_empty(&mut floor, pixel.as_mut());
@@ -710,6 +709,7 @@ fn main() -> Result<()> {
         dashboard: dashboard_frame,
         connection: connection_frame,
         onboarding: onboarding_frame,
+        warning: pixtuoid::dev::footer_warning(&deaths, &[], false, &drifted),
         ..Default::default()
     };
     let mut draw_ctx = DrawCtx::offscreen(
@@ -723,8 +723,7 @@ fn main() -> Result<()> {
     );
     draw_ctx.mouse_pos = args.hover;
     draw_ctx.debug_walkable = args.debug_walkable;
-    draw_ctx.footer = draw_ctx.footer.with_warning(warning_text.as_deref());
-    draw_ctx.overlays = frames.overlays(pixtuoid::dev::popup_whole(args.popup), &[]);
+    draw_ctx.set_frames(&frames);
     let drawn = draw_frame(&mut term, &mut draw_ctx, pixel.as_mut())?;
 
     if args.debug_walkable {

@@ -590,7 +590,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
     let frame = |r: &mut TuiRenderer<TestBackend>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at: SystemTime| {
-        r.set_frames(ui.build_frames(at, &scene, &[], false), at);
+        r.set_frames(ui.build_frames(at, &scene, &[], false));
         r.render(&scene, at).unwrap();
     };
     let send = |r: &mut TuiRenderer<TestBackend>,

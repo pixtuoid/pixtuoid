@@ -479,7 +479,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
         _ => return,
     };
     let at = (m.column, m.row);
-    let popup_scale = renderer.last_popup_scale();
     let mut office = TuiOffice {
         renderer: &mut *renderer,
         at,
@@ -488,7 +487,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
     };
     mouse_ladder(
         ui,
-        popup_scale,
         event,
         Some(at),
         || crossterm::terminal::size().ok(),
@@ -612,7 +610,7 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     let at = std::time::Instant::now();
                     let volume_flash = audio_ctl.tick(at);
                     let no_output = audio_ctl.no_output(at);
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths, no_output), now);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths, no_output));
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 
@@ -1458,7 +1456,7 @@ mod apply_key_action_tests {
         fn frame(&mut self) -> String {
             let now = SystemTime::UNIX_EPOCH;
             let frames = self.ui.build_frames(now, &self.snapshot, &[], false);
-            self.renderer.set_frames(frames, now);
+            self.renderer.set_frames(frames);
             self.renderer.render(&self.snapshot, now).expect("render");
             crate::tui::tui_renderer::harness::frame_text(self.renderer.frame_buffer())
         }
@@ -1511,6 +1509,28 @@ mod apply_key_action_tests {
         assert!(!h.connected.is_connected("codex"));
     }
 
+    /// Enter before the card has shown its rows only shows them, so it never
+    /// connects a CLI the card has not named; the next Enter connects them.
+    #[test]
+    fn enter_shows_the_onboardings_rows_before_it_connects_them() {
+        let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["codex"]));
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(
+            h.ui.running_job.is_none(),
+            "Enter connected a row the card had not shown"
+        );
+        let card = h.frame();
+        assert!(
+            card.contains(name("codex")) && card.contains("enter connect"),
+            "{card}"
+        );
+
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(h.ui.running_job.is_some(), "the rows it shows connect");
+        h.open_gate(false);
+        h.settle();
+    }
+
     #[test]
     fn confirming_onboarding_connects_the_checked_rows_and_opens_their_gate() {
         // A flag-only row: connecting a target-bearing source would install into the
@@ -1525,6 +1545,7 @@ mod apply_key_action_tests {
             selected: 0,
         });
         h.run_job = crate::panels::run_job;
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         h.settle();
         assert!(!h.ui.onboarding_open());
@@ -1548,6 +1569,7 @@ mod apply_key_action_tests {
                 let mut h =
                     Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["dsh"]));
                 h.run_job = crate::panels::run_job;
+                h.ui.show_onboarding_rows();
                 h.apply(KeyAction::OnboardingConfirm);
                 h.settle();
                 assert!(h.connected.is_connected("dsh"));
@@ -1777,6 +1799,7 @@ mod apply_key_action_tests {
         let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&[
             "codex", "kimi",
         ]));
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         assert!(h.ui.onboarding_open() && h.ui.modal().onboarding_busy);
         let frame = h.frame();
@@ -1922,12 +1945,29 @@ mod apply_key_action_tests {
         }
     }
 
-    /// [`keys::VERSION`](crate::panels::keys::VERSION) reopens the popup.
+    /// The version popup is on the frame after
+    /// [`keys::VERSION`](crate::panels::keys::VERSION) and off the one after
+    /// its dismissal, the office's clock held or not.
     #[test]
-    fn v_reopens_the_popup() {
-        let mut h = Harness::new();
-        assert!(!h.apply(KeyAction::OpenVersionPopup));
-        assert!(h.ui.modal().version_popup_open);
+    fn the_popup_shows_and_goes_with_its_key() {
+        for paused in [false, true] {
+            let mut h = Harness::new();
+            if paused {
+                h.apply(KeyAction::TogglePause);
+            }
+            for (key, open) in [
+                (KeyAction::OpenVersionPopup, true),
+                (KeyAction::DismissVersionPopup, false),
+            ] {
+                assert!(!h.apply(key));
+                assert_eq!(h.ui.modal().version_popup_open, open);
+                assert_eq!(
+                    h.frame().contains("Enter to close"),
+                    open,
+                    "{key:?}, paused: {paused}"
+                );
+            }
+        }
     }
 
     /// The highest-blast-radius pair: `Quit` must be the ONLY action that ends
@@ -1986,11 +2026,10 @@ mod apply_key_action_tests {
         );
     }
 
-    /// Under a pause a key shows what it asks for by the next frame: a floor's
-    /// slide and the version popup's growth run on the clock the pause holds,
-    /// and the popup owns the keys while it is open, drawn or not.
+    /// Under a pause a floor key lands by the next frame: the slide runs on
+    /// the clock the pause holds.
     #[test]
-    fn under_a_pause_a_key_shows_what_it_asks_for_at_once() {
+    fn under_a_pause_a_floor_key_lands_at_once() {
         for paused in [false, true] {
             let mut h = Harness::new();
             h.seed_agents(5);
@@ -2001,14 +2040,26 @@ mod apply_key_action_tests {
             h.apply(KeyAction::NavigateFloor(1));
             h.frame();
             assert_eq!(h.renderer.current_floor(), usize::from(paused));
-            for (key, open) in [
-                (KeyAction::OpenVersionPopup, paused),
-                (KeyAction::DismissVersionPopup, false),
-            ] {
-                h.apply(key);
-                assert_eq!(h.frame().contains("Enter to close"), open, "{paused}");
-            }
         }
+    }
+
+    /// A paused office stands still as a hung one would, so the footer's pause
+    /// hint says what the key does next.
+    #[test]
+    fn a_paused_offices_footer_no_longer_offers_to_pause() {
+        let mut h = Harness::new();
+        let running = h.footer();
+        assert!(running.contains("[p]ause"), "{running}");
+
+        h.apply(KeyAction::TogglePause);
+        let paused = h.footer();
+        assert!(
+            paused.contains("[p]") && !paused.contains("[p]ause"),
+            "the way back, not a second pause: {paused}"
+        );
+
+        h.apply(KeyAction::TogglePause);
+        assert_eq!(h.footer(), running);
     }
 
     /// `delete -` on either `-1` makes Up behave as Down. The panels are

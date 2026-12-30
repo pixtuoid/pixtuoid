@@ -319,9 +319,9 @@ const JCODE_BRAND: Rgb = Rgb::from_u32(0x60c080);
 /// site's badge-contrast sweep both gate it.
 const DSH_BRAND: Rgb = Rgb::from_u32(0x4d6bfe);
 
-/// The source badge hues a theme tunes to its palette, drawn as a leading `[xx]`
-/// badge in the agent-dashboard popup and the Sources panel. The other sources
-/// wear their brand's hue ([`Self::by_prefix`]).
+/// The source hues a theme tunes to its palette, worn by the marker of a
+/// [badge](crate::badge::BadgeInk) and of a source's tag in the card and the
+/// panels. The other sources wear their brand's hue ([`Self::by_prefix`]).
 #[derive(Debug, Clone)]
 pub struct SourceColors {
     /// Claude Code badge hue.
@@ -554,8 +554,7 @@ mod tests {
 
     /// Every [`UiColors`] and [`ToolGlowColors`] ink holds WCAG AA's text contrast
     /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the theme's fills it
-    /// is drawn on: the card, the floating window's footer, and the wall board its
-    /// neon lightens. The TUI's footer sits on the terminal's own background.
+    /// is drawn on: the card, the footer, and the wall board its neon lightens.
     #[test]
     fn every_ui_and_tool_ink_reads_on_its_fills_in_every_theme() {
         use crate::floor::{NeonLevels, neon_look};
@@ -588,7 +587,7 @@ mod tests {
             } = t.tool_glow;
             let lit = |levels| neon_look(levels, t).interior;
             let card = ("card", tooltip_bg);
-            let footer = ("floating footer", t.surface.bg_fallback);
+            let footer = ("footer", t.surface.bg_fallback);
             let running = ("running board", lit(NeonLevels::RUNNING));
             let alert = ("alert board", lit(NeonLevels::ALERT));
             let graded = [
@@ -707,15 +706,11 @@ mod tests {
     }
 
     #[test]
-    fn source_badges_legible_for_every_theme() {
-        // Floor at which two source badges read as different colors at the 2-char
-        // badge scale — new themes/sources must clear it, not merely differ by
-        // one bit.
+    fn no_two_sources_wear_one_hue_in_any_theme() {
+        // Floor at which two markers read as different colors — new
+        // themes/sources must clear it, not merely differ by one bit.
         const MIN_SOURCE_HUE_DIST: u32 = 60;
-        // A 2-char badge on the tooltip must stand out by lightness alone.
-        const MIN_BADGE_LIGHTNESS_GAP: f32 = 0.1;
         for t in ALL_THEMES {
-            let bg = t.ui.tooltip_bg;
             let hues: Vec<(&str, Rgb)> = pixtuoid_core::source::registry::REGISTRY
                 .iter()
                 .map(|d| {
@@ -726,11 +721,6 @@ mod tests {
                 })
                 .collect();
             for (i, &(name, hue)) in hues.iter().enumerate() {
-                assert!(
-                    hue.lightness() >= bg.lightness() + MIN_BADGE_LIGHTNESS_GAP,
-                    "{}: {name}'s hue is too close to tooltip_bg",
-                    t.name
-                );
                 for &(other, other_hue) in &hues[i + 1..] {
                     let d = manhattan(hue, other_hue);
                     assert!(
