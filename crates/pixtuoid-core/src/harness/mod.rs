@@ -1000,6 +1000,12 @@ impl Fold {
         note_reached(&self.driven.scene, &mut self.driven.reaches);
     }
 
+    /// [`sweep_through`] with no line.
+    pub fn sweep_through(&mut self, from: SystemTime, to: SystemTime) {
+        sweep_through(&mut self.reducer, &mut self.driven.scene, from, to);
+        note_reached(&self.driven.scene, &mut self.driven.reaches);
+    }
+
     /// Everything observed so far.
     pub fn driven(&self) -> &Driven {
         &self.driven

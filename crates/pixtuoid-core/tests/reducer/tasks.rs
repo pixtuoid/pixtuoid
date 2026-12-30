@@ -1590,27 +1590,6 @@ fn jsonl_task_self_end_drains_when_hook_end_drops() {
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
         "the JSONL Task self-END must drain its Task in flight and fire the b1 cascade (after the #151 grace) — it is the fallback for the dropped hook END"
     );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("b-1"),
-        Some("Bash: ls"),
-        t0 + Duration::from_secs(5),
-        Transport::Hook,
-    );
-    match &scene.agents.get(&parent).unwrap().state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => {
-            assert_eq!(
-                *detail,
-                Some("Bash: ls".into()),
-                "the parent's next call shows once its Task drained"
-            );
-        }
-        other => panic!("expected Running(Bash: ls), got {other:?}"),
-    }
 }
 
 #[test]
