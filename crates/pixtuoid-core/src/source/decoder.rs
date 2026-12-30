@@ -365,9 +365,9 @@ pub(crate) struct Tools {
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
     /// The tools whose every call dispatches a subagent, of kind
-    /// [`ToolKind::Task`]: by name, since a model writes the arguments and can
-    /// invent a `subagent_type` on any call. A tool that dispatches on some calls
-    /// alone is the decoder's to tell.
+    /// [`ToolKind::Task`]. Only [`make_tool_detail`] also reads a `subagent_type`
+    /// argument: a model writes the arguments, and can invent one on any call. A
+    /// tool that dispatches on some calls alone is the decoder's to tell.
     pub(crate) dispatch: &'static [&'static str],
     /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
@@ -1019,9 +1019,9 @@ pub(crate) fn approved(
     })
 }
 
-/// The format-agnostic detail of a call, shared by every source's
-/// `*_tool_detail` so the cap policy can't drift between them: `tool` is capped
-/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
+/// The format-agnostic detail of a call, shared by every source so the cap
+/// policy can't drift between them: `tool` is capped at
+/// [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
 /// blank `tool`, what a decoder passes for a missing one, reads [`UNNAMED_TOOL`].
 /// Its kind, a dispatch's included, is `source`'s row's to say ([`Tools`]).
 pub(crate) fn generic_tool_detail(source: &str, tool: &str, target: Option<&str>) -> ToolDetail {
@@ -1414,11 +1414,10 @@ mod tests {
     }
     use serde_json::json;
 
-    /// The dispatch name is only a FALLBACK: `subagent_type` presence detects the
-    /// dispatch on its own, so a tool outside the name still becomes a Task when
-    /// it carries the field.
+    /// A tool its row doesn't list is still a Task when its call carries a
+    /// `subagent_type`, whatever that holds.
     #[test]
-    fn the_dispatch_name_is_a_fallback_to_subagent_type_presence() {
+    fn a_subagent_type_tells_a_dispatch_its_row_does_not_list() {
         assert!(matches!(
             make_tool_detail("claude-code", "Agent", None),
             ToolDetail::Task

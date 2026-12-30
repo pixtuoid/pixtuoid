@@ -105,8 +105,9 @@ impl ToolDetail {
         }
     }
     /// Parses a `Generic`'s [`Self::display`] text, for a scripted scene and a
-    /// test, `source` saying the kind of its own tools. A tool that dispatches a
-    /// subagent gives a `Task`, whose own text, `Delegating`, doesn't parse back.
+    /// test, `source` saying the kind of its own tools. A tool whose every call
+    /// dispatches a subagent gives a `Task`, whose own text, `Delegating`, doesn't
+    /// parse back.
     pub fn from_display(source: &str, text: &str) -> Self {
         let (tool, target) = text
             .split_once(": ")
