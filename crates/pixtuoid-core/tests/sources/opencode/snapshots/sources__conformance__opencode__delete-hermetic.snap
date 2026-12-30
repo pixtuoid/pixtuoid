@@ -26,7 +26,9 @@ expression: events
     tool_use_id: call_8PP9cxMr43Kz0RyX
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
+        kind: Read
 - Identity:
     agent_id: 8901446098619571793
     source: opencode

@@ -40,7 +40,9 @@ expression: events
     tool_use_id: toolu_NVzcIznDD-uJv74T
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
+        kind: Read
 - Identity:
     agent_id: 7467865217107126109
     source: dsh

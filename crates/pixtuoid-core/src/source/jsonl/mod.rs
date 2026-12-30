@@ -38,14 +38,10 @@ use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
-/// Derives an agent's display label from its transcript `(path, source, cwd)`.
-/// The default is the source-prefixed cwd basename (`cx·dotfiles`); **CC**
-/// overrides it with `cc_derive_label` and **omp** with `omp_derive_label`.
-pub(crate) type LabelDeriver = fn(&Path, &str, &Path) -> String;
-
-fn default_prefixed_label(_path: &Path, source: &str, cwd: &Path) -> String {
-    crate::source::decoder::derive_prefixed_label(source, cwd)
-}
+/// The name a transcript's path gives its agent: a subagent's, whose folder is
+/// its parent's (`claude_code/fixtures/subagent-hermetic`,
+/// `omp/fixtures/subagent-hermetic`).
+pub(crate) type PathLabel = fn(&Path) -> Option<String>;
 
 /// Reads a transcript tail into a [`TailActivity`] verdict. Only **CC**
 /// supplies one (see `claude_code::cc_activity_recency` for the write that made
@@ -71,7 +67,7 @@ fn no_cwd_from_path(_p: &Path) -> Option<PathBuf> {
 #[derive(Clone, Copy)]
 struct SourceDecoders {
     decode_line: LineDecoder,
-    derive_label: LabelDeriver,
+    path_label: Option<PathLabel>,
     activity_recency: ActivityRecency,
     id_derive: folded::FoldedDeriver,
     classifier: PathClassifier,
@@ -264,7 +260,7 @@ impl JsonlWatcher {
         Some(Self {
             decoders: SourceDecoders {
                 decode_line: row.line_decoder,
-                derive_label: native.derive_label.unwrap_or(default_prefixed_label),
+                path_label: native.path_label,
                 activity_recency: native.activity_recency.unwrap_or(no_activity_recency),
                 id_derive: folded::FoldedDeriver::new(row.id_from_path),
                 classifier: row.classifier,

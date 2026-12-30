@@ -78,7 +78,7 @@ fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
     }
     assert_eq!(
         kind(&fresh(cues.clone(), mid(0)), &cx),
-        Some(ToolKind::Other)
+        Some(ToolKind::Bash)
     );
     let after = ms(1_000) + CALL * 3 + ms(1);
     assert_eq!(state(&fresh(cues, after), &lead()), ActivityState::Idle);

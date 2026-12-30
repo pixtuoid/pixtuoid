@@ -21,7 +21,9 @@ expression: events
     tool_use_id: call_G735egXp7JCa4wkL
     detail:
       Generic:
-        display: "bash: rm NOTE.txt"
+        tool: bash
+        target: rm NOTE.txt
+        kind: Bash
 - UserActionRequest:
     agent_id: 17120432847972831180
     reason: "permission: shell"

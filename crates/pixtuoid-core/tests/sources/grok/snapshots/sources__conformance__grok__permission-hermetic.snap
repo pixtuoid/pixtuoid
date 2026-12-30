@@ -37,7 +37,9 @@ expression: events
     tool_use_id: call_n4tyPNNcq0hM7SNQ
     detail:
       Generic:
-        display: "run_terminal_command: rm NOTE.txt"
+        tool: run_terminal_command
+        target: rm NOTE.txt
+        kind: Bash
 - Identity:
     agent_id: 17271394961941442907
     source: grok

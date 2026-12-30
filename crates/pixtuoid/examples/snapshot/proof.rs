@@ -8,9 +8,7 @@ use anyhow::{Context as _, Result, anyhow};
 use image::{Rgba, RgbaImage};
 use pixtuoid::dev::DrawCtx;
 use pixtuoid_core::source::AgentEvent;
-use pixtuoid_core::source::claude_code::{
-    SOURCE_NAME, cc_derive_label, cc_id_from_path, decode_cc_line,
-};
+use pixtuoid_core::source::claude_code::{SOURCE_NAME, cc_id_from_path, decode_cc_line};
 use pixtuoid_core::{AgentId, Reducer, SceneState, Transport};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -282,13 +280,6 @@ pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
             session_id: stem.clone(),
             cwd: cwd.clone().into(),
             parent_id: None,
-        },
-    ));
-    events.push((
-        800,
-        AgentEvent::Rename {
-            agent_id,
-            label: cc_derive_label(session, SOURCE_NAME, Path::new(&cwd)),
         },
     ));
 
@@ -656,9 +647,8 @@ mod tests {
     #[test]
     fn build_script_pins_the_session_beats() {
         let s = build_script(&session_path()).unwrap();
-        assert_eq!(s.events.len(), 8);
+        assert_eq!(s.events.len(), 7);
         assert!(matches!(s.events[0].1, AgentEvent::SessionStart { .. }));
-        assert!(matches!(s.events[1].1, AgentEvent::Rename { .. }));
         let starts = s
             .events
             .iter()

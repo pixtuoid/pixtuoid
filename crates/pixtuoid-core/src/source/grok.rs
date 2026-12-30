@@ -27,9 +27,9 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required, required_or_err,
+    Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, ellipsize, non_empty, required,
+    required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -45,6 +45,29 @@ pub use native::GrokSource;
 
 /// The Grok Build source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "grok";
+
+/// <https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md>.
+const TOOLS: Tools = Tools {
+    // A question fires `elicitation_dialog`, and a plan's review
+    // `permission_prompt`
+    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
+    // `tool_calls.rs#L2191` beside it).
+    asking: &[],
+    edit: &["search_replace"],
+    read: &["read_file"],
+    search: &["grep"],
+    shell: &["run_terminal_command", "monitor"],
+    targets: &[
+        TargetKey::Path("target_file"),
+        TargetKey::Text("command"),
+        TargetKey::Path("file_path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+        TargetKey::Text("description"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -91,11 +114,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `elicitation_dialog`, and a plan's review
-        // `permission_prompt`
-        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
-        // `tool_calls.rs#L2191` beside it).
-        asking_tools: &[],
+        tools: &TOOLS,
         // `active_sessions.json` maps session_id → pid with an `opened_at` recycle
         // guard (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-active-sessions/src/lib.rs#L15-L21>);
         // a shim stamp would shadow it with a walk carrying no guard (#527).
@@ -187,8 +206,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         }
         "pre_tool_use" => {
             let (agent_id, key) = session()?;
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or_default();
             vec![
                 identity(agent_id, key),
                 // A session asks about a call before it announces the next
@@ -345,16 +364,7 @@ fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == SPAWN_TOOL {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &[
-        "command",
-        "target_file",
-        "file_path",
-        "path",
-        "pattern",
-        "url",
-        "description",
-    ];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 /// A transcript line decodes to nothing, since the hooks carry every activity
@@ -592,13 +602,32 @@ mod tests {
 
     #[test]
     fn tool_target_uses_grok_arg_vocabulary() {
-        let mut v = payload("pre_tool_use");
-        v["toolName"] = json!("read_file");
-        v["toolInput"] = json!({"target_file": "src/lib.rs"});
-        assert!(
-            matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "read_file: src/lib.rs")
-        );
+        for (tool, input, shown) in [
+            (
+                "read_file",
+                json!({"target_file": "src/lib.rs"}),
+                "read_file: lib.rs",
+            ),
+            (
+                "web_search",
+                json!({"query": "pixel art"}),
+                "web_search: pixel art",
+            ),
+            (
+                "grep",
+                json!({"pattern": "fn ", "path": "src"}),
+                "grep: fn ",
+            ),
+        ] {
+            let mut v = payload("pre_tool_use");
+            v["toolName"] = json!(tool);
+            v["toolInput"] = input;
+            assert!(
+                matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
+                if d.display() == shown),
+                "{shown}"
+            );
+        }
     }
 
     #[test]

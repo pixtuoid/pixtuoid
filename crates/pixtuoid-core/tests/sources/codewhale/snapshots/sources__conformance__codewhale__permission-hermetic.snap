@@ -32,7 +32,9 @@ expression: events
     tool_use_id: 53acc343-4c96-45e8-81ea-0df4e1f73da7
     detail:
       Generic:
-        display: "bash: rm NOTE.txt"
+        tool: bash
+        target: rm NOTE.txt
+        kind: Bash
 - Identity:
     agent_id: 6884426839746492614
     source: codewhale

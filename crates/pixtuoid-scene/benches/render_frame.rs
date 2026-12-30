@@ -95,7 +95,7 @@ fn office_scene(n: usize, max_desks: usize, base: SystemTime, busy: bool) -> Sce
             _ if i < n_running => ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from(format!("t{i}").as_str())),
-                    detail: Some(Arc::from("cargo test")),
+                    detail: Some("Bash: cargo test".into()),
                     kind: kinds[i % kinds.len()],
                 }),
             },

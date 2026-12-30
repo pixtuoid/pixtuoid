@@ -69,7 +69,7 @@ fn tui_renderer_render_paints_a_full_frame() {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(std::sync::Arc::from("t1")),
-                    detail: Some(std::sync::Arc::from("Write")),
+                    detail: Some("Write".into()),
                     kind: pixtuoid_core::state::ToolKind::Edit,
                 }),
             },

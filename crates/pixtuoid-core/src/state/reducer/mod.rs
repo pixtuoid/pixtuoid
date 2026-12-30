@@ -146,20 +146,6 @@ fn idle_threshold(caps: Option<crate::source::registry::SourceCaps>) -> Duration
     }
 }
 
-/// Exactly the registry prefix (a `LabelDeriver`'s empty-cwd fallback) is a
-/// [`LabelProvenance::PrefixFallback`](crate::state::LabelProvenance::PrefixFallback) the back-fill may still upgrade;
-/// anything else is a real display name. Judged at the mint, not at back-fill
-/// time — a bare-prefix Rename always lands on a slot whose source is already
-/// set, so the slot's prefix is the right yardstick.
-fn classify_rename(label: &str, source: &str) -> crate::state::SlotLabel {
-    let prefix = label_prefix_for(source);
-    if !prefix.is_empty() && label == prefix {
-        crate::state::SlotLabel::prefix_fallback(label)
-    } else {
-        crate::state::SlotLabel::renamed(label)
-    }
-}
-
 /// The two RAW wire strings a `ModelInfo` carries, bundled so the two
 /// `Option<&str>`s (positionally interchangeable) can't be silently swapped at
 /// the call site — the same hazard [`IdentityCtx`] exists to prevent.
@@ -177,24 +163,6 @@ struct IdentityCtx<'a> {
     source: &'a str,
     session_id: &'a str,
     cwd: &'a std::path::Path,
-}
-
-/// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
-/// established one. Returns the healed cwd's basename when THIS call healed it;
-/// only the SessionStart arm upgrades a fallback label from it, since
-/// `Identity` carries no label authority.
-fn backfill_cwd<'a>(slot: &mut AgentSlot, cwd: &'a std::path::Path) -> Option<&'a str> {
-    if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-        && let Some(base) = cwd
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|s| !s.is_empty())
-    {
-        slot.cwd = Arc::<std::path::Path>::from(cwd);
-        slot.unknown_cwd = false;
-        return Some(base);
-    }
-    None
 }
 
 /// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
@@ -614,6 +582,11 @@ impl Reducer {
                     && !self.corr.model_set_by_info.contains(&agent_id)
                 {
                     slot.model = Some(Arc::from(model));
+                }
+            }
+            AgentEvent::Cwd { agent_id, cwd } => {
+                if let Some(slot) = scene.agents.get_mut(&agent_id) {
+                    self.move_slot(slot, &cwd);
                 }
             }
             AgentEvent::Ultracode { agent_id, on } => {
@@ -1127,20 +1100,18 @@ impl Reducer {
 
     fn apply_rename(scene: &mut SceneState, agent_id: AgentId, label: &str, now: SystemTime) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
             fsm::rename(slot, label, now);
         }
     }
 
     /// Minted as a `Rename` is, so a slot brought back carries the label its
-    /// transcript last gave it. No liveness: the start it rides behind already
-    /// wrote that.
+    /// transcript or its path last gave it. No liveness: the start it rides
+    /// behind already wrote that.
     fn apply_label_hint(scene: &mut SceneState, agent_id: AgentId, label: &str) {
-        if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
-            if slot.label.yields_to_hint(&label) {
-                slot.label = label;
-            }
+        if let Some(slot) = scene.agents.get_mut(&agent_id)
+            && !slot.label.is_renamed()
+        {
+            slot.label = crate::state::SlotLabel::renamed(label);
         }
     }
 
@@ -1190,8 +1161,8 @@ impl Reducer {
 
     /// The `Identity` arm — #221: the identity context a hook decoder attaches
     /// ahead of an event that may be its session's first sight. Register-or-
-    /// back-fill, NOTHING else: no label change, no activity-state change, no
-    /// `last_event_at` refresh. The paired event right behind it carries those.
+    /// back-fill, NOTHING else: no activity-state change, no `last_event_at`
+    /// refresh. The paired event right behind it carries those.
     fn apply_identity(
         &mut self,
         scene: &mut SceneState,
@@ -1208,7 +1179,7 @@ impl Reducer {
             return;
         }
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            backfill_cwd(slot, ctx.cwd);
+            self.backfill_cwd(slot, ctx.cwd);
             // A pid-less Identity must never DOWNGRADE a cached Some (e.g. an
             // opencode plugin event following a shim-stamped one).
             if pid.is_some() {
@@ -1460,20 +1431,7 @@ impl Reducer {
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
-        if let Some(base) = backfill_cwd(slot, ctx.cwd) {
-            // `base` BYPASSES the `cwd_basename_label` chokepoint, so the
-            // same decode-boundary cap is applied here.
-            let derived = crate::state::SlotLabel::cwd_derived(crate::state::SlotLabel::join(
-                label_prefix_for(&slot.source),
-                &crate::source::decoder::ellipsize(
-                    base,
-                    crate::source::decoder::MAX_DECODED_FIELD_CHARS,
-                ),
-            ));
-            if slot.label.yields_to(&derived) {
-                slot.label = derived;
-            }
-        }
+        self.backfill_cwd(slot, ctx.cwd);
         slot.last_event_at = now;
         if revive {
             self.revive_in_place(scene, agent_id, now);
@@ -1499,6 +1457,36 @@ impl Reducer {
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));
         }
+    }
+
+    /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
+    /// established one.
+    fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
+        if slot.cwd.as_os_str().is_empty() && !cwd.as_os_str().is_empty() {
+            self.move_slot(slot, cwd);
+        }
+    }
+
+    /// Take `slot` to `cwd`, and its name too unless a rename gave it.
+    fn move_slot(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
+        let named = |cwd| crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_some();
+        // The CLIs repeat the folder they are in, and each `/` would draw
+        // another number.
+        if !slot.label.is_renamed() && (named(&slot.cwd) || named(cwd)) {
+            slot.label = self.label_in(&slot.source, cwd);
+        }
+        slot.unknown_cwd = false;
+        slot.cwd = Arc::from(cwd);
+    }
+
+    /// The label of a `source` desk in `cwd`, numbered where that names nothing,
+    /// since the bare prefix would tell no two apart.
+    fn label_in(&mut self, source: &str, cwd: &std::path::Path) -> crate::state::SlotLabel {
+        crate::state::SlotLabel::from_cwd(source, cwd).unwrap_or_else(|| {
+            self.next_label_n += 1;
+            let prefix = label_prefix_for(source);
+            crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
+        })
     }
 
     /// [`Reducer::register_slot`], recording the link it applies.
@@ -1532,21 +1520,7 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        // A hook-only source has no JSONL Rename — its prefix is minted here.
-        let prefix = label_prefix_for(source);
-        // The cwd is hook/transcript CONTENT — the `cwd_basename_label`
-        // chokepoint caps the label at the decode boundary.
-        let named = crate::source::decoder::cwd_basename_label(prefix, cwd);
-        let has_cwd = named.is_some();
-        let label = match named {
-            Some(l) => crate::state::SlotLabel::cwd_derived(l),
-            None => {
-                // Only an unknown-cwd ghost consumes an ordinal, so labels stay
-                // contiguous instead of skipping the preceding named sessions.
-                self.next_label_n += 1;
-                crate::state::SlotLabel::ordinal_ghost(format!("{prefix}#{}", self.next_label_n))
-            }
-        };
+        let label = self.label_in(source, cwd);
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
         scene.agents.insert(
             agent_id,
@@ -1567,7 +1541,7 @@ impl Reducer {
                 running_ms: 0,
                 // A PARENTED slot came from an explicit subagent signal (e.g.
                 // Copilot's `subagent.started`, whose payload carries no cwd).
-                unknown_cwd: !has_cwd && parent_id.is_none(),
+                unknown_cwd: cwd.as_os_str().is_empty() && parent_id.is_none(),
                 parent_id,
                 pid: None,
                 model: None,

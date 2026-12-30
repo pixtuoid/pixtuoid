@@ -22,7 +22,9 @@ expression: events
     tool_use_id: call_p8mtGPHQFA8psKVT
     detail:
       Generic:
-        display: "terminal: rm -rf NOTE.txt"
+        tool: terminal
+        target: rm -rf NOTE.txt
+        kind: Bash
 - Identity:
     agent_id: 3679102466335472841
     source: hermes

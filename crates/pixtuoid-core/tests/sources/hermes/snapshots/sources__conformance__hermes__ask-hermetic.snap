@@ -22,7 +22,9 @@ expression: events
     tool_use_id: call_Q_FFeFchENauT60g
     detail:
       Generic:
-        display: clarify
+        tool: clarify
+        target: ~
+        kind: Other
 - Identity:
     agent_id: 17157302530362627349
     source: hermes

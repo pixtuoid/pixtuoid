@@ -1,7 +1,7 @@
-//! A transcript's first sight: the head scan, the `SessionStart` the JSONL
-//! watcher registers it with, and the lifecycle verdict on when it registers
-//! again, which the harness's seed runs through the same code. A wasm-clean
-//! build has neither caller.
+//! A transcript's first sight: the head scan, the [`Registration`] the JSONL
+//! watcher sends, what of its read still follows ([`past_registration`]), and the
+//! lifecycle verdict on when it registers again. The harness runs the same code,
+//! and a wasm-clean build has neither caller.
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,8 @@ use crate::source::decoder::{CwdExtractor, HEAD_BYTES, ParentExtractor, detect_p
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Sight {
     /// Registered as its reads last resolved it: a read [`Sight::registers`]
-    /// admits re-registers it, so a slot the reducer forgot comes back.
+    /// admits, sidecar lines alone aside, re-registers it, so a slot the reducer
+    /// forgot comes back.
     Claimed(Registration),
     /// Its session ended: the last lifecycle evidence of a read or of an
     /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
@@ -50,16 +51,108 @@ impl Sight {
 /// reads no head.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
-    /// The [`first_sight_start`] its first sight built.
-    pub(crate) start: AgentEvent,
-    /// The label its reads last gave the session: first sight's, then any
-    /// `Rename` a read decoded for it since. `None` in the harness, which builds
-    /// no `NativeTranscript` label deriver.
+    /// The [`first_sight_start`] its first sight built, in the folder that sight
+    /// resolved or the last `Cwd` decoded since.
+    pub(crate) start: SessionStart,
+    /// Whether `start`'s folder is not known to hold the session: it is the
+    /// harness's stand-in, a read has left out lines since the one that named it,
+    /// or the claim was made after the session's own end, and no `Cwd` has been
+    /// decoded since. It still names a desk with no folder, and moves no
+    /// other.
+    pub(crate) folder_unconfirmed: bool,
+    /// The session's own name: its head's title, then the last `Rename` a read
+    /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
     /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
-    /// read for it, which happens once: a re-registration resends no word of
+    /// read for it, which happens once a claim: a re-registration resends no word of
     /// a life it may have outlived.
     pub(crate) meta_read: bool,
+}
+
+/// The fields of the [`AgentEvent::SessionStart`] a registration sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SessionStart {
+    pub(crate) agent_id: AgentId,
+    pub(crate) source: String,
+    pub(crate) session_id: String,
+    pub(crate) cwd: PathBuf,
+    pub(crate) parent_id: Option<AgentId>,
+}
+
+impl From<SessionStart> for AgentEvent {
+    fn from(start: SessionStart) -> Self {
+        let SessionStart {
+            agent_id,
+            source,
+            session_id,
+            cwd,
+            parent_id,
+        } = start;
+        AgentEvent::SessionStart {
+            agent_id,
+            source,
+            session_id,
+            cwd,
+            parent_id,
+        }
+    }
+}
+
+impl Registration {
+    /// Take in what a read `said` of its session since: a rename or a folder.
+    pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
+        let own = self.start.agent_id;
+        for ev in said.iter().filter(|ev| ev.agent_id() == own) {
+            match ev {
+                AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
+                AgentEvent::Cwd { cwd, .. } => {
+                    self.start.cwd.clone_from(cwd);
+                    self.folder_unconfirmed = false;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Its start, then that start's folder again, when the session is known to
+    /// be there still: a hook can have made the slot first, in the folder a `cd`
+    /// took Claude Code to
+    /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
+    /// a start never replaces.
+    pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
+        let SessionStart { agent_id, cwd, .. } = &self.start;
+        let holds = !cwd.as_os_str().is_empty() && !self.folder_unconfirmed;
+        let folder = holds.then(|| AgentEvent::Cwd {
+            agent_id: *agent_id,
+            cwd: cwd.clone(),
+        });
+        std::iter::once(self.start.into()).chain(folder)
+    }
+}
+
+/// The events of `life`, one life of a read, still to send after the read's
+/// registration. `registers` is whether [`Sight::registers`] admits it, and
+/// `sends` whether its registration goes out, which a read of sidecar lines
+/// alone holds back.
+pub(crate) fn past_registration(
+    mut life: Vec<AgentEvent>,
+    own: AgentId,
+    registers: bool,
+    sends: bool,
+) -> Vec<AgentEvent> {
+    life.retain(|event| match event {
+        _ if event.agent_id() != own => true,
+        // A read that registers nothing sends no start of its own, one a
+        // decoder bears (`copilot/fixtures/resume-hermetic`) refused as the
+        // watcher's is. Where it registers, the decoder's start alone names
+        // an omp child's parent.
+        AgentEvent::SessionStart { .. } => registers,
+        // The registration said the last folder, and the ones before it
+        // would take the desk back through them.
+        AgentEvent::Cwd { .. } => !sends,
+        _ => true,
+    });
+    life
 }
 
 /// What a decoded event says of its transcript's session.
@@ -192,13 +285,18 @@ pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) label: Option<String>,
     pub(crate) parent: Option<String>,
+    /// Whether the read left out lines between this head and the ones it decoded,
+    /// which only the watcher tracks here.
+    #[cfg(feature = "native")]
+    pub(crate) skipped: bool,
 }
 
 impl HeadFields {
     /// Whether a read that need not start the file misses the head's cwd, or its
     /// parent where the source extracts one, so the head is read instead: a
-    /// revive's tail may lack Codex's `session_meta` cwd and parent, which would
-    /// register it empty-cwd onto the short reap, or a child as a root.
+    /// revive's tail may lack the cwd and parent of Codex's `session_meta`
+    /// (`codex/fixtures/subagent-hermetic`), which would register it empty-cwd
+    /// onto the short reap, or a child as a root.
     pub(crate) fn lack_the_head(&self, parent: Option<ParentExtractor>) -> bool {
         self.cwd.is_none() || (parent.is_some() && self.parent.is_none())
     }
@@ -217,7 +315,7 @@ pub(crate) fn transcript_session(
     (session_id, agent_id)
 }
 
-/// The `SessionStart` a transcript's first sight registers for its
+/// The [`SessionStart`] a transcript's first sight registers for its
 /// [`transcript_session`]; its `subagents/` nesting names the parent before its
 /// head does.
 pub(crate) fn first_sight_start(
@@ -226,9 +324,9 @@ pub(crate) fn first_sight_start(
     id_for: impl FnOnce(&Path) -> String,
     cwd: PathBuf,
     head_parent: Option<String>,
-) -> AgentEvent {
+) -> SessionStart {
     let (session_id, agent_id) = transcript_session(source, path, id_for);
-    AgentEvent::SessionStart {
+    SessionStart {
         agent_id,
         source: source.to_string(),
         session_id,
@@ -396,8 +494,8 @@ mod tests {
         assert_eq!(head.cwd.as_deref(), Some(Path::new("/repo/head")));
         assert_eq!(head.label.as_deref(), Some("t·Ship it"));
 
-        // The title slot exists but is EMPTY (omp's subagents, forever): the head
-        // read must fall through to the cwd-basename deriver, not name it "".
+        // The title slot exists but is EMPTY: the head read must leave the name
+        // to the path or the folder, not name it "".
         let empty =
             "{\"type\":\"title\",\"title\":\"\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
         let head = extract_head_fields(

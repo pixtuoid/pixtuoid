@@ -16,7 +16,9 @@ expression: events
     tool_use_id: toolu_IxebRAlQQFT3FL5I
     detail:
       Generic:
-        display: "Bash: git push origin main"
+        tool: Bash
+        target: git push origin main
+        kind: Bash
     copy_id: toolu_IxebRAlQQFT3FL5I
 - ToolUseEnd:
     agent_id: 1198823409504993477
@@ -50,7 +52,9 @@ expression: events
     tool_use_id: toolu_IxebRAlQQFT3FL5I
     detail:
       Generic:
-        display: "Bash: git push origin main"
+        tool: Bash
+        target: git push origin main
+        kind: Bash
 - Identity:
     agent_id: 1198823409504993477
     source: claude-code

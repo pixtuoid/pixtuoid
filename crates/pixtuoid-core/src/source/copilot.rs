@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, asked, ellipsize, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
@@ -36,6 +36,25 @@ pub use native::CopilotSource;
 
 /// The GitHub Copilot CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "copilot";
+
+/// <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>.
+const TOOLS: Tools = Tools {
+    // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
+    // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
+    // `#L15312-L15325`).
+    asking: &["ask_user", "exit_plan_mode"],
+    edit: &["create", "edit", "apply_patch"],
+    read: &["view"],
+    search: &["glob", "grep", "rg"],
+    shell: &["bash", "powershell", "write_bash", "write_powershell"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -73,10 +92,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
-        // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
-        // `#L15312-L15325`).
-        asking_tools: &["ask_user", "exit_plan_mode"],
+        tools: &TOOLS,
         focus: FocusChannel::Unsupported,
     },
     #[cfg(feature = "native")]
@@ -179,11 +195,16 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
         .get("context")?
         .get("cwd")?
         .as_str()
+        .filter(|cwd| !cwd.is_empty())
         .map(PathBuf::from)
 }
 
 const SESSION_START: &str = "session.start";
 const SESSION_RESUME: &str = "session.resume";
+/// Its `data` is the `context` a start and a resume carry
+/// (<https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L5994-L6033>,
+/// <https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L2880>).
+const SESSION_CONTEXT_CHANGED: &str = "session.context_changed";
 const TOOL_EXECUTION_START: &str = "tool.execution_start";
 const TOOL_EXECUTION_COMPLETE: &str = "tool.execution_complete";
 const PERMISSION_REQUESTED: &str = "permission.requested";
@@ -244,12 +265,29 @@ pub(crate) fn decode_copilot_line(
         }
         // The id rides the path: a resume keeps the sessionId, and its
         // `ResumeData` carries none.
-        SESSION_RESUME => vec![root_start(
-            root,
-            source,
-            &copilot_id_from_path(Path::new(transcript_path)),
-            data,
-        )],
+        SESSION_RESUME => {
+            let id = copilot_id_from_path(Path::new(transcript_path));
+            let start = root_start(root, source, &id, data);
+            // A session moved before it was resumed: its file opens on the old folder.
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Cwd {
+                agent_id: root,
+                cwd,
+            });
+            std::iter::once(start).chain(moved).collect()
+        }
+        // `/cd`, `/worktree` and `/move`
+        // (<https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>);
+        // also written, with the folder as it was, when only the branch changes
+        // (`ContextChangedEvent`, 1.0.129's `schemas/session-events.schema.json:7707`).
+        SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
+            non_empty(data?.as_object()?, k)
+        })
+        .map(|cwd| AgentEvent::Cwd {
+            agent_id: root,
+            cwd: cwd.into(),
+        })
+        .into_iter()
+        .collect(),
         TOOL_EXECUTION_START => {
             let Some(d) = required(source, TOOL_EXECUTION_START, DATA, |k| obj.get(k)) else {
                 return vec![];
@@ -259,8 +297,8 @@ pub(crate) fn decode_copilot_line(
             else {
                 return vec![];
             };
-            let tool_name =
-                required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k)).unwrap_or("");
+            let tool_name = required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k))
+                .unwrap_or_default();
             let detail = copilot_tool_detail(tool_name, d.get("arguments"));
             let mut evs = vec![AgentEvent::ToolUseStart {
                 agent_id: acting,
@@ -415,10 +453,7 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
     }
-    // Copilot's own arg vocabulary (bash→command, view/read/write→path,
-    // grep→pattern) — `describe_tool_target` knows only CC's keys.
-    const KEYS: &[&str] = &["command", "path", "filePath", "pattern", "query"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 #[cfg(test)]
@@ -446,6 +481,7 @@ mod tests {
         for kind in [
             SESSION_START,
             SESSION_RESUME,
+            SESSION_CONTEXT_CHANGED,
             TOOL_EXECUTION_START,
             TOOL_EXECUTION_COMPLETE,
             PERMISSION_REQUESTED,
@@ -569,13 +605,27 @@ mod tests {
                     parent_id,
                     ..
                 },
+                AgentEvent::Cwd { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
                 assert_eq!(cwd, Path::new(r"d:\contentforge-fullstack (1)"));
                 assert_eq!(*parent_id, None);
+                assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
             }
-            other => panic!("expected one SessionStart, got {other:?}"),
+            other => panic!("expected a SessionStart and its move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_folder_moves_no_session() {
+        for line in [
+            r#"{"type":"session.context_changed","data":{"cwd":""}}"#,
+            r#"{"type":"session.resume","data":{"context":{"cwd":""}}}"#,
+        ] {
+            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
+            let events = decode(line);
+            assert!(!events.iter().any(moves), "{line}: {events:?}");
         }
     }
 
@@ -614,13 +664,9 @@ mod tests {
         match &decode(line)[..] {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert!(
-                display.contains("cargo test"),
-                "bash tool should show its command target, got {display:?}"
-            ),
+            ] => assert_eq!(d.display(), "bash: cargo test"),
             other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
     }
@@ -991,7 +1037,7 @@ mod tests {
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(tool_use_id.as_deref(), Some("tc1"));
-                assert!(!d.is_task(), "an empty tool name is NOT the task dispatch");
+                assert_eq!(d.tool(), "?");
             }
             other => panic!("expected one ToolUseStart, got {other:?}"),
         }

@@ -34,11 +34,13 @@
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
 //!   outlives it.
 
-use crate::source::decoder::{DecodeResult as Result, non_empty, required, required_or_err};
+use crate::source::decoder::{
+    DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
+    required_or_err,
+};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
     SourceCaps, SourceDescriptor, SourceKind,
@@ -47,6 +49,30 @@ use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 
 /// The CodeWhale CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codewhale";
+
+/// <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>.
+const TOOLS: Tools = Tools {
+    // A question fires `waiting_for_user`.
+    asking: &[],
+    edit: &[
+        "edit",
+        "write",
+        "edit_file",
+        "write_file",
+        "apply_patch",
+        "fim_edit",
+    ],
+    read: &["read", "read_file"],
+    search: &["file_search", "grep_files"],
+    shell: &["bash", "terminal_run", "terminal_send"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -80,8 +106,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `waiting_for_user`.
-        asking_tools: &[],
+        tools: &TOOLS,
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
@@ -174,7 +199,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         }],
         "tool_call_before" => {
             let tool =
-                required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str()).unwrap_or("?");
+                required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str()).unwrap_or_default();
             vec![
                 identity(),
                 AgentEvent::ToolUseStart {
@@ -262,8 +287,7 @@ fn cw_tool_detail(tool: &str, raw_args: Option<&Value>) -> ToolDetail {
     if tool == SUBAGENT_TOOL && agent_call_delegates(parsed.as_ref()) {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-    crate::source::decoder::generic_keyed_detail(tool, parsed.as_ref(), KEYS)
+    generic_keyed_detail(SOURCE_NAME, tool, parsed.as_ref())
 }
 
 #[cfg(test)]

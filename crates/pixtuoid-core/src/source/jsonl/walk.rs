@@ -1,18 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
-use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, transcript_session,
+    holds_life, last_life, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -401,7 +400,7 @@ pub(super) async fn walk_jsonl(
         );
         if records {
             cursors.lock().await.insert(path.to_path_buf(), file_len);
-            rescan_skipped_tail(path, decoders, ctx).await;
+            resend(rescan_skipped_tail(path, decoders, ctx).await, path, tx).await;
             return;
         }
         // A skipped span may bury the session's end, leaving the slot to the
@@ -444,28 +443,28 @@ pub(super) async fn walk_jsonl(
         // Keys on `seen`, NOT `!known` — a first-sight-GATED file is already `known`,
         // and keying on `!known` left it invisible until a later ≤1 MiB append.
         let registers = Sight::registers(seen.lock().await.get(path), lives, verdict, false);
-        if registers && !metadata_only {
-            // The decoder never reaches a head-borne title once the backlog is
-            // skipped, so this bounded read is its only carrier.
-            let head = async {
-                match read_head(path).await {
-                    Some(head) => extract_head_fields(
-                        &head,
-                        cwd_extractor_for(source),
-                        decoders.head_label,
-                        parent_extractor_for(source),
-                    ),
-                    None => HeadFields::default(),
-                }
-            };
-            emit_registration(path, source, decoders, seen, tx, head).await;
+        // The decoder never reaches a head-borne title once the backlog is
+        // skipped, so this bounded read is its only carrier.
+        let head = (registers && !metadata_only).then_some(async {
+            let head = read_head(path).await.unwrap_or_default();
+            HeadFields {
+                skipped: true,
+                ..extract_head_fields(
+                    &head,
+                    cwd_extractor_for(source),
+                    decoders.head_label,
+                    parent_extractor_for(source),
+                )
+            }
+        });
+        // #222: read before the registration, which takes its folder, and sent
+        // after it, or alone: a hook can have made the desk already.
+        let buried = rescan_skipped_tail(path, decoders, ctx).await;
+        if let Some(Sight::Claimed(claim)) = seen.lock().await.get_mut(path) {
+            claim.folder_unconfirmed = true;
         }
-        // #222: the skipped span may bury what `rescan_skipped_tail`
-        // re-emits. Only when registered — JSONL events for an unknown id are
-        // reducer no-ops.
-        if matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
-            rescan_skipped_tail(path, decoders, ctx).await;
-        }
+        emit_registration(path, decoders, ctx, head, &buried).await;
+        resend(buried, path, tx).await;
         read_meta_file(path, decoders, ctx).await;
         return;
     }
@@ -543,7 +542,7 @@ pub(super) async fn walk_jsonl(
             replaying,
         })
     };
-    for (nth, mut life) in each_life(decoded, own).into_iter().enumerate() {
+    for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
         let verdict = last_life(&life, own);
         let registers = Sight::registers(
             seen.lock().await.get(path),
@@ -551,39 +550,23 @@ pub(super) async fn walk_jsonl(
             verdict,
             replays,
         );
-        if registers && !sidecar_only {
-            // A revived GATED file reads only the tail, which may lack what only a
-            // head carries: Codex's `session_meta` cwd and parent, and the title.
-            // Without them the revive registers empty-cwd onto the short reap, or a
-            // child as a root.
-            let head = async {
-                let extract = cwd_extractor_for(source);
-                let parent = parent_extractor_for(source);
-                let read = extract_head_fields(new_bytes, extract, None, parent);
-                if read.lack_the_head(parent)
-                    && let Some(head) = read_head(path).await
-                {
-                    return extract_head_fields(&head, extract, decoders.head_label, parent);
-                }
-                read
-            };
-            emit_registration(path, source, decoders, seen, tx, head).await;
-        }
-        if let Some(label) = (life.iter().rev()).find_map(|ev| match ev {
-            AgentEvent::Rename { agent_id, label } if *agent_id == own => Some(label),
-            _ => None,
-        }) && let Some(Sight::Claimed(registration)) = seen.lock().await.get_mut(path)
-        {
-            registration.label = Some(label.clone());
-        }
-        // A read that registers nothing sends no `SessionStart` of its own, a
-        // start a decoder bears (copilot's `session.resume`) refused as the
-        // watcher's is.
-        life.retain(|event| {
-            registers
-                || !matches!(event, AgentEvent::SessionStart { .. })
-                || event.agent_id() != own
+        let sends = registers && !sidecar_only;
+        let head = sends.then_some(async {
+            let extract = cwd_extractor_for(source);
+            let parent = parent_extractor_for(source);
+            let read = extract_head_fields(new_bytes, extract, None, parent);
+            if read.lack_the_head(parent)
+                && let Some(head) = read_head(path).await
+            {
+                return HeadFields {
+                    skipped: cursor_now > 0,
+                    ..extract_head_fields(&head, extract, decoders.head_label, parent)
+                };
+            }
+            read
         });
+        emit_registration(path, decoders, ctx, head, &life).await;
+        let life = past_registration(life, own, registers, sends);
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
@@ -651,75 +634,79 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// Emit `path`'s registration as a `SessionStart`: the one its first sight
-/// claimed, else one resolved from `head`, awaited only then, which its label
-/// follows. Shared by the normal tail-read path and the oversized path so the
-/// two emit IDENTICAL events from one place.
+/// Send `path`'s registration when `head` is `Some`: the one its first sight
+/// claimed, else one resolved from `head`, awaited only then. A read of sidecar
+/// lines alone, an oversized one judged by its tail, passes `None` even where it
+/// registers. Either way the claim takes in what the read `said`. Shared by the
+/// normal tail-read path and the oversized path so the two emit IDENTICAL events
+/// from one place.
 async fn emit_registration(
     path: &Path,
-    source: &Arc<str>,
     decoders: SourceDecoders,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-    tx: &TaggedSender,
-    head: impl Future<Output = HeadFields>,
+    ctx: &WatchCtx<'_>,
+    head: Option<impl Future<Output = HeadFields>>,
+    said: &[AgentEvent],
 ) {
-    let claimed = match seen.lock().await.get(path) {
-        Some(Sight::Claimed(registration)) => Some(registration.clone()),
-        _ => None,
+    let WatchCtx {
+        source, seen, tx, ..
+    } = ctx;
+    let sends = head.is_some();
+    let (claimed, ended) = match seen.lock().await.get(path) {
+        Some(Sight::Claimed(_)) => (true, false),
+        Some(Sight::Ended) => (false, true),
+        _ => (false, false),
     };
-    let (registration, first_sight) = match claimed {
-        Some(registration) => (registration, false),
-        None => {
-            let head = head.await;
-            // Content-derived cwd wins; the PATH deriver covers sources carrying
-            // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
-            let cwd = head
-                .cwd
-                .or_else(|| (decoders.cwd_derive)(path))
-                .unwrap_or_default();
-            // A head-read name beats the cwd deriver: it is the session's OWN
-            // title, while the cwd basename is shared by every concurrent session
-            // in a repo.
-            let label = head
-                .label
-                .unwrap_or_else(|| (decoders.derive_label)(path, source, &cwd));
-            let registration = Registration {
-                start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-                label: Some(label),
-                meta_read: false,
-            };
-            seen.lock()
-                .await
-                .insert(path.to_path_buf(), Sight::Claimed(registration.clone()));
-            (registration, true)
+    if let Some(head) = head
+        && !claimed
+    {
+        let head = head.await;
+        // Content-derived cwd wins; the PATH deriver covers sources carrying
+        // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
+        let cwd = head
+            .cwd
+            .or_else(|| (decoders.cwd_derive)(path))
+            .unwrap_or_default();
+        let registration = Registration {
+            start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
+            folder_unconfirmed: head.skipped || ended,
+            label: head.label,
+            meta_read: false,
+        };
+        seen.lock()
+            .await
+            .insert(path.to_path_buf(), Sight::Claimed(registration));
+    }
+    // Before it is sent, so a desk goes straight to the folder and the name the
+    // read ends on, not through its head's.
+    let registration = match seen.lock().await.get_mut(path) {
+        Some(Sight::Claimed(registration)) => {
+            registration.take_in(said);
+            registration.clone()
         }
+        _ => return,
     };
-    let id = registration.start.agent_id();
-    let _ = tx.send((Transport::Jsonl, registration.start)).await;
-    let Some(label) = registration.label else {
+    if !sends {
         return;
-    };
-    // A first sight renames even a slot a hook created first. A claimed path
-    // only hints: a `Rename` on every live read would clobber a name another
-    // producer gave the session since, which `Registration.label` never holds
-    // (`SlotLabel::yields_to_hint`).
-    let named = if first_sight {
-        AgentEvent::Rename {
-            agent_id: id,
-            label,
-        }
-    } else {
-        AgentEvent::LabelHint {
-            agent_id: id,
-            label,
-        }
-    };
-    let _ = tx.send((Transport::Jsonl, named)).await;
+    }
+    let agent_id = registration.start.agent_id;
+    // The session's own name beats its folder's, which every concurrent session
+    // in a repo shares.
+    let label = (registration.label.clone()).or_else(|| (decoders.path_label)?(path));
+    let named = label.map(|label| match claimed {
+        // A `Rename` on every live read would clobber a name another producer
+        // gave the session since, which `Registration.label` never holds.
+        true => AgentEvent::LabelHint { agent_id, label },
+        // A first sight renames even a slot a hook created first.
+        false => AgentEvent::Rename { agent_id, label },
+    });
+    for ev in registration.into_events().chain(named) {
+        let _ = tx.send((Transport::Jsonl, ev)).await;
+    }
 }
 
-/// Read a file's first [`HEAD_BYTES`]. Returned raw because first-sight pulls
-/// TWO fields out of the same bytes (`cwd`, and the head label for a source
-/// that names its session there) — one read, not one per field.
+/// Read a file's first [`HEAD_BYTES`]. Returned raw because first sight pulls
+/// each of [`HeadFields`]' fields out of the same bytes — one read, not one per
+/// field.
 async fn read_head(path: &Path) -> Option<Vec<u8>> {
     read_prefix(path, HEAD_BYTES).await
 }
@@ -773,34 +760,39 @@ async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
 /// How far back from EOF an oversized skip is rescanned for what it buried.
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
-/// Tail-scan an oversized skipped span and re-emit what the skip buried: its
-/// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, each turn
-/// its CLI's own reviewer decides, and each agent's last model and level.
-/// Mid-attach to a delegating session whose backlog exceeds
-/// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
-/// reducer no Task in flight: the parent never shows Delegating and the b1
-/// completion cascade never arms. A re-emitted start shows the turn the session
-/// is in; a re-emitted end closes its own turn, and on one ordered stream (the
-/// turn ledger's `Brackets::OneStream`) whatever turn the skip buried the end
-/// of.
+/// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
+/// to send: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
+/// bracket, a start or a keyed end, each child end, its last ultracode setting,
+/// its last folder, each turn its CLI's own reviewer decides, and each agent's
+/// last model and level. Mid-attach to a delegating session whose backlog
+/// exceeds `MAX_PENDING_BYTES` never decodes the in-flight dispatch line,
+/// leaving the reducer no Task in flight: the parent never shows Delegating and
+/// the b1 completion cascade never arms. A re-emitted start shows the turn the
+/// session is in; a re-emitted end closes its own turn, and on one ordered
+/// stream (the turn ledger's `Brackets::OneStream`) whatever turn the skip
+/// buried the end of.
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in
-/// the window. A dispatch buried deeper than [`SKIP_RESCAN_BYTES`] keeps the
-/// pre-#222 skip behavior — bounded, documented residual.
+/// the window. A dispatch or a folder whose every line is buried deeper than
+/// [`SKIP_RESCAN_BYTES`] stays skipped — bounded, documented residual.
 ///
 /// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
 /// not a replay — replaying the window's activity would animate a burst of
 /// stale tools.
-async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
+async fn rescan_skipped_tail(
+    path: &Path,
+    decoders: SourceDecoders,
+    ctx: &WatchCtx<'_>,
+) -> Vec<AgentEvent> {
     let Some(buf) = read_tail(path, SKIP_RESCAN_BYTES).await else {
-        return;
+        return Vec::new();
     };
     let transcript_path_str = crate::id::normalize_path_key(&path.to_string_lossy());
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
+    let mut last_cwd = None;
     let mut reviewers: Vec<AgentEvent> = Vec::new();
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
@@ -840,6 +832,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
+                AgentEvent::Cwd { .. } => last_cwd = Some(ev),
                 // Buried, it would leave each approval of its turn asking.
                 AgentEvent::UserActionResolved {
                     by: Resolution::Reviewer(_),
@@ -877,11 +870,17 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
+        .chain(last_cwd)
         .chain(reviewers)
         .chain(info);
-    for ev in start.into_iter().chain(rest) {
+    start.into_iter().chain(rest).collect()
+}
+
+/// Send what [`rescan_skipped_tail`] found in `path`.
+async fn resend(buried: Vec<AgentEvent>, path: &Path, tx: &TaggedSender) {
+    for ev in buried {
         debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");
-        if ctx.tx.send((Transport::Jsonl, ev)).await.is_err() {
+        if tx.send((Transport::Jsonl, ev)).await.is_err() {
             return;
         }
     }

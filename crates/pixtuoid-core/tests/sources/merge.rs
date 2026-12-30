@@ -549,6 +549,7 @@ enum Unkeyed {
     ModelHint,
     Effort,
     Ultracode,
+    Cwd,
     Label,
     /// A start supersedes the open turn whatever its key, so starts are
     /// ordered across turns.
@@ -574,6 +575,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         .collect(),
         AgentEvent::ModelHint { .. } => vec![Unkeyed::ModelHint],
         AgentEvent::Ultracode { .. } => vec![Unkeyed::Ultracode],
+        AgentEvent::Cwd { .. } => vec![Unkeyed::Cwd],
         AgentEvent::Rename { .. } => vec![Unkeyed::Label],
         AgentEvent::TurnStart { .. } => vec![Unkeyed::TurnStart],
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],

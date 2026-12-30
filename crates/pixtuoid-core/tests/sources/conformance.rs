@@ -13,7 +13,7 @@
 //! `DESCRIPTOR` in its `source/` module — no harness edit but that list's row,
 //! for a transcript of no events. Snapshots stay portable because the decoder
 //! is fed the fixture's *relative* path, and `AgentId` is a deterministic hash
-//! of that key; a seed reads the file itself, which keys it by its stem.
+//! of that key; the first sight reads the file itself, which keys it by its stem.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -133,7 +133,7 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
 }
 
 /// The WATCHER half of coalescing: `all_source_fixtures_decode_and_coalesce`
-/// seeds only a transcript that decodes to no events, so the first-sight seed —
+/// seeds only a transcript that decodes to no events, so the first sight —
 /// the thing production actually registers with — goes unexercised there for
 /// every other. Windows folds the key's case, so there this also checks that
 /// the registry row's deriver and the source's decoder agree on the folded key.
@@ -162,14 +162,14 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
 
         let ids: BTreeSet<_> = driven.events.iter().map(AgentEvent::agent_id).collect();
         assert!(
-            driven.events.len() >= 2,
-            "{source}: the seed plus this transcript's own events, got {:?}",
+            driven.wire_events() > 0,
+            "{source}: this transcript's own events beside the first sight, got {:?}",
             driven.events
         );
         assert_eq!(
             ids.len(),
             1,
-            "{source}/{}: the first-sight seed and the decoded lines must be ONE agent \
+            "{source}/{}: the first sight and the decoded lines must be ONE agent \
              — the registry row's id deriver disagrees with this source's own decoder \
              keying, got {ids:?}",
             scenario_dir.file_name().unwrap().to_string_lossy(),

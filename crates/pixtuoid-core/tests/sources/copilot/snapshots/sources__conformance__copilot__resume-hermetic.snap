@@ -21,7 +21,9 @@ expression: events
     tool_use_id: call_Hb1ZlWAG77iBrOSN
     detail:
       Generic:
-        display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: view
+        target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
     agent_id: 15837181562064645093
     tool_use_id: call_Hb1ZlWAG77iBrOSN
@@ -42,6 +44,9 @@ expression: events
     session_id: a28b2ee8-d6cd-4541-b509-1873b5c3dd03
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
+- Cwd:
+    agent_id: 15837181562064645093
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 15837181562064645093
     model: gpt-4.1

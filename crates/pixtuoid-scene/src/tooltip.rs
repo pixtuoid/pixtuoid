@@ -10,7 +10,7 @@ use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line};
+use crate::display::text::{cells, one_line, truncate};
 use crate::display::{BADGE_MARKER, GatewayCard};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
@@ -20,8 +20,8 @@ use crate::nameplate::{FloorNamesakes, Suffix};
 use crate::pet::PetKind;
 use crate::theme::Theme;
 
-/// The longest tool detail or requires-action reason a tooltip shows, in chars.
-pub const DETAIL_CHARS: usize = 34;
+/// The longest tool detail or requires-action reason a tooltip shows, in cells.
+pub const DETAIL_CELLS: usize = 34;
 
 /// How a tooltip run draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,19 +267,10 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                     kind: tool_kind,
                     ..
                 }),
-        }) if !d.is_empty() => {
-            let (tool, rest) = d
-                .split_once(char::is_whitespace)
-                .map(|(t, r)| (t.trim_end_matches(':'), r.trim()))
-                .unwrap_or((d.trim_end_matches(':'), ""));
-            if !tool.is_empty() {
-                state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-                // The hue comes from the TYPED kind, never a re-parse of the name.
-                state.push(TipSpan::new(tool, TipTone::Tool(*tool_kind)));
-            }
-            if !rest.is_empty() {
-                detail = Some(detail_line(rest));
-            }
+        }) => {
+            state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
+            state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
+            detail = d.target().map(detail_line);
         }
         Some(ActivityState::RequiresAction {
             reason: Some(reason),
@@ -310,7 +301,7 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         rows.push(dim(format!("\u{21b3} under {lead}")));
     }
     // Not `unknown_cwd`, which is false for a subagent whose start names no
-    // folder, and true for a session in `/`.
+    // folder.
     if !agent.cwd.as_os_str().is_empty() {
         rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
     }
@@ -380,9 +371,9 @@ fn shown_effort(slot: &pixtuoid_core::AgentSlot, now: SystemTime) -> Option<&str
     })
 }
 
-/// The first [`DETAIL_CHARS`] of `text` on one card row ([`one_line`]).
+/// `text` on one card row ([`one_line`]), cut to [`DETAIL_CELLS`].
 fn detail_line(text: &str) -> String {
-    one_line(text).chars().take(DETAIL_CHARS).collect()
+    truncate(&one_line(text), DETAIL_CELLS)
 }
 
 /// A short form of a cwd path: the TAIL (most informative — project dir) with a
@@ -510,11 +501,8 @@ mod tests {
     #[test]
     fn the_cards_folder_row_is_left_out_without_a_folder() {
         let folder_row = |cwd: &str, unknown_cwd: bool| {
-            let slot = crate::character::test_support::make_slot_cwd(
-                "/tip/folder.jsonl",
-                cwd,
-                unknown_cwd,
-            );
+            let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
+            slot.unknown_cwd = unknown_cwd;
             let id = slot.agent_id;
             let mut office = SceneState::uniform(1);
             office.agents.insert(id, slot);

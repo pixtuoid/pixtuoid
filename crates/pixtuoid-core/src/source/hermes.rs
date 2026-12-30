@@ -28,10 +28,9 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
-    required, required_or_err,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize,
+    generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -41,6 +40,23 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
+
+/// <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>.
+const TOOLS: Tools = Tools {
+    // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
+    asking: &[],
+    edit: &["write_file", "patch"],
+    read: &["read_file"],
+    search: &["search_files"],
+    shell: &["terminal"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -81,8 +97,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
-        asking_tools: &[],
+        tools: &TOOLS,
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
@@ -328,13 +343,18 @@ pub const DECODED_FIELDS: &[&str] = &[
     CHILD_SESSION_ID,
 ];
 
-/// The `args` keys a tool's detail is read from.
-const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-
-/// [`KEYS`], for the plugin's pin.
+/// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: &[&str] = KEYS;
+pub const DETAIL_KEYS: [&str; TOOLS.targets.len()] = {
+    let mut names = [""; TOOLS.targets.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = TOOLS.targets[i].name();
+        i += 1;
+    }
+    names
+};
 
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
@@ -393,7 +413,8 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
     let mut evs = match event {
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
-            let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or("?");
+            let tool =
+                required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or_default();
             vec![
                 identity(),
                 AgentEvent::ToolUseStart {
@@ -402,7 +423,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), KEYS)
+                        generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))
                     }),
                     copy_id: None,
                 },

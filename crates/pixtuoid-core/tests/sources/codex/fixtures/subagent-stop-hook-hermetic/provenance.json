@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 280
+    "blanked": 303
   },
   "seed": "tests/sources/codex/hermetic/subagent-stop-hook",
   "aimock": "1.59.2",
@@ -17,8 +17,7 @@
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -30,16 +29,16 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T06-12-07-01a2bcfe-8a74-7d01-a717-789647739891.jsonl": [
-      "6:/payload/info/last_token_usage/cached_input_tokens",
+    "rollout-2026-12-28T08-32-44-01a2bd7f-44e1-7e93-8925-c1a7b8f1346c.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens",
+      "9:/payload/info/last_token_usage/cached_input_tokens"
+    ],
+    "rollout-2026-12-28T08-32-47-01a2bd7f-50ec-7bc2-b6ae-fc95fbb43b74.jsonl": [
+      "11:/payload/info/last_token_usage/cached_input_tokens",
+      "12:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
-    ],
-    "rollout-2026-12-28T06-12-11-01a2bcfe-9689-71a0-8d43-8384087bba91.jsonl": [
-      "10:/payload/info/last_token_usage/cached_input_tokens",
-      "11:/payload/info/last_token_usage/cached_input_tokens",
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

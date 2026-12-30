@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 52
+    "blanked": 63
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/model-error.json",
@@ -15,8 +15,7 @@
     "at": {
       "/payload/type": [
         "item_completed",
-        "message",
-        "thread_settings_applied"
+        "message"
       ],
       "/type": [
         "event_msg",

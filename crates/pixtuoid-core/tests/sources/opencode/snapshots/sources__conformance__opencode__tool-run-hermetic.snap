@@ -26,7 +26,9 @@ expression: events
     tool_use_id: call_MbpmPVo7wuT540ip
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
+        kind: Read
 - Identity:
     agent_id: 6778412280865789336
     source: opencode

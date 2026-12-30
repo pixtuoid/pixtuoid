@@ -30,11 +30,11 @@
 //! FLAT until a byte-real capture can add nesting.
 
 use crate::source::decoder::{
-    DecodeResult as Result, hook_identity, refuse_unknown_event, shared_hook_arms,
+    DecodeResult as Result, Hook, TargetKey, Tools, hook_identity, refuse_unknown_event,
+    shared_hook_arms,
 };
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::registry::{
     ChildEndInference, Corroboration, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor,
     SourceKind, ToolIdKey,
@@ -43,6 +43,28 @@ use crate::source::{AgentEvent, registry};
 
 /// The Kimi CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "kimi";
+
+/// <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>.
+const TOOLS: Tools = Tools {
+    // The call awaits its answer, and no approval precedes it
+    // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
+    // `packages/agent-core-v2/src/agent/permissionPolicy/policies/default-tool-approve.ts:22`).
+    // `ExitPlanMode` asks through an approval, a `PermissionRequest`
+    // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:34`), all at
+    // `@moonshot-ai/kimi-code@2.10.1`.
+    asking: &["AskUserQuestion"],
+    edit: &["Edit", "Write"],
+    read: &["Read"],
+    search: &["Glob", "Grep"],
+    shell: &["Bash"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -82,13 +104,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // The call awaits its answer, and no approval precedes it
-        // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
-        // `packages/agent-core-v2/src/agent/permissionPolicy/policies/default-tool-approve.ts:22`).
-        // `ExitPlanMode` asks through an approval, a `PermissionRequest`
-        // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:34`), all at
-        // `@moonshot-ai/kimi-code@2.10.1`.
-        asking_tools: &["AskUserQuestion"],
+        tools: &TOOLS,
         // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
         // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
