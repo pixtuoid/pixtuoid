@@ -2707,6 +2707,19 @@ mod tests {
             child_unended(&own_tool, ChildEndInference::UntrackedTaskEnd),
             "the parent's own tool ending is no dispatch's"
         );
+        let mut tracked = run.clone();
+        let named = tracked.iter_mut().filter(|e| e.agent_id() == parent);
+        for event in named {
+            if let AgentEvent::ToolUseStart { tool_use_id, .. }
+            | AgentEvent::ToolUseEnd { tool_use_id, .. } = event
+            {
+                *tool_use_id = Some("call_1".into());
+            }
+        }
+        assert!(
+            child_unended(&tracked, ChildEndInference::UntrackedTaskEnd),
+            "a dispatch that names its call ends no child by inference"
+        );
     }
 
     #[test]
@@ -2744,17 +2757,16 @@ mod tests {
             },
             AgentEvent::turn_end(parent),
         ];
-        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)], inference| {
+        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)]| {
             let mut findings = Vec::new();
-            child_ended_early(events, reaches, inference, &mut findings);
+            child_ended_early(events, reaches, ChildEndInference::None, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         let delegating = [(parent, Reach::Delegating)];
-        let none = ChildEndInference::None;
-        assert_eq!(judged(&run, &delegating, none), Vec::<String>::new());
+        assert_eq!(judged(&run, &delegating), Vec::<String>::new());
         let unended = &run[..run.len() - 1];
         assert_eq!(
-            judged(unended, &delegating, none),
+            judged(unended, &delegating),
             ["the parent's turn or session never ended"]
         );
         let shut_down: Vec<_> = unended
@@ -2765,18 +2777,15 @@ mod tests {
                 as_child: false,
             }])
             .collect();
-        assert_eq!(judged(&shut_down, &delegating, none), Vec::<String>::new());
-        // A dispatch's end that names no child ends none.
+        assert_eq!(judged(&shut_down, &delegating), Vec::<String>::new());
+        // No `Dispatched` ties the child to the call, so the call's end is not its end.
         let mut unended = run.clone();
         unended.remove(3);
         assert_eq!(
-            judged(&unended, &delegating, none),
+            judged(&unended, &delegating),
             ["the child session never ended"]
         );
-        assert_eq!(
-            judged(&run, &[], none),
-            ["the parent never went Delegating"]
-        );
+        assert_eq!(judged(&run, &[]), ["the parent never went Delegating"]);
     }
 
     /// A background word anywhere in the run spares the child its dispatch's

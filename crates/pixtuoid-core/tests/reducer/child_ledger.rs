@@ -532,10 +532,10 @@ fn a_readmitted_childs_next_end_gates_from_that_end() {
         dispatch,
         Transport::Hook,
     );
-    let drain = dispatch + Duration::from_secs(1);
-    tool_use_end(&mut r, &mut scene, parent, None, drain, Transport::Hook);
-    r.tick(&mut scene, drain + B1_CASCADE_GRACE);
-    let swept = drain + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
+    let returned = dispatch + Duration::from_secs(1);
+    tool_use_end(&mut r, &mut scene, parent, None, returned, Transport::Hook);
+    r.tick(&mut scene, returned + B1_CASCADE_GRACE);
+    let swept = returned + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
     r.tick(&mut scene, swept);
     assert!(!scene.agents.contains_key(&child), "walked out again");
 

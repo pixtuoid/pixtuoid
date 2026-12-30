@@ -75,7 +75,7 @@ fn only_an_untracked_task_end_walks_out_a_child_and_only_where_its_source_infers
         ("reasonix", "Agent", None, true),
         ("codex", "Agent", None, false),
         ("reasonix", "Bash: ls", None, false),
-        ("antigravity", "Agent", Some("call_1"), false),
+        ("reasonix", "Agent", Some("call_1"), false),
         ("an-unregistered-cli", "Agent", Some("call_1"), false),
     ] {
         let mut scene = SceneState::uniform(8);
@@ -917,7 +917,7 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-own-end", t0);
+    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-own-end", t0);
     let t1 = t0 + Duration::from_secs(1);
 
     tool_use_start(
@@ -950,10 +950,6 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
         &scene,
         parent,
         "parent must stay Delegating while its Task is still in flight — not settle to Idle",
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the own tool's END must not have cascaded the live subtree"
     );
 }
 

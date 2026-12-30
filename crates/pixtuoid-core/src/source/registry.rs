@@ -161,14 +161,14 @@ pub(crate) struct SourceCaps {
 /// its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
-    /// Nothing: a dispatch can return while its child runs. Its decoder's
-    /// `as_child` end is the record, or the end of the call an
-    /// [`AgentEvent::Dispatched`] names.
+    /// Nothing: a dispatch can return while its child runs, or the decoder reads
+    /// no dispatch. Its decoder's `as_child` end is the record, or the end of the
+    /// call an [`AgentEvent::Dispatched`] names.
     None,
-    /// Its child returned: the dispatch blocks until then, and neither its end
-    /// nor any other event names its call or the child, so the end walks the
-    /// parent's subtree out (b1). Where the dispatch names its call, the decoder
-    /// ties the child to that call with an [`AgentEvent::Dispatched`] instead.
+    /// Its child returned: the dispatch blocks until then, its end names no call
+    /// and no end event names the child, so the end walks the parent's subtree
+    /// out (b1). Where the end names its call, the decoder ties the child to that
+    /// call with an [`AgentEvent::Dispatched`] instead.
     UntrackedTaskEnd,
     /// Nothing, and the child is a session that outlives its turns: only its
     /// deletion ends it.

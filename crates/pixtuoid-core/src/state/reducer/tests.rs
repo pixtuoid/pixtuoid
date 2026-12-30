@@ -801,7 +801,6 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
         parent_id: None,
     };
     r.apply(&mut scene, session_start("s"), t0, Transport::Hook);
-    // A dispatch's return arms the b1 cascade.
     r.apply(
         &mut scene,
         AgentEvent::ToolUseStart {
