@@ -864,8 +864,7 @@ fn judge(
 }
 
 /// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New, whichever OS recorded it, since a CLI writes one format on
-/// every OS. Whether there was no baseline to judge by.
+/// never did: New. Whether there was no baseline to judge by.
 fn new_types(
     p: &Profile,
     dir: &Path,
@@ -3833,20 +3832,13 @@ mod tests {
         let mut text = std::fs::read_to_string(transcript).expect("read");
         text.push_str("{\"type\":\"assistant.brand_new\",\"data\":{\"x\":\"y\"}}\n");
         std::fs::write(transcript, text).expect("write");
-        let elsewhere = Dropped {
-            os: "plan9".try_into().expect("an OS"),
-            ..baseline.clone()
-        };
-        for baseline in [&baseline, &elsewhere] {
-            let (v, no_baseline) = check(Some(baseline));
-            assert!(
-                has(&v, Label::New, "`assistant.brand_new`") && !no_baseline,
-                "recorded on {}: {:?}",
-                baseline.os,
-                v.findings()
-            );
-            assert!(v.passed(), "New never fails a run");
-        }
+        let (v, no_baseline) = check(Some(&baseline));
+        assert!(
+            has(&v, Label::New, "`assistant.brand_new`") && !no_baseline,
+            "{:?}",
+            v.findings()
+        );
+        assert!(v.passed(), "New never fails a run");
         assert!(!Verdict::new(vec![(Label::Stale, String::new())]).passed());
 
         let (v, no_baseline) = check(None);

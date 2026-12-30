@@ -1360,7 +1360,7 @@ mod recorder {
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
                 "aimock": AIMOCK,
                 "script": "tests/sources/dsh/hermetic/tool-run.json",
-                "dropped": {"os": std::env::consts::OS, "at": {}},
+                "dropped": {"at": {}},
             });
             if let (Some(base), Some(over)) = (record.as_object_mut(), over.as_object()) {
                 base.extend(over.clone());
@@ -1463,7 +1463,6 @@ mod recorder {
             promoted(&run, &root).expect("promote");
             let record = Provenance::read(&dest.join(PROVENANCE)).expect("record");
             let json = serde_json::to_value(record.dropped()).expect("json");
-            assert_eq!(json["os"], std::env::consts::OS, "{json}");
             assert!(
                 json["at"]["/type"]
                     .as_array()
@@ -1633,7 +1632,6 @@ mod recorder {
             let mut staged = serde_json::to_value(committed).expect("json");
             staged["version"] = dsh_version().into();
             staged["aimock"] = AIMOCK.into();
-            staged["dropped"]["os"] = std::env::consts::OS.into();
             record(&mut staged);
             serde_json::from_value::<Provenance>(staged)
                 .expect("a record")
@@ -1915,28 +1913,23 @@ mod recorder {
 
         #[test]
         fn a_re_record_whose_baseline_differs_is_rewritten_whole() {
-            for committed in [
-                serde_json::json!({"os": "plan9", "at": {}}),
-                serde_json::json!({"os": std::env::consts::OS, "at": {"/type": ["never.ran"]}}),
-            ] {
-                let p = rerun(
-                    "tool-run",
-                    (dsh_version(), AIMOCK),
-                    |r| r["dropped"] = committed.clone(),
-                    unchanged,
-                );
-                assert!(!kept(&p), "{committed:?}: the bytes go with their baseline");
-                assert_ne!(
-                    std::fs::read_to_string(p.dest.join(HOOK_PAYLOADS)).expect("bytes"),
-                    std::fs::read_to_string(
-                        sources_root()
-                            .join("dsh/fixtures/tool-run-hermetic")
-                            .join(HOOK_PAYLOADS)
-                    )
-                    .expect("committed"),
-                    "{committed:?}: the run's renamed bytes replaced the committed ones"
-                );
-            }
+            let p = rerun(
+                "tool-run",
+                (dsh_version(), AIMOCK),
+                |r| r["dropped"] = serde_json::json!({"at": {"/type": ["never.ran"]}}),
+                unchanged,
+            );
+            assert!(!kept(&p), "the bytes go with their baseline");
+            assert_ne!(
+                std::fs::read_to_string(p.dest.join(HOOK_PAYLOADS)).expect("bytes"),
+                std::fs::read_to_string(
+                    sources_root()
+                        .join("dsh/fixtures/tool-run-hermetic")
+                        .join(HOOK_PAYLOADS)
+                )
+                .expect("committed"),
+                "the run's renamed bytes replaced the committed ones"
+            );
         }
 
         #[test]

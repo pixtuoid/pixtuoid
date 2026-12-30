@@ -41,12 +41,7 @@ impl Dropped {
         for (p, v) in blanked(&at, pairs) {
             at.entry(p).or_default().insert(v);
         }
-        Ok(Self {
-            os: std::env::consts::OS
-                .try_into()
-                .map_err(std::io::Error::other)?,
-            at,
-        })
+        Ok(Self { at })
     }
 
     /// Each `(pointer, value)` `pairs` drop at this baseline's discriminators
@@ -218,7 +213,6 @@ mod tests {
         let d = Dropped::of("grok", &pairs).expect("parse");
         assert!(!d.at.contains_key("/params/update/title"), "{d:?}");
         let recorded = Dropped {
-            os: d.os.clone(),
             at: BTreeMap::from([("/params/update/title".to_owned(), BTreeSet::new())]),
         };
         assert_eq!(

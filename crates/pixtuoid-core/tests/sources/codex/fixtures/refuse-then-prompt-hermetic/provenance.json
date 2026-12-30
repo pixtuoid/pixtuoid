@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/refuse-then-prompt.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",

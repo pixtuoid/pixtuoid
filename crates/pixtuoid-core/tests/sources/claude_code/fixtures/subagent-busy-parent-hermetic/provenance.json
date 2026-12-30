@@ -12,7 +12,6 @@
   "aimock": "1.50.0",
   "script": "tests/sources/claude_code/hermetic/subagent-busy-parent.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/attachment/commandMode": [],
       "/attachment/origin/kind": [],

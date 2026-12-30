@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/opencode/hermetic/dismiss.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

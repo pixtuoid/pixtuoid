@@ -71,8 +71,6 @@ pub enum Deidentified {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Dropped {
-    /// The OS it was recorded on.
-    pub(crate) os: NonEmpty,
     /// Each discriminator, a pointer (`*` for an array index) where the strip
     /// kept non-blank strings a decoder of the source names, and no other,
     /// with the values the strip blanked at it.
@@ -172,7 +170,7 @@ mod tests {
     }
 
     const STRIPPED: &str = r#""deidentified":{"method":"decoder-allowlist","blanked":0}"#;
-    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"os":"o","at":{}}}"#;
+    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"at":{}}}"#;
 
     /// serde's docs (<https://serde.rs/container-attrs.html#deny_unknown_fields>) say nothing of
     /// `deny_unknown_fields` inside an internally tagged newtype variant; the
@@ -243,7 +241,6 @@ mod tests {
   "aimock": "1.45.1",
   "script": "tests/sources/copilot/hermetic/tool-run.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/type": [
         "assistant.turn_start"
