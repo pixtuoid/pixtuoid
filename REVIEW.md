@@ -13,8 +13,8 @@ runs two reviewers over this file, each with its contract's lenses:
 
 The workflow finds those sections by their headings, so keep them.
 
-The review only reads, so it never attempts a [must-run](#must-run) item, and
-skipping one is not partial coverage.
+The review never attempts a [must-run](#must-run) item, and skipping one is not
+partial coverage.
 
 ## Do not flag
 
@@ -203,9 +203,9 @@ concrete attack or invariant-breaking sequence against:
 
 ## Must-run
 
-These items need the change run, which the review can't do. The author runs
-each one the change touches before the PR queues, and writes its result into
-the PR body.
+The review does none of these items: most need the change run, which it can't
+do, and each other one says why. The author does each one the change touches
+before the PR queues, and writes its result into the PR body.
 
 - A result holds for the head it ran at. A later push or merge of `main` that
   changes what it checked runs it again; a comment-only change does not.
@@ -230,9 +230,16 @@ The items:
   no-JS (#455).
 - **Probe** a reducer, liveness or sweep change: a test that drives the
   interleaving the change touches.
-- **Run live, or replay hermetically**, a new source or hook integration (a
-  source's `DESCRIPTOR`), without the capture rig's convenience flags. Event
-  shapes come from canonical upstream docs, never a fork.
+- **Run hermetically**, with `just hermetic <source>`, each source whose
+  decoder, `DESCRIPTOR`, install target, plugin or hermetic profile changes. Run
+  them all, with `just hermetic`, for a change to any other code between a CLI
+  and its run's verdict, such as the installer, the hook shim, core's reducer,
+  the binary's `runtime/` or the harness. Event shapes come from canonical
+  upstream docs, never a fork.
 - **Fetch** another CLI's upstream that is not on GitHub, for its config's
   resolution axes.
+- **Read for PII** each capture the change adds or re-records, as
+  [their README](crates/pixtuoid-core/tests/sources/README.md#the-one-edit-allowed-pii)
+  says: the review has it only as context. A nightly bump's is read when it is
+  [queued](docs/CONTRIBUTING.md#queueing) and owes no result.
 - **`cargo tree -e normal`** for a new dependency.

@@ -1,6 +1,8 @@
-name: hermetic-nightly
+name: nightly
 
-# Each profiled CLI's latest release against the scripted model, where a CLI
+# What a merge doesn't wait for: Homebrew's build and, outside site.yml's
+# `scope`, the site's e2e, both of which a release waits for (ci.yml's `full`),
+# and each profiled CLI's latest release against the scripted model, where a CLI
 # that renamed or reshaped what pixtuoid reads in a recorded scenario turns a
 # verdict red before a user upgrades into it, and one that added a type its
 # decoders drop is filed as New.
@@ -10,7 +12,8 @@ on:
     - cron: "23 7 * * *" # daily 07:23 UTC
   workflow_dispatch:
 permissions: {}
-# Every `gh issue` call's, so the file job admits only what triage listed.
+# Every `gh issue` call's, so the file job admits only what triage listed. The
+# label marks a called job's issue too: the plan finds its open issues by it.
 env:
   HERMETIC_LABEL: hermetic
   HERMETIC_LIMIT: 1000
@@ -44,6 +47,24 @@ jobs:
           tools: just uv
       - run: just hermetic-build
 
+  # `hermetic::issues` reads these two calls' names off their jobs.
+  builds:
+    name: Builds & Packaging
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-builds.yml
+    with:
+      merge: false
+      full: true
+
+  site:
+    name: Site
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site.yml
+    with:
+      full: true
+
   drift:
     permissions:
       contents: read
@@ -58,7 +79,7 @@ jobs:
     name: plan the pin bumps
     needs: drift
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -127,7 +148,7 @@ jobs:
     name: check the bump patches
     needs: [plan, bump]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.proposals != '[]' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -197,18 +218,18 @@ jobs:
           sign-commits: true
           commit-message: ${{ matrix.title }}
           title: ${{ matrix.title }}
-          body: "${{ matrix.source }}'s latest release passed every hermetic scenario each OS runs, re-recorded here (`hermetic-nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
+          body: "${{ matrix.source }}'s latest release passed every hermetic scenario each OS runs, re-recorded here (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
 
   # The issues' rules run here, in tested Rust (`hermetic::issues`), with a
   # read-only token; `file` only carries the plan out.
   triage:
-    name: plan the hermetic issues
-    needs: [drift, bump]
+    name: plan the nightly's issues
+    needs: [builds, site, drift, bump]
     # A dispatch on a branch is a pre-merge proof, not the nightly's verdict.
-    # A clean night closes issues, so this plans whatever the legs and the bumps
-    # came to, failed or not.
+    # A clean night closes issues, so this plans whatever the jobs before it came
+    # to, failed or not.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read # the run's jobs: whether a runner took each, and which bump failed
@@ -244,13 +265,13 @@ jobs:
             >"$RUNNER_TEMP/plan.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hermetic-issues-${{ github.run_id }}-${{ github.run_attempt }}
+          name: nightly-issues-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/plan.json
           retention-days: 1
           if-no-files-found: error
 
   file:
-    name: file the hermetic issues
+    name: file the nightly's issues
     needs: triage
     if: ${{ !cancelled() && needs.triage.result == 'success' }}
     runs-on: ubuntu-latest
@@ -260,7 +281,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: hermetic-issues-${{ github.run_id }}-${{ github.run_attempt }}
+          name: nightly-issues-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: File the planned issues
         env:
@@ -277,12 +298,12 @@ jobs:
           failed=0
           # The plan is the triage build's output: it acts only on an issue with a
           # marker line (`hermetic::issues::Subject::of`), and opens one led by one.
-          markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg end ' -->')
+          markers=(--arg source '<!-- hermetic-source: ' --arg leg '<!-- hermetic-leg: ' --arg job '<!-- nightly-job: ' --arg end ' -->')
           # shellcheck disable=SC2016 # jq's own variables
-          is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg)) and endswith($end);'
+          is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg) or startswith($job)) and endswith($end);'
           gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
             --json number,body >"$RUNNER_TEMP/labelled.json" ||
-            { echo "::error::could not list the hermetic issues"; failed=1; }
+            { echo "::error::could not list the nightly's issues"; failed=1; }
           while IFS= read -r action; do
             jq -r '.body' <<<"$action" >"$RUNNER_TEMP/body.md"
             number=$(jq -r '.number // empty' <<<"$action")

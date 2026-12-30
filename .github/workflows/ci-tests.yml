@@ -3,8 +3,8 @@ name: ci-tests
 on:
   workflow_call:
     inputs:
-      full:
-        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.full` run'
+      merge:
+        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.merge` run'
         type: boolean
         required: true
 
@@ -29,7 +29,7 @@ jobs:
             timeout: 25
           # Track windows-latest deliberately: this gate catches hosted-image
           # changes. It runs the Windows pipes the Linux entry compiles out, and
-          # the full tier uploads their coverage.
+          # the merge tier uploads their coverage.
           - platform: windows
             runner: windows-latest
             flag: windows
@@ -69,24 +69,24 @@ jobs:
       - name: Node tests
         if: runner.os == 'macOS'
         run: just npm-check
-      # Both tiers run the instrumented suite: rust-cache keys a job's cache on
-      # the job and toolchain, not the build, and a PR restores what main's full
-      # tier saved, so a plain PR build recompiled the whole graph.
+      # Every tier runs the instrumented suite: rust-cache keys a job's cache on
+      # the job and toolchain, not the build, and a PR restores what main's
+      # merge tier saved, so a plain PR build recompiled the whole graph.
       - name: Unit tests under coverage
         run: just coverage
       - name: Upload coverage to Codecov
-        if: ${{ inputs.full }}
+        if: ${{ inputs.merge }}
         uses: pixtuoid/.github/.github/actions/upload-codecov@main
         with:
           file: codecov.json
           flag: ${{ env.COVERAGE_FLAG }}
 
-  # Full tier only: GitHub cancels a macOS job no runner takes
+  # Merge tier only: GitHub cancels a macOS job no runner takes
   # (`Job::unacquired` in crates/pixtuoid-core/src/harness/hermetic/issues.rs),
   # which reds ci-gate.
   test-macos:
     name: macos-test
-    if: ${{ inputs.full }}
+    if: ${{ inputs.merge }}
     # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
     # CLI, launchd, and config paths, which the Linux entry compiles out.
     runs-on: macos-latest

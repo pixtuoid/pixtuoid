@@ -557,7 +557,7 @@ _nightly:
 
 # The web crates' `pub` surface is the wasm exports the site's JS calls,
 # outside the workspace: hawk's `--exclude-crate` case.
-[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the full tier gates on it); forwards args, e.g. --fix")]
+[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the merge tier gates on it); forwards args, e.g. --fix")]
 [group('rust')]
 hawk *args: _hawk-toolchain
     #!/usr/bin/env bash
@@ -648,7 +648,7 @@ doc-check: (_targets DOC_TARGETS)
 _targets +targets:
     rustup target add {{ targets }}
 
-[doc('Coverage — ci-tests.yml runs it on every tier, the full one uploading it (needs llvm-cov + nextest)')]
+[doc('Coverage — ci-tests.yml runs it on every tier and uploads it from the merge tier up (needs llvm-cov + nextest)')]
 [group('rust')]
 coverage *args:
     TZ={{ TEST_TZ }} cargo llvm-cov nextest --workspace --codecov --output-path codecov.json --profile ci "$@"
