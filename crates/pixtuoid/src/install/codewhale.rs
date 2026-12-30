@@ -45,12 +45,13 @@ pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
     ("subagent_complete", false),
 ];
 
-/// The config CodeWhale actually reads: the `CODEWHALE_CONFIG_PATH` /
+/// The config CodeWhale's next start reads: the `CODEWHALE_CONFIG_PATH` /
 /// `DEEPSEEK_CONFIG_PATH` overrides (each a FULL file path), else
 /// `$CODEWHALE_HOME/config.toml`, else `<OS home>/.codewhale/config.toml`, else
-/// the legacy `<OS home>/.deepseek/config.toml` when only that exists — writing a fresh
-/// `.codewhale/config.toml` would make CodeWhale PREFER our near-empty file and
-/// drop the user's provider/key config.
+/// the legacy `<OS home>/.deepseek/config.toml` when only that exists. That start
+/// moves the legacy file to `.codewhale/`, but never over one already there
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L267-L286>),
+/// so a fresh one of ours would strand the user's provider/key config.
 ///
 /// The OS home comes from [`cw_home`] (`HOME` FIRST), NOT pixtuoid's generic
 /// `USERPROFILE`-first resolver: CodeWhale reads a set `$HOME` first, so a
@@ -142,7 +143,7 @@ fn resolve_config_path(
         return Ok(p);
     }
     // An explicit CODEWHALE_HOME is final
-    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/config_migration.rs#L12-L15).
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L82-L87).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }

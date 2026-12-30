@@ -19,10 +19,12 @@ const TUI: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2223-2229`).
         shows: "✕ Deny",
-        // `n` denies (`crates/tui/src/tui/approval/view.rs:602-608`); the band's `[d]`
-        // beside it toggles details (`:550-553`).
+        // `n` denies; the band's `[d]` beside it toggles details
+        // (`crates/tui/src/tui/approval/view.rs:671-677`, `:607-610` at `v0.10.6`).
         keys: &[tui::Key::Text("n")],
-        dwell: std::time::Duration::ZERO,
+        // `ENTER_ARMING_DELAY`, which it is ignored for once the band can be
+        // answered (`:39`, `:592-603` at `v0.10.6`).
+        dwell: std::time::Duration::from_millis(750),
     }],
     // `crates/tui/src/tui/composer_ui.rs:18-44`.
     cancel: &[tui::Key::Esc],
@@ -65,13 +67,16 @@ pub(crate) const PROFILE: Profile = Profile {
         ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
-    // Windows reads both under the home (`crates/runtime/src/config/paths.rs:156-188`).
+    // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`.
     system_config: PerOs {
         unix: &[
-            HostConfig::Path("/etc/deepseek/managed_config.toml"),
-            HostConfig::Path("/etc/deepseek/requirements.toml"),
+            HostConfig::Path("/etc/codewhale/managed_config.toml"),
+            HostConfig::Path("/etc/codewhale/requirements.toml"),
         ],
-        windows: &[],
+        windows: &[
+            HostConfig::Path(r"{FOLDERID_ProgramData}\Codewhale\managed_config.toml"),
+            HostConfig::Path(r"{FOLDERID_ProgramData}\Codewhale\requirements.toml"),
+        ],
     },
     // Instructions stop at the git root (`crates/engine/src/project_context.rs:1487-1553`),
     // which the recorder's `git init` makes the workspace.
