@@ -552,12 +552,14 @@ fn a_big_tree_folds_itself_and_a_key_unfolds_it() {
     let count = format!("Agents ({})", scene.agents.len());
     for shown in [
         &count,
-        "\u{25be} cc\u{b7}root ",
+        "\u{25be} cc\u{b7}root",
         "\u{2514} explorer0",
         "\u{2514} nested",
     ] {
         assert!(text.contains(shown), "{shown}:\n{text}");
     }
+    let hidden = format!("({children})");
+    assert!(!text.contains(&hidden), "nothing is hidden:\n{text}");
 }
 
 /// `←` and `→` on an agent with no subagents leave the ones it dispatches
