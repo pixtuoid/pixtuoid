@@ -2340,19 +2340,29 @@ mod tests {
             tool_use_id: Some("question".into()),
         };
         let turn = AgentEvent::turn_end(agent_id);
-        let judged = |last: [&AgentEvent; 2]| {
-            let mut events = vec![start.clone(), request.clone()];
-            events.extend(last.map(Clone::clone));
+        let judged = |events: [&AgentEvent; 4]| {
+            let events = events.map(Clone::clone);
             let cut_off = calls_cut_off(&events).into_iter().collect();
             let mut findings = Vec::new();
             permission(&events, &cut_off, 1, 1, true, &mut findings);
             findings
         };
-        assert!(judged([&turn, &answer]).is_empty());
-        assert!(
-            (judged([&answer, &turn]).iter()).any(|f| f.1.contains("never ended")),
-            "the answer let the call run, so it owes an end of its own"
-        );
+        assert!(judged([&start, &request, &turn, &answer]).is_empty());
+        for (events, why) in [
+            (
+                [&start, &request, &answer, &turn],
+                "the answer let the call run, so it owes an end of its own",
+            ),
+            (
+                [&turn, &start, &request, &answer],
+                "an earlier turn's end took nothing of this one along",
+            ),
+        ] {
+            assert!(
+                (judged(events).iter()).any(|f| f.1.contains("never ended")),
+                "{why}"
+            );
+        }
     }
 
     #[test]
