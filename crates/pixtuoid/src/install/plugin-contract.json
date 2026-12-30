@@ -45,7 +45,6 @@
       ],
       "detail_keys": [
         "command",
-        "file_path",
         "pattern",
         "path",
         "url",

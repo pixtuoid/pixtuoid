@@ -38,7 +38,7 @@ use crate::source::decoder::{
     DecodeError, HEAD_BYTES, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    Life, Registration, Sight, Start, each_life, extract_head_fields, first_sight_start,
+    Life, Registration, SessionStart, Sight, each_life, extract_head_fields, first_sight_start,
     holds_life, last_life, past_registration, transcript_session,
 };
 use crate::source::registry;
@@ -780,7 +780,7 @@ impl Drive {
     /// The `SessionStart` the watcher's first sight emits for this transcript:
     /// its head read off `read`, or off `head`, the transcript's start, where
     /// `read` lacks what only a head carries.
-    fn seed(&self, read: &[u8], head: &[u8]) -> Option<Start> {
+    fn seed(&self, read: &[u8], head: &[u8]) -> Option<SessionStart> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
         let scan = |bytes: &[u8]| {

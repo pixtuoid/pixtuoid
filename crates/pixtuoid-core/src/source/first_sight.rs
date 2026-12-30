@@ -52,7 +52,7 @@ impl Sight {
 pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder a read
     /// last named.
-    pub(crate) start: Start,
+    pub(crate) start: SessionStart,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
@@ -64,7 +64,7 @@ pub(crate) struct Registration {
 
 /// The fields of the [`AgentEvent::SessionStart`] a registration sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Start {
+pub(crate) struct SessionStart {
     pub(crate) agent_id: AgentId,
     pub(crate) source: String,
     pub(crate) session_id: String,
@@ -72,9 +72,9 @@ pub(crate) struct Start {
     pub(crate) parent_id: Option<AgentId>,
 }
 
-impl From<Start> for AgentEvent {
-    fn from(start: Start) -> Self {
-        let Start {
+impl From<SessionStart> for AgentEvent {
+    fn from(start: SessionStart) -> Self {
+        let SessionStart {
             agent_id,
             source,
             session_id,
@@ -109,7 +109,7 @@ impl Registration {
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
-        let Start { agent_id, cwd, .. } = &self.start;
+        let SessionStart { agent_id, cwd, .. } = &self.start;
         let folder = (!cwd.as_os_str().is_empty()).then(|| AgentEvent::Cwd {
             agent_id: *agent_id,
             cwd: cwd.clone(),
@@ -118,9 +118,10 @@ impl Registration {
     }
 }
 
-/// What of `life`, one life of a read, follows the read's registration:
-/// `registers` when [`Sight::registers`] admits it, and `sends` when its
-/// registration goes out, which a read of sidecar lines alone holds back.
+/// The events of `life`, one life of a read, still to send after the read's
+/// registration. `registers` is whether [`Sight::registers`] admits it, and
+/// `sends` whether its registration goes out, which a read of sidecar lines
+/// alone holds back.
 pub(crate) fn past_registration(
     mut life: Vec<AgentEvent>,
     own: AgentId,
@@ -298,7 +299,7 @@ pub(crate) fn transcript_session(
     (session_id, agent_id)
 }
 
-/// The [`Start`] a transcript's first sight registers for its
+/// The [`SessionStart`] a transcript's first sight registers for its
 /// [`transcript_session`]; its `subagents/` nesting names the parent before its
 /// head does.
 pub(crate) fn first_sight_start(
@@ -307,9 +308,9 @@ pub(crate) fn first_sight_start(
     id_for: impl FnOnce(&Path) -> String,
     cwd: PathBuf,
     head_parent: Option<String>,
-) -> Start {
+) -> SessionStart {
     let (session_id, agent_id) = transcript_session(source, path, id_for);
-    Start {
+    SessionStart {
         agent_id,
         source: source.to_string(),
         session_id,

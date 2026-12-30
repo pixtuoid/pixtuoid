@@ -201,8 +201,9 @@ fn walk() -> std::io::Result<BTreeSet<Literal>> {
     Ok(out)
 }
 
-/// Whether `ty` is a source's registry row, none of it read off the wire. Its id, label and pin are ours, a profiled row's version probe
-/// is one the hermetic run calls, and its home variable is a resolver axis
+/// Whether `ty` is a source's registry row, which holds nothing read off the
+/// wire: its id, label and pin are ours, a profiled row's version probe is one
+/// the hermetic run calls, and its home variable is a resolver axis
 /// ([`PATH_AXIS`]).
 fn is_roster_row(ty: &syn::Type) -> bool {
     is_named(ty, "SourceDescriptor")
@@ -409,19 +410,16 @@ impl Collect {
         All(self).visit_expr(e);
     }
 
-    /// The asking tools `tools`, a [`is_tools`] const's value, lists.
+    /// The names `tools`, an [`is_tools`] const's value, lists as `asking`.
     fn asking_in(&mut self, tools: &syn::Expr) {
-        struct Rows<'b>(&'b mut Collect);
-        impl<'ast> Visit<'ast> for Rows<'_> {
-            fn visit_field_value(&mut self, f: &'ast syn::FieldValue) {
-                if matches!(&f.member, syn::Member::Named(n) if n == "asking") {
-                    self.0.lits_in(&f.expr);
-                } else {
-                    syn::visit::visit_field_value(self, f);
-                }
+        let syn::Expr::Struct(tools) = tools else {
+            return;
+        };
+        for f in &tools.fields {
+            if matches!(&f.member, syn::Member::Named(n) if n == "asking") {
+                self.lits_in(&f.expr);
             }
         }
-        Rows(self).visit_expr(tools);
     }
 }
 

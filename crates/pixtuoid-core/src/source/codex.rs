@@ -45,7 +45,7 @@ const TOOLS: Tools = Tools {
     edit: &["apply_patch"],
     read: &[],
     search: &[],
-    shell: &["Bash", CODE_MODE_TOOL, "exec_command"],
+    shell: &["Bash", CODE_MODE_TOOL, "exec_command", "write_stdin"],
     targets: &[TargetKey::Text("command")],
 };
 

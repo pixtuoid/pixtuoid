@@ -94,16 +94,16 @@ impl ToolDetail {
             None => self.tool().into(),
         }
     }
-    /// Parses a `Generic`'s row, [`Self::display`]'s, for a scripted scene and a
+    /// Parses a `Generic`'s [`Self::display`] text, for a scripted scene and a
     /// test, `source` saying the kind of its own tools. Claude Code's dispatch
-    /// tool gives a `Task`, whose own row, `Delegating`, doesn't parse back.
-    pub fn from_row(source: &str, row: &str) -> Self {
-        if row == decoder::DISPATCH_TOOL {
+    /// tool gives a `Task`, whose own text, `Delegating`, doesn't parse back.
+    pub fn from_display(source: &str, text: &str) -> Self {
+        if text == decoder::DISPATCH_TOOL {
             return ToolDetail::Task;
         }
-        let (tool, target) = row
+        let (tool, target) = text
             .split_once(": ")
-            .map_or((row, None), |(t, on)| (t, Some(on)));
+            .map_or((text, None), |(t, on)| (t, Some(on)));
         ToolDetail::Generic {
             tool: tool.into(),
             target: target.map(Into::into),
@@ -116,10 +116,10 @@ impl ToolDetail {
     }
 }
 
-/// [`ToolDetail::from_row`] for a Claude Code row.
+/// [`ToolDetail::from_display`] for a Claude Code call.
 impl From<&str> for ToolDetail {
-    fn from(row: &str) -> Self {
-        Self::from_row(claude_code::SOURCE_NAME, row)
+    fn from(text: &str) -> Self {
+        Self::from_display(claude_code::SOURCE_NAME, text)
     }
 }
 

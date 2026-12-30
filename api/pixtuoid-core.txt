@@ -1183,11 +1183,13 @@ impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::Resoluti
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::Resolution
 #[non_exhaustive] pub enum pixtuoid_core::source::ToolDetail
 pub pixtuoid_core::source::ToolDetail::Generic
+pub pixtuoid_core::source::ToolDetail::Generic::kind: pixtuoid_core::state::ToolKind
 pub pixtuoid_core::source::ToolDetail::Generic::target: core::option::Option<alloc::rcs::arc::Arc<str>>
 pub pixtuoid_core::source::ToolDetail::Generic::tool: alloc::rcs::arc::Arc<str>
 pub pixtuoid_core::source::ToolDetail::Task
 impl pixtuoid_core::source::ToolDetail
 pub fn pixtuoid_core::source::ToolDetail::display(&self) -> alloc::borrow::Cow<'_, str>
+pub fn pixtuoid_core::source::ToolDetail::from_display(&str, &str) -> Self
 pub fn pixtuoid_core::source::ToolDetail::is_task(&self) -> bool
 pub fn pixtuoid_core::source::ToolDetail::kind(&self) -> pixtuoid_core::state::ToolKind
 pub fn pixtuoid_core::source::ToolDetail::target(&self) -> core::option::Option<&str>
@@ -1969,11 +1971,13 @@ impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::AgentEve
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::AgentEvent
 #[non_exhaustive] pub enum pixtuoid_core::ToolDetail
 pub pixtuoid_core::ToolDetail::Generic
+pub pixtuoid_core::ToolDetail::Generic::kind: pixtuoid_core::state::ToolKind
 pub pixtuoid_core::ToolDetail::Generic::target: core::option::Option<alloc::rcs::arc::Arc<str>>
 pub pixtuoid_core::ToolDetail::Generic::tool: alloc::rcs::arc::Arc<str>
 pub pixtuoid_core::ToolDetail::Task
 impl pixtuoid_core::source::ToolDetail
 pub fn pixtuoid_core::source::ToolDetail::display(&self) -> alloc::borrow::Cow<'_, str>
+pub fn pixtuoid_core::source::ToolDetail::from_display(&str, &str) -> Self
 pub fn pixtuoid_core::source::ToolDetail::is_task(&self) -> bool
 pub fn pixtuoid_core::source::ToolDetail::kind(&self) -> pixtuoid_core::state::ToolKind
 pub fn pixtuoid_core::source::ToolDetail::target(&self) -> core::option::Option<&str>

@@ -264,8 +264,8 @@ impl Actor {
         }
     }
 
-    fn tool(&self, row: &str) -> ToolDetail {
-        ToolDetail::from_row(self.source, row)
+    fn tool(&self, text: &str) -> ToolDetail {
+        ToolDetail::from_display(self.source, text)
     }
 
     /// One call from `at` for `held`, named by its start: one actor never

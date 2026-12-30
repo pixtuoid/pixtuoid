@@ -52,7 +52,7 @@ FIELDS = (
     "parent_session_id",
     "child_session_id",
 )
-ARGS = ("command", "file_path", "path", "pattern", "query", "url")
+ARGS = ("command", "path", "pattern", "query", "url")
 
 
 def _payload(

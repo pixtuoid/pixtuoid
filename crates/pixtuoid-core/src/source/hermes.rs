@@ -51,7 +51,6 @@ const TOOLS: Tools = Tools {
     shell: &["terminal"],
     targets: &[
         TargetKey::Text("command"),
-        TargetKey::Path("file_path"),
         TargetKey::Text("pattern"),
         TargetKey::Path("path"),
         TargetKey::Text("url"),

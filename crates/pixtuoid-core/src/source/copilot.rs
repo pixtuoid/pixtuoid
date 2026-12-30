@@ -46,7 +46,7 @@ const TOOLS: Tools = Tools {
     edit: &["create", "edit", "apply_patch"],
     read: &["view"],
     search: &["glob", "grep", "rg"],
-    shell: &["bash", "powershell"],
+    shell: &["bash", "powershell", "write_bash", "write_powershell"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),
