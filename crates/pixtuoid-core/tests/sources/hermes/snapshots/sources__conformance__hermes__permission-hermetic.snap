@@ -24,7 +24,7 @@ expression: events
       Generic:
         tool: terminal
         target: rm -rf NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 8057719969473683395
     source: hermes

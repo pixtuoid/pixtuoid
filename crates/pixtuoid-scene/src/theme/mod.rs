@@ -219,7 +219,7 @@ impl ToolGlowColors {
         match kind {
             ToolKind::Edit => self.edit,
             ToolKind::Read => self.read,
-            ToolKind::Bash => self.bash,
+            ToolKind::Shell => self.bash,
             ToolKind::Task => self.agent,
             ToolKind::Search => self.grep,
             ToolKind::Other => self.default,

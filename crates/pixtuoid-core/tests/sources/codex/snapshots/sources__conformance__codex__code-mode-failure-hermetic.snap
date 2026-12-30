@@ -23,7 +23,7 @@ expression: events
       Generic:
         tool: exec
         target: exec_command
-        kind: Bash
+        kind: Shell
 - ToolUseEnd:
     agent_id: 4070152554630812676
     tool_use_id: call_M3yMC940H8RSSntR

@@ -18,7 +18,7 @@ expression: events
       Generic:
         tool: Bash
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
     copy_id: toolu_UDHzxNs69qNCF6Qw
 - ToolUseEnd:
     agent_id: 15751595999811810845
@@ -48,7 +48,7 @@ expression: events
       Generic:
         tool: Bash
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 15751595999811810845
     source: claude-code

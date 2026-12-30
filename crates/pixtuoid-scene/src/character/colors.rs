@@ -482,7 +482,7 @@ mod tests {
             (ToolKind::Task, glow.agent),
             (ToolKind::Edit, glow.edit),
             (ToolKind::Read, glow.read),
-            (ToolKind::Bash, glow.bash),
+            (ToolKind::Shell, glow.bash),
             (ToolKind::Search, glow.grep),
             (ToolKind::Other, glow.default),
         ] {
