@@ -11,7 +11,8 @@
 
 use std::path::Path;
 
-use pixtuoid_core::harness::hermetic::issues::{self, ArtifactsPage, Issue, JobsPage};
+use pixtuoid_core::harness::hermetic::issues::{self, ArtifactsPage, Issue};
+use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::read_json;
 
 const USAGE: &str =
@@ -45,7 +46,7 @@ fn plan(
     verdicts: &Path,
     run: &str,
 ) -> std::io::Result<()> {
-    let reported = issues::reported_under(verdicts)?;
+    let reported = night::reported_under(verdicts)?;
     let issues: Vec<Issue> = read_json(issues)?;
     let artifacts: Vec<ArtifactsPage> = read_json(artifacts)?;
     let jobs: Vec<JobsPage> = read_json(jobs)?;

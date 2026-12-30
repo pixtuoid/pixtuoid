@@ -21,6 +21,7 @@ pub mod digest;
 pub mod dropped;
 pub mod issues;
 mod literals;
+pub mod night;
 pub mod pin;
 mod profiles;
 pub mod tui;
@@ -867,12 +868,12 @@ mod tests {
     fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
         let yml = workflow("hermetic.yml");
         assert!(
-            yml.contains(&format!("runs/{}", issues::VERDICTS)),
+            yml.contains(&format!("runs/{}", night::VERDICTS)),
             "the file the tier writes"
         );
         let new = serde_json::to_value(verify::Label::New).expect("a label");
-        let verdicts = serde_json::to_value(issues::Verdicts {
-            runs: vec![issues::RunVerdict {
+        let verdicts = serde_json::to_value(night::Verdicts {
+            runs: vec![night::RunVerdict {
                 source: "codex".into(),
                 key: "codex/tool-run".into(),
                 version: None,

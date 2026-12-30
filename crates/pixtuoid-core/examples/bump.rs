@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
-use pixtuoid_core::harness::hermetic::issues::{self, JobsPage};
+use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
 use pixtuoid_core::harness::read_json;
 use semver::Version;
@@ -69,7 +69,7 @@ fn plan(taken: &Path, jobs: &Path, verdicts: &Path) -> Result<(), String> {
         .map(|t| t.title)
         .collect();
     let jobs: Vec<JobsPage> = read_json(jobs).map_err(|e| e.to_string())?;
-    let reported = issues::reported_under(verdicts).map_err(|e| e.to_string())?;
+    let reported = night::reported_under(verdicts).map_err(|e| e.to_string())?;
     let proposals = bump::plan(&reported, &jobs, &taken)?;
     println!(
         "{}",

@@ -12,7 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::issues::{self, JobsPage, LegFiles, Reported, Subject};
+use super::issues::Subject;
+use super::night::{self, JobsPage, LegFiles, Reported};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
 use crate::harness::sources_root;
 
@@ -94,7 +95,7 @@ pub fn plan(
     jobs: &[JobsPage],
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
-    let legs = issues::by_leg(reported, jobs);
+    let legs = night::by_leg(reported, jobs);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -212,7 +213,7 @@ mod tests {
     use super::super::workflow;
     use super::*;
     use crate::harness::HOOK_PAYLOADS;
-    use crate::harness::hermetic::issues::{Moved, Verdicts, job, recorded_jobs};
+    use crate::harness::hermetic::night::{Moved, Verdicts, job, recorded_jobs};
     use crate::harness::hermetic::profile;
 
     fn v(s: &str) -> Version {

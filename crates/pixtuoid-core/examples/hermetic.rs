@@ -35,7 +35,7 @@ mod run {
 
     use pixtuoid_core::harness::hermetic::bump;
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::issues::{self, Moved, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
@@ -309,7 +309,7 @@ mod run {
         );
         std::fs::write(runs.join(REPORT), &report)?;
         std::fs::write(
-            runs.join(issues::VERDICTS),
+            runs.join(night::VERDICTS),
             serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
@@ -692,7 +692,7 @@ mod run {
         }
     }
 
-    /// `entries` and `moved` as [`issues::VERDICTS`] holds them.
+    /// `entries` and `moved` as [`night::VERDICTS`] holds them.
     fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
             runs: entries

@@ -137,7 +137,7 @@
   file: .github/workflows/hermetic.yml
   why: >-
     A New finding never fails a run, so a run that passed with one uploads its
-    runs only because its `new` step reads `hermetic::issues::VERDICTS`:
+    runs only because its `new` step reads `hermetic::night::VERDICTS`:
     without them the nightly's issue links no evidence of the new type. A run
     that timed out or
     was cancelled sets no `exit` and uploads only through `always()`, which
