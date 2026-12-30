@@ -129,12 +129,12 @@ fn blanked(
     out
 }
 
-/// Take out of `unit` each container no decoder reads: `unit` has
-/// discriminators of its own, none holding a value a decoder names, and `kept`,
-/// the unit as the strip keeps it, holds nothing there. A type inside one is no
-/// New type: Claude Code's `api-request-blob` can hold a copy of a `user`
-/// line's `tool_result`. `kept` is asked too because codex's decoders read the
-/// `payload` of a `session_meta`, a type they never name.
+/// Take out of `unit` each container directly under it that no decoder reads:
+/// `unit` has discriminators of its own, none holding a value a decoder names,
+/// and `kept`, the unit as the strip keeps it, holds nothing at that key. A type
+/// inside one is no New type: Claude Code's `api-request-blob` can hold a copy
+/// of a `user` line's `tool_result`. `kept` is asked too because codex's
+/// decoders read the `payload` of a `session_meta`, a type they never name.
 fn prune_unread(
     named: &BTreeSet<String>,
     at: &BTreeMap<String, BTreeSet<String>>,
@@ -144,12 +144,12 @@ fn prune_unread(
     let Value::Object(m) = unit else {
         return;
     };
-    let discriminators: Vec<&str> = m
+    let types: Vec<&str> = m
         .iter()
         .filter(|(k, _)| at.contains_key(&child_pointer("", k)))
         .filter_map(|(_, x)| x.as_str())
         .collect();
-    if !discriminators.is_empty() && !discriminators.iter().any(|d| named.contains(*d)) {
+    if !types.is_empty() && !types.iter().any(|t| named.contains(*t)) {
         m.retain(|k, x| {
             !(x.is_object() || x.is_array()) || kept.get(k).and_then(blank_of).is_some()
         });
@@ -235,6 +235,22 @@ mod tests {
         );
     }
 
+    /// A recording leaves out a type inside a line no decoder names, as a run does.
+    #[test]
+    fn a_recording_leaves_out_a_type_inside_a_line_no_decoder_names() {
+        let raw = vec![
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use"}]}}),
+            json!({"type": "api-request-blob", "message": {"content": [{"type": "thinking"}]}}),
+        ];
+        let kept = vec![raw[0].clone(), json!({"type": ""})];
+        let d = Dropped::of("claude-code", &[(raw, kept)]).expect("parse");
+        assert!(d.at["/type"].contains("api-request-blob"), "{d:?}");
+        assert!(
+            !d.at["/message/content/*/type"].contains("thinking"),
+            "{d:?}"
+        );
+    }
+
     /// A pointer that holds a tool's name, `spawn_subagent` a literal of grok's
     /// decoder, and display text: text it shows, not a type it dispatches on.
     #[test]
@@ -293,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_type_is_judged_inside_whatever_another_beside_it_holds() {
+    fn a_unit_is_pruned_only_if_it_has_discriminators_and_none_is_named() {
         let read = json!({"type": "message", "customType": "zz", "message": {"id": "m"}});
         assert_eq!(pruned(read.clone(), Value::Null), read);
         assert_eq!(
