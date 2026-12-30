@@ -189,8 +189,10 @@ fn the_walk_sees_every_provenance_on_disk() {
     );
 }
 
-/// The org's CI review doesn't judge a file marked `linguist-generated`, so a
-/// mark on anything the recorder did not write hides that file's defects.
+/// The org's CI review judges no file marked `linguist-generated`
+/// (<https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml>,
+/// its `diff` step), so a mark on anything the recorder did not write hides that
+/// file's defects.
 #[test]
 fn what_the_recorder_writes_is_what_is_marked_generated() {
     let root = pixtuoid_core::harness::hermetic::bump::repo_root();
@@ -229,7 +231,12 @@ fn what_the_recorder_writes_is_what_is_marked_generated() {
         .flat_map(|c| c.claimed().into_iter().chain([c.provenance_path.clone()]))
         .filter(|path| all.contains(path))
         .collect();
-    let marked = tracked(&["--", ":(attr:linguist-generated)"]);
+    // The two spellings that the review's `diff` step leaves out.
+    let marked = tracked(&[
+        "--",
+        ":(attr:linguist-generated)",
+        ":(attr:linguist-generated=true)",
+    ]);
     let mismarked: Vec<_> = marked.symmetric_difference(&recorded).collect();
     assert!(
         mismarked.is_empty(),
