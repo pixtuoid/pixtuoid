@@ -79,20 +79,20 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       <>
         <img
           class="terminal__screen px"
-          width={c.w ?? 320}
-          height={c.h ?? 180}
-          src={active && c.poster ? demo(c.poster) : undefined}
-          data-src={active || !c.poster ? undefined : demo(c.poster)}
+          width={c.w}
+          height={c.h}
+          src={active ? demo(c.poster!) : undefined}
+          data-src={active ? undefined : demo(c.poster!)}
           data-vibing-poster
           alt={imgAlt}
           loading="lazy"
         />
         <canvas
           class="terminal__screen px"
-          width={c.w ?? 320}
-          height={c.h ?? 180}
-          data-units-w={c.w ?? 320}
-          data-units-h={c.h ?? 180}
+          width={c.w}
+          height={c.h}
+          data-units-w={c.w}
+          data-units-h={c.h}
           data-vibing-canvas
         />
       </>

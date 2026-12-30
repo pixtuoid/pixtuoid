@@ -49,21 +49,21 @@ for (const c of showcase) {
     throw new Error(
       `astro.config: showcase.json "${c.id}" has a channel-level variantsRef, retired in #468 — variant-set channels use inline "variants", live channels use variantGroups`
     );
+  if ((c.kind === 'clip' || c.kind === 'live') && (!Number.isFinite(c.w) || !Number.isFinite(c.h)))
+    throw new Error(
+      `astro.config: showcase.json ${c.kind} "${c.id}" needs numeric "w"/"h" (a clip's intrinsic dims, for CLS; the live office's layout units)`
+    );
   if (c.kind === 'clip') {
     if (!c.asset)
       throw new Error(
         `astro.config: showcase.json live clip "${c.id}" is missing the required "asset" field`
-      );
-    if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
-      throw new Error(
-        `astro.config: showcase.json live clip "${c.id}" needs numeric "w"/"h" (intrinsic video dims, for CLS)`
       );
   } else if (c.kind === 'variant-set') {
     if (!(c.variants && c.variants.length))
       throw new Error(`astro.config: showcase.json variant-set "${c.id}" has no "variants"`);
   } else if (c.kind === 'live') {
     // A `live` channel is rendered by the wasm office canvas, not static demo
-    // assets — no asset/w/h required, but the fallback poster IS.
+    // assets — no asset required, but the fallback poster IS.
     if (!c.poster)
       throw new Error(
         `astro.config: showcase.json live channel "${c.id}" needs a "poster" — the no-JS/no-wasm/reduced-motion fallback image`

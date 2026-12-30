@@ -45,7 +45,7 @@ test('vibing poster job mirrors the live canvas (dims + seed)', () => {
   assert.equal(weatherMatch[1], poster.weather, 'poster weather == default-active chip');
 });
 
-test('hero poster job draws the backdrop office (seed)', () => {
+test('the backdrop still draws the backdrop office (seed)', () => {
   assert.match(index, /<OfficeBackdrop \{poster\} \/>/, 'index.astro hands the backdrop `poster`');
   const stillMatch = index.match(/const poster = demo\('([^']+)'\);/);
   assert.ok(stillMatch, 'index.astro names `poster` as a string literal');
