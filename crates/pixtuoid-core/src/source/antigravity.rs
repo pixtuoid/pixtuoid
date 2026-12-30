@@ -23,7 +23,7 @@ pub const SOURCE_NAME: &str = "antigravity";
 
 /// <https://antigravity.google/docs/hooks#tool-matchers>.
 const TOOLS: Tools = Tools {
-    // `ask_question`, and `ask_permission`, which that list omits but agy 1.5.20's
+    // That page lists `ask_question` but not `ask_permission`, which agy 1.5.20's
     // linux-x64 binary declares.
     asking: &["ask_permission", "ask_question"],
     edit: &["write_file", "edit_file"],
