@@ -262,12 +262,16 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     Ok(Unregistered::Removed)
 }
 
-fn is_registered(_config: &Path) -> Result<bool> {
+fn is_registered(config: &Path) -> Result<bool> {
     let doc = read_codex_config()?;
-    Ok(plugin_entry(&doc)
+    let enabled = plugin_entry(&doc)
         .and_then(|e| e.get(ENABLED))
-        .and_then(toml::Value::as_bool)
-        == Some(true))
+        .and_then(toml::Value::as_bool);
+    if enabled != Some(true) {
+        return Ok(false);
+    }
+    let (_, root) = host_plugin::layout(config, host_plugin::HOOKS_FILE)?;
+    Ok(!marketplace_moved_from(root)?)
 }
 
 /// Where `codex plugin add` records the plugin and whether it is enabled
@@ -310,6 +314,31 @@ _pixtuoid = true
                 default_config_path().unwrap(),
                 base.join("pixtuoid/codex-plugin/pixtuoid/hooks/hooks.json")
             );
+        });
+    }
+
+    #[test]
+    fn a_marketplace_added_from_another_dir_is_not_registered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ours, theirs) = (tmp.path().join("ours"), tmp.path().join("moved-from"));
+        for dir in [&ours, &theirs] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let config = (host_plugin::HOOKS_FILE.iter()).fold(ours.join("plugin"), |p, f| p.join(f));
+        let registered = |marketplace: &str| {
+            let doc = format!(
+                "{marketplace}\n[plugins.\"{}\"]\nenabled = true\n",
+                host_plugin::plugin_id()
+            );
+            std::fs::write(tmp.path().join("config.toml"), doc).unwrap();
+            is_registered(&config).unwrap()
+        };
+        let added_from =
+            |dir: &Path| format!("[marketplaces.{NAME}]\nsource = '{}'", dir.display());
+        temp_env::with_var("CODEX_HOME", Some(tmp.path()), || {
+            assert!(registered(&added_from(&ours)));
+            assert!(!registered(&added_from(&theirs)));
+            assert!(registered(""), "no recorded source to judge");
         });
     }
 
