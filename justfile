@@ -9,8 +9,8 @@
 #   gen      — regenerate + check committed artifacts
 #   release  — what release.yml builds: the cross builds, the notices they
 #              ship, the version read; plus the Node gates (npm-check)
-#   meta     — tooling setup, the local gate (preflight), the fixture
-#              gates, and the gates' selftests
+#   meta     — the local gate (preflight), the fixture gates, and the gates'
+#              selftests
 
 # One dialect on every platform: bash, strict. Git Bash is preinstalled on GHA
 # windows runners, so every recipe stays single-sourced cross-platform

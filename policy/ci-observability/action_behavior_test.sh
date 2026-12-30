@@ -45,6 +45,18 @@ done
 [[ -n "$tools_words" ]] || fail "no setup-tools/setup-cargo-just caller passes tools"
 unknown_tools="$(comm -23 <(sort -u <<<"$tools_words") <(sort <<<"$mise_keys"))"
 [[ -z "$unknown_tools" ]] || fail "tools: words that are no mise.toml [tools] key: $unknown_tools"
+# CI's apt-install bounds its downloads, which `mise bootstrap` does not, so CI
+# names its packages itself: one mise.toml lacks leaves a clone short of it.
+ci_packages="$(
+    for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
+        yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | endswith("/apt-install")) | .with.packages | select(contains("${{") | not) | splits(" +")' ||
+            exit 1
+    done
+)" || fail "cannot read CI's apt packages"
+[[ -n "$ci_packages" ]] || fail "no apt-install caller names a package"
+clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.toml | jq -r 'ltrimstr("apt:")')" || fail "mise.toml has no [bootstrap.packages]"
+unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
+[[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
 # mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
 # so without its `--yes` just fails in each fresh checkout.
 # A clean env: mise trusts every file under CI=true, and a caller's mise
