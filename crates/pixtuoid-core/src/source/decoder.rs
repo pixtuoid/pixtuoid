@@ -1908,6 +1908,8 @@ mod tests {
             ("codex", "exec", ToolKind::Shell),
             ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
+            ("codewhale", "execute_tools", ToolKind::Shell),
+            ("hermes", "execute_code", ToolKind::Shell),
             ("copilot", "write_bash", ToolKind::Shell),
             ("copilot", "write_agent", ToolKind::Other),
             ("copilot", "read_agent", ToolKind::Other),

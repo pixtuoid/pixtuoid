@@ -32,8 +32,9 @@
 //!   `hook::HookPidWatch` ends the sprite when that pid dies. A desktop or web
 //!   thread fires only engine events, none at its end (`docs/HOOKS.md:26-36`), and
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
-//!   outlives it. An editor's ACP session fires `tool_call_before` alone (`:39`),
-//!   so its last tool shows until the next or the stale sweep.
+//!   outlives it. An editor's ACP session and `codewhale exec --hooks` fire
+//!   `tool_call_before` alone (`docs/HOOKS.md:39`, `:35`), so their last tool shows
+//!   until the next, their process's exit or the stale sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
@@ -65,7 +66,14 @@ const TOOLS: Tools = Tools {
     ],
     read: &["read", "read_file"],
     search: &["file_search", "grep_files"],
-    shell: &["bash", "terminal_run", "terminal_send"],
+    shell: &[
+        "bash",
+        "code_execution",
+        "execute_tools",
+        "js_execution",
+        "terminal_run",
+        "terminal_send",
+    ],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),
@@ -460,11 +468,11 @@ mod tests {
     fn malformed_tool_args_string_degrades_to_no_target() {
         let ev = decode(json!({
             "event": "tool_call_before", "session_id": "s", "cwd": "/r",
-            "tool": "exec_shell", "tool_args": "not json {"
+            "tool": "bash", "tool_args": "not json {"
         }));
         assert!(
             matches!(ev, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "exec_shell")
+            if d.display() == "bash")
         );
     }
 }

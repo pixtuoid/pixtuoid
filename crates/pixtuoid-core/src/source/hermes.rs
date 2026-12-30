@@ -48,7 +48,7 @@ const TOOLS: Tools = Tools {
     edit: &["write_file", "patch"],
     read: &["read_file"],
     search: &["search_files"],
-    shell: &["terminal"],
+    shell: &["execute_code", "terminal"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),

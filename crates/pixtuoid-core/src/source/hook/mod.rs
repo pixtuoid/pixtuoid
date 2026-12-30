@@ -455,8 +455,7 @@ async fn handle_conn(
     }
 }
 
-/// What [`handle_conn`] sends for a connection of `bytes`, for the test holding
-/// the hook fuzz target to the listener's framing (`harness::fuzz`).
+/// What [`handle_conn`] sends for a connection of `bytes`.
 #[cfg(all(test, feature = "harness"))]
 pub(crate) async fn conn_events(bytes: &[u8]) -> Vec<AgentEvent> {
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
@@ -1133,8 +1132,9 @@ mod tests {
             .iter()
             .filter(|d| d.focus_channel().stamps_focus_pid())
             .map(|d| d.name)
-            // Its start fires as its first prompt is sent
-            // (`kimi/fixtures/ask-hermetic`), so no click comes between.
+            // Its start names no pid until its first tool call or turn end. It fires as
+            // its first prompt is sent (`kimi/fixtures/ask-hermetic`), so only a click
+            // during that first reply misses.
             .filter(|source| *source != crate::source::kimi::SOURCE_NAME);
         for source in stamped {
             let recording = fixtures_dir(&sources_root(), source)
@@ -1172,7 +1172,7 @@ mod tests {
         // unallocatable one guarantees `started: None`.
         let line = format!(
             "{{\"{SOURCE_STAMP}\":\"codewhale\",\"event\":\"tool_call_before\",\
-             \"session_id\":\"sess_t\",\"cwd\":\"/repo\",\"tool\":\"exec_shell\",\"_pid\":{}}}\n",
+             \"session_id\":\"sess_t\",\"cwd\":\"/repo\",\"tool\":\"bash\",\"_pid\":{}}}\n",
             i32::MAX
         );
         client.write_all(line.as_bytes()).await.unwrap();

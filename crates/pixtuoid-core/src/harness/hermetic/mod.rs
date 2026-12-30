@@ -170,11 +170,11 @@ pub enum Latest {
 /// that carries it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fallback {
-    /// `scripts/install.sh:381-421` at v1.1.2: each page newest first, a
+    /// `scripts/install.sh:381-421` at v1.12.0: each page newest first, a
     /// release carrying the asset and its line in the sums file, until a page
     /// holds no stable release.
     Newest,
-    /// `scripts/install.ps1:162-201` at v1.1.2: each page in listing order, a
+    /// `scripts/install.ps1:162-201` at v1.12.0: each page in listing order, a
     /// release whose sums file names the asset's artifact, while a page is
     /// full.
     First,
