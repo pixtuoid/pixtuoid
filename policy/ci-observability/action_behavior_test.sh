@@ -60,12 +60,12 @@ clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.tom
 unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
 [[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
 # mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
-# so without its `--yes` just fails in each fresh checkout. A clean env, since CI
-# and a caller's own mise state each trust it too
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI,
+# a caller's own mise state and the machine's config can each trust it too
 # (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
 just_untrusted() {
-    mkdir -p "$test_dir/$1/home" && cp mise.toml "$2" "$test_dir/$1/"
-    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
+    mkdir -p "$test_dir/$1/home" "$test_dir/$1/etc" && cp mise.toml "$2" "$test_dir/$1/"
+    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_SYSTEM_CONFIG_DIR="$test_dir/$1/etc" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
 }
 just_untrusted trusting justfile ||
     fail "just fails in a fresh checkout, whose mise.toml nobody has trusted"
