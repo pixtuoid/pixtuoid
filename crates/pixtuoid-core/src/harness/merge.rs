@@ -17,10 +17,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{
-    BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody,
-    WireLine,
-};
+use super::{BreadcrumbSink, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::state::{ActivityState, SceneState};
@@ -360,10 +357,6 @@ impl Merges {
                 (fold, SystemTime::UNIX_EPOCH, 0)
             }
         };
-        // Each line at its arrival instant, never `Fold::feed`'s cascade tick
-        // after each event: that tick runs `CASCADE_TICK` on, firing any b1
-        // cascade whose `B1_CASCADE_GRACE` the other transport's next arrival
-        // lands inside.
         for (t, &before) in self.transcript.iter().zip(order).skip(shared) {
             for h in self.hooks.get(taken..before).unwrap_or_default() {
                 arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
@@ -380,7 +373,6 @@ impl Merges {
         for h in self.hooks.get(taken..).unwrap_or_default() {
             arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
         }
-        fold.tick(last + CASCADE_TICK);
         trail.order = order.to_vec();
         // A fold applies decoded events and logs no drift: decoding's
         // breadcrumbs are every order's.
@@ -470,13 +462,12 @@ impl Merges {
             }
             row = below;
         }
-        for mut reached in row
+        for reached in row
             .pop()
             .into_iter()
             .flatten()
             .flat_map(|(_, states)| states)
         {
-            reached.fold.tick(reached.last + CASCADE_TICK);
             end(&reached.seen, &reached.fold.driven.scene, &reached.order);
         }
     }
@@ -1129,71 +1120,6 @@ mod tests {
             [format!(
                 "{HOOK_PAYLOADS} unit 2: the child's call Some(\"t1\") after its own end"
             )]
-        );
-    }
-
-    const COPILOT_EVENTS: &str =
-        "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
-
-    /// A copilot line at `ms`, the child `a1`'s with `child`.
-    fn copilot_line(ms: u64, kind: &str, data: &Value, child: bool) -> Value {
-        let mut v = json!({"type": kind, "timestamp": iso(ms), "data": data});
-        if child {
-            v["agentId"] = "a1".into();
-        }
-        v
-    }
-
-    /// A copilot session's start, its dispatch, the child `a1`'s start and the
-    /// dispatch's return, which ends the child (`ChildEndInference::TaskDrain`).
-    fn copilot_dispatch() -> [Value; 4] {
-        let dispatch = json!({"toolCallId": "d1", "toolName": "task", "arguments": {}});
-        let d1 = json!({"toolCallId": "d1"});
-        let start = json!({"context": {"cwd": "/p"}});
-        [
-            copilot_line(0, "session.start", &start, false),
-            copilot_line(1000, "tool.execution_start", &dispatch, false),
-            copilot_line(2000, "subagent.started", &d1, true),
-            copilot_line(4000, "tool.execution_complete", &d1, false),
-        ]
-    }
-
-    /// The child's end waits out `B1_CASCADE_GRACE`, so past the last line only
-    /// the final tick can show it.
-    #[test]
-    fn a_child_whose_dispatch_returns_on_the_last_line_has_ended() {
-        let lines = copilot_dispatch().map(|v| WireLine::unchecked(v.to_string()));
-        let drive = Drive::transcript("copilot", COPILOT_EVENTS).expect("copilot has a transcript");
-        let merges = || drive.merges(&[], &lines).expect("copilot merges");
-        let ended = |scene: &SceneState| -> Vec<bool> {
-            let child = (scene.agents.values()).filter(|s| s.parent_id.is_some());
-            child.map(|s| s.exiting_at.is_some()).collect()
-        };
-        let folded: Vec<_> = merges().map(|m| ended(&m.driven.scene)).collect();
-        assert_eq!(folded, [[true]]);
-        let mut walked = Vec::new();
-        merges().walk(
-            |(): &mut (), _, _| {},
-            |(), scene, _| walked.push(ended(scene)),
-        );
-        assert_eq!(walked, [[true]]);
-    }
-
-    /// A call copilot's child makes after the return that ends it, as one a CLI
-    /// runs on in the background would, is found.
-    #[test]
-    fn a_child_call_after_the_end_its_row_infers_is_found() {
-        let call = |ms, id: &str| {
-            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
-            copilot_line(ms, "tool.execution_start", &data, true)
-        };
-        let [start, dispatch, started, returned] = copilot_dispatch();
-        let (t1, t2) = (call(3000, "t1"), call(5000, "t2"));
-        let events = [start, dispatch, started, t1, returned, t2].map(|v| format!("{v}\n"));
-        let found = calls_over("copilot", &[(COPILOT_EVENTS, events.concat())]);
-        assert_eq!(
-            found,
-            ["events.jsonl unit 6: the child's call Some(\"t2\") after its own end"]
         );
     }
 

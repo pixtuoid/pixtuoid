@@ -120,7 +120,8 @@ pub(crate) enum Cmd {
         #[command(flatten)]
         paint: PaintArgs,
     },
-    /// Render the live office in a frameless, always-on-top desktop window.
+    /// Render the live office in a frameless desktop window, always on top except
+    /// on Wayland.
     Floating {
         #[command(flatten)]
         source: SourceArgs,

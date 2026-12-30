@@ -222,7 +222,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         return Ok(Unregistered::Absent);
     }
     if CLI.find()?.is_none() {
-        tracing::warn!("hermes not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }
     write_selection(DISABLE)?;

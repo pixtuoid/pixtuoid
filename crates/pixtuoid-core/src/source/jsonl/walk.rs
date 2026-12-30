@@ -772,11 +772,10 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 /// [`resend`] sends them, except where the span ended the session: its caller
 /// then keeps the folder alone ([`last_folder`]). Mid-attach to a delegating
 /// session whose backlog exceeds `MAX_PENDING_BYTES` never decodes the in-flight
-/// dispatch line, leaving the reducer no Task in flight: the parent never shows
-/// Delegating and the b1 completion cascade never arms. A re-emitted start shows
-/// the turn the session is in; a re-emitted end closes its own turn, and on one ordered
-/// stream (the turn ledger's `Brackets::OneStream`) whatever turn the skip
-/// buried the end of.
+/// dispatch line, leaving the reducer no Task in flight, so the parent never
+/// shows Delegating. A re-emitted start shows the turn the session is in; a
+/// re-emitted end closes its own turn, and on one ordered stream (the turn
+/// ledger's `Brackets::OneStream`) whatever turn the skip buried the end of.
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in

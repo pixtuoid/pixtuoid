@@ -17,7 +17,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { workspacePackageField } from "../site/config/workspace-package.mjs";
+import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "generate.mjs");
 
@@ -61,8 +61,6 @@ function scaffold(t, { skip, skipNotices } = {}) {
       {
         name: "pixtuoid",
         version: "0.0.0",
-        license: "MIT",
-        repository: { type: "git", url: "git+https://example/x.git" },
         // A target since dropped: the generator owns the whole list.
         optionalDependencies: { "@pixtuoid/cli-retired": "0.0.0" },
       },
@@ -124,6 +122,18 @@ test("stamps launcher + every platform package", (t) => {
   );
   const homepage = workspacePackageField(cargoToml, "homepage");
   assert.equal(launcher.homepage, homepage, "the launcher's homepage is the workspace's");
+  const repository = workspacePackageField(cargoToml, "repository");
+  assert.deepEqual(
+    launcher.repository,
+    { type: "git", url: `git+${repository}.git` },
+    "the launcher's repository is the workspace's",
+  );
+  const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
+  assert.equal(
+    launcher.license,
+    tableField(crateToml, "package", "license"),
+    "the launcher's license is the pixtuoid crate's",
+  );
   assert.deepEqual(
     Object.keys(launcher.optionalDependencies).sort(),
     TARGETS.map((tg) => `@pixtuoid/cli-${tg.pkg}`).sort(),
@@ -146,6 +156,8 @@ test("stamps launcher + every platform package", (t) => {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     assert.equal(pkg.version, "1.2.3");
     assert.equal(pkg.homepage, homepage);
+    assert.deepEqual(pkg.repository, launcher.repository);
+    assert.equal(pkg.license, launcher.license);
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 

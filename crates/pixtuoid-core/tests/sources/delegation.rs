@@ -1,8 +1,8 @@
 //! The NAME-KEYED delegation family: sources whose subagent dispatch is a
-//! tool literally called `task` — `subagent` for dsh and opencode. They claim the Task detail by tool NAME and
-//! deliberately NOT by the presence of a `subagent_type` key, so a
-//! model-authored argument on an ordinary tool cannot spoof a delegation, seed
-//! a Task in flight, and cascade a real child out on drain.
+//! tool literally called `task` — `subagent` for dsh and opencode. They claim
+//! the Task detail by tool NAME and deliberately NOT by the presence of a
+//! `subagent_type` key, so a model-authored argument on an ordinary tool cannot
+//! show its agent Delegating.
 
 use std::path::PathBuf;
 
