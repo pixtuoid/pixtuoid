@@ -183,15 +183,15 @@
     - .github/workflows/nightly.yml
   expected: hermetic-verdicts-${{ github.run_id }}-
   why: >-
-    A failing leg's runs artifact holds its verdicts.json too, so a download
-    wider than the verdicts artifacts reads that leg twice: triage files it Lost
-    in place of its findings, and plan holds its releases back. Both workflows
+    Both planners fail on a file named for no leg, as the verdicts.json in a
+    failing leg's runs artifact is, so a download wider than the verdicts
+    artifacts files no issue and proposes no bump. Both workflows
     spell the stem, and plan reads the moved releases from those artifacts, so
     neither comes from drift's outputs: on a night one leg was never acquired,
     drift had no outputs, and triage logged `DRIFT: {}` and `pattern: *`
     (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
   assert: |
-    [.jobs.run.steps[]? | select(.with.path == "target/hermetic/runs/verdicts.json")
+    [.jobs.run.steps[]? | select(.with.path == "target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json")
      | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"] as $up
     | [.jobs | .plan, .triage | [.steps[]? | select((.uses // "") | startswith("actions/download-artifact"))
        | .with.pattern == $expected + "*"]] as $down

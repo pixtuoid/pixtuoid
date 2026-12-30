@@ -6,8 +6,8 @@
 //! as JSON, given the run's uploads and jobs as `gh api --paginate --slurp` lists
 //! them and every leg's verdicts under the `verdicts` dir.
 //!
-//! Exits 0 on success, 1 when the uploads, the jobs or the issues can't be read,
-//! and 2 on a usage error.
+//! Exits 0 on success, 1 when the uploads, the jobs or the issues can't be read
+//! or a file under `verdicts` is named for no leg, and 2 on a usage error.
 
 use std::path::Path;
 
@@ -45,7 +45,7 @@ fn plan(
     verdicts: &Path,
     run: &str,
 ) -> std::io::Result<()> {
-    let reported = issues::reported_under(verdicts);
+    let reported = issues::reported_under(verdicts)?;
     let issues: Vec<Issue> = read_json(issues)?;
     let artifacts: Vec<ArtifactsPage> = read_json(artifacts)?;
     let jobs: Vec<JobsPage> = read_json(jobs)?;

@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::issues::{self, JobsPage, Reported, Subject, Verdicts};
+use super::issues::{self, JobsPage, LegFiles, Reported, Subject};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
 use crate::harness::sources_root;
 
@@ -79,8 +79,8 @@ pub struct Admitted {
     pub paths: Vec<String>,
 }
 
-/// The releases to propose, given every verdicts file the legs uploaded and the
-/// run's `jobs`: each profiled source that moved to one release, above its pin,
+/// The releases to propose, given the legs' verdicts files and the run's `jobs`:
+/// each profiled source that moved to one release, above its pin,
 /// on every OS in `OSES`, under a title no PR has taken (an open one proposes it,
 /// a closed one declined it). A leg that reported nothing moved nothing, but the
 /// OS of a `Reported::Unacquired` one is not required, unless it is
@@ -90,11 +90,11 @@ pub struct Admitted {
 ///
 /// When the one release a source moved to is not a release or is below its pin.
 pub fn plan(
-    reported: &[std::io::Result<Verdicts>],
+    reported: &LegFiles,
     jobs: &[JobsPage],
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
-    let (legs, _) = issues::by_leg(reported, jobs);
+    let legs = issues::by_leg(reported, jobs);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -212,7 +212,7 @@ mod tests {
     use super::super::workflow;
     use super::*;
     use crate::harness::HOOK_PAYLOADS;
-    use crate::harness::hermetic::issues::{Moved, job, recorded_jobs};
+    use crate::harness::hermetic::issues::{Moved, Verdicts, job, recorded_jobs};
     use crate::harness::hermetic::profile;
 
     fn v(s: &str) -> Version {
@@ -233,16 +233,16 @@ mod tests {
     }
 
     /// The planner on a night a runner took every leg.
-    fn plan(
-        reported: &[std::io::Result<Verdicts>],
-        taken: &[String],
-    ) -> Result<Vec<Proposal>, String> {
+    fn plan(reported: &LegFiles, taken: &[String]) -> Result<Vec<Proposal>, String> {
         super::plan(reported, &[], taken)
     }
 
-    /// What a leg that lost its verdicts uploads: an empty file.
-    fn lost() -> std::io::Result<Verdicts> {
-        serde_json::from_str("").map_err(std::io::Error::other)
+    /// `reported`, but that `source`'s leg on `os` lost its verdicts: its file is
+    /// empty.
+    fn emptied(mut reported: LegFiles, os: &'static str, source: &str) -> LegFiles {
+        let shard = shard_of(source);
+        reported.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
+        reported
     }
 
     /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a
@@ -258,16 +258,14 @@ mod tests {
     }
 
     /// [`night`], with the same rows from every OS.
-    fn everywhere(rows: &[(&str, &str)]) -> Vec<std::io::Result<Verdicts>> {
+    fn everywhere(rows: &[(&str, &str)]) -> LegFiles {
         night(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
     }
 
     /// The verdicts of each named OS's legs, each row from the leg running its
     /// shard; an OS left out uploaded none.
-    fn night(oses: &[(&str, &[(&str, &str)])]) -> Vec<std::io::Result<Verdicts>> {
-        let of = |os: &str, shard, rows: &[(&str, &str)]| Verdicts {
-            os: os.into(),
-            shard: Some(shard),
+    fn night(oses: &[(&'static str, &[(&str, &str)])]) -> LegFiles {
+        let of = |shard, rows: &[(&str, &str)]| Verdicts {
             runs: Vec::new(),
             moved: (rows.iter().filter(|(source, _)| shard_of(source) == shard))
                 .map(|(source, version)| Moved {
@@ -277,7 +275,9 @@ mod tests {
                 .collect(),
         };
         (oses.iter())
-            .flat_map(|&(os, rows)| (1..=SHARDS.len()).map(move |shard| Ok(of(os, shard, rows))))
+            .flat_map(|&(os, rows)| {
+                (1..=SHARDS.len()).map(move |shard| (Leg { os, shard }, Ok(of(shard, rows))))
+            })
             .collect()
     }
 
@@ -322,9 +322,6 @@ mod tests {
         let up = above(codex());
         let next = Version::new(up.major, up.minor, up.patch + 1).to_string();
         let up = up.to_string();
-        let mut silent = everywhere(&[("codex", &up)]);
-        silent.retain(|v| v.as_ref().is_ok_and(|v| v.os != "windows"));
-        silent.push(lost());
         for legs in [
             night(&[
                 ("macos", &[("codex", &up)]),
@@ -333,7 +330,7 @@ mod tests {
             ]),
             night(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
             night(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
-            silent,
+            emptied(everywhere(&[("codex", &up)]), "windows", "codex"),
             night(&[
                 ("macos", &[("codex", &up)]),
                 ("linux", &[("codex", &up)]),
@@ -352,13 +349,14 @@ mod tests {
         let hermes = profile("hermes").expect("hermes's profile");
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
+        // No runner took its macOS shard 2 leg, hermes's; one took shard 1's, codex's.
         let no_macos = night(&[("linux", rows), ("windows", rows)]);
-        // No runner took its macOS shard 2 leg, hermes's; one took shard 1's.
+        let no_macos = emptied(no_macos, "macos", "codex");
         let proposals = super::plan(&no_macos, &recorded_jobs(), &[]).expect("a plan");
         assert_eq!(
             proposals,
             [Proposal::new("hermes", &v(&hermes_up), &["macos"])],
-            "codex's macOS leg ran, and did not pass it"
+            "codex's macOS leg lost its verdicts, which may have been a failure"
         );
         assert!(
             proposals[0].body.contains("**Not run on macos**"),
@@ -379,33 +377,27 @@ mod tests {
                 .collect();
             night(&ran)
         };
-        for os in OSES {
+        for &os in OSES {
             let planned =
                 |acquired| super::plan(&without(os), &cancelled(os, "codex", acquired), &[]);
             let proposed = planned(false).expect("a plan");
             assert_eq!(
                 proposed.is_empty(),
-                *os == RECORDING_OS,
+                os == RECORDING_OS,
                 "{os}: {proposed:?}"
             );
             assert_eq!(planned(true), Ok(vec![]), "{os}'s leg ran");
             // A re-run no runner took leaves the verdicts of the attempt before it.
             let mut rerun = without(os);
             rerun.extend(night(&[(os, &[])]));
-            let planned = super::plan(&rerun, &cancelled(os, "codex", false), &[]);
-            assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it");
-            let mut unread = without(os);
-            unread.push(lost());
-            let planned = super::plan(&unread, &cancelled(os, "codex", false), &[]);
-            assert_eq!(planned, Ok(vec![]), "{os}'s leg may have run");
+            for left in [rerun, emptied(without(os), os, "codex")] {
+                let planned = super::plan(&left, &cancelled(os, "codex", false), &[]);
+                assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it: {left:?}");
+            }
             // A re-run cancelled on its runner takes back no pass.
             let passed = everywhere(&[("codex", &up)]);
             let planned = super::plan(&passed, &cancelled(os, "codex", true), &[]);
             assert_eq!(planned.expect("a plan").len(), 1, "{os}'s leg passed it");
-            let mut twice = everywhere(&[("codex", &up)]);
-            twice.extend(night(&[(os, &[("codex", &up)])]));
-            let planned = super::plan(&twice, &cancelled(os, "codex", false), &[]);
-            assert_eq!(planned, Ok(vec![]), "{os}'s leg was read twice");
         }
     }
 

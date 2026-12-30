@@ -80,13 +80,19 @@ jobs:
           if-no-files-found: error
       # Every leg's, under a name each attempt replaces, empty when this one wrote
       # none: the nightly reads the latest (download-artifact v8.0.2 `src/download-artifact.ts:149-150`).
+      # The file's own name says whose it is, readable or not.
       - if: always()
-        run: mkdir -p target/hermetic/runs && touch target/hermetic/runs/verdicts.json
+        env:
+          LEG: ${{ matrix.os }}-${{ matrix.shard }}
+        run: |
+          mkdir -p target/hermetic/runs
+          touch target/hermetic/runs/verdicts.json
+          cp target/hermetic/runs/verdicts.json "target/hermetic/$LEG.json"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hermetic-verdicts-${{ github.run_id }}-${{ matrix.os }}-${{ matrix.shard }}
-          path: target/hermetic/runs/verdicts.json
+          path: target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json
           retention-days: 1
           overwrite: true
       - name: Fail on a failing verdict

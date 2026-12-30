@@ -310,7 +310,7 @@ mod run {
         std::fs::write(runs.join(REPORT), &report)?;
         std::fs::write(
             runs.join(issues::VERDICTS),
-            serde_json::to_string(&verdicts(args.shard.map(|(n, _)| n), &entries, moved))?,
+            serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
         Ok(entries.iter().all(|e| e.verdict.passed()))
@@ -692,12 +692,9 @@ mod run {
         }
     }
 
-    /// `entries` and `moved` as [`issues::VERDICTS`] holds them, from the leg running
-    /// [`SHARDS`]' `shard`th.
-    fn verdicts(shard: Option<usize>, entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
+    /// `entries` and `moved` as [`issues::VERDICTS`] holds them.
+    fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
-            os: std::env::consts::OS.to_owned(),
-            shard,
             runs: entries
                 .iter()
                 .map(|e| RunVerdict {
@@ -2713,10 +2710,8 @@ mod run {
                 version: "2.0.0".into(),
             }];
             assert_eq!(
-                verdicts(Some(2), &[blocked], moved.clone()),
+                verdicts(&[blocked], moved.clone()),
                 Verdicts {
-                    os: std::env::consts::OS.into(),
-                    shard: Some(2),
                     runs: vec![RunVerdict {
                         source: "opencode".into(),
                         key: "opencode/tool-run".into(),

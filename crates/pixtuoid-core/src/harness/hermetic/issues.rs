@@ -1,5 +1,5 @@
 //! The nightly's issues: one per source a leg judged anything but Pass or whose
-//! pin bump failed, one per leg with no valid verdicts, one per failed job of its
+//! pin bump failed, one per leg [`plan`] calls lost, one per failed job of its
 //! `ci-builds.yml` and `site.yml` calls, and what each night does to them. The
 //! workflow only carries a [`Plan`] out with `gh`. Every input is
 //! untrusted, since the legs ran just-published CLIs: what one could forge is a
@@ -22,11 +22,6 @@ pub const VERDICTS: &str = "verdicts.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Verdicts {
-    /// Its OS, as [`std::env::consts::OS`] spells it.
-    pub os: String,
-    /// Its shard, counting from 1 as `--shard` does; none for a run of every
-    /// shard.
-    pub shard: Option<usize>,
     /// Each run, in the order it ran.
     pub runs: Vec<RunVerdict>,
     /// Each source that moved.
@@ -44,14 +39,27 @@ pub struct Moved {
     pub version: String,
 }
 
-/// Every leg's [`VERDICTS`] under `dir`, where the nightly downloaded them.
-pub fn reported_under(dir: &Path) -> Vec<std::io::Result<Verdicts>> {
-    // One leg's download lands flat, several each in its artifact's dir
-    // (download-artifact v8.0.2 `src/download-artifact.ts:188-194`).
+/// The verdicts file each leg uploaded, by the leg `hermetic.yml` named it for,
+/// never one it names itself: what it holds is untrusted.
+pub type LegFiles = BTreeMap<Leg, std::io::Result<Verdicts>>;
+
+/// The [`LegFiles`] under `dir`, where the nightly downloaded them.
+///
+/// # Errors
+///
+/// A file there is named for no leg of the matrix.
+pub fn reported_under(dir: &Path) -> std::io::Result<LegFiles> {
     files_under(dir)
         .into_iter()
-        .filter(|file| file.file_name().is_some_and(|n| n == VERDICTS))
-        .map(|file| read_json(&file))
+        .map(|file| {
+            // Its name, not its artifact's dir: a lone artifact's download has none
+            // (download-artifact v8.0.2 `src/download-artifact.ts:188-194`).
+            let leg = file.file_stem().and_then(|stem| stem.to_str());
+            let leg = leg.and_then(Leg::from_slug).ok_or_else(|| {
+                std::io::Error::other(format!("{} is named for no leg", file.display()))
+            })?;
+            Ok((leg, read_json(&file)))
+        })
         .collect()
 }
 
@@ -128,10 +136,10 @@ const RUNS_ARTIFACT: &str = "hermetic-runs-";
 /// The attempt `artifact` names and the leg whose runs it holds, if it holds any.
 fn runs_of(artifact: &str) -> Option<(u32, Leg)> {
     let name = artifact.strip_prefix(RUNS_ARTIFACT)?;
-    let [_run, attempt, os, shard] = name.split('-').collect::<Vec<_>>()[..] else {
+    let [_run, attempt, leg] = name.splitn(3, '-').collect::<Vec<_>>()[..] else {
         return None;
     };
-    Some((attempt.parse().ok()?, Leg::named(os, shard)?))
+    Some((attempt.parse().ok()?, Leg::from_slug(leg)?))
 }
 
 /// Where the runs each leg uploaded last are, as the upload's own `artifact-url`
@@ -248,11 +256,12 @@ pub(crate) enum Action {
 pub struct Plan {
     /// Each issue's action, in order.
     pub(crate) actions: Vec<Action>,
-    /// Why the night's verdicts are incomplete, but for a leg cancelled for want
-    /// of a runner ([`Plan::unacquired`]); any entry turns the filing red.
+    /// Each [`Reported::Missing`] or [`Reported::Invalid`] leg, and why; any entry
+    /// turns the filing red.
     pub(crate) lost: Vec<String>,
-    /// Each leg, bump or called job cancelled for want of a runner, as run
-    /// 41662052721's macOS shard 2 leg; the filing logs each as a warning.
+    /// Each [`Reported::Unacquired`] leg, as run 41662052721's macOS shard 2 one,
+    /// and each bump or called job cancelled for want of a runner; the filing logs
+    /// each as a warning.
     pub(crate) unacquired: Vec<String>,
 }
 
@@ -295,8 +304,7 @@ impl Subject {
             if let Some(job) = line.strip_prefix(JOB_MARKER) {
                 return Some(Self::Job(job.to_owned()));
             }
-            let (os, shard) = line.strip_prefix(LEG_MARKER)?.rsplit_once('-')?;
-            Leg::named(os, shard).map(Self::Leg)
+            Leg::from_slug(line.strip_prefix(LEG_MARKER)?).map(Self::Leg)
         })
     }
 
@@ -309,22 +317,16 @@ impl Subject {
     }
 }
 
-/// One leg's night, as its verdicts and its uploads tell it.
-struct Night<'a> {
-    reported: Reported<'a>,
-    runs_url: Option<String>,
-}
-
-/// What a leg reported.
+/// What a leg reported, in any attempt of the run.
 pub(super) enum Reported<'a> {
+    /// No file, for any reason but [`Reported::Unacquired`]'s.
     Missing,
-    /// Nothing, since GitHub cancelled its job for want of a runner. It counts
-    /// only while every file uploaded is some leg's: one that isn't may be what
-    /// an earlier attempt of this leg left.
+    /// No file, and GitHub cancelled its job for want of a runner.
     Unacquired,
     /// Verdicts of the sources its shard runs.
     Valid(&'a Verdicts),
-    /// Verdicts it could not have reported, and why: a leg's are untrusted.
+    /// Why its file doesn't count: it is unreadable, as a leg that wrote no
+    /// verdicts leaves it, or holds a run its shard does not run.
     Invalid(String),
 }
 
@@ -337,86 +339,42 @@ impl Reported<'_> {
     }
 }
 
-/// What each leg of the matrix reported, given every verdicts file they uploaded
-/// and the run's `jobs`, and why each file that is no leg's was refused.
-pub(super) fn by_leg<'a>(
-    reported: &'a [std::io::Result<Verdicts>],
-    jobs: &[JobsPage],
-) -> (BTreeMap<Leg, Reported<'a>>, Vec<String>) {
-    let mut legs: BTreeMap<Leg, Reported<'_>> =
-        legs().map(|leg| (leg, Reported::Missing)).collect();
-    let mut lost = Vec::new();
-    for v in reported {
-        let v = match v {
-            Ok(v) => v,
-            Err(e) => {
-                lost.push(format!("unreadable verdicts: {e}"));
-                continue;
-            }
-        };
-        let Some((leg, was)) = legs
-            .iter_mut()
-            .find(|(leg, _)| leg.os == v.os && Some(leg.shard) == v.shard)
-        else {
-            let shard = v.shard.map_or("no shard".into(), |n| format!("shard {n}"));
-            lost.push(format!(
-                "verdicts named no leg of the matrix: {}, {shard}",
-                v.os
-            ));
-            continue;
-        };
-        let stray = v
-            .runs
-            .iter()
-            .find(|r| shard_of(&r.source) != Some(leg.shard));
-        *was = match (&*was, stray) {
-            (Reported::Missing, None) => Reported::Valid(v),
-            (Reported::Missing, Some(r)) => Reported::Invalid(format!(
+/// What each leg of the matrix reported, given the run's `jobs`.
+pub(super) fn by_leg<'a>(reported: &'a LegFiles, jobs: &[JobsPage]) -> BTreeMap<Leg, Reported<'a>> {
+    let unacquired: BTreeSet<Leg> = (jobs.iter().flat_map(|page| &page.jobs))
+        .filter(|job| job.unacquired())
+        .filter_map(|job| leg_of(&job.name))
+        .collect();
+    let of = |leg: Leg| match reported.get(&leg) {
+        None if unacquired.contains(&leg) => Reported::Unacquired,
+        None => Reported::Missing,
+        Some(Err(e)) => Reported::Invalid(format!("unreadable verdicts: {e}")),
+        Some(Ok(v)) => match (v.runs.iter()).find(|r| shard_of(&r.source) != Some(leg.shard)) {
+            None => Reported::Valid(v),
+            Some(r) => Reported::Invalid(format!(
                 "a run of {}, which its shard does not run",
                 r.source
             )),
-            _ => Reported::Invalid("its verdicts twice".into()),
-        };
-    }
-    if lost.is_empty() {
-        let unacquired = jobs
-            .iter()
-            .flat_map(|page| &page.jobs)
-            .filter(|job| job.unacquired())
-            .filter_map(|job| leg_of(&job.name));
-        for leg in unacquired {
-            if let Some(was @ Reported::Missing) = legs.get_mut(&leg) {
-                *was = Reported::Unacquired;
-            }
-        }
-    }
-    (legs, lost)
+        },
+    };
+    legs().map(|leg| (leg, of(leg))).collect()
 }
 
 /// What to do with the `hermetic` issues `issues`, given the run's `artifacts`
-/// and `jobs`, every verdicts file the legs uploaded and the run's URL. A leg that
-/// uploaded no verdicts is lost, unless it is `Reported::Unacquired`, and so is
-/// one that uploaded them twice or of a source its shard does not run: each files
-/// an issue of its own. A profiled source's closes only on a night every file is
-/// some leg's and no leg is lost, every leg running it reported its runs, each
-/// Pass, the bumps were picked, and a runner took its own, if it had one; a leg's,
-/// once it reported again; a called job's, once it passed.
+/// and `jobs`, the legs' verdicts files and the run's URL. A leg with no valid
+/// verdicts is lost, unless it is `Reported::Unacquired`, and files an issue of
+/// its own. A profiled source's closes only on a night every leg running it
+/// reported its runs, each Pass, the bumps were picked, and a runner took its own,
+/// if it had one; a leg's, once it reported again; a called job's, once it passed.
 pub fn plan(
     artifacts: &[ArtifactsPage],
     jobs: &[JobsPage],
-    reported: &[std::io::Result<Verdicts>],
+    reported: &LegFiles,
     issues: &[Issue],
     run_url: &str,
 ) -> Plan {
-    let (legs, mut lost) = by_leg(reported, jobs);
-    let mut runs_urls = runs_urls(artifacts, run_url);
-    let nights: BTreeMap<Leg, Night<'_>> = legs
-        .into_iter()
-        .map(|(leg, reported)| {
-            let runs_url = runs_urls.remove(&leg);
-            (leg, Night { reported, runs_url })
-        })
-        .collect();
+    let legs = by_leg(reported, jobs);
+    let runs_urls = runs_urls(artifacts, run_url);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
     for issue in issues {
@@ -432,8 +390,8 @@ pub fn plan(
 
     let mut filed: BTreeMap<Subject, String> = BTreeMap::new();
     let mut failing: BTreeMap<&str, Vec<(Leg, &RunVerdict)>> = BTreeMap::new();
-    for (leg, night) in &nights {
-        for r in night.reported.verdicts().iter().flat_map(|v| &v.runs) {
+    for (leg, reported) in &legs {
+        for r in reported.verdicts().iter().flat_map(|v| &v.runs) {
             if r.label > Label::Pass {
                 failing.entry(&r.source).or_default().push((*leg, r));
             }
@@ -442,7 +400,7 @@ pub fn plan(
     for (source, rows) in failing {
         filed.insert(
             Subject::Source(source.to_owned()),
-            source_note(&rows, &nights, run_url),
+            source_note(&rows, &runs_urls, run_url),
         );
     }
     let mut unacquired = Vec::new();
@@ -482,8 +440,9 @@ pub fn plan(
             );
         }
     }
-    for (leg, night) in &nights {
-        let why = match &night.reported {
+    let mut lost = Vec::new();
+    for (leg, reported) in &legs {
+        let why = match reported {
             Reported::Unacquired => {
                 unacquired.push(format!("{leg} got no runner, so it ran nothing"));
                 continue;
@@ -493,8 +452,7 @@ pub fn plan(
             Reported::Valid(_) => continue,
         };
         lost.push(format!("{leg} {why}"));
-        let runs =
-            (night.runs_url.as_ref()).map_or(String::new(), |url| format!(" [Its runs.]({url})"));
+        let runs = (runs_urls.get(leg)).map_or(String::new(), |url| format!(" [Its runs.]({url})"));
         filed.insert(
             Subject::Leg(*leg),
             format!("**Lost** on {leg}, in {run_url}: the leg {why}, so no verdict says what it ran.{runs}\n"),
@@ -523,15 +481,14 @@ pub fn plan(
             continue;
         }
         let body = match subject {
-            Subject::Leg(leg) if nights[leg].reported.verdicts().is_some() => {
+            Subject::Leg(leg) if legs[leg].verdicts().is_some() => {
                 format!("{leg} reported its verdicts in {run_url}.")
             }
             Subject::Job(job) if passed.contains(job.as_str()) => {
                 format!("It passed in {run_url}.")
             }
             Subject::Source(source)
-                if lost.is_empty()
-                    && reported_on_every_leg(source, &nights)
+                if reported_on_every_leg(source, &legs)
                     && bumps_picked
                     && !untaken_bumps.contains(source.as_str()) =>
             {
@@ -552,13 +509,12 @@ pub fn plan(
 }
 
 /// Whether every leg of [`OSES`] on the shard that runs `source` reported its runs.
-fn reported_on_every_leg(source: &str, nights: &BTreeMap<Leg, Night<'_>>) -> bool {
+fn reported_on_every_leg(source: &str, legs: &BTreeMap<Leg, Reported<'_>>) -> bool {
     let Some(shard) = shard_of(source) else {
         return false;
     };
     OSES.iter().all(|&os| {
-        nights[&Leg { os, shard }]
-            .reported
+        legs[&Leg { os, shard }]
             .verdicts()
             .is_some_and(|v| v.runs.iter().any(|r| r.source == source))
     })
@@ -568,7 +524,7 @@ fn reported_on_every_leg(source: &str, nights: &BTreeMap<Leg, Night<'_>>) -> boo
 /// labelled Pass with each leg's version, label, findings and runs.
 fn source_note(
     rows: &[(Leg, &RunVerdict)],
-    nights: &BTreeMap<Leg, Night<'_>>,
+    runs_urls: &BTreeMap<Leg, String>,
     run_url: &str,
 ) -> String {
     let worst = rows
@@ -590,8 +546,8 @@ fn source_note(
                 .version
                 .as_ref()
                 .map_or(String::new(), |v| format!(" ({v})"));
-            let runs = (nights[leg].runs_url.as_ref())
-                .map_or(String::new(), |url| format!(" · [its runs]({url})"));
+            let runs =
+                (runs_urls.get(leg)).map_or(String::new(), |url| format!(" · [its runs]({url})"));
             note += &format!("\n#### {leg}{version}: {:?}{runs}\n", r.label);
             for (label, finding) in &r.findings {
                 note += &format!("- {label:?}: {finding}\n");
@@ -636,7 +592,7 @@ mod tests {
     /// The planner on a night a runner took every leg.
     fn plan(
         artifacts: &[ArtifactsPage],
-        reported: &[std::io::Result<Verdicts>],
+        reported: &LegFiles,
         issues: &[Issue],
         run_url: &str,
     ) -> Plan {
@@ -670,7 +626,7 @@ mod tests {
 
     /// Every leg's verdicts: each source of its shard Pass but those `edit`
     /// rewrites.
-    fn night(edit: impl Fn(&str, &mut Vec<RunVerdict>)) -> Vec<std::io::Result<Verdicts>> {
+    fn night(edit: impl Fn(&str, &mut Vec<RunVerdict>)) -> LegFiles {
         legs()
             .map(|leg| {
                 let mut runs: Vec<RunVerdict> = SHARDS[leg.shard - 1]
@@ -678,25 +634,21 @@ mod tests {
                     .map(|source| run(source, "tool-run", Label::Pass, ""))
                     .collect();
                 edit(leg.os, &mut runs);
-                Ok(Verdicts {
-                    os: leg.os.into(),
-                    shard: Some(leg.shard),
-                    runs,
-                    moved: Vec::new(),
-                })
+                let moved = Vec::new();
+                (leg, Ok(Verdicts { runs, moved }))
             })
             .collect()
     }
 
-    fn without(
-        reported: Vec<std::io::Result<Verdicts>>,
-        os: &str,
-        shard: usize,
-    ) -> Vec<std::io::Result<Verdicts>> {
+    fn without(mut reported: LegFiles, os: &'static str, shard: usize) -> LegFiles {
+        reported.remove(&Leg { os, shard });
         reported
-            .into_iter()
-            .filter(|v| !matches!(v, Ok(v) if v.os == os && v.shard == Some(shard)))
-            .collect()
+    }
+
+    /// `reported`, but that this leg's file is empty: it ran, and wrote no verdicts.
+    fn emptied(mut reported: LegFiles, os: &'static str, shard: usize) -> LegFiles {
+        reported.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
+        reported
     }
 
     fn issue(number: u64, state: State, subject: &Subject) -> Issue {
@@ -832,13 +784,12 @@ mod tests {
     #[test]
     fn a_source_issue_closes_only_on_a_pass_every_leg_reported() {
         let open = [issue(7, State::Open, &hermes())];
-        let closes =
-            |reported: &[std::io::Result<Verdicts>]| closes(&plan(&[], reported, &open, RUN), 7);
+        let closes = |reported: &LegFiles| closes(&plan(&[], reported, &open, RUN), 7);
         assert!(closes(&night(|_, _| {})), "each of its legs judged it Pass");
         let other = 3 - hermes_shard();
         assert!(
-            !closes(&without(night(|_, _| {}), "macos", other)),
-            "a lost leg's runs are unknown"
+            closes(&emptied(night(|_, _| {}), "macos", other)),
+            "no leg that runs it was lost"
         );
         assert!(
             !closes(&without(night(|_, _| {}), "windows", hermes_shard())),
@@ -945,18 +896,25 @@ mod tests {
     }
 
     #[test]
-    fn a_leg_no_runner_took_is_lost_on_a_night_a_file_is_no_legs() {
-        let mut reported = without(night(|_, _| {}), "macos", 2);
-        reported.push(Err(std::io::Error::other("verdicts.json: EOF")));
-        let plan = super::plan(&[], &recorded_jobs(), &reported, &[], RUN);
+    fn a_leg_no_runner_took_is_judged_by_its_own_file_alone() {
+        let untaken = without(night(|_, _| {}), "macos", 2);
+        let plan = |reported| super::plan(&[], &recorded_jobs(), &reported, &[], RUN);
+        let excused = plan(emptied(untaken, "windows", 1));
         assert_eq!(
-            plan.lost,
-            [
-                "unreadable verdicts: verdicts.json: EOF",
-                "macos, shard 2 reported no verdicts",
-            ]
+            excused.lost,
+            ["windows, shard 1 reported unreadable verdicts: EOF"]
         );
-        assert!(plan.unacquired.is_empty(), "{:?}", plan.unacquired);
+        assert_eq!(
+            excused.unacquired,
+            ["macos, shard 2 got no runner, so it ran nothing"]
+        );
+        // What an attempt before the re-run no runner took left.
+        let lost = plan(emptied(night(|_, _| {}), "macos", 2));
+        assert_eq!(
+            lost.lost,
+            ["macos, shard 2 reported unreadable verdicts: EOF"]
+        );
+        assert!(lost.unacquired.is_empty(), "{:?}", lost.unacquired);
     }
 
     #[test]
@@ -1121,21 +1079,54 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_verdicts_file_is_lost_and_closes_no_source_issue() {
-        let mut reported = without(night(|_, _| {}), "macos", 1);
-        reported.push(Err(std::io::Error::other(
-            "verdicts.json: EOF while parsing",
-        )));
+    fn a_leg_whose_verdicts_file_is_unreadable_is_lost_and_closes_no_issue_of_its_sources() {
         let open = [issue(7, State::Open, &hermes())];
+        let reported = emptied(night(|_, _| {}), "macos", hermes_shard());
         let plan = plan(&[], &reported, &open, RUN);
+        let lost = format!(
+            "macos, shard {} reported unreadable verdicts: EOF",
+            hermes_shard()
+        );
+        assert_eq!(plan.lost, [lost]);
+        assert!(
+            matches!(&plan.actions[..], [Action::Open { title, .. }] if title.contains("macos")),
+            "{:?}",
+            plan.actions
+        );
+    }
+
+    #[test]
+    fn a_verdicts_file_is_the_leg_its_name_gives_and_one_named_for_none_is_an_error() {
+        assert!(
+            workflow("hermetic.yml")
+                .contains("path: target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json\n"),
+            "the name `reported_under` reads"
+        );
+        let dir = tempfile::tempdir().expect("a tempdir");
+        let upload = |file: &str, text: &str| {
+            let file = dir.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a dir")).expect("its dir");
+            std::fs::write(file, text).expect("the file");
+        };
+        upload("macos-1.json", r#"{"runs": [], "moved": []}"#);
+        upload("hermetic-verdicts-1-linux-2/linux-2.json", "");
+        let reported = reported_under(dir.path()).expect("two legs' files");
+        let read: Vec<(String, bool)> = (reported.iter())
+            .map(|(leg, file)| (leg.to_string(), file.is_ok()))
+            .collect();
         assert_eq!(
-            plan.lost,
+            read,
             [
-                "unreadable verdicts: verdicts.json: EOF while parsing",
-                "macos, shard 1 reported no verdicts",
+                ("linux, shard 2".into(), false),
+                ("macos, shard 1".into(), true)
             ]
         );
-        assert!(!closes(&plan, 7));
+        for stray in ["verdicts.json", "plan9-1.json", "macos-9.json"] {
+            upload(stray, "");
+            let e = reported_under(dir.path()).expect_err(stray).to_string();
+            assert!(e.contains(stray), "{e}");
+            std::fs::remove_file(dir.path().join(stray)).expect(stray);
+        }
     }
 
     #[test]
@@ -1166,10 +1157,11 @@ mod tests {
     }
 
     #[test]
-    fn a_leg_that_reported_what_it_could_not_have_is_lost_and_closes_no_source_issue() {
-        let open = [issue(7, State::Open, &hermes())];
+    fn a_leg_that_reported_what_it_could_not_have_is_lost_and_closes_no_issue_of_its_sources() {
+        let codex = Subject::Source("codex".into());
+        let open = [issue(7, State::Open, &codex)];
         let forged = night(|os, runs| {
-            if os == "windows" && runs[0].source == SHARDS[0][0] {
+            if os == "windows" && runs.iter().any(|r| r.source == "codex") {
                 runs.extend((0..500).map(|n| run(&format!("fake{n}"), "x", Label::Fail, "forged")));
             }
         });
@@ -1182,24 +1174,6 @@ mod tests {
             matches!(&p.actions[..], [Action::Open { title, .. }] if title == "hermetic: windows, shard 1 has no valid verdicts"),
             "one issue for the leg, none for what it forged, and no close: {:?}",
             p.actions
-        );
-        let mut twice = night(|_, _| {});
-        let first = twice[0].as_ref().map(Clone::clone).expect("verdicts");
-        twice.push(Ok(first));
-        assert_eq!(
-            plan(&[], &twice, &open, RUN).lost,
-            ["macos, shard 1 reported its verdicts twice"]
-        );
-        let mut stray = night(|_, _| {});
-        if let Ok(v) = &mut stray[0] {
-            v.shard = None;
-        }
-        assert_eq!(
-            plan(&[], &stray, &open, RUN).lost,
-            [
-                "verdicts named no leg of the matrix: macos, no shard",
-                "macos, shard 1 reported no verdicts",
-            ]
         );
     }
 

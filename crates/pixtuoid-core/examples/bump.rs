@@ -69,7 +69,8 @@ fn plan(taken: &Path, jobs: &Path, verdicts: &Path) -> Result<(), String> {
         .map(|t| t.title)
         .collect();
     let jobs: Vec<JobsPage> = read_json(jobs).map_err(|e| e.to_string())?;
-    let proposals = bump::plan(&issues::reported_under(verdicts), &jobs, &taken)?;
+    let reported = issues::reported_under(verdicts).map_err(|e| e.to_string())?;
+    let proposals = bump::plan(&reported, &jobs, &taken)?;
     println!(
         "{}",
         serde_json::to_string(&proposals).map_err(|e| e.to_string())?
