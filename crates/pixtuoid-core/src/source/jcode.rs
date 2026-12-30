@@ -36,7 +36,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Jcode",
     label_prefix: "jc",
-    verified_version: "1.11.7",
+    verified_version: "1.12.0",
     version_probe: Some(&["jcode", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
