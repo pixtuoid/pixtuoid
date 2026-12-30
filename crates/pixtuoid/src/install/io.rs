@@ -788,12 +788,13 @@ fn drain(
 
 /// What the bare `pixtuoid-hook` name resolves to on PATH: a bare-name target's
 /// hook config stores the name for portability and the CLI spawns hooks via PATH,
-/// so with `None` the installed hooks silently never fire.
+/// so with `None` an installed hook may silently never fire.
 pub(crate) fn hook_on_path() -> Option<PathBuf> {
     // A hook runs in its session's current directory, under `sh`
     // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH
-    // entry that holds the shim here names another folder there. `~/bin` is one too:
-    // `which` expands it, `sh` doesn't.
+    // entry that holds the shim here names another folder there. `~/bin` counts as
+    // one: `which` expands it, but dash and bash as `sh` don't, macOS's bash 3.2 aside
+    // (https://github.com/apple-oss-distributions/bash/blob/main/bash-3.2/findcmd.c#L457).
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| which::which_global(dir.join(HOOK_BIN)).ok())
