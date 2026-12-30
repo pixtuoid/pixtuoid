@@ -12,8 +12,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// How long the composer may still hold a submitted line after its Enter
-/// before [`Driver::enter_again`] sends it again.
+/// How long the composer may hold an entered line without a break before
+/// [`Driver::enter_again`] enters it again.
 const ENTER_RETRY: Duration = Duration::from_secs(1);
 /// How long the screen must stay unchanged after the turn before the driver
 /// quits, short of the idle notifiers a CLI fires at an idle composer.
@@ -244,9 +244,9 @@ pub struct Driver<'a> {
     phase: Phase,
     screen: String,
     changed_at: Instant,
-    /// Since when the composer has held the line last entered, on every screen
-    /// since its last Enter: a frame half drawn can show the conversation's
-    /// echo of a submitted line where the composer was.
+    /// Since when every screen has shown the composer holding the line last
+    /// entered, its last Enter at the earliest: a frame half drawn can show the
+    /// conversation's echo of a submitted line where the composer was.
     held_since: Option<Instant>,
     /// The scene's newest agents roster since the turn's prompt was entered:
     /// one from before is an earlier turn's.
@@ -500,6 +500,9 @@ impl<'a> Driver<'a> {
         match self.phase {
             Phase::Boot | Phase::Typed => false,
             Phase::Submitted { .. } => self.composer_holds(&self.prompt),
+            // kimi refuses `/exit` mid-turn and hands it back
+            // (`apps/kimi-code/src/tui/commands/dispatch.ts:270-276` at
+            // `@moonshot-ai/kimi-code@2.4.1`).
             Phase::Quit => self
                 .tui
                 .quit
@@ -508,11 +511,8 @@ impl<'a> Driver<'a> {
         }
     }
 
-    /// An Enter for the line the composer still holds, once it has held it
-    /// [`ENTER_RETRY`]: the CLI dropped it, or refused it and handed the line
-    /// back, as kimi does an `/exit` mid-turn
-    /// (`apps/kimi-code/src/tui/commands/dispatch.ts:270-276` at
-    /// `@moonshot-ai/kimi-code@2.4.1`).
+    /// An Enter for the line last entered, once the composer has held it
+    /// [`ENTER_RETRY`]: the CLI dropped the last Enter, or handed the line back.
     fn enter_again(&mut self, now: Instant) -> Action {
         if self
             .held_since
@@ -772,6 +772,19 @@ mod tests {
             Action::Wait,
             "the conversation's echo of the prompt is not the composer"
         );
+        let back = late + ENTER_RETRY * 3;
+        for held in [Duration::ZERO, ENTER_RETRY - Duration::from_millis(1)] {
+            assert_eq!(
+                d.step(&holding, back + held),
+                Action::Wait,
+                "a prompt shown again, held {held:?}"
+            );
+        }
+        assert_eq!(
+            d.step(&holding, back + ENTER_RETRY),
+            Action::Keys(&[Key::Enter]),
+            "a repaint between the two hid a swallowed Enter"
+        );
     }
 
     #[test]
@@ -875,7 +888,7 @@ mod tests {
     /// Half a dialog's frame shows the echo of the prompt where the composer
     /// was, and none of the text that tells the dialog.
     #[test]
-    fn an_echo_the_composer_let_go_of_is_not_a_prompt_it_still_holds() {
+    fn a_half_drawn_echo_of_a_submitted_prompt_is_not_entered_again() {
         let (tui, answer) = tui_scenario("hermes", "ask");
         let t0 = Instant::now();
         let mut d = Driver::new(tui, answer, PROMPT.to_owned(), t0);
