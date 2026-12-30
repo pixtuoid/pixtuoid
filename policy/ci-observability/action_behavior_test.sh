@@ -366,10 +366,10 @@ unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files"
 # ── setup-npm: a Node or npm bump must run what installs through it, so a
 # path-changed list that gates a job calling setup-npm, or a step whose recipe
 # needs `_npm`, names setup-npm and each file it reads those versions from.
-npm_inputs="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
-    fail "cannot read setup-npm's inputs"
-[[ -n "$npm_inputs" ]] || fail "setup-npm names no tracked file"
-npm_inputs+=$'\n'.github/actions/setup-npm
+npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
+    fail "cannot read the files setup-npm reads Node's and npm's versions from"
+[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
+npm_sources+=$'\n'.github/actions/setup-npm
 npm_recipes="$(just --dump --dump-format json | jq -c '[.recipes[] | select(any(.dependencies[]; .recipe == "_npm")) | .name]')" ||
     fail "cannot read the recipes that need _npm"
 [[ "$npm_recipes" != '[]' ]] || fail "no recipe needs _npm"
@@ -387,8 +387,8 @@ npm_gates="$(
 )" || fail "cannot read the lists that gate setup-npm"
 [[ -n "$npm_gates" ]] || fail "no path-changed list gates setup-npm"
 while read -r f id paths; do
-    unlisted_inputs="$(comm -23 <(sort <<<"$npm_inputs") <(tr ' ' '\n' <<<"$paths" | sort))"
-    [[ -z "$unlisted_inputs" ]] || fail "$f's \`$id\` paths lack these inputs of setup-npm: $unlisted_inputs"
+    unlisted_sources="$(comm -23 <(sort <<<"$npm_sources") <(tr ' ' '\n' <<<"$paths" | sort))"
+    [[ -z "$unlisted_sources" ]] || fail "$f's \`$id\` paths lack setup-npm or a file it reads Node's or npm's version from: $unlisted_sources"
 done <<<"$npm_gates"
 
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
