@@ -460,6 +460,9 @@ pub(super) async fn walk_jsonl(
         // #222: read before the registration, which takes its folder, and sent
         // after it, or alone: a hook can have made the desk already.
         let buried = rescan_skipped_tail(path, decoders, ctx).await;
+        if let Some(Sight::Claimed(claim)) = seen.lock().await.get_mut(path) {
+            claim.folder_may_be_left = true;
+        }
         emit_registration(path, decoders, ctx, head, &buried).await;
         resend(buried, path, tx).await;
         read_meta_file(path, decoders, ctx).await;
@@ -648,7 +651,11 @@ async fn emit_registration(
         source, seen, tx, ..
     } = ctx;
     let sends = head.is_some();
-    let claimed = matches!(seen.lock().await.get(path), Some(Sight::Claimed(_)));
+    let (claimed, ended) = match seen.lock().await.get(path) {
+        Some(Sight::Claimed(_)) => (true, false),
+        Some(Sight::Ended) => (false, true),
+        _ => (false, false),
+    };
     if let Some(head) = head
         && !claimed
     {
@@ -661,7 +668,7 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_may_be_left: head.skipped,
+            folder_may_be_left: head.skipped || ended,
             label: head.label,
             meta_read: false,
         };

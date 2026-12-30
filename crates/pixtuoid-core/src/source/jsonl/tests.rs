@@ -2773,6 +2773,78 @@ async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
     assert_eq!(folders(&last), [to; 2], "{last:?}");
 }
 
+/// A claim made before a skip can be left by a move the skip buried, as a head
+/// can ([`a_folder_only_the_head_names_moves_no_desk_past_a_skip`]).
+#[tokio::test]
+async fn a_claims_folder_moves_no_desk_past_a_later_skip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let (cursors, seen) = Default::default();
+    let decoders = cc_decoders();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    tokio::fs::write(&path, HEAD_LINE).await.unwrap();
+    let head = Path::new("/repo/head");
+    assert_eq!(folders(&walk().await), [head; 2]);
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    let moved = serde_json::json!({"type": "relocated", "relocatedCwd": "/work/b"});
+    let skipped = format!(
+        "{HEAD_LINE}{moved}\n{}",
+        oversized_body(&[format!("{call}\n")])
+    );
+    tokio::fs::write(&path, &skipped).await.unwrap();
+    let past = walk().await;
+    assert_eq!(folders(&past), [head], "{past:?}");
+}
+
+/// A resume that names no folder says nothing of where the life before it went.
+#[tokio::test]
+async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
+    let decoders = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let line = |kind: &str, data: serde_json::Value| {
+        // `cwd` for the test source's extractor, on the start alone.
+        let head = (kind == "session.start").then_some("/work/a");
+        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
+    };
+    let body = [
+        line(
+            "session.start",
+            serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
+        ),
+        line(
+            "session.context_changed",
+            serde_json::json!({"cwd": "/work/b"}),
+        ),
+        line("session.shutdown", serde_json::json!({})),
+        line("session.resume", serde_json::json!({})),
+        line(
+            "tool.execution_start",
+            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
+        ),
+    ]
+    .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sid").join("events.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    tokio::fs::write(&path, body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
+    assert!(events.iter().any(|(_, e)| ends(e)), "{events:?}");
+    let moves: Vec<_> = (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moves, [Path::new("/work/b")], "{events:?}");
+}
+
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
 /// skipped, the turn's approvals would each ask for the user, those of a cell
 /// that outlives it too.

@@ -38,8 +38,8 @@ use crate::source::decoder::{
     DecodeError, HEAD_BYTES, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    Life, Registration, SessionStart, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, past_registration, transcript_session,
+    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
+    last_life, past_registration, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};
@@ -777,10 +777,10 @@ impl Drive {
         Some(transcript_session(source, path, registry::id_deriver_for(source)).1)
     }
 
-    /// The `SessionStart` the watcher's first sight emits for this transcript:
+    /// The registration the watcher's first sight makes for this transcript:
     /// its head read off `read`, or off `head`, the transcript's start, where
     /// `read` lacks what only a head carries.
-    fn seed(&self, read: &[u8], head: &[u8]) -> Option<SessionStart> {
+    fn seed(&self, read: &[u8], head: &[u8]) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
         let scan = |bytes: &[u8]| {
@@ -791,13 +791,21 @@ impl Drive {
         if fields.lack_the_head(parent) {
             fields = scan(head);
         }
-        Some(first_sight_start(
-            path,
-            source,
-            registry::id_deriver_for(source),
-            fields.cwd.unwrap_or_else(|| PathBuf::from(SEED_CWD)),
-            fields.parent,
-        ))
+        // The stand-in is no folder its head named, so it moves no desk a hook
+        // made.
+        let stands_in = fields.cwd.is_none();
+        Some(Registration {
+            start: first_sight_start(
+                path,
+                source,
+                registry::id_deriver_for(source),
+                fields.cwd.unwrap_or_else(|| PathBuf::from(SEED_CWD)),
+                fields.parent,
+            ),
+            folder_may_be_left: stands_in,
+            label: None,
+            meta_read: false,
+        })
     }
 }
 
@@ -1032,22 +1040,17 @@ impl Fold {
         let sighted = self.sights.get(&id);
         let registers =
             Sight::registers(sighted.map(|s| &s.sight), holds_life(life), verdict, false);
-        let first = |head: &[u8]| {
-            Some(Registration {
-                start: drive.seed(&read, head)?,
-                folder_may_be_left: false,
-                label: None,
-                meta_read: false,
-            })
-        };
         let claim = match sighted {
             Some(Sighted {
                 sight: Sight::Claimed(claim),
                 ..
             }) => Some(claim.clone()),
             _ if !registers => None,
-            Some(Sighted { head, .. }) => first(head),
-            None => first(&read),
+            Some(Sighted { head, .. }) => drive.seed(&read, head).map(|claim| Registration {
+                folder_may_be_left: true,
+                ..claim
+            }),
+            None => drive.seed(&read, &read),
         }
         .map(|mut claim| {
             claim.take_in(life);
@@ -1117,6 +1120,10 @@ impl Fold {
         let mut fed = Vec::new();
         for life in lives {
             let registration = self.registration(drive, own, lines, &life);
+            let moved = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
+            let named = life
+                .iter()
+                .any(|ev| moved(ev) && Some(ev.agent_id()) == own);
             let life = match own.filter(|_| drive.seeded) {
                 Some(own) => {
                     let registers = registration.is_some();
@@ -1124,12 +1131,12 @@ impl Fold {
                 }
                 None => life,
             };
-            // The stand-in is no folder its head named, so it moves no desk a
-            // hook made.
-            let seed = (registration.into_iter().flat_map(Registration::into_events)).filter(
-                |ev| !matches!(ev, AgentEvent::Cwd { cwd, .. } if cwd == Path::new(SEED_CWD)),
-            );
-            fed.extend(seed.map(Delivered::Seed));
+            // The folder of a move this life decoded is the wire's own.
+            let events = registration.into_iter().flat_map(Registration::into_events);
+            fed.extend(events.map(|ev| match named && moved(&ev) {
+                true => Delivered::Wire(ev),
+                false => Delivered::Seed(ev),
+            }));
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
         fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
@@ -1615,6 +1622,63 @@ mod tests {
         assert_eq!(moves, [Path::new("/")], "{:?}", d.events);
         let labels: Vec<_> = d.scene.agents.values().map(|s| &*s.label).collect();
         assert_eq!(labels, ["cp#1"]);
+    }
+
+    /// A folder the wire named counts as the wire's, though the registration
+    /// sends it.
+    #[test]
+    fn a_registrations_folder_is_the_wires_only_where_its_read_moved() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": SEED_CWD}});
+        let start = line("session.start", start);
+        let moved = line(
+            "session.context_changed",
+            serde_json::json!({"cwd": "/work"}),
+        );
+        for (read, sent, wired) in [(vec![start.clone()], 1, 0), (vec![start, moved], 1, 1)] {
+            let drive = Drive::transcript("copilot", session).unwrap().seeded();
+            let mut fold = Fold::default();
+            fold.feed(&drive, read, default_now());
+            let d = fold.finish();
+            let moves = |events: &[AgentEvent]| {
+                let is = |e: &&AgentEvent| matches!(e, AgentEvent::Cwd { .. });
+                events.iter().filter(is).count()
+            };
+            assert_eq!(moves(&d.events), sent, "{:?}", d.events);
+            let wire: Vec<AgentEvent> = d.into_wire().collect();
+            assert_eq!(moves(&wire), wired, "{wire:?}");
+        }
+    }
+
+    /// The head an ended session's file still opens with names no folder of its
+    /// next life, as the watcher takes it.
+    #[test]
+    fn a_new_lifes_seed_moves_no_desk_to_the_heads_folder() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/a"}});
+        let call = serde_json::json!({"toolCallId": "t", "toolName": "view"});
+        let drive = Drive::transcript("copilot", session).unwrap().seeded();
+        let mut fold = Fold::default();
+        let first = [
+            line("session.start", start),
+            line("session.shutdown", serde_json::json!({})),
+        ];
+        fold.feed(&drive, first, default_now());
+        let before = fold.driven().events.len();
+        fold.feed(&drive, [line("tool.execution_start", call)], default_now());
+        let next = &fold.driven().events[before..];
+        assert!(
+            matches!(
+                next,
+                [
+                    AgentEvent::SessionStart { .. },
+                    AgentEvent::ToolUseStart { .. }
+                ]
+            ),
+            "{next:?}"
+        );
     }
 
     /// As the watcher's registration does.
