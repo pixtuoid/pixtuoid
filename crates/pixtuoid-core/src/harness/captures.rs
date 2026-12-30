@@ -698,6 +698,16 @@ const ID_FAMILIES: &[IdFamily] = &[
         )],
     },
     IdFamily {
+        name: "opencode-form",
+        key: None,
+        pattern: r"frm_[0-9A-Za-z]{26}",
+        seen_in: "opencode/fixtures/ask-hermetic",
+        renamed: &[(
+            "frm_2ae702ad0001FxyAf0xpQWL0kd",
+            "frm_2c7782a1a001nJhhqfACrVxBFI",
+        )],
+    },
+    IdFamily {
         name: "codewhale-session",
         key: None,
         pattern: r"\bsess_[0-9a-f]{8}\b",
