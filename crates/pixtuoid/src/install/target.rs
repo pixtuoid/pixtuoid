@@ -500,9 +500,10 @@ pub(crate) const CODEWHALE: Target = Target {
     // workspace switch, rebinds them
     // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
     // https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/ui/apply.rs#L3751-L3760).
-    // The desktop app's engine gives each thread it loads the hooks of its config in memory
+    // The desktop app's engine loads the hooks with each thread, from the config it holds in
+    // memory
     // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_threads/manager.rs#L16341-L16348),
-    // which only a request to it, such as `POST /v1/config/reload`, re-reads
+    // which it re-reads only on a request such as `POST /v1/config/reload`
     // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/app-server/src/runtime_api.rs#L15033-L15045).
     pickup: Pickup::NextStart,
     #[cfg(test)]
