@@ -6,11 +6,17 @@
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 11
+    "blanked": 17
   },
   "aimock": "1.61.0",
   "script": "tests/sources/kimi/hermetic/cancel.json",
   "dropped": {
     "at": {}
+  },
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "2:/agent_id",
+      "3:/agent_id"
+    ]
   }
 }

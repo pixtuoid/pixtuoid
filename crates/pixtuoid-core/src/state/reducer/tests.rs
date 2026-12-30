@@ -45,7 +45,6 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -118,7 +117,6 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -1550,7 +1548,6 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         re_registers_each_turn: true,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: true,
         asking_calls_run_alone: false,
     };

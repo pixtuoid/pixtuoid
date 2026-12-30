@@ -410,6 +410,8 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
+    ("kimi", "background-subagent-hermetic"),
+    ("kimi", "subagent-hermetic"),
     ("omp", "approve-hermetic"),
     ("omp", "ask-hermetic"),
     ("omp", "nested-approve-hermetic"),

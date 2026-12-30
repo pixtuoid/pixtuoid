@@ -84,10 +84,6 @@ pub(crate) const PROFILE: Profile = Profile {
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
     config: &[],
-    // A reply waits `latency`: a turn's end kills a still-running
-    // fire-and-forget `PostToolUse`/`PostToolUseFailure` hook
-    // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:318-333`,
-    // `human/agent/machine.ts:757-760`, `features/externalHooks/internal/runHook.ts:120-123`).
     scenarios: &[
         Scenario {
             name: "tool-run",
@@ -98,7 +94,36 @@ pub(crate) const PROFILE: Profile = Profile {
             // and `-p` disposes the agent once its loop settles, which can abort it
             // first (`:93-99`, `apps/kimi-code/src/cli/v2/run-v2-print.ts:177-189`),
             // at `@moonshot-ai/kimi-code@2.7.2`.
-            expects: &["SessionStart", "PreToolUse", "PostToolUse"],
+            expects: &["SessionStart", "TurnStarted", "PreToolUse", "PostToolUse"],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "subagent",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // `-p` outlives its turn while a background task runs
+        // (`docs/en/configuration/config-files.md:471`), and the child's reply is
+        // held past its parent's.
+        Scenario {
+            name: "background-subagent",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
             turn: Turn::PROFILE,
         },
         Scenario {
@@ -107,6 +132,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Tui { row: &TUI },
             expects: &[
                 "SessionStart",
+                "TurnStarted",
                 "PreToolUse",
                 "PermissionRequest",
                 "PermissionResult",
@@ -122,6 +148,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Tui { row: &TUI_APPROVE },
             expects: &[
                 "SessionStart",
+                "TurnStarted",
                 "PreToolUse",
                 "PermissionRequest",
                 "PermissionResult",
@@ -137,6 +164,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Tui { row: &TUI_ASK },
             expects: &[
                 "SessionStart",
+                "TurnStarted",
                 "PreToolUse",
                 "PostToolUse",
                 "Stop",
@@ -148,14 +176,14 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "cancel",
             shape: Shape::Cancel,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "Interrupt", "SessionEnd"],
+            expects: &["SessionStart", "TurnStarted", "Interrupt", "SessionEnd"],
             turn: Turn::PROFILE,
         },
         Scenario {
             name: "model-error",
             shape: Shape::ModelError,
             surface: Surface::Headless,
-            expects: &["SessionStart", "StopFailure"],
+            expects: &["SessionStart", "TurnStarted", "StopFailure"],
             turn: Turn::PROFILE,
         },
     ],

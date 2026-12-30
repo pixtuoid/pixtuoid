@@ -6,8 +6,7 @@
     },
     {
       "match": { "toolResultContains": "{note}" },
-      "response": { "content": "approved" },
-      "latency": 300
+      "response": { "content": "approved" }
     },
     {
       "match": { "userMessage": "[SUGGESTION MODE:" },

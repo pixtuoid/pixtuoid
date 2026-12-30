@@ -3,57 +3,58 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     source: kimi
-    session_id: session_7bde0aca-2619-41e3-b9ee-48248e45b584
+    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     model: __kimi_env_model__
     effort: ~
-- Identity:
-    agent_id: 10013123578656339867
+- SessionStart:
+    agent_id: 3227687332619833690
     source: kimi
-    session_id: session_7bde0aca-2619-41e3-b9ee-48248e45b584
+    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 3227687332619833690
+    source: kimi
+    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 10013123578656339867
-    tool_use_id: call_loqVhwTN2A4K1ID6
+    agent_id: 3227687332619833690
+    tool_use_id: call_x9h4Tdk0bMATHm-J
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 10013123578656339867
-    tool_use_id: call_loqVhwTN2A4K1ID6
+    agent_id: 3227687332619833690
+    tool_use_id: call_x9h4Tdk0bMATHm-J
     detail:
       Generic:
         tool: Bash
         target: rm NOTE.txt
         kind: Bash
 - Identity:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     source: kimi
-    session_id: session_7bde0aca-2619-41e3-b9ee-48248e45b584
+    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
     cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     reason: permission
-    tool_use_id: call_loqVhwTN2A4K1ID6
+    tool_use_id: call_x9h4Tdk0bMATHm-J
     tool_name: Bash
 - Identity:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     source: kimi
-    session_id: session_7bde0aca-2619-41e3-b9ee-48248e45b584
+    session_id: session_cc41625c-fbc0-4856-8334-d2a595282be9
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 10013123578656339867
-    tool_use_id: call_loqVhwTN2A4K1ID6
-- Identity:
-    agent_id: 10013123578656339867
-    source: kimi
-    session_id: session_7bde0aca-2619-41e3-b9ee-48248e45b584
-    cwd: /tmp/pixtuoid-capture/proj
+    agent_id: 3227687332619833690
+    tool_use_id: call_x9h4Tdk0bMATHm-J
 - TurnEnd:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
 - SessionEnd:
-    agent_id: 10013123578656339867
+    agent_id: 3227687332619833690
     as_child: false

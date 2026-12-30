@@ -145,10 +145,6 @@ pub(crate) struct SourceCaps {
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does a subagent's hook arrive under its parent's key, naming no child?
-    /// Then while the parent has a Task in flight its hook activity is the
-    /// child's, and the reducer drops it.
-    pub(crate) child_hooks_unnamed: bool,
     /// Does ONE ordered stream carry each turn's start and its end, the end
     /// written on every in-process exit? Then an open turn shows the agent
     /// running between its items; on any other source a start with no sure
@@ -210,7 +206,6 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };

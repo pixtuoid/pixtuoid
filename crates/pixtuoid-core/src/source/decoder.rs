@@ -902,7 +902,7 @@ pub(crate) const SUBAGENT_ID: &str = "agent_id";
 /// (`Ok(None)`).
 pub(crate) fn subagent_fired(
     hook: &Hook<'_>,
-    child_session: fn(&str) -> String,
+    child_session: impl Fn(&str) -> String,
 ) -> DecodeResult<Option<Vec<AgentEvent>>> {
     let Some(agent) = non_empty(hook.obj, SUBAGENT_ID) else {
         return Ok(None);
@@ -970,9 +970,8 @@ pub(crate) const UNNAMED_TOOL: &str = "?";
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
 /// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
 /// tool emitting `subagent_type: null` is still caught AND still breadcrumbs the
-/// drift. The reducer keys Delegating, an unnamed child's suppression and
-/// Task-drain completion on `is_task()`, so a missed dispatch silently disables
-/// them.
+/// drift. The reducer keys Delegating and Task-drain completion on `is_task()`,
+/// so a missed dispatch silently disables them.
 pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
     let has_subagent_type = input.and_then(|v| v.get("subagent_type")).is_some();
     let known_name = tool_name == DISPATCH_TOOL;

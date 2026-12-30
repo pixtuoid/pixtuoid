@@ -15,10 +15,6 @@ use pixtuoid_core::source::{AgentEvent, RequestKeys, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
-/// The suppression tests' source: its subagents' hooks arrive under the
-/// parent's key, naming no child.
-const UNNAMED_CHILD_HOOKS: &str = "kimi";
-
 fn start_at(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, at: SystemTime) {
     start_as_at(reducer, scene, id, "claude-code", at);
 }

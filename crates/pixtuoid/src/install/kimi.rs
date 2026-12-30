@@ -31,6 +31,7 @@ use pixtuoid_core::source::kimi::SOURCE_NAME;
 /// Each has a decoder arm (`every_registered_kimi_event_decodes`).
 pub(crate) const KIMI_EVENTS: &[&str] = &[
     "SessionStart",
+    "TurnStarted",
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",

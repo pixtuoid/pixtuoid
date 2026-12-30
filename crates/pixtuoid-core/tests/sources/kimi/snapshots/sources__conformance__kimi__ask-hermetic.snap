@@ -3,51 +3,52 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
     source: kimi
-    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
     model: __kimi_env_model__
     effort: ~
-- Identity:
-    agent_id: 8334002674030922108
+- SessionStart:
+    agent_id: 51697523623169396
     source: kimi
-    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 51697523623169396
+    source: kimi
+    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 8334002674030922108
-    tool_use_id: call__cSNZS8d5d_4hj9m
+    agent_id: 51697523623169396
+    tool_use_id: call_XTf2cB_tcM4tm813
     tool_name: AskUserQuestion
 - ToolUseStart:
-    agent_id: 8334002674030922108
-    tool_use_id: call__cSNZS8d5d_4hj9m
+    agent_id: 51697523623169396
+    tool_use_id: call_XTf2cB_tcM4tm813
     detail:
       Generic:
         tool: AskUserQuestion
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
     reason: AskUserQuestion
-    tool_use_id: call__cSNZS8d5d_4hj9m
+    tool_use_id: call_XTf2cB_tcM4tm813
 - Identity:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
     source: kimi
-    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
+    session_id: session_1ddcdc53-f509-4a05-8919-aba83f81f207
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 8334002674030922108
-    tool_use_id: call__cSNZS8d5d_4hj9m
-- Identity:
-    agent_id: 8334002674030922108
-    source: kimi
-    session_id: session_0ed438a6-9557-4bb9-ab2b-7b1f13555654
-    cwd: /tmp/pixtuoid-capture/proj
+    agent_id: 51697523623169396
+    tool_use_id: call_XTf2cB_tcM4tm813
 - TurnEnd:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
 - SessionEnd:
-    agent_id: 8334002674030922108
+    agent_id: 51697523623169396
     as_child: false

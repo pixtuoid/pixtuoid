@@ -254,8 +254,7 @@ impl Refusal {
 /// re-opens the leak the pre-pass was added to close.
 #[must_use]
 enum Preprocessed {
-    /// An unnamed child's hook activity, or a call's fact for an id no slot
-    /// holds.
+    /// A call's fact for an id no slot holds.
     Drop,
     /// Survived the pre-pass, with what its call's record made of it, for a
     /// fact naming a call, and whether delegation applied it.
@@ -668,17 +667,6 @@ impl Reducer {
         // writes are NOT droppable: Rename and SessionStart never reach here.
         if event.is_turn_traffic() {
             scope::refresh_lineage(scene, id, now);
-        }
-
-        if from == Transport::Hook
-            && scene
-                .agents
-                .get(&id)
-                .and_then(caps_of)
-                .is_some_and(|c| c.child_hooks_unnamed)
-            && self.suppress_subagent_leak(scene, event, id, now)
-        {
-            return Preprocessed::Drop;
         }
 
         let observed = match Fact::of(event) {
@@ -1557,57 +1545,6 @@ impl Reducer {
             .agents
             .get_mut(&agent_id)
             .expect("the slot was inserted above")
-    }
-
-    /// Hook transport only, on a source whose child hooks arrive unnamed under
-    /// the parent's key: with any Task in flight, a hook ToolUseStart/End, its
-    /// pre-use or a turn bracket for this AgentId is the child's work, so it is
-    /// dropped, but for the Task's own PostToolUse and a request member's end.
-    fn suppress_subagent_leak(
-        &mut self,
-        scene: &mut SceneState,
-        event: &AgentEvent,
-        id: AgentId,
-        now: SystemTime,
-    ) -> bool {
-        let calls = &self.corr.calls;
-        let in_task = calls.any_task_in_flight(&id);
-        let is_member =
-            |call: Option<&str>| call.is_some_and(|t| self.corr.action_requests.is_member(&id, t));
-        let suppress = match event {
-            // A member's start or pre-use too, so it counts alike whichever side
-            // of its gate it lands.
-            AgentEvent::ToolUseStart { .. } | AgentEvent::ToolUsePending { .. } => in_task,
-            // The Task's own end (its tool_use_id matches) drains it, and a
-            // member's is the outcome of the wait the parent shows (#951), which
-            // eating would strand in RequiresAction until the parent's next own
-            // event or the stale sweep.
-            AgentEvent::ToolUseEnd { tool_use_id, .. } => {
-                let is_task_self_end =
-                    (tool_use_id.as_deref()).is_some_and(|t| calls.is_task_in_flight(&id, t));
-                in_task && !is_task_self_end && !is_member(tool_use_id.as_deref())
-            }
-            AgentEvent::TurnStart { .. } | AgentEvent::TurnEnd { .. } => in_task,
-            _ => false,
-        };
-        // A dropped end may be the parent's own call's, whose start was kept;
-        // a child's call never registered, its start dropped too.
-        if suppress
-            && let AgentEvent::ToolUseEnd {
-                tool_use_id: Some(call),
-                ..
-            } = event
-        {
-            self.corr.calls.end(&id, call);
-        }
-        if suppress
-            && (self.corr.action_requests).answer(id, Seen::ChildResumed(&self.corr.calls))
-            && let Some(slot) = scene.agents.get_mut(&id)
-        {
-            let ctx = self.settle_ctx(slot);
-            fsm::settle(slot, ctx, now);
-        }
-        suppress
     }
 
     /// Delegation over the Tasks the call ledger holds in flight: marks the

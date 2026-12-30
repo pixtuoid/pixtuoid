@@ -6,8 +6,7 @@
     },
     {
       "match": { "hasToolResult": true },
-      "response": { "content": "refused" },
-      "latency": 300
+      "response": { "content": "refused" }
     },
     {
       "match": { "userMessage": "[SUGGESTION MODE:" },

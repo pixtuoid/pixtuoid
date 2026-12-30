@@ -93,7 +93,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // on the path a joined and a background run share,
             // `tools/delegate_tool_dispatch.py:222-226`, both at v0.23.3).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

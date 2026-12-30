@@ -3,61 +3,62 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     source: kimi
-    session_id: session_1e8a6e29-c0d1-4038-bc13-3248449c3596
+    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     model: __kimi_env_model__
     effort: ~
-- Identity:
-    agent_id: 3510389510018616348
+- SessionStart:
+    agent_id: 15200623119423511567
     source: kimi
-    session_id: session_1e8a6e29-c0d1-4038-bc13-3248449c3596
+    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 15200623119423511567
+    source: kimi
+    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 3510389510018616348
-    tool_use_id: call_Uhc-GESmutGZrphb
+    agent_id: 15200623119423511567
+    tool_use_id: call_k7mH5FQtWV8heGsa
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 3510389510018616348
-    tool_use_id: call_Uhc-GESmutGZrphb
+    agent_id: 15200623119423511567
+    tool_use_id: call_k7mH5FQtWV8heGsa
     detail:
       Generic:
         tool: Bash
         target: tee COPY.txt < NOTE.txt
         kind: Bash
 - Identity:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     source: kimi
-    session_id: session_1e8a6e29-c0d1-4038-bc13-3248449c3596
+    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
     cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     reason: permission
-    tool_use_id: call_Uhc-GESmutGZrphb
+    tool_use_id: call_k7mH5FQtWV8heGsa
     tool_name: Bash
 - UserActionResolved:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     by:
-      Approved: call_Uhc-GESmutGZrphb
+      Approved: call_k7mH5FQtWV8heGsa
 - Identity:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     source: kimi
-    session_id: session_1e8a6e29-c0d1-4038-bc13-3248449c3596
+    session_id: session_61c9429c-c29c-4f4f-befc-885582843984
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 3510389510018616348
-    tool_use_id: call_Uhc-GESmutGZrphb
-- Identity:
-    agent_id: 3510389510018616348
-    source: kimi
-    session_id: session_1e8a6e29-c0d1-4038-bc13-3248449c3596
-    cwd: /tmp/pixtuoid-capture/proj
+    agent_id: 15200623119423511567
+    tool_use_id: call_k7mH5FQtWV8heGsa
 - TurnEnd:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
 - SessionEnd:
-    agent_id: 3510389510018616348
+    agent_id: 15200623119423511567
     as_child: false

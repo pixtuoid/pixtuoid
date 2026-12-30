@@ -23,9 +23,7 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one
 ///   on the transport that raised it, its call's first there or one naming no
-///   call;
-/// - whether an unnamed child's activity under its parent's key is dropped:
-///   only a hook's is.
+///   call.
 ///
 /// A call's facts merge on its record whatever transport carries them. Lives
 /// on the source side because every `Source` implementor must tag its own
@@ -293,11 +291,10 @@ pub enum AgentEvent {
         /// The folder, which can be the one it was in.
         cwd: PathBuf,
     },
-    /// A parent's word that `agent_id` is its child and runs on past the
-    /// dispatch that names it: that call's end is not its end, and a slot it
+    /// The CLI's word that `agent_id` is a child of `parent_id` and runs on past
+    /// the dispatch that names it: that call's end is not its end, and a slot it
     /// registers later links under the parent. It links an unlinked
-    /// slot and never registers one, since the parent's event is no proof the
-    /// child lives.
+    /// slot and never registers one, since the word is no proof the child lives.
     ParentLink {
         /// The child.
         agent_id: AgentId,
