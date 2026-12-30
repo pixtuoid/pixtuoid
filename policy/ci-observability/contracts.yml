@@ -393,8 +393,10 @@
     so its `required` is the job that always runs. A job skipped because a job it needs failed reports
     "Success" and does not block a merge
     (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
-    so each aggregator must run on `always()`, need every other job, and judge
-    them all through require-jobs, which counts skipped and cancelled as red.
+    so each aggregator must run on `always()`, need every other job but
+    `full-gate`, which needs `gate` (`full-gate-passes-only-a-full-run`), and
+    judge them all through require-jobs, which counts skipped and cancelled as
+    red.
   assert: |
     (.jobs.gate // .jobs.required) as $agg
     | ((.jobs | keys) - ["gate", "required", "full-gate"]) == ($agg.needs | sort)
@@ -456,6 +458,16 @@
       .jobs.required.steps |= map(
         if .uses == "pixtuoid/.github/.github/actions/require-jobs@main" then .with["allow-skipped"] = "true" else . end)
 
+- id: the-full-tier-runs-the-site-e2e
+  file: .github/workflows/site.yml
+  why: >-
+    The call passes when `scope` skips `check`, and outside a PR no path is in
+    scope, so only `inputs.full` runs the e2e a release waits for.
+  assert: |
+    .jobs.scope.outputs.changed == "${{ inputs.full || steps.scope.outputs.changed == 'true' }}"
+  break:
+    - .jobs.scope.outputs.changed = "${{ steps.scope.outputs.changed == 'true' }}"
+
 - id: only-the-queue-and-main-buy-the-merge-tier
   file: .github/workflows/ci.yml
   why: >-
@@ -479,8 +491,8 @@
     The full tier's jobs gate no merge, so `full-gate` is all that holds a
     release to them: it must run on the condition every group's `full` has, and
     only once `gate` passed them. Its `if` keeps a status function, for the
-    reason its comment gives, or no release could publish. A release commit is
-    known by the title release-plz.toml gives it.
+    reason its comment gives. A release commit is known by the title
+    release-plz.toml gives it.
   assert: |
     "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}" as $full
     | ($full | contains("'" + ($against.workspace.pr_name | sub("\\{\\{ version \\}\\}$"; "")) + "'"))

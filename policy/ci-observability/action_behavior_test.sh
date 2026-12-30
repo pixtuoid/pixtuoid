@@ -386,9 +386,9 @@ for refused in 'close issue 1658' 'reopen issue 99' 'open issue t'; do
 done
 [[ "$(<"$test_dir/gh.log")" == "$listed"$'\n'"issue comment 7 --body-file $test_dir/body.md" ]] ||
     fail "a refused action reached gh, or stopped the rest: $(<"$test_dir/gh.log")"
-# With no list of the hermetic issues, every number is refused, and an open still files.
+# With no list of the nightly's issues, every number is refused, and an open still files.
 if file_plan "$plan" "$listed"; then
-    fail "the file step passed without the hermetic issues listed"
+    fail "the file step passed without the nightly's issues listed"
 fi
 [[ "$(grep -c '^issue \(comment\|reopen\|close\)' "$test_dir/gh.log")" == 0 ]] ||
     fail "an unlisted number reached gh: $(<"$test_dir/gh.log")"

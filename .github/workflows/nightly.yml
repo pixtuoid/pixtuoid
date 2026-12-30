@@ -265,7 +265,7 @@ jobs:
             >"$RUNNER_TEMP/plan.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hermetic-issues-${{ github.run_id }}-${{ github.run_attempt }}
+          name: nightly-issues-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/plan.json
           retention-days: 1
           if-no-files-found: error
@@ -281,7 +281,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: hermetic-issues-${{ github.run_id }}-${{ github.run_attempt }}
+          name: nightly-issues-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: File the planned issues
         env:
@@ -303,7 +303,7 @@ jobs:
           is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg) or startswith($job)) and endswith($end);'
           gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
             --json number,body >"$RUNNER_TEMP/labelled.json" ||
-            { echo "::error::could not list the hermetic issues"; failed=1; }
+            { echo "::error::could not list the nightly's issues"; failed=1; }
           while IFS= read -r action; do
             jq -r '.body' <<<"$action" >"$RUNNER_TEMP/body.md"
             number=$(jq -r '.number // empty' <<<"$action")

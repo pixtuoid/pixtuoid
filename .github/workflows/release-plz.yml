@@ -4,8 +4,8 @@ name: release-plz
 # release-plz refreshes an open release PR on every main push, and a PR that
 # carries non-bot commits is closed and re-opened fresh, so a bump a human
 # raised on it would be orphaned by the next dependabot merge, and every
-# refresh re-runs the full CI matrix. `release` runs only on a push to main
-# that merges a release PR, once that commit's full tier passes.
+# refresh re-runs the PR's CI. `release` runs only on a push to main that merges
+# a release PR, once that commit's full tier passes.
 #
 # RENAMING THIS FILE BREAKS PUBLISHING: each crate's crates.io Trusted Publisher
 # record is keyed on the workflow filename, so the OIDC claim stops matching

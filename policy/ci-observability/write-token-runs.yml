@@ -32,7 +32,7 @@ nightly:
       is_marker='def is_marker: gsub("^\\s+|\\s+$"; "") | (startswith($source) or startswith($leg) or startswith($job)) and endswith($end);'
       gh issue list --label "$HERMETIC_LABEL" --state all --limit "$HERMETIC_LIMIT" \
         --json number,body >"$RUNNER_TEMP/labelled.json" ||
-        { echo "::error::could not list the hermetic issues"; failed=1; }
+        { echo "::error::could not list the nightly's issues"; failed=1; }
       while IFS= read -r action; do
         jq -r '.body' <<<"$action" >"$RUNNER_TEMP/body.md"
         number=$(jq -r '.number // empty' <<<"$action")
