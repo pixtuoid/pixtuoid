@@ -783,7 +783,7 @@ site-setup:
 
 # A page that names an absent demo throws (site/src/demos.ts), and the demos are
 # gitignored; a look change re-renders with `just gen-media --only site`.
-[doc('Render site/public/demos when absent or its manifests changed')]
+[doc('Render site/public/demos when absent, or when scripts/gen-media.py or a manifest it reads changed')]
 [group('site')]
 site-demos:
     #!/usr/bin/env bash
