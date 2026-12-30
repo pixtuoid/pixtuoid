@@ -3,64 +3,64 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 3679102466335472841
-    tool_use_id: call_p8mtGPHQFA8psKVT
+    agent_id: 8057719969473683395
+    tool_use_id: call_qU-YVjJdnaiF-JfF
     detail:
       Generic:
         tool: terminal
         target: rm -rf NOTE.txt
         kind: Bash
 - Identity:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     reason: approval
-    tool_use_id: a745a9d80e684e7994894ec16395fd05
+    tool_use_id: 36c1806bbd0349e1944a4d39d724d6e1
 - Identity:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 3679102466335472841
-    tool_use_id: a745a9d80e684e7994894ec16395fd05
+    agent_id: 8057719969473683395
+    tool_use_id: 36c1806bbd0349e1944a4d39d724d6e1
 - Identity:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 3679102466335472841
-    tool_use_id: call_p8mtGPHQFA8psKVT
+    agent_id: 8057719969473683395
+    tool_use_id: call_qU-YVjJdnaiF-JfF
 - Identity:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     source: hermes
-    session_id: local-b4ba6d9e7c1af4aaeb1fb10bff994977f16506843940074feb9d912ce9e2cf06
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-ccf91228bc0e70cc5901eafdf56090c0a0b291c2f802c887b1063a62aeacf083
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
 - ModelInfo:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     model: hermetic
     effort: ~
 - SessionEnd:
-    agent_id: 3679102466335472841
+    agent_id: 8057719969473683395
     as_child: false
