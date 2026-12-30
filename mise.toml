@@ -1,7 +1,8 @@
 min_version = "2026.10.11"
 
 [settings]
-# npm, at package.json's `packageManager`.
+# npm, at package.json's `packageManager`
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/lang/node.md#package-manager-versions-in-packagejson).
 idiomatic_version_file_enable_tools = ["npm"]
 
 [bootstrap.packages]
@@ -9,16 +10,22 @@ idiomatic_version_file_enable_tools = ["npm"]
 # and Node loads the libatomic it brings
 # (https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md).
 "apt:build-essential" = "latest"
-# cargo-public-api has no prebuilt binary for arm64 Linux, so there it builds
-# from source, `curl`'s openssl-sys included
-# (https://github.com/cargo-bins/cargo-quickinstall/releases/tag/cargo-public-api-0.52.0).
+# cargo-public-api has no arm64 Linux binary, upstream
+# (https://github.com/cargo-public-api/cargo-public-api/blob/v0.52.0/.github/workflows/Release-cargo-public-api.yml)
+# or in cargo-quickinstall
+# (https://github.com/cargo-bins/cargo-quickinstall/releases/tag/cargo-public-api-0.52.0),
+# so there it builds `curl`'s openssl-sys from source
+# (https://github.com/cargo-public-api/cargo-public-api/blob/v0.52.0/Cargo.lock).
 "apt:libssl-dev" = "latest"
-# alsa-sys's build script panics without these two (#633).
+# alsa-sys's build script panics without these two
+# (https://github.com/diwic/alsa-sys/blob/v0.4.0/build.rs#L7-L14).
 "apt:pkg-config" = "latest"
 "apt:libasound2-dev" = "latest"
-# A software Vulkan for the GPU tests on a host with no GPU driver.
+# The GPU tests' adapter on a host with no GPU driver, as
+# .github/actions/setup-gpu gives CI.
 "apt:mesa-vulkan-drivers" = "latest"
-# reasonix runs no shell command on Linux without it (`just hermetic`).
+# `just hermetic`: reasonix refuses to run bash on Linux without it
+# (https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/GUIDE.md#permissions--sandbox).
 "apt:bubblewrap" = "latest"
 
 [bootstrap.hooks]
@@ -30,8 +37,8 @@ pre-packages = [
   # `component add` alone needs the toolchain there: rustup deprecates
   # installing it on demand (https://github.com/rust-lang/rustup/issues/4836).
   "rustup toolchain install --no-self-update",
-  # The editor's and agents' LSP. Not a rust-toolchain.toml component, which
-  # every CI job would download.
+  # The editor's and agents' LSP. A rust-toolchain.toml component would install
+  # in every CI job too (https://rust-lang.github.io/rustup/overrides.html#components).
   "rustup component add rust-analyzer",
 ]
 

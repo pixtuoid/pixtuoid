@@ -15,7 +15,8 @@ this file first.
 
 ## Build & test
 
-You need [`rustup`](https://rustup.rs) and [`mise`](https://mise.jdx.dev),
+You need [`rustup`](https://rustup.rs) 1.28 or later and
+[`mise`](https://mise.jdx.dev),
 [activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
 per clone:
 
