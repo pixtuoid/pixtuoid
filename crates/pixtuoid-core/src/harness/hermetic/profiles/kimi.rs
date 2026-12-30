@@ -135,9 +135,10 @@ command = '''node -e "const s='./.kimi-code/stop-once.js';require('fs').existsSy
             ],
             turn: Turn::PROFILE,
         },
-        // The seed's Stop hook blocks the child's first stop, which starts a further
-        // turn (`docs/en/customization/hooks.md:135`). Its dispatch returned with the
-        // first, so the parent's reply is held past the second.
+        // The seed's script makes the Stop hook above block the child's first stop,
+        // which starts a further turn (`docs/en/customization/hooks.md:135`). Its
+        // dispatch returned with the first, so the parent's reply is held past the
+        // second.
         Scenario {
             name: "subagent-stop-hook",
             shape: Shape::Subagent,
