@@ -85,9 +85,9 @@ jobs:
           paths: deny.toml
       - if: ${{ !cancelled() && steps.policy.outputs.changed == 'true' }}
         run: just deny-advisories
-      # Judges only the dependencies a PR adds or changes, in every manifest the
-      # dependency graph reads: an advisory published against code the PR leaves
-      # alone is Dependabot alerts' to report, not this PR's to fail on.
+      # Judges only the dependencies a PR adds or changes: an advisory against one
+      # it leaves alone isn't this PR's to fail on. audit.yml's header says what
+      # judges the lockfiles.
       - if: ${{ !cancelled() }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
