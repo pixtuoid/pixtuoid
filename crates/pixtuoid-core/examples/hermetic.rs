@@ -739,16 +739,18 @@ mod run {
         }
     }
 
-    /// The host's own tools a CLI runs, which the runner image supplies unpinned.
-    const HOST_TOOLS: PerOs<&[&str]> = PerOs {
-        unix: &["git"],
-        windows: &["git", "pwsh"],
+    /// The host's own tools a CLI runs, unpinned.
+    const HOST_TOOLS: &[&str] = if cfg!(windows) {
+        &["git", "pwsh"]
+    } else if cfg!(target_os = "linux") {
+        &["git", "bwrap"]
+    } else {
+        &["git"]
     };
 
     /// Each of [`HOST_TOOLS`]' `--version`, or that it has none.
     fn host_tool_versions() -> Vec<String> {
         HOST_TOOLS
-            .here()
             .iter()
             .map(|t| {
                 tool(t)
@@ -797,17 +799,6 @@ mod run {
         }
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
-        }
-        let no_baseline: Vec<&str> = entries
-            .iter()
-            .filter(|e| e.verdict.lacks_baseline())
-            .map(|e| e.key.as_str())
-            .collect();
-        if !no_baseline.is_empty() {
-            out += &format!(
-                "\nNew types not judged, with no baseline: {}",
-                no_baseline.join(" ")
-            );
         }
         out + "\n"
     }
@@ -1449,8 +1440,8 @@ mod run {
     }
 
     /// Installs a download's binary at `to`: a tarball's `member`, else the
-    /// download itself. The tarball's other files land beside it, as jcode's
-    /// installer puts them: its x86_64 Linux `member` only execs one
+    /// download itself. The tarball's other files land beside it: jcode's x86_64
+    /// Linux `member` only execs one, which its installer copies too
     /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
@@ -2702,25 +2693,6 @@ mod run {
                 "{r}"
             );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("Not run"));
-            let entry = |key: &str, verdict| Entry::new("copilot", key.to_owned(), None, verdict);
-            let passed = || Verdict::new(Vec::new());
-            let r = report(
-                &Versions::Pinned,
-                None,
-                &[],
-                &[
-                    entry("copilot/tool-run", passed().without_baseline()),
-                    entry("copilot/ask", passed()),
-                    entry("copilot/effort", passed().without_baseline()),
-                ],
-                &[],
-            );
-            assert!(
-                r.ends_with(
-                    "\nNew types not judged, with no baseline: copilot/tool-run copilot/effort\n"
-                ),
-                "{r}"
-            );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("not judged"));
             let judged = |n| vec![PathBuf::new(); n];
             let leg = |windows| judged(names(windows).len());

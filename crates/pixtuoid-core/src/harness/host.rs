@@ -70,8 +70,10 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 /// reaches a CLI the sandbox runs.
 pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
     "PATH",
-    // Behind a proxy that signs with its own CA, `hermes plugins enable` can't
-    // download its Python packages without it.
+    // `hermes plugins enable` syncs its venv with uv
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/pm/install.py#L1098),
+    // which trusts a proxy's own CA only through this
+    // (https://docs.astral.sh/uv/reference/environment/#ssl_cert_file).
     "SSL_CERT_FILE",
 ];
 /// [`INHERITED_EVERYWHERE`]'s per-platform part.

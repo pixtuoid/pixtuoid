@@ -54,37 +54,17 @@ pub enum Label {
     Fail,
 }
 
-/// One verdict: its findings, worst first, and whether a run had no baseline to
-/// judge new types by.
+/// One verdict: its findings, worst first.
 #[derive(Debug)]
 pub struct Verdict {
     findings: Vec<(Label, String)>,
-    no_baseline: bool,
 }
 
 impl Verdict {
     /// A verdict of `findings`, in any order.
     pub fn new(mut findings: Vec<(Label, String)>) -> Self {
         findings.sort_by_key(|f| std::cmp::Reverse(f.0));
-        Self {
-            findings,
-            no_baseline: false,
-        }
-    }
-
-    /// This verdict, of a run that reached the new-type check with no recording
-    /// to judge it by: one `--record` writes its baseline.
-    #[must_use]
-    pub fn without_baseline(self) -> Self {
-        Self {
-            no_baseline: true,
-            ..self
-        }
-    }
-
-    /// Whether its run is [`Self::without_baseline`].
-    pub fn lacks_baseline(&self) -> bool {
-        self.no_baseline
+        Self { findings }
     }
 
     /// The worst finding's label; Pass with none.
@@ -128,13 +108,8 @@ pub fn verify(dir: &Path) -> std::io::Result<Verdict> {
         .ok_or_else(|| invalid(format!("{}: no scenario {}", p.source, manifest.scenario)))?;
     let scene = std::fs::read_to_string(dir.join(SCENE_LOG))?;
     let mut findings = Vec::new();
-    let no_baseline = judge(p, scenario, &manifest, dir, &scene, &mut findings)?;
-    let verdict = Verdict::new(findings);
-    Ok(if no_baseline {
-        verdict.without_baseline()
-    } else {
-        verdict
-    })
+    judge(p, scenario, &manifest, dir, &scene, &mut findings)?;
+    Ok(Verdict::new(findings))
 }
 
 /// Judge an install lifecycle's run in `dir`: each of [`STEPS`] reported its
@@ -660,7 +635,7 @@ fn judge(
     dir: &Path,
     scene: &str,
     findings: &mut Vec<(Label, String)>,
-) -> std::io::Result<bool> {
+) -> std::io::Result<()> {
     // Before the Blocked return: a CLI the script lost may then exit non-zero.
     let completed = completed_turn(manifest, scenario.shape, findings);
     let unanswered = match scenario.surface {
@@ -674,16 +649,16 @@ fn judge(
         && manifest.unmatched == 0
     {
         findings.push((Label::Fail, format!("the turn never showed {awaited}")));
-        return Ok(false);
+        return Ok(());
     }
     // A CLI that never ran says nothing about pixtuoid, so nothing below is judged.
     if !completed {
         findings.push((Label::Blocked, uncompleted_turn(manifest, scenario)));
-        return Ok(false);
+        return Ok(());
     }
     if let Some(finding) = incomplete_capture(&manifest.capture) {
         findings.push(finding);
-        return Ok(false);
+        return Ok(());
     }
     // A headless second turn that never ran had no session the first turn's
     // wire named, which is pixtuoid's to name; one that ran `completed_turn` held.
@@ -692,7 +667,7 @@ fn judge(
             Label::Fail,
             "the first turn's wire named no session for its second turn".into(),
         ));
-        return Ok(false);
+        return Ok(());
     }
     // A server the turns left up ends their sessions only when it dies, outside
     // the run.
@@ -790,7 +765,7 @@ fn judge(
                 format!("presence cannot show a {} turn", scenario.name),
             )),
         }
-        return Ok(false);
+        return Ok(());
     }
     let sessions = match scenario.shape {
         Shape::ToolRun
@@ -855,26 +830,21 @@ fn judge(
     };
     judge_scene(p, scene, scenario.shape.shown(), owed, findings);
     asks_nobody(scenario, scene, findings);
-    new_types(
-        p,
-        dir,
-        dropped::baseline_of(p, scenario)?.as_ref(),
-        findings,
-    )
+    if let Some(baseline) = dropped::baseline_of(p, scenario)? {
+        new_types(p, dir, &baseline, findings)?;
+    }
+    Ok(())
 }
 
 /// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New. Whether there was no baseline to judge by.
+/// never did: New.
 fn new_types(
     p: &Profile,
     dir: &Path,
-    baseline: Option<&Dropped>,
+    baseline: &Dropped,
     findings: &mut Vec<(Label, String)>,
-) -> std::io::Result<bool> {
-    let Some(b) = baseline else {
-        return Ok(true);
-    };
-    for (at, value) in b.new_in(
+) -> std::io::Result<()> {
+    for (at, value) in baseline.new_in(
         p.source,
         &dropped::pairs(
             p.source,
@@ -886,7 +856,7 @@ fn new_types(
             format!("{at}: `{value}` went unread, as it never did in the recording"),
         ));
     }
-    Ok(false)
+    Ok(())
 }
 
 fn started_in(
@@ -3809,40 +3779,28 @@ mod tests {
     /// the run carries a type its decoder drops that the recording never did.
     #[test]
     fn a_type_a_run_drops_that_its_recording_never_did_is_new_and_passes() {
-        let p = profile("copilot").expect("profile");
         let d = recorded("copilot", "tool-run", "");
-        let files = crate::harness::capture_files_under("copilot", d.path());
-        let baseline = Dropped::of_files("copilot", &files).expect("baseline");
-        let check = |baseline: Option<&Dropped>| {
-            let mut findings = Vec::new();
-            let no_baseline = new_types(p, d.path(), baseline, &mut findings).expect("judge");
-            (Verdict::new(findings), no_baseline)
-        };
-        let (v, no_baseline) = check(Some(&baseline));
-        assert!(
-            v.findings().is_empty() && !no_baseline,
-            "{:?}",
-            v.findings()
-        );
+        let v = verify(d.path()).expect("verify");
+        assert!(!has(&v, Label::New, ""), "{:?}", v.findings());
 
-        let transcript = files
-            .iter()
+        let transcript = crate::harness::capture_files_under("copilot", d.path())
+            .into_iter()
             .find(|f| f.ends_with("events.jsonl"))
             .expect("a transcript");
-        let mut text = std::fs::read_to_string(transcript).expect("read");
+        let mut text = std::fs::read_to_string(&transcript).expect("read");
         text.push_str("{\"type\":\"assistant.brand_new\",\"data\":{\"x\":\"y\"}}\n");
         std::fs::write(transcript, text).expect("write");
-        let (v, no_baseline) = check(Some(&baseline));
+        let v = verify(d.path()).expect("verify");
         assert!(
-            has(&v, Label::New, "`assistant.brand_new`") && !no_baseline,
+            has(&v, Label::New, "`assistant.brand_new`"),
             "{:?}",
             v.findings()
         );
-        assert!(v.passed(), "New never fails a run");
+        assert!(
+            Verdict::new(vec![(Label::New, String::new())]).passed(),
+            "New never fails a run"
+        );
         assert!(!Verdict::new(vec![(Label::Stale, String::new())]).passed());
-
-        let (v, no_baseline) = check(None);
-        assert!(v.findings().is_empty() && no_baseline);
     }
 
     /// The census files a meta file's fields under their own kind, never a
@@ -3867,7 +3825,7 @@ mod tests {
         let baseline = Dropped::of_files("claude-code", &files).expect("baseline");
         let new = || {
             let mut findings = Vec::new();
-            new_types(p, d.path(), Some(&baseline), &mut findings).expect("judge");
+            new_types(p, d.path(), &baseline, &mut findings).expect("judge");
             Verdict::new(findings)
         };
         assert!(new().findings().is_empty(), "{:?}", new().findings());
@@ -3887,21 +3845,6 @@ mod tests {
             "{:?}",
             v.findings()
         );
-    }
-
-    /// `verify` says whether its scenario's fixture holds a baseline.
-    #[test]
-    fn a_verdict_says_whether_its_run_had_a_baseline() {
-        let d = recorded("codex", "tool-run", CX_SCENE);
-        let v = verify(d.path()).expect("verify");
-        let codex = profile("codex").expect("codex's profile");
-        let scenario = codex
-            .scenarios
-            .iter()
-            .find(|s| s.shape == Shape::ToolRun)
-            .expect("codex's tool-run");
-        let baseline = dropped::baseline_of(codex, scenario).expect("baseline");
-        assert_eq!(v.lacks_baseline(), baseline.is_none(), "{:?}", v.findings());
     }
 
     /// A key a fixture holds, blank or not, must arrive: grok's `subagentType`

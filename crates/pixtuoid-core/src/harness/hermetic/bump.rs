@@ -251,8 +251,8 @@ mod tests {
     #[test]
     fn a_release_moved_on_every_os_is_proposed_once() {
         let up = above(codex()).to_string();
-        let both = drift_everywhere(&[("codex", &up)]);
-        let proposals = plan(&both, &[]).expect("a plan");
+        let everywhere = drift_everywhere(&[("codex", &up)]);
+        let proposals = plan(&everywhere, &[]).expect("a plan");
         assert_eq!(proposals, [Proposal::new("codex", &v(&up))]);
         let noisy = drift(&[
             ("macos", &[("nope", &up), ("codex", &up), ("codex", &up)]),
@@ -265,7 +265,11 @@ mod tests {
             "rows no profile reads"
         );
         let taken = [proposals[0].title.clone()];
-        assert_eq!(plan(&both, &taken), Ok(vec![]), "proposed or declined");
+        assert_eq!(
+            plan(&everywhere, &taken),
+            Ok(vec![]),
+            "proposed or declined"
+        );
     }
 
     #[test]
@@ -274,9 +278,9 @@ mod tests {
         assert_ne!(shard_of(codex().source), shard_of(hermes.source));
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
-        let both = drift_everywhere(rows);
+        let everywhere = drift_everywhere(rows);
         assert_eq!(
-            plan(&both, &[]),
+            plan(&everywhere, &[]),
             Ok(vec![
                 Proposal::new("codex", &v(&codex_up)),
                 Proposal::new("hermes", &v(&hermes_up)),
