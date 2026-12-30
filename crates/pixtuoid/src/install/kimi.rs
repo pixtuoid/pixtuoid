@@ -35,6 +35,7 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
+    "PermissionResult",
     "Stop",
     "StopFailure",
     "Interrupt",

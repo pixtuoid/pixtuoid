@@ -30,8 +30,8 @@
 //! FLAT until a byte-real capture can add nesting.
 
 use crate::source::decoder::{
-    DecodeResult as Result, Hook, TargetKey, Tools, hook_identity, refuse_unknown_event,
-    shared_hook_arms,
+    DecodeResult as Result, Hook, TargetKey, Tools, approved, hook_identity, non_empty,
+    refuse_unknown_event, required, required_or_err, shared_hook_arms,
 };
 
 use crate::AgentId;
@@ -133,6 +133,7 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:423-429`
         // at `@moonshot-ai/kimi-code@2.8.0`; `kimi/fixtures/model-error-hermetic`).
         "Stop" | "StopFailure" | "Interrupt" => {}
+        "PermissionResult" => return approval(hook).map(Some),
         _ => return Ok(None),
     }
     // Read under the event's own name, so a missing id breadcrumbs as sent.
@@ -148,9 +149,30 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     Ok(Some(evs))
 }
 
+/// The answer to a `PermissionRequest`, which an approved call runs on past.
+/// Any other decision ends the call
+/// (`packages/agent-core-v2/src/agent/toolApproval/toolApprovalService.ts:246-250`
+/// at `@moonshot-ai/kimi-code@2.12.0`), whose own end answers the wait.
+fn approval(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
+    let field = |k| non_empty(hook.obj, k);
+    if required(SOURCE_NAME, hook.event, "decision", field) != Some("approved") {
+        return Ok(Vec::new());
+    }
+    let id_key = ToolIdKey::ToolCall.wire_name();
+    let call = required_or_err(SOURCE_NAME, Some(hook.event), id_key, field)?.to_owned();
+    let agent_id = AgentId::from_parts(SOURCE_NAME, hook.session()?);
+    Ok(Vec::from_iter(approved(
+        SOURCE_NAME,
+        agent_id,
+        field("tool_name"),
+        call,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Resolution;
     use crate::source::decoder::{test_decode, test_hook};
     use serde_json::json;
 
@@ -191,6 +213,29 @@ mod tests {
                 out.is_none(),
                 "{ev} must be declined (Ok(None)) by the custom decoder, got {out:?}"
             );
+        }
+    }
+
+    /// Any other decision ends the call, whose own failure ends the wait.
+    #[test]
+    fn an_approval_alone_answers_its_calls_wait() {
+        for decision in ["approved", "rejected", "cancelled", "error"] {
+            let evs = crate::source::decoder::decode_hook_payload(json!({
+                "hook_event_name": "PermissionResult",
+                "session_id": "s",
+                "cwd": "/repo",
+                "tool_name": "Bash",
+                "tool_call_id": "call_1",
+                "decision": decision,
+                "_pixtuoid_source": SOURCE_NAME,
+            }))
+            .expect("decodes");
+            let answer = AgentEvent::UserActionResolved {
+                agent_id: AgentId::from_parts(SOURCE_NAME, "s"),
+                by: Resolution::Approved("call_1".into()),
+            };
+            let want = (decision == "approved").then_some(answer);
+            assert_eq!(evs, Vec::from_iter(want), "{decision}");
         }
     }
 

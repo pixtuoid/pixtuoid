@@ -16,19 +16,31 @@ const TUI: tui::Tui = tui::Tui {
             corners: Some(('╭', '╮')),
         },
     },
-    gates: &[tui::Gate {
-        shows: "Run this command?",
-        // Esc rejects the call outright
-        // (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:262-268`).
-        keys: &[tui::Key::Esc],
-        dwell: std::time::Duration::ZERO,
-    }],
+    gates: &[GATE],
     // Esc cancels a streaming turn
     // (`apps/kimi-code/src/tui/controllers/editor-keyboard.ts:259-262` at
     // `@moonshot-ai/kimi-code@2.5.3`).
     cancel: &[tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
+};
+
+/// The dialog a shell call raises. Esc rejects the call outright
+/// (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:262-268`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Run this command?",
+    keys: &[tui::Key::Esc],
+    dwell: std::time::Duration::ZERO,
+};
+
+/// [`TUI`] approving the call once, the choice its dialog opens on
+/// (`kimi/screens/gate.txt`).
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
 };
 
 /// The second Enter submits the review that follows the answer
@@ -97,7 +109,23 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "PreToolUse",
                 "PermissionRequest",
+                "PermissionResult",
                 "PostToolUseFailure",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "approve",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PermissionRequest",
+                "PermissionResult",
+                "PostToolUse",
                 "Stop",
                 "SessionEnd",
             ],
