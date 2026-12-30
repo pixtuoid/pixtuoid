@@ -71,7 +71,7 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
     "PATH",
     // `hermes plugins enable` syncs its venv with uv
-    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/pm/install.py#L1098),
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/pm/install.py#L1108),
     // which trusts a proxy's own CA through this
     // (https://docs.astral.sh/uv/reference/environment/#ssl_cert_file).
     "SSL_CERT_FILE",

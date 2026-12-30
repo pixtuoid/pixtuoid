@@ -295,7 +295,7 @@ pub struct ServerStop {
     pub exit: ProcessExit,
     /// The pids the run's payloads stamped that still ran once the stop's grace
     /// ran out: a stop can exit 0 with its server up
-    /// (`hermes_cli/gateway.py:2025-2040` at hermes v0.22.5).
+    /// (`hermes_cli/gateway.py:1901-1917` at hermes v1.1.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlived: Vec<i32>,
 }
@@ -732,9 +732,9 @@ const ID_FAMILIES: &[IdFamily] = &[
         )],
     },
     // `new_session_id`'s timestamped id (`session_rules/session_ids.py:56-60` at
-    // v0.23.3), which a delegated child carries, where a gateway-bound session
+    // v1.1.2), which a delegated child carries, where a gateway-bound session
     // carries `hermes-session`'s derived `local-` id
-    // (`persistence/authority/bindings.py:47-49` at v0.23.3).
+    // (`persistence/authority/bindings.py:47-49` at v1.1.2).
     IdFamily {
         name: "hermes-stamped-session",
         key: None,
