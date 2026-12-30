@@ -280,7 +280,7 @@ run_apt() {
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
     PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -c "$apt_script" >/dev/null 2>&1
+        bash -c "$apt_script" >"$apt_dir/out" 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
@@ -297,6 +297,8 @@ for kind in update download; do
         fail "apt-install did not retry each failed $kind: $(<"$apt_dir/log")"
     run_apt "$kind" "$apt_attempts" && fail "apt-install passed after every $kind failed"
     [[ "$(apt_count '--no-download')" == 0 ]] || fail "apt-install installed after every $kind failed"
+    grep -q '^::error .*::pkg-a pkg-b pkg-c after' "$apt_dir/out" ||
+        fail "apt-install's error does not name each package on its one line: $(<"$apt_dir/out")"
 done
 # Each attempt leads with the next mirror, and the rest of the list keeps its
 # place.

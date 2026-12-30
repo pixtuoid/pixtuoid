@@ -79,7 +79,7 @@ fn proof_session_story_is_disjoint_from_the_statusline_ticker_corpus() {
     let session_strings = session_visible_strings();
     assert!(
         session_strings.len() >= 4,
-        "expected the task prompt + 3 tool args, got {}: {session_strings:?} — \
+        "expected the task prompt + 3 tool targets, got {}: {session_strings:?} — \
          the proof session's shape changed",
         session_strings.len()
     );
