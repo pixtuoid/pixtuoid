@@ -1,5 +1,6 @@
 //! Jcode's directly executed commands in its shared TOML config.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
@@ -37,6 +38,7 @@ fn home_unresolved() -> anyhow::Error {
 }
 
 const HOME_ENV: &str = "JCODE_HOME";
+const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
@@ -190,6 +192,56 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
+/// The variable whose value Jcode runs in place of `event`'s config hook, an empty one
+/// turning it off
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config/env_overrides.rs#L535-L570>).
+fn override_env(event: &str) -> String {
+    format!("JCODE_HOOK_{}", event.to_ascii_uppercase())
+}
+
+/// Whether the override `value` still runs our command: a TOML array holds commands,
+/// anything else is one.
+fn override_keeps_ours(value: &str) -> bool {
+    toml::from_str::<BTreeMap<String, Vec<String>>>(&format!("commands = {value}"))
+        .map_or_else(
+            |_| vec![value.to_owned()],
+            |mut parsed| parsed.remove("commands").unwrap_or_default(),
+        )
+        .iter()
+        .any(|command| managed_path(command.trim()).is_some())
+}
+
+/// What in this process's environment keeps Jcode from running our hooks: notes, since
+/// the Jcode that runs may have started from another.
+fn env_notes() -> Vec<String> {
+    let mut notes = Vec::new();
+    // Jcode asks only whether it is there
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L357-L359).
+    if std::env::var_os(HOOKS_OFF_ENV).is_some() {
+        notes.push(format!(
+            "this environment sets {HOOKS_OFF_ENV}, which turns every Jcode hook off: unset it"
+        ));
+    }
+    let displaced: Vec<String> = JCODE_EVENTS
+        .iter()
+        .map(|event| override_env(event))
+        .filter(|var| {
+            // Not `text_env`, which reads the empty value that turns a hook off as unset.
+            std::env::var_os(var)
+                .and_then(|value| value.into_string().ok())
+                .is_some_and(|value| !override_keeps_ours(&value))
+        })
+        .collect();
+    if !displaced.is_empty() {
+        notes.push(format!(
+            "this environment sets {}, which Jcode runs in place of config.toml's hooks: \
+             unset each, and keep any command of your own in config.toml's `[hooks]`",
+            displaced.join(", ")
+        ));
+    }
+    notes
+}
+
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = toml::from_str::<Table>(content) else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
@@ -211,7 +263,10 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             None => missing.push(*event),
         }
     }
-    assemble(&missing, shim, vec![])
+    SchemaParse {
+        notes: env_notes(),
+        ..assemble(&missing, shim, vec![])
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +287,63 @@ mod tests {
             true,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn verify_notes_each_environment_override_that_displaces_our_hook() {
+        let command = command();
+        let installed = merge_install("", &command).unwrap().content;
+        let ours_among = Value::Array(vec!["notify".into(), command.clone().into()]).to_string();
+        let sets = |vars: &[(&str, &str)]| {
+            let ambient = std::iter::once(HOOKS_OFF_ENV.to_owned())
+                .chain(JCODE_EVENTS.iter().map(|event| override_env(event)))
+                .map(|var| {
+                    let value = vars.iter().find(|(name, _)| *name == var);
+                    (var, value.map(|(_, value)| *value))
+                });
+            temp_env::with_vars(ambient.collect::<Vec<_>>(), || {
+                let parse = verify_schema(&installed);
+                assert!(parse.issues.is_empty() && parse.by_hand.is_empty());
+                parse.notes
+            })
+        };
+        let displaced = |vars: &str| {
+            vec![format!(
+                "this environment sets {vars}, which Jcode runs in place of config.toml's \
+                 hooks: unset each, and keep any command of your own in config.toml's `[hooks]`"
+            )]
+        };
+
+        assert!(sets(&[]).is_empty());
+        for replaced in ["notify", "", " ", "[]", "['notify']", "[7]"] {
+            assert_eq!(
+                sets(&[("JCODE_HOOK_TURN_START", replaced)]),
+                displaced("JCODE_HOOK_TURN_START"),
+                "{replaced:?}"
+            );
+        }
+        assert_eq!(
+            sets(&[
+                ("JCODE_HOOK_POST_TOOL", "notify"),
+                ("JCODE_HOOK_SESSION_END", "")
+            ]),
+            displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
+        );
+        for kept in [&command, &ours_among] {
+            assert!(
+                sets(&[("JCODE_HOOK_TURN_START", kept)]).is_empty(),
+                "{kept}"
+            );
+        }
+        for present in ["1", ""] {
+            assert_eq!(
+                sets(&[("JCODE_HOOKS_DISABLED", present)]),
+                [
+                    "this environment sets JCODE_HOOKS_DISABLED, which turns every Jcode hook off: \
+                  unset it"
+                ]
+            );
+        }
     }
 
     #[test]

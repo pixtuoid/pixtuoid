@@ -238,8 +238,8 @@ pub(crate) enum Primary {
         merge_install: fn(content: &str, hook_cmd: &str) -> Result<MergeOutcome>,
         /// Remove only managed entries. Same empty rule.
         merge_uninstall: fn(content: &str) -> Result<MergeOutcome>,
-        /// Verify the installed config is structurally sound — PURE over the config
-        /// content, extracting the shim path for `install::verify_target` to stat.
+        /// Verify the installed config is structurally sound, touching no file:
+        /// `install::verify_target` stats the shim path it extracts.
         /// Per-source format knowledge stays here, like the merge fns.
         verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
         /// Files pixtuoid owns beside the config, where [`RenderBeside`] says they

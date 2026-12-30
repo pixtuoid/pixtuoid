@@ -80,7 +80,7 @@ pub enum Repair {
     ByHand,
 }
 
-/// The PURE, config-content-only half of a verification. `issues` and `by_hand`
+/// The half of a verification that touches no file. `issues` and `by_hand`
 /// are HARD problems (definitely broken), `by_hand` those a connect runs past
 /// without editing; `notes` are SOFT ones — real and actionable, but not proof of
 /// a break.
