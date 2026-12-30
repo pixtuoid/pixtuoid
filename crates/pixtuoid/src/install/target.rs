@@ -529,7 +529,10 @@ pub(crate) const OPENCODE: Target = Target {
     // rather than our plugin file.
     presence_probe: crate::install::opencode::detect_installed,
     own_step: None,
-    // `packages/core/src/plugin/supervisor.ts:219` watches `plugins/`.
+    // It reloads its plugins
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/plugin/supervisor.ts#L245-L264)
+    // on any change under its `plugins/`
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/config/plugin/source.ts#L84-L93).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || pixtuoid_core::source::opencode::DECODED_EVENTS.to_vec(),

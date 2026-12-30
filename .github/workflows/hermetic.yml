@@ -58,10 +58,11 @@ jobs:
         include:
           # The recorded workspace's realpath (`/private/tmp`) and kqueue
           # liveness are macOS's, the platform the corpus was recorded on.
-          - { os: macos, runner: macos-latest, timeout: 30 }
-          - { os: windows, runner: windows-latest, timeout: 45 }
+          - { os: macos, runner: macos-latest }
+          - { os: windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+    # Fits a leg whose build finds no cache, which only the nightly's build job saves.
+    timeout-minutes: 45
     defaults:
       run:
         # Windows' default is pwsh.

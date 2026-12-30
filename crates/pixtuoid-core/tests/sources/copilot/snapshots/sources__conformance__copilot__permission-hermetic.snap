@@ -3,44 +3,45 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14653693191930098719
+    agent_id: 15722101142287022619
     source: copilot
-    session_id: ea57347e-7721-4de2-a6e4-ddb2a4d45455
+    session_id: ebf7fbe8-7027-4649-bb5f-84483e0e0cc5
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 15722101142287022619
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5665
-    reading_id: c5c5bf17-2185-4b12-963b-1a37f4325e6b
+    agent_id: 15722101142287022619
+    fresh_tokens: 14954
+    reading_id: 8f5cceda-3afc-42b2-87a3-092bb5c2317c
 - ToolUseStart:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 15722101142287022619
+    tool_use_id: call_IAr8tInHQajJPm6R
     detail:
       Generic:
         tool: bash
         target: rm NOTE.txt
 - UserActionRequest:
-    agent_id: 14653693191930098719
+    agent_id: 15722101142287022619
     reason: "permission: shell"
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    tool_use_id: bbdff28f-073f-4c44-bbd4-f1e2290e04c0
+    parent_tool_use_id: call_IAr8tInHQajJPm6R
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 15722101142287022619
+    tool_use_id: bbdff28f-073f-4c44-bbd4-f1e2290e04c0
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 15722101142287022619
+    tool_use_id: call_IAr8tInHQajJPm6R
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 15722101142287022619
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5698
-    reading_id: de1de3b4-9022-40af-8f1c-f75f3401f213
+    agent_id: 15722101142287022619
+    fresh_tokens: 15002
+    reading_id: 93c9e9a1-1093-42a6-b68d-15a08a9e3fef
 - SessionEnd:
-    agent_id: 14653693191930098719
+    agent_id: 15722101142287022619
     as_child: false

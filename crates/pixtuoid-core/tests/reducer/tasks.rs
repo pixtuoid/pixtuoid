@@ -1351,8 +1351,12 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
     );
 }
 
+/// The call that dispatched a subagent is over with its turn, as any other call
+/// is: returned, or cancelled with no end of its own
+/// (`codewhale/fixtures/child-cancel-hermetic`). The subagent goes by its own
+/// events.
 #[test]
-fn a_turn_end_mid_delegation_returns_the_parent_to_delegating() {
+fn a_turn_end_ends_its_task_call_and_leaves_the_child() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -1379,86 +1383,31 @@ fn a_turn_end_mid_delegation_returns_the_parent_to_delegating() {
     );
     let end = t1 + Duration::from_millis(500);
     turn_end(&mut r, &mut scene, parent, end, Transport::Hook);
-    assert_delegating(&scene, parent, "a Task still in flight outlives the turn");
+    assert_eq!(scene.agents[&parent].state, ActivityState::Idle);
     assert!(scene.agents[&child].exiting_at.is_none());
-}
-
-/// A settle that lands on Delegating while the slot already delegates is no
-/// new state, so its clock runs on.
-#[test]
-fn a_turn_end_while_delegating_keeps_the_delegating_clock() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-clock", t0);
-    let dispatched = t0 + Duration::from_secs(1);
+    let next = end + Duration::from_secs(1);
     tool_use_start(
         &mut r,
         &mut scene,
         parent,
-        Some("task-T"),
-        Some("Agent"),
-        dispatched,
-        Transport::Hook,
-    );
-    turn_end(
-        &mut r,
-        &mut scene,
-        parent,
-        dispatched + Duration::from_secs(5),
-        Transport::Hook,
-    );
-    assert_delegating(&scene, parent, "the Task is still in flight");
-    assert_eq!(scene.agents[&parent].state_started_at, dispatched);
-}
-
-/// A Task its turn's end left running delegates on outside the later turns'
-/// requests, so a keyless prompt still binds the one call of its own turn,
-/// whose end answers it.
-#[test]
-fn a_task_that_outlived_its_turn_binds_no_later_request() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_transcript_path("/p/outlived.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, parent, t0);
-    let at = |s| t0 + Duration::from_secs(s);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        at(1),
-        Transport::Hook,
-    );
-    turn_end(&mut r, &mut scene, parent, at(2), Transport::Hook);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("c"),
+        Some("bash-2"),
         Some("Bash: ls"),
-        at(3),
-        Transport::Hook,
-    );
-    user_action_request(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission",
-        at(4),
+        next,
         Transport::Hook,
     );
     tool_use_end(
         &mut r,
         &mut scene,
         parent,
-        Some("c"),
-        at(5),
+        Some("bash-2"),
+        next + Duration::from_secs(1),
         Transport::Hook,
     );
-    assert_delegating(&scene, parent, "c's end answered the prompt");
+    assert_eq!(
+        scene.agents[&parent].state,
+        ActivityState::Idle,
+        "a later call settles on no Task of a turn already over"
+    );
 }
 
 /// The drain settles only a slot showing a Task: a parent showing its own call,
@@ -2432,6 +2381,7 @@ fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
         v
     };
     let dsh_call = json!({"callId": "T", "toolName": "subagent"});
+    let dsh_ask = json!({"id": "a1", "callId": "T", "toolName": "subagent"});
     let (mut want, mut got) = (Vec::new(), Vec::new());
     for (what, start, dispatch, gate, after) in [
         (
@@ -2445,11 +2395,8 @@ fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
             "dsh",
             dsh("session_start", json!({})),
             dsh("tool_call", dsh_call.clone()),
-            dsh("approval_asked", dsh_call.clone()),
-            dsh(
-                "approval_decided",
-                json!({"callId": "T", "toolName": "subagent", "outcome": "allowed-once"}),
-            ),
+            dsh("approval_asked", dsh_ask),
+            dsh("approval_decided", json!({"id": "a1"})),
         ),
     ] {
         let in_order = fold_hooks(&[start.clone(), dispatch.clone(), gate.clone(), after.clone()]);
@@ -2468,4 +2415,112 @@ fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
         got.push((what, fold_hooks(&[start, gate, dispatch, after])));
     }
     assert_eq!(got, want);
+}
+
+/// One call can ask twice (the opencode and dsh decoders have the sources), and
+/// each question is answered by the reply that names it, or by the end of the
+/// call it asks about.
+#[test]
+fn each_question_of_a_call_is_answered_by_its_own_reply_or_the_calls_end() {
+    type Payload = Box<dyn Fn(&str) -> serde_json::Value>;
+    let opencode = |ty: &'static str, data: fn(&str) -> serde_json::Value| -> Payload {
+        Box::new(move |id| {
+            let mut data = data(id);
+            data["sessionID"] = json!("ses_1");
+            json!({"type": ty, "turn": 1, "data": data, "_pixtuoid_source": "opencode"})
+        })
+    };
+    let dsh = |ty: &'static str, data: fn(&str) -> serde_json::Value| -> Payload {
+        Box::new(move |id| {
+            let mut v = data(id);
+            v["type"] = json!(ty);
+            v["sessionId"] = json!("s-dsh");
+            v["_pixtuoid_source"] = json!("dsh");
+            v
+        })
+    };
+    for (what, open, start, ask, reply, end) in [
+        (
+            "opencode",
+            opencode("session.execution.started", |_| json!({})),
+            opencode(
+                "session.tool.input.started",
+                |c| json!({"id": c, "name": "shell"}),
+            ),
+            opencode(
+                "permission.asked",
+                |q| json!({"id": q, "action": "shell", "source": {"id": "T"}}),
+            ),
+            opencode("permission.replied", |q| json!({"requestID": q})),
+            opencode("session.tool.failed", |c| json!({"id": c})),
+        ),
+        (
+            "dsh",
+            dsh("session_start", |_| json!({"cwd": "/repo"})),
+            dsh("tool_call", |c| json!({"callId": c, "toolName": "bash"})),
+            dsh(
+                "approval_asked",
+                |q| json!({"id": q, "callId": "T", "toolName": "bash"}),
+            ),
+            dsh("approval_decided", |q| json!({"id": q})),
+            dsh("tool_result", |c| json!({"callId": c})),
+        ),
+    ] {
+        let after = |rest: &[serde_json::Value]| {
+            let mut payloads = vec![open(""), start("T")];
+            payloads.extend_from_slice(rest);
+            fold_hooks(&payloads).0
+        };
+        let waits = |s: &ActivityState| matches!(s, ActivityState::RequiresAction { .. });
+        let runs_t = |s: &ActivityState| {
+            matches!(s, ActivityState::Running { item: Some(item) }
+                if item.tool_use_id.as_deref() == Some("T"))
+        };
+        for (rest, asks) in [
+            (vec![ask("q1")], true),
+            (vec![ask("q1"), reply("q1")], false),
+            (vec![ask("q1"), reply("q1"), ask("q2")], true),
+            (vec![ask("q1"), reply("q1"), ask("q2"), reply("q2")], false),
+            (vec![ask("q1"), ask("q2"), reply("q1")], true),
+            (vec![ask("q1"), ask("q2"), reply("q1"), reply("q2")], false),
+        ] {
+            let got = after(&rest);
+            let want = if asks { waits(&got) } else { runs_t(&got) };
+            assert!(want, "{what}, asks: {asks}: {got:?} after {rest:?}");
+        }
+        // The listener serves hooks concurrently, so the ask can come last.
+        for over in [[ask("q1"), end("T")], [end("T"), ask("q1")]] {
+            let got = after(&over);
+            assert!(!waits(&got) && !runs_t(&got), "{what}: {got:?}");
+        }
+    }
+}
+
+/// CodeWhale's word that a wait is over names no call, and nor does the wait,
+/// so it answers however many calls are open, and starts nothing where none
+/// waited: it opens each turn too (`codewhale/fixtures/tool-run-hermetic`).
+#[test]
+fn an_answer_naming_no_call_answers_whatever_waits() {
+    let hook = |event: &str, call: &str| {
+        json!({"event": event, "session_id": "sess_1", "cwd": "/repo", "tool": "exec_shell",
+               "tool_args": "{}", "tool_call_id": call, "_pixtuoid_source": "codewhale"})
+    };
+    let before = |call| hook("tool_call_before", call);
+    let after = |rest: &[serde_json::Value]| fold_hooks(rest).0;
+    let waits = |s: &ActivityState| matches!(s, ActivityState::RequiresAction { .. });
+    let (wait, busy) = (hook("waiting_for_user", ""), hook("session_busy", ""));
+    for calls in [vec!["T"], vec!["S", "T"]] {
+        let mut payloads: Vec<_> = calls.iter().map(|c| before(c)).collect();
+        payloads.push(wait.clone());
+        assert!(waits(&after(&payloads)), "{calls:?} wait");
+        payloads.push(busy.clone());
+        let resumed = after(&payloads);
+        assert!(
+            matches!(&resumed, ActivityState::Running { item: Some(item) }
+                if item.tool_use_id.as_deref() == Some("T")),
+            "{calls:?} resume: {resumed:?}"
+        );
+    }
+    let opened = after(&[hook("session_start", ""), busy]);
+    assert!(matches!(opened, ActivityState::Idle), "{opened:?}");
 }

@@ -881,7 +881,6 @@ mod tests {
     // The loss list the owner signed on 2026-10-19 ("全部签字"): a literal no
     // scenario can reach, each for the reason its const names. A scenario that
     // does reach one makes its row excuse nothing, which the census refuses.
-    const LOSS_APPROVE: &str = "loss list: the tier only refuses, so no run approves";
     const LOSS_SIBLING: &str =
         "loss list: a sibling on one arm of a name a scenario reaches or its profile owes";
     /// Why agy's input steps need none: their line decodes to nothing, so
@@ -970,7 +969,6 @@ mod tests {
         literal("claude_code.rs", "auth_success", IGNORE_ARM),
         literal("claude_code.rs", "auth_storage_failure", IGNORE_ARM),
         literal("claude_code.rs", "elicitation_complete", IGNORE_ARM),
-        literal("claude_code.rs", "elicitation_response", IGNORE_ARM),
         literal("claude_code.rs", "agent_completed", IGNORE_ARM),
         literal("claude_code.rs", "quota_auto_resume_fired", IGNORE_ARM),
         literal("claude_code.rs", "quota_auto_resume_disabled", IGNORE_ARM),
@@ -1032,8 +1030,6 @@ mod tests {
         item("omp.rs", "with_omp_dotenv", PATH_AXIS),
         item("omp.rs", "from_process", PATH_AXIS),
         item("omp.rs", "parse_omp_env_file", PATH_AXIS),
-        literal("copilot.rs", "approved", LOSS_APPROVE),
-        literal("dsh.rs", "allowed-once", LOSS_APPROVE),
         sibling("dsh.rs", "subagent_fork", "subagent"),
         sibling("reasonix.rs", "locate", "explore"),
         sibling("reasonix.rs", "research", "explore"),

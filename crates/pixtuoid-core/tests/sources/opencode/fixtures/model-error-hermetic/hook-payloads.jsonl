@@ -1,2 +1,2 @@
-{"type":"session.execution.started","turn":2,"data":{"sessionID":"ses_d6c3742e9ffeTRyvi6LrrbUfjZ","location":{"directory":"/private/tmp/pixtuoid-capture/proj"},"model":{"id":"gpt-5.2"},"id":""},"_pid":8124,"_shim_ts_ms":1797775736629,"_pixtuoid_source":"opencode"}
-{"type":"session.execution.failed","turn":2,"data":{"sessionID":"ses_d6c3742e9ffeTRyvi6LrrbUfjZ"},"_pid":8124,"_shim_ts_ms":1797775736781,"_pixtuoid_source":"opencode"}
+{"type":"session.execution.started","turn":2,"data":{"sessionID":"ses_d51906ec1ffewdKgGXgga18FF5","location":{"directory":"/private/tmp/pixtuoid-capture/proj"},"model":{"id":"gpt-5.2"},"id":""},"_pid":976,"_shim_ts_ms":1798222877179,"_pixtuoid_source":"opencode"}
+{"type":"session.execution.failed","turn":2,"data":{"sessionID":"ses_d51906ec1ffewdKgGXgga18FF5"},"_pid":976,"_shim_ts_ms":1798222877299,"_pixtuoid_source":"opencode"}

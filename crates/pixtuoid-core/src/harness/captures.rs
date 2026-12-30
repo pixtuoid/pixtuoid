@@ -51,7 +51,7 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
         }
     }
     fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
-        let cap = crate::source::first_sight::HEAD_BYTES as u64;
+        let cap = crate::source::decoder::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }
@@ -394,9 +394,11 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
     ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-permission-hermetic"),
     ("claude-code", "subagent-stop-hook-fg-hermetic"),
     ("claude-code", "subagent-stop-hook-hermetic"),
     ("claude-code", "workflow-hermetic"),
+    ("codewhale", "child-cancel-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),
@@ -405,6 +407,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),
+    ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
     ("omp", "approve-hermetic"),
@@ -412,6 +415,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("omp", "nested-approve-hermetic"),
     ("omp", "new-session-hermetic"),
     ("omp", "permission-hermetic"),
+    ("omp", "plan-review-hermetic"),
     ("omp", "re-ask-hermetic"),
     ("omp", "resume-hermetic"),
     ("omp", "subagent-hermetic"),
@@ -681,6 +685,16 @@ const ID_FAMILIES: &[IdFamily] = &[
         renamed: &[(
             "ses_eabb87c3cffeVHXkPkR0sAM6MD",
             "ses_eab5376a1ffezRy0f5TzOmUH7a",
+        )],
+    },
+    IdFamily {
+        name: "opencode-permission",
+        key: None,
+        pattern: r"per_[0-9A-Za-z]{26}",
+        seen_in: "opencode/fixtures/permission-hermetic",
+        renamed: &[(
+            "per_2ae6fb88a001q3ETqMZ3RCLZAw",
+            "per_2af00c87f001Iy8vK5Gx82BR1J",
         )],
     },
     IdFamily {

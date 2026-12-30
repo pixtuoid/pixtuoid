@@ -84,8 +84,9 @@ pub(crate) enum Answer {
     /// screen settles.
     Gate { shown: &'static str },
     /// Cancel it with its row's `cancel` keys once the screen shows its reply
-    /// streaming; the turn is over once cancelled and the screen settles.
-    Cancel,
+    /// streaming and the scene an agent `shown`, if any; the turn is over once
+    /// cancelled and the screen settles.
+    Cancel { shown: Option<&'static str> },
     /// Nothing: the turn raises no dialog, and is over once the screen settles
     /// after the prompt.
     Nothing,
@@ -96,7 +97,7 @@ impl Answer {
     pub(crate) const fn awaits(self) -> Option<&'static str> {
         match self {
             Self::Gate { .. } => Some("a gate the driver knows to answer"),
-            Self::Cancel => Some("its reply streaming for the driver to cancel"),
+            Self::Cancel { .. } => Some("its reply streaming for the driver to cancel"),
             Self::Nothing => None,
         }
     }
@@ -383,7 +384,7 @@ impl<'a> Driver<'a> {
         self.answers > 0
             && match self.answer {
                 Answer::Gate { .. } => self.answers == self.tui.gates.len(),
-                Answer::Cancel | Answer::Nothing => true,
+                Answer::Cancel { .. } | Answer::Nothing => true,
             }
     }
 
@@ -402,11 +403,11 @@ impl<'a> Driver<'a> {
                     dwell: g.dwell,
                     shown: Some(shown),
                 }),
-            Answer::Cancel => self.screen.contains(super::STREAM_CUE).then_some(Cue {
+            Answer::Cancel { shown } => self.screen.contains(super::STREAM_CUE).then_some(Cue {
                 shows: super::STREAM_CUE,
                 keys: self.tui.cancel,
                 dwell: Duration::ZERO,
-                shown: None,
+                shown,
             }),
             Answer::Nothing => None,
         }
@@ -708,6 +709,7 @@ mod tests {
     }
 
     const ASKING: &str = "agents=[x@0:requires_action] daemons=[]\n";
+    const DELEGATING: &str = "agents=[x@0:running(Delegating), x@1:running] daemons=[]\n";
 
     fn driver(t0: Instant) -> Driver<'static> {
         let (tui, answer) = tui_scenario("claude-code", "permission");
@@ -1039,7 +1041,7 @@ mod tests {
         let (tui, _) = omp();
         for answer in [
             super::super::Shape::Permission.answer(),
-            Answer::Cancel,
+            super::super::Shape::Cancel.answer(),
             Answer::Nothing,
         ] {
             let t0 = Instant::now();
@@ -1052,7 +1054,7 @@ mod tests {
             let moved = t0 + Duration::from_millis(1);
             assert_eq!(d.step(OMP_NEW, moved), Action::Wait);
             let end = match answer {
-                Answer::Gate { .. } | Answer::Cancel => Action::Wait,
+                Answer::Gate { .. } | Answer::Cancel { .. } => Action::Wait,
                 Answer::Nothing => Action::Quit(tui.quit),
             };
             assert_eq!(d.step(OMP_NEW, moved + SETTLE), end, "{answer:?}");
@@ -1175,7 +1177,7 @@ mod tests {
     /// codex's cancel run, submitted, at its screen before the reply streamed.
     fn codex_cancelling(t0: Instant) -> (Driver<'static>, &'static Tui, String) {
         let (tui, answer) = tui_scenario("codex", "cancel");
-        assert_eq!(answer, Answer::Cancel);
+        assert_eq!(answer, super::super::Shape::Cancel.answer());
         let mut d = Driver::new(tui, answer, PROMPT.to_owned(), t0);
         assert_eq!(d.step(CODEX_BOOT, t0), Action::Type(PROMPT.to_owned()));
         assert_eq!(d.step(CODEX_BOOT, t0), Action::Keys(&[Key::Enter]));
@@ -1202,6 +1204,22 @@ mod tests {
         );
         assert_eq!(d.step(CODEX_CANCEL, t2 + SETTLE), Action::Quit(tui.quit));
         assert_eq!(d.gave_up(), GAVE_UP, "its turn was cancelled");
+    }
+
+    #[test]
+    fn a_childs_run_is_cancelled_once_its_parent_shows_delegating() {
+        let (tui, answer) = tui_scenario("claude-code", "subagent-interrupt");
+        let streaming = screen!("claude_code", "subagent-interrupt");
+        let t0 = Instant::now();
+        let mut d = Driver::new(tui, answer, PROMPT.to_owned(), t0);
+        assert_eq!(d.step(BOOT, t0), Action::Type(PROMPT.to_owned()));
+        assert_eq!(d.step(BOOT, t0), Action::Keys(&[Key::Enter]));
+        let t1 = t0 + Duration::from_millis(1);
+        assert_eq!(d.step(streaming, t1), Action::Wait, "the call isn't seen");
+        let shows = crate::source::ToolDetail::Task.display();
+        assert!(DELEGATING.contains(&format!("running({shows})")));
+        d.observe(DELEGATING);
+        assert_eq!(d.step(streaming, t1), Action::Keys(tui.cancel));
     }
 
     #[test]
@@ -1277,7 +1295,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 36] = [
+        let recorded: [(&str, &str, &str, &[&str]); 42] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1297,6 +1315,12 @@ mod tests {
                 &[screen!("claude_code", "subagent-interrupt")],
             ),
             ("claude-code", "permission", BOOT, &[GATE]),
+            (
+                "claude-code",
+                "subagent-permission",
+                BOOT,
+                &[screen!("claude_code", "subagent-gate")],
+            ),
             ("codex", "permission", CODEX_BOOT, &[CODEX_GATE]),
             ("codex", "cancel", CODEX_BOOT, &[CODEX_CANCEL]),
             (
@@ -1378,6 +1402,15 @@ mod tests {
             ),
             (
                 "grok",
+                "subagent-permission",
+                screen!("grok", "boot"),
+                &[
+                    screen!("grok", "start-gate"),
+                    screen!("grok", "subagent-gate"),
+                ],
+            ),
+            (
+                "grok",
                 "two-turn",
                 screen!("grok", "boot"),
                 &[GROK_TURN_ONE, screen!("grok", "turn-two")],
@@ -1399,6 +1432,18 @@ mod tests {
                 "esc-refusal",
                 screen!("copilot", "boot"),
                 &[screen!("copilot", "gate")],
+            ),
+            (
+                "copilot",
+                "approve",
+                screen!("copilot", "boot"),
+                &[screen!("copilot", "gate")],
+            ),
+            (
+                "copilot",
+                "cancel",
+                screen!("copilot", "boot"),
+                &[screen!("copilot", "cancel")],
             ),
             (
                 "copilot",
@@ -1428,6 +1473,12 @@ mod tests {
                 &[screen!("omp", "nested-eval"), screen!("omp", "nested-bash")],
             ),
             ("omp", "ask", OMP_BOOT, &[screen!("omp", "ask-gate")]),
+            (
+                "omp",
+                "plan-review",
+                OMP_BOOT,
+                &[screen!("omp", "plan-gate")],
+            ),
             ("omp", "new-session", OMP_BOOT, &[OMP_NEW]),
             (
                 "hermes",
@@ -1458,6 +1509,12 @@ mod tests {
                 "child-error",
                 CODEWHALE_BOOT,
                 &[screen!("codewhale", "child-failed")],
+            ),
+            (
+                "codewhale",
+                "child-cancel",
+                CODEWHALE_BOOT,
+                &[screen!("codewhale", "child-cancel")],
             ),
         ];
         let scenarios: Vec<(&str, &str)> = super::super::PROFILES
@@ -1548,7 +1605,10 @@ mod tests {
                     );
                     continue;
                 }
-                Answer::Cancel => (Action::Keys(tui.cancel), ends),
+                Answer::Cancel { .. } => {
+                    d.observe(DELEGATING);
+                    (Action::Keys(tui.cancel), ends)
+                }
                 Answer::Nothing => (Action::Wait, ends),
             };
             let (end, later) = then.split_first().expect("a turn's end");

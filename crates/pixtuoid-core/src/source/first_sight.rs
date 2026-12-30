@@ -9,11 +9,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::AgentEvent;
-use crate::source::decoder::{CwdExtractor, ParentExtractor, detect_parent_id};
-
-/// How much of a transcript's head a first sight reads, so registration never
-/// reads a whole multi-MB transcript.
-pub(crate) const HEAD_BYTES: usize = 1 << 20;
+use crate::source::decoder::{CwdExtractor, HEAD_BYTES, ParentExtractor, detect_parent_id};
 
 /// What a path's first sight still holds. Absent = never registered (new, gated
 /// at EOF, or head still undecided), or fully retired by an exit un-claim.

@@ -8,8 +8,8 @@ use anyhow::{Context as _, Result};
 
 use super::{SOURCE_NAME, cc_path_label, claude_config_dir};
 use crate::platform::NO_HOME;
-use crate::source::cc_probe::cc_sessions_dir;
 pub use crate::source::cc_probe::live_cc_session_ids;
+use crate::source::cc_probe::{cc_sessions_dir, pid_for_session};
 use crate::source::jsonl::JsonlWatcher;
 use crate::source::registry::{FocusProbe, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
@@ -124,10 +124,6 @@ pub fn registry_dir(projects_root: &Path) -> Option<PathBuf> {
     cc_sessions_dir(projects_root)
 }
 
-fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
-    live_cc_session_ids(sessions_dir)?.focus_pid(session_id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,38 +198,6 @@ mod tests {
                 assert_eq!(projects_root(), fallback, "empty CLAUDE_CONFIG_DIR");
             });
         });
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn pid_for_session_hits_misses_and_tolerates_garbage() {
-        let home = tempfile::tempdir().unwrap();
-        let sessions = home.path().join("sessions");
-        std::fs::create_dir_all(&sessions).unwrap();
-        // Our own pid is alive by construction.
-        std::fs::write(
-            sessions.join("self.json"),
-            serde_json::json!({
-                "pid": std::process::id(),
-                "sessionId": "focus-sess",
-                "startedAt": crate::source::proc_start::pid_start(std::process::id() as i32).map_or(0, |start| start.secs) * 1000,
-                "status": "idle"
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(sessions.join("junk.json"), "not json {{{").unwrap();
-
-        assert_eq!(
-            pid_for_session(&sessions, "focus-sess"),
-            Some(std::process::id() as i32),
-            "hit: the session's live registry pid"
-        );
-        assert_eq!(
-            pid_for_session(&sessions, "unknown-sess"),
-            None,
-            "miss: unknown session resolves nothing"
-        );
     }
 
     #[test]

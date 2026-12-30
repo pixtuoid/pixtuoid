@@ -1,0 +1,10 @@
+{"event":"session_start","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","_shim_ts_ms":1798230147448,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"message_submit","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","_shim_ts_ms":1798230147735,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"session_busy","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","_shim_ts_ms":1798230147874,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"tool_call_before","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","tool":"agent","tool_args":"","tool_call_id":"88d59a57-93c9-4bd4-bcf9-6d6638a5a7a1","_shim_ts_ms":1798230150932,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"subagent_spawn","agent_id":"agent_91e67709","session_id":"sess_2034d4e0","workspace":"/private/tmp/pixtuoid-capture/proj","mode":"","model":"","total_tokens":0,"prompt_preview":"","prompt_truncated":false,"_shim_ts_ms":1798230151302,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"tool_call_after","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","tool":"","tool_args":"","tool_call_id":"88d59a57-93c9-4bd4-bcf9-6d6638a5a7a1","_shim_ts_ms":1798230151507,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"tool_call_before","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","tool":"agent","tool_args":"","tool_call_id":"16f737fc-347a-49f1-a456-7850b5b6f559","_shim_ts_ms":1798230154530,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"session_idle","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","_shim_ts_ms":1798230154572,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"subagent_complete","agent_id":"agent_91e67709","session_id":"","workspace":"","mode":"","model":"","total_tokens":0,"result_preview":"","result_truncated":false,"status":"","_shim_ts_ms":1798230154649,"_pixtuoid_source":"codewhale","_pid":43822}
+{"event":"session_end","cwd":"/private/tmp/pixtuoid-capture/proj","session_id":"sess_2034d4e0","_shim_ts_ms":1798230163759,"_pixtuoid_source":"codewhale","_pid":43822}

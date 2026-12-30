@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use crate::AgentId;
 use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
-use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
+use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
@@ -33,15 +33,18 @@ const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 #[doc(hidden)]
 pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
 
-/// Stale windows: `STALE_TOOL_TIMEOUT` (silence mid-tool is death), `STALE_IDLE_TIMEOUT` (never
-/// reap a human on a break), `STALE_BLOCKED_TIMEOUT` (a prompt, a hook-silent delegation);
-/// unknown-cwd is a seeding ghost.
+/// Silence mid-tool past this reads as death. It outlasts the ten minutes Claude
+/// Code lets a foreground command ask for by default
+/// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
 #[doc(hidden)]
-pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Never reaps a human on a break.
 #[doc(hidden)]
 pub const STALE_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// For a prompt that waits for its person, and a hook-silent delegation.
 #[doc(hidden)]
 pub const STALE_BLOCKED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// A slot that never named its cwd is a seeding ghost.
 #[doc(hidden)]
 pub const STALE_UNKNOWN_CWD_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
@@ -302,11 +305,26 @@ impl Reducer {
         self
     }
 
+    /// Whether each later event folds here as in `other`, on equal scenes.
+    #[cfg(feature = "harness")]
+    pub(crate) fn folds_alike(&self, other: &Self) -> bool {
+        let Self {
+            corr,
+            pending_b1_cascades,
+            next_label_n,
+            // It dates `SceneState::today`, which the scenes compare.
+            day_of: _,
+        } = self;
+        *corr == other.corr
+            && *pending_b1_cascades == other.pending_b1_cascades
+            && *next_label_n == other.next_label_n
+    }
+
     /// Run the GC + exit-sweep without applying an event. Must be called
     /// periodically so exiting slots are reclaimed, deferred cascades fire and a
     /// day that has passed is retired even when no event arrives to drive `apply`.
     /// Keep the calls under `DEFAULT_POLL_INTERVAL` apart: a longer gap reads as
-    /// the machine's sleep, across which no vouch ages.
+    /// the machine's sleep, which is no agent's silence.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
         self.corr.gc(now);
         self.sweep_exited(scene, now);
@@ -463,6 +481,13 @@ impl Reducer {
                 }
             }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
+            // The call whose end would answer it is over already: the listener
+            // serves hooks concurrently, and this one came last.
+            AgentEvent::UserActionRequest {
+                agent_id,
+                parent_tool_use_id: Some(parent),
+                ..
+            } if self.corr.calls.has_ended(&agent_id, &parent) => {}
             AgentEvent::UserActionRequest {
                 agent_id,
                 reason,
@@ -472,22 +497,27 @@ impl Reducer {
                 request_id: _,
                 parent_tool_use_id,
                 reviewer_may_decide,
+                elicitation,
+                asker,
             } => {
-                let turns = self.corr.turns.place(&agent_id, turn.as_ref());
-                self.apply_user_action_request(
-                    scene,
-                    agent_id,
-                    Raise {
-                        call: tool_use_id.as_deref(),
-                        tool_name: tool_name.as_deref(),
-                        turns: turns.as_ref(),
-                        from,
-                        parent: parent_tool_use_id.as_deref(),
-                        reviewer_may_decide,
-                        reason: reason.as_deref(),
-                    },
-                    now,
-                );
+                if let Some((agent_id, about)) = self.who_asks(scene, agent_id, asker) {
+                    let turns = self.corr.turns.place(&agent_id, turn.as_ref());
+                    self.apply_user_action_request(
+                        scene,
+                        agent_id,
+                        Raise {
+                            id: tool_use_id.as_deref().or(about.as_deref()),
+                            tool_name: tool_name.as_deref(),
+                            turns: turns.as_ref(),
+                            from,
+                            parent: parent_tool_use_id.as_deref(),
+                            reviewer_may_decide,
+                            elicitation,
+                            reason: reason.as_deref(),
+                        },
+                        now,
+                    );
+                }
             }
             AgentEvent::UserActionResolved { agent_id, by } => {
                 self.apply_user_action_resolved(scene, agent_id, &by, now);
@@ -976,6 +1006,43 @@ impl Reducer {
         pending.map(|p| p.call.to_string()).collect()
     }
 
+    /// The agent that raises a request whose wire names `named`, and the call
+    /// `asker` says it is about; `None` where an agent below already raised it.
+    fn who_asks(
+        &self,
+        scene: &SceneState,
+        named: AgentId,
+        asker: Asker,
+    ) -> Option<(AgentId, Option<Arc<str>>)> {
+        let tree = || scope::ScopeTree::of(&scene.agents);
+        let present = |slot: &AgentSlot| slot.exiting_at.is_none();
+        match asker {
+            Asker::Named => Some((named, None)),
+            // A request the wire raises in no other way (a sandboxed command's
+            // network host, https://code.claude.com/docs/en/hooks#permissionrequest)
+            // is dropped too while an agent below asks: nothing tells it apart.
+            Asker::NamedOrBelow => {
+                let asks = |slot: &AgentSlot| present(slot) && requires_action(slot);
+                let asked_below = tree().ancestors_of(asks).contains(&named);
+                (!asked_below).then_some((named, None))
+            }
+            Asker::SoleUnanswered => {
+                let below = tree().descendants_of(|slot| slot.agent_id == named);
+                let mut unanswered = (below.into_iter().chain([named]))
+                    .filter(|id| scene.agents.get(id).is_some_and(present))
+                    .filter_map(|id| Some((id, self.corr.calls.unanswered(&id)?)));
+                Some(match (unanswered.next(), unanswered.next()) {
+                    (Some((agent, call)), None) => (agent, Some(call)),
+                    // Of several, nothing says which asks, the order of their
+                    // calls included: their prompts open one at a time, each with
+                    // its notice
+                    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-workspace/src/permission/manager/mod.rs#L1361-L1371>).
+                    _ => (named, None),
+                })
+            }
+        }
+    }
+
     fn apply_user_action_request(
         &mut self,
         scene: &mut SceneState,
@@ -1004,8 +1071,17 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
-        if let Resolution::Reviewer(turn) = by {
-            self.corr.turns.review(agent_id, turn.clone());
+        match by {
+            Resolution::Reviewer(turn) => self.corr.turns.review(agent_id, turn.clone()),
+            Resolution::Answered => self.corr.calls.answer(&agent_id),
+            Resolution::SubagentStarted => {
+                if let Some(dispatch) = self.corr.calls.answer_dispatch(&agent_id) {
+                    let approved = Resolution::Approved(dispatch.to_string());
+                    self.apply_user_action_resolved(scene, agent_id, &approved, now);
+                }
+                return;
+            }
+            Resolution::Turn(_) | Resolution::Approved(_) | Resolution::Elicitation => {}
         }
         if !(self.corr.action_requests).answer(agent_id, Seen::Resolved(by)) {
             return;
@@ -1639,20 +1715,23 @@ impl Reducer {
         scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
     }
 
-    /// Mark agents as exiting when they haven't emitted any event for longer
-    /// than their state-adaptive threshold. Uses `last_event_at` as the
-    /// liveness signal, NOT `state_started_at`, which only tracks the current
-    /// state's age.
+    /// Mark agents as exiting once their [silence](Correlation::silence) outlasts
+    /// their state-adaptive threshold. Uses `last_event_at` as the liveness
+    /// signal, NOT `state_started_at`, which only tracks the current state's age.
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
-        let requires_action =
-            |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
-        // A node gated by a `RequiresAction` relative is blocked with it, not dead: a
-        // subagent under a requires-action parent (its own permission event can land
-        // there, leaving it Running), or a parent over a requires-action subagent.
+        let silence = |slot: &AgentSlot| self.corr.silence(slot.last_event_at, now);
+        // A subagent under a requires-action parent is blocked with it, not dead:
+        // Claude Code reports the network host its sandboxed command asks for on
+        // the session (https://code.claude.com/docs/en/hooks#permissionrequest).
         let under_requires_action = tree.descendants_of(requires_action);
-        let over_requires_action = tree.ancestors_of(requires_action);
+        // A parent lives while a subagent waits or works inside its own window: one
+        // that ended its turn over a background child may idle on a shorter one. An
+        // idle subagent holds nobody, or a rename of it would keep a dead parent.
+        let over_live = tree.ancestors_of(|slot| {
+            !matches!(slot.state, ActivityState::Idle) && silence(slot) <= stale_threshold(slot)
+        });
         // A vouched ancestor's DELEGATED subtree inherits it: the probe
         // never vouches subagent ids, and a parked parent reads Running.
         let under_vouched_delegation = tree.descendants_of(|a| {
@@ -1664,10 +1743,10 @@ impl Reducer {
             .filter(|slot| slot.exiting_at.is_none())
             .filter_map(|slot| {
                 let id = slot.agent_id;
-                // A requires-action descendant never exempts a requires-action node, so a
-                // requires-action pair can't exempt each other (#238).
+                // No descendant exempts a requires-action node, so a requires-action
+                // pair can't exempt each other (#238).
                 if under_requires_action.contains(&id)
-                    || (!requires_action(slot) && over_requires_action.contains(&id))
+                    || (!requires_action(slot) && over_live.contains(&id))
                 {
                     return None;
                 }
@@ -1676,9 +1755,7 @@ impl Reducer {
                 if self.corr.vouch_fresh(&id, now) || under_vouched_delegation.contains(&id) {
                     return None;
                 }
-                let age = now
-                    .duration_since(slot.last_event_at)
-                    .unwrap_or(Duration::ZERO);
+                let age = silence(slot);
                 let threshold = stale_threshold(slot);
                 if age <= threshold {
                     return None;
@@ -1748,6 +1825,10 @@ impl Reducer {
 struct WireIds<'a> {
     own: Option<&'a str>,
     copy: Option<&'a CopyId>,
+}
+
+fn requires_action(slot: &AgentSlot) -> bool {
+    matches!(slot.state, ActivityState::RequiresAction { .. })
 }
 
 #[cfg(test)]

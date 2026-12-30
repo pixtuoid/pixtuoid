@@ -434,10 +434,11 @@ mod run {
         let passed = entries.iter().all(|e| e.verdict.passed());
         let mut moved = None;
         if let (Ok(installed), true) = (&installed, passed) {
-            match pin::every_run_reported(installed, &banners) {
+            let reported = pin::every_run_reported(installed, &banners);
+            let step = args.record.then_some(|| record(ctx, p, runs));
+            match recorded(p.source, reported, step) {
                 Ok(()) => {
                     if args.record {
-                        record(ctx, p, runs)?;
                         if let Some(text) = repinned {
                             std::fs::write(pin::descriptor_path(p.source), text)?;
                         }
@@ -452,13 +453,7 @@ mod run {
                         });
                     }
                 }
-                Err(why) if args.record => entries.push(Entry::new(
-                    p.source,
-                    format!("{} (recording)", p.source),
-                    None,
-                    Verdict::new(vec![(Label::Fail, why)]),
-                )),
-                Err(_) => {}
+                Err(failed) => entries.extend(failed),
             }
         }
         Ok((entries, moved))
@@ -635,6 +630,26 @@ mod run {
             }
         }
         Ok(())
+    }
+
+    /// Whether `source`'s passing runs may move its pin, `record`ing them first
+    /// when that was asked for. The `Err` holds the entry that fails the run, and
+    /// nothing when no recording was asked for.
+    fn recorded(
+        source: &'static str,
+        reported: Result<(), String>,
+        record: Option<impl FnOnce() -> std::io::Result<()>>,
+    ) -> Result<(), Option<Entry>> {
+        let Some(record) = record else {
+            return reported.map_err(|_| None);
+        };
+        reported
+            .and_then(|()| record().map_err(|e| e.to_string()))
+            .map_err(|why| {
+                let key = format!("{source} (recording)");
+                let verdict = Verdict::new(vec![(Label::Fail, why)]);
+                Some(Entry::new(source, key, None, verdict))
+            })
     }
 
     /// Whether a leg on `windows` may move `p` on its `judged` runs: once they
@@ -2101,7 +2116,7 @@ mod run {
             Ok(sandbox.scene.accepting())
         })?;
 
-        let plan_file = plan_for(
+        let plan = plan_for(
             &RecorderRun {
                 out: dir,
                 scene: sandbox.scene.path(),
@@ -2115,8 +2130,8 @@ mod run {
             },
             p,
             scenario,
-        )?
-        .write_to(dir)?;
+        )?;
+        let plan_file = plan.write_to(dir)?;
         let recorder = sandbox
             .command(&built.recorder)
             .args(Invocation::plan_args(&plan_file))
@@ -2619,6 +2634,33 @@ mod run {
         }
 
         #[test]
+        fn a_recording_that_fails_fails_the_run() {
+            let refused = || Err(std::io::Error::other("personal data"));
+            let Err(Some(entry)) = recorded("codex", Ok(()), Some(refused)) else {
+                panic!("a refused recording leaves no entry");
+            };
+            assert_eq!(entry.key, "codex (recording)");
+            assert_eq!(
+                entry.verdict.findings(),
+                [(Label::Fail, "personal data".to_string())]
+            );
+            assert!(recorded("codex", Ok(()), Some(|| Ok(()))).is_ok());
+        }
+
+        #[test]
+        fn a_run_at_another_version_is_never_recorded() {
+            let other = || Err("another version".to_string());
+            let step = || -> std::io::Result<()> { panic!("recorded") };
+            assert!(matches!(
+                recorded("codex", other(), Some(step)),
+                Err(Some(_))
+            ));
+            let unasked = None::<fn() -> std::io::Result<()>>;
+            assert!(matches!(recorded("codex", other(), unasked), Err(None)));
+            assert!(recorded("codex", Ok(()), unasked).is_ok());
+        }
+
+        #[test]
         fn a_live_tier_s_exit_reads_pass_or_fail() {
             let Some(live) = &hermetic::profile("openclaw").expect("openclaw").live else {
                 panic!("openclaw runs live");
@@ -2660,6 +2702,7 @@ mod run {
                     "background-subagent",
                     "subagent-stop-hook",
                     "permission",
+                    "subagent-permission",
                     "model-error",
                     "ask-user",
                     "two-turn"
@@ -2673,9 +2716,12 @@ mod run {
                      opencode/dismiss (its TUI was never run under ConPTY) \
                      opencode/cancel (its TUI was never run under ConPTY) \
                      grok/permission (its TUI paints nothing under ConPTY) \
+                     grok/subagent-permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
                      copilot/move (its TUI was never run under ConPTY) \
                      copilot/esc-refusal (its TUI was never run under ConPTY) \
+                     copilot/approve (its TUI was never run under ConPTY) \
+                     copilot/cancel (its TUI was never run under ConPTY) \
                      copilot/ask (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"
                 ),

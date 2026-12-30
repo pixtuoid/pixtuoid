@@ -1,0 +1,34 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "Write the title" },
+      "response": { "content": "Hermetic", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Bash", "arguments": { "command": "cp NOTE.txt COPY.txt && cat COPY.txt", "description": "Copy the note" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    },
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "userMessage": "task-notification" },
+      "response": { "content": "The child copied the note.", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": true },
+      "response": { "content": "Waiting for the child.", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Agent", "arguments": { "description": "Copy the note", "prompt": "CHILD-TASK: copy NOTE.txt and report its text.", "subagent_type": "general-purpose" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    }
+  ]
+}

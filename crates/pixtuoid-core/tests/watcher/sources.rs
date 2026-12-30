@@ -341,24 +341,16 @@ async fn claude_code_source_run_vouches_for_a_session_its_registry_lists() {
     let registry = home.path().join("sessions");
     std::fs::create_dir(&projects_root).unwrap();
     std::fs::create_dir(&registry).unwrap();
-    // The probe refuses a pid that started long before its entry's `startedAt`,
-    // as this process may have.
-    let mut child = std::process::Command::new("sleep")
-        .arg("30")
-        .spawn()
-        .unwrap();
     let started_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
     let entry = serde_json::json!({
-        "pid": child.id(), "sessionId": "ses-live", "startedAt": started_at, "status": "idle"
+        "pid": std::process::id(), "sessionId": "ses-live", "startedAt": started_at, "status": "idle"
     });
     std::fs::write(registry.join("live.json"), entry.to_string()).unwrap();
 
     run_until_vouched(ClaudeCodeSource { projects_root }, "ses-live").await;
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[cfg(unix)]
@@ -413,6 +405,29 @@ async fn omp_source_run_watches_profile_roots_beside_the_primary() {
     )
     .await;
     handle.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
+    use pixtuoid_core::source::omp::OmpSource;
+
+    fast_watch();
+    let dir = TempDir::new().unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+
+    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
+    let result = tokio::time::timeout(
+        crate::DEADLINE,
+        Box::new(OmpSource::single_root(looped.join("sessions"))).run(tx),
+    )
+    .await;
+    assert!(
+        matches!(result, Ok(Err(_))),
+        "every watcher failing must propagate to the deaths surface (#157)"
+    );
 }
 
 /// An `OmpSource` over `dir`'s primary root, its profile roots every

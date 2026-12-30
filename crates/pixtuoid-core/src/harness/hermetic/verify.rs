@@ -761,6 +761,7 @@ fn judge(
     if !payloads.is_empty() {
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
+    let mut cut_off = BTreeSet::new();
     let mut files = Vec::new();
     for file in crate::harness::capture_files_under(p.source, dir) {
         let body = WireBody::unchecked(std::fs::read(&file)?);
@@ -773,11 +774,9 @@ fn judge(
         else {
             continue;
         };
-        absorb(
-            &t.display().to_string(),
-            drive.seeded().body(body),
-            findings,
-        );
+        let driven = drive.seeded().body(body);
+        cut_off.extend(calls_cut_off(&driven.events));
+        absorb(&t.display().to_string(), driven, findings);
     }
     for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
@@ -800,7 +799,8 @@ fn judge(
         | Shape::ModelError
         | Shape::Cancel
         | Shape::ModelSwitch => 1,
-        Shape::Subagent
+        Shape::ChildPermission
+        | Shape::Subagent
         | Shape::Fleet
         | Shape::ChildError
         | Shape::ChildCancel
@@ -818,11 +818,30 @@ fn judge(
         Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
         Shape::Permission => permission(
             &events,
+            &cut_off,
             waits,
             scenario.waits(),
             manifest.capture.note_survived,
             findings,
         ),
+        Shape::ChildPermission => {
+            permission(
+                &events,
+                &cut_off,
+                waits,
+                scenario.waits(),
+                manifest.capture.note_survived,
+                findings,
+            );
+            subagent(
+                &events,
+                &reaches,
+                p.descriptor().caps().child_end_inference,
+                ChildStart::Called,
+                findings,
+            );
+            child_waited(&events, &reaches, waits, scenario.waits(), findings);
+        }
         Shape::Subagent => subagent(
             &events,
             &reaches,
@@ -850,12 +869,14 @@ fn judge(
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
     }
-    let owed = if scenario.shape == Shape::Permission {
-        scenario.waits()
-    } else {
-        1
+    let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
+    let (who, owed) = match scenario.shape {
+        Shape::Permission => (Some(prefix.as_str()), scenario.waits()),
+        // The child waits under its own label.
+        Shape::ChildPermission => (None, scenario.waits()),
+        _ => (Some(prefix.as_str()), 1),
     };
-    judge_scene(p, scene, scenario.shape.shown(), owed, findings);
+    judge_scene(scene, who, scenario.shape.shown(), owed, findings);
     asks_nobody(scenario, scene, findings);
     new_types(
         p,
@@ -1009,10 +1030,35 @@ fn tool_run(
     }
 }
 
-/// `waits` is how many times the slot went RequiresAction, and `owed` how many
-/// its turn raises.
+/// Each call of `transcript` whose turn ended before the answer to the request
+/// about it, and took it along: an Esc's refusal
+/// (`copilot/fixtures/esc-refusal-hermetic`). Only a transcript's events come in
+/// the CLI's own order.
+fn calls_cut_off(transcript: &[AgentEvent]) -> Vec<String> {
+    let cut_off = |(at, e): (usize, &AgentEvent)| {
+        let AgentEvent::UserActionRequest {
+            tool_use_id: Some(question),
+            parent_tool_use_id: Some(call),
+            ..
+        } = e
+        else {
+            return None;
+        };
+        let first = transcript[at..].iter().find(|e| match e {
+            AgentEvent::TurnEnd { .. } => true,
+            AgentEvent::ToolUseEnd { tool_use_id, .. } => tool_use_id.as_ref() == Some(question),
+            _ => false,
+        });
+        matches!(first, Some(AgentEvent::TurnEnd { .. })).then(|| call.clone())
+    };
+    transcript.iter().enumerate().filter_map(cut_off).collect()
+}
+
+/// `cut_off` is every [`calls_cut_off`], `waits` how many times the slot went
+/// RequiresAction, and `owed` how many its turn raises.
 fn permission(
     events: &[AgentEvent],
+    cut_off: &BTreeSet<String>,
     waits: usize,
     owed: usize,
     note_survived: bool,
@@ -1034,13 +1080,17 @@ fn permission(
     let calls = |pick: fn(&AgentEvent) -> Option<&String>| -> BTreeSet<&String> {
         events.iter().filter_map(pick).collect()
     };
-    let waited = calls(|e| match e {
-        AgentEvent::UserActionRequest {
-            tool_use_id: Some(t),
-            ..
-        } => Some(t),
-        _ => None,
-    });
+    let asked: Vec<(&String, Option<&String>)> = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::UserActionRequest {
+                tool_use_id: Some(question),
+                parent_tool_use_id,
+                ..
+            } => Some((question, parent_tool_use_id.as_ref())),
+            _ => None,
+        })
+        .collect();
     let ended_calls = calls(|e| match e {
         AgentEvent::ToolUseEnd {
             tool_use_id: Some(t),
@@ -1055,9 +1105,7 @@ fn permission(
         } => Some(t),
         _ => None,
     });
-    let ended = if !waited.is_empty() {
-        waited.iter().any(|t| ended_calls.contains(t))
-    } else if started.is_empty() {
+    let ended = if asked.is_empty() && started.is_empty() {
         // No start carries a call id (reasonix): one End per Start (a
         // guardian's read before the wait) plus the turn's, counted not paired
         // (`internal/ext/hook/runner.go:154`, `:166` at v2.44.0).
@@ -1070,9 +1118,18 @@ fn permission(
         // An End naming a call no Start opened is not this branch's to count.
         ended_calls.is_empty() && ends == starts && turn_ends == 1
     } else {
-        // Starts carry call ids (claude-code, whose `PermissionRequest` names
-        // none): every started call ends.
-        started.is_subset(&ended_calls)
+        // An answer can end its request alone, so each started call is held to
+        // its own end beside it. A nested call's end is its dispatcher's
+        // (`omp/fixtures/nested-approve-hermetic`).
+        let answered = |question, parent: Option<_>| {
+            ended_calls.contains(question) || parent.is_some_and(|t| ended_calls.contains(t))
+        };
+        started
+            .iter()
+            .all(|t| ended_calls.contains(t) || cut_off.contains(*t))
+            && asked
+                .iter()
+                .all(|&(question, parent)| answered(question, parent))
     };
     if !ended {
         findings.push((
@@ -1153,6 +1210,43 @@ enum ChildStart {
     Scripted,
 }
 
+/// The question of a child's call was the child's wait, and no one's beside it.
+fn child_waited(
+    events: &[AgentEvent],
+    reaches: &[(AgentId, Reach)],
+    waits: usize,
+    owed: usize,
+    findings: &mut Vec<(Label, String)>,
+) {
+    let children = children_of(events);
+    let asked = |child: &AgentId| reaches.contains(&(*child, Reach::RequiresAction));
+    if !children.iter().any(|(child, _)| asked(child)) {
+        findings.push((Label::Fail, "the child never waited".into()));
+    }
+    if waits > owed {
+        findings.push((
+            Label::Fail,
+            format!("{waits} wait(s) for {owed} question(s): one beside the child"),
+        ));
+    }
+}
+
+/// Each (child, parent) a run's events name.
+fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
+    let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::SessionStart {
+                agent_id,
+                parent_id: Some(parent),
+                ..
+            } if parent != agent_id && ids.contains(parent) => Some((*agent_id, *parent)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and ended, and the parent
 /// went Delegating where a call dispatched the child.
@@ -1163,18 +1257,7 @@ fn delegated(
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
-    let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
-    let children: BTreeSet<(AgentId, AgentId)> = events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::SessionStart {
-                agent_id,
-                parent_id: Some(parent),
-                ..
-            } if parent != agent_id && ids.contains(parent) => Some((*agent_id, *parent)),
-            _ => None,
-        })
-        .collect();
+    let children = children_of(events);
     let tasks: BTreeSet<(AgentId, &str)> = events
         .iter()
         .filter_map(|e| match e {
@@ -1414,37 +1497,37 @@ fn switched(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 }
 
 /// The scene a headless pixtuoid painted, and every drift breadcrumb it logged.
-/// The agent must be seen in the `shown` state its shape is about, and every
-/// agent, a child under its own label included, gone once the run's last step
-/// exited: every profiled CLI's clean exit, or its server's stop, ends its
-/// sprites, whether by an end event, a drain or a process's death, so one left
-/// standing is a session pixtuoid lost track of. `owed` is how many times
-/// the scene must show an agent rise into `shown`.
+/// An agent whose label starts with `who`, or any agent where `who` is `None`,
+/// must be seen in the `shown` state its shape is about, and every agent, a child
+/// under its own label included, gone once the run's last step exited: every profiled CLI's
+/// clean exit, or its server's stop, ends its sprites, whether by an end event, a
+/// drain or a process's death, so one left standing is a session pixtuoid lost
+/// track of. `owed` is how many times the scene must show one rise into `shown`.
 fn judge_scene(
-    p: &Profile,
     scene: &str,
+    who: Option<&str>,
     shown: &str,
     owed: usize,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
     let frames = agent_rosters(scene);
     let mut rises = 0;
     let mut was = false;
     for f in &frames {
-        let now = holds(f, &prefix, shown);
+        let now = holds(f, who.unwrap_or_default(), shown);
         rises += usize::from(now && !was);
         was = now;
     }
+    let agent = who.map_or("an agent".to_owned(), |who| format!("a {who} agent"));
     if rises == 0 {
         findings.push((
             Label::Fail,
-            format!("the scene never showed a {prefix} agent {shown}"),
+            format!("the scene never showed {agent} {shown}"),
         ));
     } else if rises < owed {
         findings.push((
             Label::Fail,
-            format!("the scene showed a {prefix} agent {shown} {rises} time(s), short of {owed}"),
+            format!("the scene showed {agent} {shown} {rises} time(s), short of {owed}"),
         ));
     }
     if frames.last().is_some_and(|last| !last.starts_with(']')) {
@@ -1460,8 +1543,7 @@ fn judge_scene(
 /// waits on the user. A headless one's may, until its CLI refuses the request
 /// for want of a user (codex's `custom-tool`).
 fn asks_nobody(scenario: &Scenario, scene: &str, findings: &mut Vec<(Label, String)>) {
-    let raises_none = matches!(scenario.surface, Surface::Tui { .. })
-        && !matches!(scenario.shape.answer(), tui::Answer::Gate { .. });
+    let raises_none = matches!(scenario.surface, Surface::Tui { .. }) && !scenario.shape.gates();
     let waits = |roster: &&str| holds(roster, "", Shape::Permission.shown());
     if raises_none && agent_rosters(scene).iter().any(waits) {
         findings.push((
@@ -1479,6 +1561,7 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         // `TurnFailed` latches it (`crate::source::daemon`).
         Shape::ModelError => Some("degraded"),
         Shape::Permission
+        | Shape::ChildPermission
         | Shape::Subagent
         | Shape::Fleet
         | Shape::ChildError
@@ -1575,6 +1658,7 @@ fn canonical(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::hermetic::PROFILES;
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
     use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
 
@@ -1989,6 +2073,55 @@ mod tests {
     }
 
     #[test]
+    fn a_gated_call_left_open_after_its_answer_fails() {
+        // Hermes's request names no call: only its start does.
+        for (source, field, end) in [
+            ("dsh", "type", "tool_result"),
+            ("hermes", "hook_event_name", "post_tool_call"),
+        ] {
+            let d = recorded(source, "permission", "agents=[] daemons=[]\n");
+            edit_hooks(d.path(), |v| (v[field] != end).then_some(v));
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "never ended"),
+                "{source}: {:?}",
+                v.findings()
+            );
+        }
+    }
+
+    #[test]
+    fn a_hook_turn_end_that_arrives_before_the_answer_excuses_no_open_call() {
+        let d = recorded("dsh", "permission", "agents=[] daemons=[]\n");
+        reorder_hooks(d.path(), |lines| {
+            lines.retain(|v| v["type"] != "tool_result");
+            let at = |lines: &[Value], kind| lines.iter().position(|v| v["type"] == kind);
+            let turn_end = lines.remove(at(lines, "turn_end").expect("a turn's end"));
+            let answer = at(lines, "approval_decided").expect("an answer");
+            lines.insert(answer, turn_end);
+        });
+        let v = verify(d.path()).expect("verify");
+        assert!(has(&v, Label::Fail, "never ended"), "{:?}", v.findings());
+    }
+
+    #[test]
+    fn every_recorded_gated_run_ends_its_calls() {
+        for p in PROFILES {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
+                let d = recorded(p.source, s.name, "agents=[] daemons=[]\n");
+                let v = verify(d.path()).expect("verify");
+                assert!(
+                    !has(&v, Label::Fail, "never ended"),
+                    "{}/{}: {:?}",
+                    p.source,
+                    s.name,
+                    v.findings()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_permission_scene_that_never_shows_the_wait_fails() {
         let d = recorded(
             "dsh",
@@ -2041,6 +2174,51 @@ mod tests {
         let v = verify(d.path()).expect("verify");
         assert!(
             has(&v, Label::Fail, "requires_action 1 time"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// The child waits under its own label, whenever that reaches it.
+    #[test]
+    fn a_childs_wait_is_its_own_and_no_one_elses() {
+        let scene = "agents=[cc\u{b7}proj@0:running(Delegating), \
+                     general-purpose@1:requires_action(permission)]\n\
+                     agents=[] daemons=[]\n";
+        let asks = |v: &Value| v["hook_event_name"] == "PermissionRequest";
+        for (case, finding) in [
+            ("the child's", None),
+            ("its parent's in its place", Some("the child never waited")),
+            ("its parent's too", Some("beside the child")),
+        ] {
+            let d = recorded("claude-code", "subagent-permission", scene);
+            reorder_hooks(d.path(), |lines| {
+                let at = lines.iter().position(asks).expect("the child's request");
+                let mut parents = lines[at].clone();
+                parents["session_id"] = lines[0]["session_id"].clone();
+                parents.as_object_mut().expect("a hook").remove("agent_id");
+                match case {
+                    "its parent's in its place" => lines[at] = parents,
+                    "its parent's too" => lines.insert(at, parents),
+                    _ => {}
+                }
+            });
+            let v = verify(d.path()).expect("verify");
+            match finding {
+                None => assert_eq!(v.label(), Label::Pass, "{:?}", v.findings()),
+                Some(f) => assert!(has(&v, Label::Fail, f), "{case}: {:?}", v.findings()),
+            }
+        }
+    }
+
+    #[test]
+    fn a_child_whose_wait_the_scene_never_shows_fails() {
+        let scene = "agents=[cc\u{b7}proj@0:running(Delegating), \
+                     general-purpose@1:running(Bash)]\nagents=[] daemons=[]\n";
+        let d = recorded("claude-code", "subagent-permission", scene);
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "never showed an agent requires_action"),
             "{:?}",
             v.findings()
         );
@@ -2141,7 +2319,14 @@ mod tests {
         };
         let judged = |read_ends_as| {
             let mut findings = Vec::new();
-            permission(&events(read_ends_as), 1, 1, true, &mut findings);
+            permission(
+                &events(read_ends_as),
+                &BTreeSet::new(),
+                1,
+                1,
+                true,
+                &mut findings,
+            );
             findings
         };
         assert!(judged(None).is_empty(), "the start and the turn each ended");
@@ -2174,7 +2359,7 @@ mod tests {
         let turn = AgentEvent::turn_end(agent_id);
         let judged = |events: Vec<AgentEvent>| {
             let mut findings = Vec::new();
-            permission(&events, 1, 1, true, &mut findings);
+            permission(&events, &BTreeSet::new(), 1, 1, true, &mut findings);
             findings
         };
         let lost_turn = vec![start.clone(), end.clone(), end.clone(), wait.clone()];

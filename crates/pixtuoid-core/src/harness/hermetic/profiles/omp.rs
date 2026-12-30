@@ -68,6 +68,18 @@ const TUI_ASK: tui::Tui = tui::Tui {
     ..TUI
 };
 
+/// [`TUI`] dismissing the review its turn's plan opens: Esc cancels it
+/// (`packages/coding-agent/src/ui/overlays/panels/plan-review-model.ts:850` at
+/// `v19.8.14`).
+const TUI_PLAN: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Approve and execute",
+        keys: &[tui::Key::Esc],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 /// The model both turns run, `models.yml`'s one.
 const MODEL: &str = "{provider}/gpt-4.1";
 
@@ -222,6 +234,25 @@ startup:
             surface: Surface::Tui { row: &TUI_ASK },
             expects: &["session_start", "session_shutdown"],
             turn: Turn::PROFILE,
+        },
+        // The seed's `plan.defaultOnStartup` opens the session in plan mode, whose
+        // turn ends by `propose`, a command its `bash` runs
+        // (`packages/coding-agent/src/prompts/system/plan-mode-active.md:7` at
+        // `v19.8.14`).
+        Scenario {
+            name: "plan-review",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_PLAN },
+            expects: &[
+                "session_start",
+                "plan_review_requested",
+                "plan_review_resolved",
+                "session_shutdown",
+            ],
+            turn: Turn {
+                seed: Some("plan-review"),
+                ..Turn::PROFILE
+            },
         },
         Scenario {
             name: "resume",

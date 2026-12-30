@@ -7,7 +7,9 @@ use super::walk::{SKIP_RESCAN_BYTES, park_if_truncated_below_cursor, scan_root, 
 use super::*;
 use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
-use crate::source::decoder::{HeadVerdict, PathKind, default_id_from_path, every_path_a_session};
+use crate::source::decoder::{
+    HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
+};
 use crate::source::first_sight::{Registration, first_sight_start};
 use crate::source::{AgentEvent, Resolution, Transport};
 use crate::state::TurnKey;
@@ -869,6 +871,48 @@ async fn a_header_past_the_first_read_is_still_found() {
     };
     walk_jsonl(dir.path(), decoders, &ctx, false).await;
     assert!(cursors.lock().await.contains_key(&late));
+}
+
+/// A first line longer than the head leaves no record in it to judge. codex's is a
+/// session all the same, and omp's is none.
+#[tokio::test]
+async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
+    let line = format!(
+        "{{\"type\":\"session_meta\",\"payload\":{{\"dynamic_tools\":\"{}\"}}}}\n",
+        "x".repeat(HEAD_BYTES)
+    );
+    for (source, name, shows) in [
+        (
+            "codex",
+            format!("rollout-2026-10-18T02-22-01-{CODEX_ROOT}.jsonl"),
+            true,
+        ),
+        (
+            "omp",
+            format!("2026-10-18T02-22-01-000Z_{CODEX_ROOT}.jsonl"),
+            false,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(name), &line).unwrap();
+        let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
+        let decoders = watcher.expect("it has transcripts").decoders;
+        let events = collected(async |tx: &TaggedSender| {
+            let ctx = WatchCtx {
+                source: &Arc::from(source),
+                cursors: &Default::default(),
+                seen: &Default::default(),
+                tx,
+                window: Duration::from_secs(60),
+                live: &Default::default(),
+                follower: None,
+            };
+            walk_jsonl(dir.path(), decoders, &ctx, false).await;
+        })
+        .await;
+        let started = (events.iter()).any(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }));
+        assert_eq!(started, shows, "{source}");
+    }
 }
 
 #[tokio::test]
@@ -4708,16 +4752,14 @@ async fn root_watch_never_anchors_a_filesystem_root() {
 #[cfg(unix)]
 #[tokio::test]
 async fn root_watch_fails_on_a_root_it_cannot_read() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let sealed = dir.path().join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
     let root_fake = FakeWatcher::default();
-    let (mut watch, _anchor, _nudges) = fake_root_watch(&sealed.join("root"), &root_fake);
+    let (mut watch, _anchor, _nudges) = fake_root_watch(&looped.join("root"), &root_fake);
     let result = watch.reconcile(Wake::Poll).await;
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(result.is_err(), "an EACCES stat is a watch failure (#157)");
+    assert!(result.is_err(), "only NotFound reads as absent (#157)");
 }
 
 /// [`root_watch::watch_config`] admits no access event, so [`Nudge`] needn't

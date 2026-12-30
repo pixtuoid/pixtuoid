@@ -27,7 +27,7 @@ jobs:
       - uses: ./.github/actions/setup-cargo-just
         with:
           enable-cache: 'false'
-          tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete
+          tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete github:EmbarkStudios/cargo-about
       - uses: ./.github/actions/setup-npm
         with:
           directory: .
@@ -38,6 +38,14 @@ jobs:
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
       - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/org-rules@main
+      # release.yml runs both only once a version is tagged.
+      - if: ${{ !cancelled() }}
+        run: |
+          licenses=$(mktemp -d)
+          just crate-licenses "$licenses"
+          for crates in "$licenses"/*.txt; do
+            just stage-notices "$(mktemp -d)" "$crates"
+          done
       # Generated-file freshness is formatter-class, so every PR push runs it
       # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
       # preliminary step runs "linters, formatters, unit tests, basic compile

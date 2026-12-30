@@ -3,45 +3,45 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     source: opencode
-    session_id: ses_d6c37c6ddffeRzmNF3vSjhUMpr
+    session_id: ses_d5190e4dcffeay4E5P0PlulLAu
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     turn:
       Seq: 2
 - Identity:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     source: opencode
-    session_id: ses_d6c37c6ddffeRzmNF3vSjhUMpr
+    session_id: ses_d5190e4dcffeay4E5P0PlulLAu
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 16524948978527276373
-    tool_use_id: call_aynL4BfBN89KAbHv
+    agent_id: 6778412280865789336
+    tool_use_id: call_MbpmPVo7wuT540ip
     detail:
       Generic:
         tool: read
         target: ~
 - Identity:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     source: opencode
-    session_id: ses_d6c37c6ddffeRzmNF3vSjhUMpr
+    session_id: ses_d5190e4dcffeay4E5P0PlulLAu
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 16524948978527276373
-    tool_use_id: call_aynL4BfBN89KAbHv
+    agent_id: 6778412280865789336
+    tool_use_id: call_MbpmPVo7wuT540ip
 - Identity:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     source: opencode
-    session_id: ses_d6c37c6ddffeRzmNF3vSjhUMpr
+    session_id: ses_d5190e4dcffeay4E5P0PlulLAu
     cwd: ~
 - TurnEnd:
-    agent_id: 16524948978527276373
+    agent_id: 6778412280865789336
     turn:
       Seq: 2

@@ -346,7 +346,12 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
     let dir = plugin_dir()?;
     let dir_str = dir
         .to_str()
-        .ok_or_else(|| anyhow!("plugin dir path is non-UTF-8: {}", dir.display()))?
+        .ok_or_else(|| {
+            anyhow!(
+                "plugin dir path is non-UTF-8: {}",
+                crate::display_path(&dir)
+            )
+        })?
         .to_string();
     let mut root = parse_for_merge(content)?;
     let before = root.clone();

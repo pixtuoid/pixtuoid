@@ -1092,6 +1092,8 @@ pub pixtuoid_core::source::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::source::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::source::AgentEvent::UserActionRequest
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::UserActionRequest::asker: pixtuoid_core::source::Asker
+pub pixtuoid_core::source::AgentEvent::UserActionRequest::elicitation: bool
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
@@ -1127,9 +1129,38 @@ impl core::marker::Unpin for pixtuoid_core::source::AgentEvent
 impl core::marker::UnsafeUnpin for pixtuoid_core::source::AgentEvent
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::AgentEvent
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::AgentEvent
+#[non_exhaustive] pub enum pixtuoid_core::source::Asker
+pub pixtuoid_core::source::Asker::Named
+pub pixtuoid_core::source::Asker::NamedOrBelow
+pub pixtuoid_core::source::Asker::SoleUnanswered
+impl core::clone::Clone for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::clone(&self) -> Self
+impl core::cmp::Eq for pixtuoid_core::source::Asker
+impl core::cmp::PartialEq for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::eq(&self, &Self) -> bool
+impl core::default::Default for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::default() -> Self
+impl core::fmt::Debug for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for pixtuoid_core::source::Asker
+impl core::marker::StructuralPartialEq for pixtuoid_core::source::Asker
+impl serde_core::ser::Serialize for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for pixtuoid_core::source::Asker
+pub fn pixtuoid_core::source::Asker::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for pixtuoid_core::source::Asker
+impl core::marker::Send for pixtuoid_core::source::Asker
+impl core::marker::Sync for pixtuoid_core::source::Asker
+impl core::marker::Unpin for pixtuoid_core::source::Asker
+impl core::marker::UnsafeUnpin for pixtuoid_core::source::Asker
+impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::Asker
+impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::Asker
 #[non_exhaustive] pub enum pixtuoid_core::source::Resolution
+pub pixtuoid_core::source::Resolution::Answered
 pub pixtuoid_core::source::Resolution::Approved(alloc::string::String)
+pub pixtuoid_core::source::Resolution::Elicitation
 pub pixtuoid_core::source::Resolution::Reviewer(pixtuoid_core::state::TurnKey)
+pub pixtuoid_core::source::Resolution::SubagentStarted
 pub pixtuoid_core::source::Resolution::Turn(pixtuoid_core::state::TurnKey)
 impl core::clone::Clone for pixtuoid_core::source::Resolution
 pub fn pixtuoid_core::source::Resolution::clone(&self) -> Self
@@ -1899,6 +1930,8 @@ pub pixtuoid_core::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::AgentEvent::UserActionRequest
 pub pixtuoid_core::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::UserActionRequest::asker: pixtuoid_core::source::Asker
+pub pixtuoid_core::AgentEvent::UserActionRequest::elicitation: bool
 pub pixtuoid_core::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>

@@ -64,6 +64,7 @@ expression: events
 - UserActionRequest:
     agent_id: 12576223906390596905
     reason: Claude needs your permission
+    asker: NamedOrBelow
 - SessionEnd:
     agent_id: 12576223906390596905
     as_child: false

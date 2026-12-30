@@ -1,0 +1,40 @@
+▎ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                    
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+◐ explore  agent_91                                                                                                     
+                                                                                                                        
+                                                                                                                        
+● HERMETIC-STREAM                                                                                                       
+                                                                                                                        
+                                                ⠁                                                                       
+                                                                          ⠠     ⠐                                       
+                                                                                                                        
+                                                      ⠁                                                                 
+                                                                                     ⠄                                  
+                                                                                                                        
+                               ⢀                                                           ⡀                ⠂           
+                                                                  ⠺⠪⠂                                                   
+                                                                           ⠺⠪⠂        ⢴⢔⠄                               
+                                                                      ⠐⠗⠪        ⠠⡦⢔                                    
+                                                                                                                        
+                                                                                                    ⠴⡭⢭⠦                
+                                                                                                    ⢠⠃⡇                 
+                                     ⢀                                                                                  
+                                                          °                                                             
+                                                                                                                        
+                                                                ⠐⡤⣒⠤  ⢀⠦⣒⠤                                              
+                                            ·              ⢀⠦⣒⠤           ⠪⠪⠕⠂                                          
+                                                               ⠐⠕⠭⠒⠨⠒⠭⠒                                                 
+                                                                                                                        
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│❯ Type a follow-up…                                                                                                   │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ● Accept Edits │ agents underway 6s   1 agent                                                Continuing — tool results 
+ aimock · hermetic │ context 8%   ttft 610ms   10 avg tok/s   cache 0%                                                  
+╭─ Fleet 1 ── Terminal ── Context ── Git ── Cost ─────────────────────────────────────────────────────────────────── × ╮
+│ ▾ Subagents 1                                                                                                        │
+│ ▸ Narwhal  running  CHILD-TASK: read NOTE.txt and report its text.                                     hermetic · 3s │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

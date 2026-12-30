@@ -217,9 +217,8 @@ impl SourceCaps {
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep
     /// alone ends some session (`exits_can_go_unseen`), and its false positive,
-    /// a live idle slot no probe vouches for
-    /// ([`PROOF_OF_LIFE_TTL`](crate::state::correlation::PROOF_OF_LIFE_TTL)),
-    /// must self-heal (`re_registers_each_turn`).
+    /// a live idle slot no probe vouches for (`PROOF_OF_LIFE_TTL`), must
+    /// self-heal (`re_registers_each_turn`).
     pub(crate) fn short_idle_reap(&self) -> bool {
         self.exits_can_go_unseen && self.re_registers_each_turn
     }
@@ -403,7 +402,7 @@ pub struct FocusProbe {
     /// Whether a path is there as the lookup reads it (`Path::is_dir` or
     /// `Path::is_file`): a stray file where a dir belongs reads missing.
     pub present: fn(&std::path::Path) -> bool,
-    /// The live session's pid, as `path` names it.
+    /// The pid a click on the live session walks up from, as `path` names it.
     pub pid_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<i32>,
 }
 

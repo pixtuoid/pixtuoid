@@ -2,13 +2,13 @@
   "origin": "recorded",
   "cli": "copilot",
   "version": "GitHub Copilot CLI 1.0.117.",
-  "captured": "2026-12-13",
+  "captured": "2026-12-25",
   "command": "just hermetic --record copilot",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 90
   },
-  "aimock": "1.49.2",
+  "aimock": "1.59.2",
   "script": "tests/sources/copilot/hermetic/child-error.json",
   "dropped": {
     "os": "macos",
@@ -32,7 +32,7 @@
     }
   },
   "sentinel_reads": {
-    "768eb486-63e7-4440-87cf-828c3d611eff/events.jsonl": [
+    "396f3d08-633d-4d12-81df-79abf6156f3e/events.jsonl": [
       "2:/data/usage/cacheReadTokens",
       "7:/data/usage/cacheReadTokens"
     ]

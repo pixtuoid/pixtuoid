@@ -35,7 +35,7 @@ use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, Asker, RequestKeys, Resolution, ToolDetail};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -191,6 +191,13 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 .unwrap_or_default();
             vec![
                 identity(agent_id, key),
+                // A session asks about a call before it announces the next
+                // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L504-L547>),
+                // and none of its hook events reports an approval (`10-hooks.md:98-112`).
+                AgentEvent::UserActionResolved {
+                    agent_id,
+                    by: Resolution::Answered,
+                },
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: tool_use_id(),
@@ -238,18 +245,29 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             match kind {
                 // Raised while a prompt waits on the user (`10-hooks.md:268`),
                 // so it precedes the answer (`grok/fixtures/permission-hermetic`).
-                // No event reports an approval: the tool proceeds, and its
-                // post_tool_use End clears the gate; a denial fires
-                // permission_denied (same End, above).
                 "permission_prompt" | "elicitation_dialog" => {
                     let (agent_id, key) = session()?;
                     let msg = non_empty(obj, "message").unwrap_or(kind);
+                    // The main session asks for its subagents too
+                    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2101-L2103>),
+                    // naming neither the agent nor its call
+                    // (`grok/fixtures/subagent-permission-hermetic`).
+                    let elicitation = kind == "elicitation_dialog";
+                    let asker = if elicitation {
+                        Asker::Named
+                    } else {
+                        Asker::SoleUnanswered
+                    };
                     vec![
                         identity(agent_id, key),
                         AgentEvent::user_action_request(
                             agent_id,
                             Some(ellipsize(msg, MAX_DECODED_FIELD_CHARS)),
-                            RequestKeys::default(),
+                            RequestKeys {
+                                asker,
+                                elicitation,
+                                ..RequestKeys::default()
+                            },
                         ),
                     ]
                 }
@@ -272,18 +290,28 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             let (agent_id, _) = session()?;
             let child_key = subagent_child_key(obj, event)?;
             let child = AgentId::from_parts(SOURCE_NAME, &child_key);
-            let mut evs = vec![AgentEvent::SessionStart {
-                agent_id: child,
-                source: SOURCE_NAME.to_string(),
-                session_id: child_key,
-                // The parent's session fires it (`grok/fixtures/subagent-hermetic`),
-                // so its cwd is the PARENT's — correct for the default
-                // shared-workspace child. A worktree-ISOLATED child
-                // (`16-subagents.md:157`) runs elsewhere, leaving only its
-                // outfit-palette cwd key parent-tinted: accepted residual.
-                cwd: cwd.unwrap_or("").into(),
-                parent_id: Some(agent_id),
-            }];
+            let mut evs = vec![
+                // Its dispatch, which the payload doesn't name, was allowed. A
+                // call announced since may not be yet: a worktree can be made
+                // before the subagent starts
+                // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/agent/subagent/handle_request.rs#L666-L706>).
+                AgentEvent::UserActionResolved {
+                    agent_id,
+                    by: Resolution::SubagentStarted,
+                },
+                AgentEvent::SessionStart {
+                    agent_id: child,
+                    source: SOURCE_NAME.to_string(),
+                    session_id: child_key,
+                    // The parent's session fires it (`grok/fixtures/subagent-hermetic`),
+                    // so its cwd is the PARENT's — correct for the default
+                    // shared-workspace child. A worktree-ISOLATED child
+                    // (`16-subagents.md:157`) runs elsewhere, leaving only its
+                    // outfit-palette cwd key parent-tinted: accepted residual.
+                    cwd: cwd.unwrap_or("").into(),
+                    parent_id: Some(agent_id),
+                },
+            ];
             if let Some(label) =
                 non_empty(obj, "description").or_else(|| non_empty(obj, "subagentType"))
             {
@@ -660,6 +688,10 @@ mod tests {
         let child = AgentId::from_parts(SOURCE_NAME, "0197fa31-child");
         match &decode_all(v)[..] {
             [
+                AgentEvent::UserActionResolved {
+                    agent_id: answered,
+                    by: Resolution::SubagentStarted,
+                },
                 AgentEvent::SessionStart {
                     agent_id,
                     session_id,
@@ -671,6 +703,7 @@ mod tests {
                     label,
                 },
             ] => {
+                assert_eq!(Some(*answered), *parent_id, "its approval was the parent's");
                 assert_eq!(*agent_id, child, "child keys on subagentId");
                 assert_eq!(session_id, "0197fa31-child");
                 assert_eq!(
@@ -680,7 +713,9 @@ mod tests {
                 );
                 assert_eq!((*renamed, label.as_str()), (child, "map the build"));
             }
-            other => panic!("expected the child's SessionStart and Rename, got {other:?}"),
+            other => panic!(
+                "expected the parent's answer, then the child's SessionStart and Rename, got {other:?}"
+            ),
         }
     }
 

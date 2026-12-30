@@ -16,15 +16,29 @@ const TUI: tui::Tui = tui::Tui {
         marker: "❯",
         border: tui::Border::Rules { glyph: '─' },
     },
-    gates: &[tui::Gate {
-        shows: "Do you want to run this command?",
-        // "No, and tell Copilot what to do differently (Esc to stop)".
-        keys: &[tui::Key::Esc],
-        dwell: std::time::Duration::ZERO,
-    }],
-    cancel: &[],
+    gates: &[GATE],
+    // Esc: "Press twice to interrupt the running turn"
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#global-shortcuts-in-the-interactive-interface).
+    cancel: &[tui::Key::Esc, tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Unverified,
+};
+
+/// The dialog a shell call raises, answered "No, and tell Copilot what to do
+/// differently (Esc to stop)" (`copilot/screens/gate.txt`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Do you want to run this command?",
+    keys: &[tui::Key::Esc],
+    dwell: std::time::Duration::ZERO,
+};
+
+/// [`TUI`] answering its dialog "Yes", the choice it opens on.
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
 };
 
 const TUI_ASK: tui::Tui = tui::Tui {
@@ -170,6 +184,20 @@ pub(crate) const PROFILE: Profile = Profile {
         Scenario {
             name: "esc-refusal",
             shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "approve",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "cancel",
+            shape: Shape::Cancel,
             surface: Surface::Tui { row: &TUI },
             expects: &[],
             turn: Turn::PROFILE,

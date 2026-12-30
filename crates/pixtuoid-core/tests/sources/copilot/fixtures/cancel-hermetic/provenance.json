@@ -1,0 +1,28 @@
+{
+  "origin": "recorded",
+  "cli": "copilot",
+  "version": "GitHub Copilot CLI 1.0.117.",
+  "captured": "2026-12-25",
+  "command": "just hermetic --record copilot",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 24
+  },
+  "aimock": "1.59.2",
+  "script": "tests/sources/copilot/hermetic/cancel.json",
+  "dropped": {
+    "os": "macos",
+    "at": {
+      "/type": [
+        "assistant.turn_end",
+        "assistant.turn_start",
+        "instruction.update",
+        "session.model_change",
+        "session.tool_baseline",
+        "session.usage_checkpoint",
+        "system.message",
+        "user.message"
+      ]
+    }
+  }
+}

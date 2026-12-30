@@ -206,6 +206,10 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
     let sealed = dir.path().join("sealed");
     std::fs::create_dir(&sealed).unwrap();
     std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A root reads it anyway, and then this proves nothing.
+    if std::fs::read_dir(&sealed).is_ok() {
+        return;
+    }
     let uuid = "01000000-0000-7000-8000-0000000000ad";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
     let watcher = codex_watcher(dir.path().to_path_buf())

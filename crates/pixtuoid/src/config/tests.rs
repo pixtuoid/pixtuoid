@@ -721,6 +721,22 @@ fn update_config_names_a_config_it_cannot_read_once() {
     assert_eq!(msg.matches(&p.display().to_string()).count(), 1, "{msg}");
 }
 
+/// Windows bars a control character from a name.
+#[cfg(unix)]
+#[test]
+fn a_refused_rewrite_strips_the_path_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("\u{1b}[31mconfig.toml");
+    for broken in ["{ broken", "max-desks = \"oops\"\n"] {
+        std::fs::write(&p, broken).unwrap();
+        let said = format!("{:#}", save_audio_volume(&p, 50).unwrap_err());
+        assert!(
+            said.contains("[31mconfig.toml") && !said.contains('\u{1b}'),
+            "{said:?}"
+        );
+    }
+}
+
 #[test]
 fn update_config_keeps_a_crlf_config_crlf() {
     let dir = tempfile::tempdir().unwrap();

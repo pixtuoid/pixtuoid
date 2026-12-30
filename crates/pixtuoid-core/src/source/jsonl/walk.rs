@@ -8,10 +8,10 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict, MetaFile};
+use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
-    first_sight_start, holds_life, last_life, transcript_session,
+    HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
+    holds_life, last_life, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -21,7 +21,9 @@ use super::liveness::{probe_admits, revouch_gated_files};
 use super::root_watch::{DirId, dir_id};
 use super::{SourceDecoders, TailActivity, WatchCtx};
 
-/// Oversized-span skip threshold: a pending span past this is never replayed.
+/// Oversized-span skip threshold: a pending span past this is never replayed, nor
+/// its calls and tokens totalled, which would read every long transcript whole at
+/// boot.
 pub(super) const MAX_PENDING_BYTES: u64 = 1 << 20;
 
 /// The path form EVERY id derivation runs on. The `normalize_path_key` fold

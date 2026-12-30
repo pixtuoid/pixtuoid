@@ -32,13 +32,14 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
+use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
-    DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
+    DecodeError, HEAD_BYTES, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, transcript_session,
+    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
+    last_life, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};
@@ -130,7 +131,7 @@ pub enum Reach {
 ///
 /// Never by content: a real hook payload carries the user's prompts, code and
 /// paths, and these render on a terminal.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LineFailure {
     /// 1-based index among the non-blank lines driven.
     pub(crate) line: usize,
@@ -147,7 +148,7 @@ impl std::fmt::Display for LineFailure {
 }
 
 /// Everything the pipeline observed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
@@ -484,7 +485,7 @@ fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, PathBuf
     Ok((capture, listed, bytes))
 }
 
-/// The capture under `root` that owns `file`, one [`captures`] lists whose
+/// The capture under `root` that owns `file`, one [`captures()`] lists whose
 /// provenance parses, and the path it lists `file` at ([`Capture::files`]):
 /// any other file is no recording. Canonical, so no link or `..` reaches out
 /// of one.
@@ -809,6 +810,21 @@ fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
         .into_bytes()
 }
 
+/// Ticks `reducer` from `from` to `to`, in steps too short to read as the
+/// machine's sleep, which would make no agent silent.
+pub fn sweep_through(
+    reducer: &mut Reducer,
+    scene: &mut SceneState,
+    from: SystemTime,
+    to: SystemTime,
+) {
+    let mut at = from;
+    while at < to {
+        at = to.min(at + DEFAULT_POLL_INTERVAL / 2);
+        reducer.tick(scene, at);
+    }
+}
+
 /// The harness's one reducer fold: batches of lines from any drives of one
 /// capture, each at its own instant, and ticks between them.
 #[derive(Debug, Clone)]
@@ -824,7 +840,7 @@ pub struct Fold {
 
 /// A seeded transcript's claim and its head: the first read stands in for the
 /// file head the watcher reads back.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Sighted {
     sight: Sight,
     head: Vec<u8>,
@@ -920,6 +936,50 @@ impl Fold {
             dir.display(),
             held.display()
         );
+    }
+
+    /// Drops the record of steps already folded, which no later step reads.
+    fn forget_steps(&mut self) {
+        let Driven {
+            scene,
+            events,
+            presence,
+            seeds,
+            lines,
+            unparseable,
+            decode_errors,
+            reaches,
+            waits,
+            breadcrumbs,
+        } = &mut self.driven;
+        // Each order dates a slot's `running_ms` differently, which would keep
+        // apart folds that agree on all else. Its `tool_call_count` and
+        // `tokens_used` stay, since `Merges::walk`'s callers compare them.
+        for slot in scene.agents.values_mut() {
+            slot.running_ms = 0;
+        }
+        events.clear();
+        presence.clear();
+        seeds.clear();
+        (*lines, *unparseable, *waits) = (0, 0, 0);
+        decode_errors.clear();
+        reaches.clear();
+        breadcrumbs.clear();
+    }
+
+    /// Whether each later read, event and tick folds here as in `other`, once
+    /// both [forgot their steps](Self::forget_steps).
+    fn folds_alike(&self, other: &Self) -> bool {
+        let Self {
+            reducer,
+            driven,
+            sights,
+            capture,
+        } = self;
+        reducer.folds_alike(&other.reducer)
+            && *driven == other.driven
+            && *sights == other.sights
+            && *capture == other.capture
     }
 
     /// Advance to `at` with no line: past a grace window, its sweep fires.
@@ -2077,5 +2137,39 @@ mod tests {
             "the resolved tool call must still count as reached, got {:?}",
             d.reaches
         );
+    }
+
+    /// The fold's own fields, as `reducers_that_differ_in_one_field_do_not_fold_alike`
+    /// holds the reducer's.
+    #[test]
+    fn folds_that_differ_in_one_field_do_not_fold_alike() {
+        let id = AgentId::from_parts("claude-code", "s");
+        let (mut reduced, mut drove, mut sighted, mut held) = (
+            Fold::default(),
+            Fold::default(),
+            Fold::default(),
+            Fold::default(),
+        );
+        let mut scene = SceneState::uniform(DRIVEN_DESKS);
+        reduced.reducer.apply(
+            &mut scene,
+            AgentEvent::turn_end(id),
+            SystemTime::UNIX_EPOCH,
+            Transport::Hook,
+        );
+        drove.driven.lines += 1;
+        let head = Vec::new();
+        let sight = Sight::Ended;
+        sighted.sights.insert(id, Sighted { sight, head });
+        held.capture = Some(Arc::from(Path::new("capture")));
+        assert!(Fold::default().folds_alike(&Fold::default()));
+        for (field, other) in [
+            ("reducer", reduced),
+            ("driven", drove),
+            ("sights", sighted),
+            ("capture", held),
+        ] {
+            assert!(!Fold::default().folds_alike(&other), "{field}");
+        }
     }
 }

@@ -3,53 +3,56 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     source: grok
-    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
+    session_id: e02f8fc8-e171-41b7-b7e9-f74a61c64cd0
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     source: grok
-    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
+    session_id: e02f8fc8-e171-41b7-b7e9-f74a61c64cd0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     source: grok
-    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
+    session_id: e02f8fc8-e171-41b7-b7e9-f74a61c64cd0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     turn:
-      Id: 9834a7e2-8fc0-4cbe-9f05-83c1eec1a3cb
+      Id: 51ac1256-770b-4192-b06d-1aace9345522
 - Identity:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     source: grok
-    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
+    session_id: e02f8fc8-e171-41b7-b7e9-f74a61c64cd0
     cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 17391787609584610487
+    by: Answered
 - ToolUseStart:
-    agent_id: 3908210441552853806
-    tool_use_id: call_D2fmeaeA9V77Xhhf
+    agent_id: 17391787609584610487
+    tool_use_id: call_F5DyPM-u55v7GWnM
     detail:
       Generic:
         tool: hermetic__probe
         target: ~
 - Identity:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     source: grok
-    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
+    session_id: e02f8fc8-e171-41b7-b7e9-f74a61c64cd0
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 3908210441552853806
-    tool_use_id: call_D2fmeaeA9V77Xhhf
+    agent_id: 17391787609584610487
+    tool_use_id: call_F5DyPM-u55v7GWnM
 - TurnEnd:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     turn:
-      Id: 9834a7e2-8fc0-4cbe-9f05-83c1eec1a3cb
+      Id: 51ac1256-770b-4192-b06d-1aace9345522
 - SessionEnd:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487
     as_child: false
 - TurnEnd:
-    agent_id: 3908210441552853806
+    agent_id: 17391787609584610487

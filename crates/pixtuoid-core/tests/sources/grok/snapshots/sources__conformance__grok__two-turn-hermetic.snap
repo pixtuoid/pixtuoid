@@ -3,87 +3,93 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     turn:
-      Id: 3866364a-6ba3-45f1-aa75-7322103692b4
+      Id: 13be6c4b-681c-4b06-b9ae-0c77d8561efd
 - Identity:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 17305592540996434448
+    by: Answered
 - ToolUseStart:
-    agent_id: 224967556622149351
-    tool_use_id: call_zOPIoGHLSL7mgEmT
+    agent_id: 17305592540996434448
+    tool_use_id: call_hpx09p78km3Gd_1j
     detail:
       Generic:
         tool: read_file
         target: NOTE.txt
 - Identity:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 224967556622149351
-    tool_use_id: call_zOPIoGHLSL7mgEmT
+    agent_id: 17305592540996434448
+    tool_use_id: call_hpx09p78km3Gd_1j
 - TurnEnd:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     turn:
-      Id: 3866364a-6ba3-45f1-aa75-7322103692b4
+      Id: 13be6c4b-681c-4b06-b9ae-0c77d8561efd
 - SessionStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     turn:
-      Id: 2bbaa421-f865-4b76-b456-9d24dd4876b1
+      Id: 6d87edfa-567b-4d6d-95d1-fea8c019e25c
 - Identity:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 17305592540996434448
+    by: Answered
 - ToolUseStart:
-    agent_id: 224967556622149351
-    tool_use_id: call_6ONRrovWk8llip3F
+    agent_id: 17305592540996434448
+    tool_use_id: call_eYoliro0aWD-QBgA
     detail:
       Generic:
         tool: read_file
         target: NOTE.txt
 - Identity:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     source: grok
-    session_id: 0c851f43-ef24-4f6c-8f91-922517e5f031
+    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 224967556622149351
-    tool_use_id: call_6ONRrovWk8llip3F
+    agent_id: 17305592540996434448
+    tool_use_id: call_eYoliro0aWD-QBgA
 - TurnEnd:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     turn:
-      Id: 2bbaa421-f865-4b76-b456-9d24dd4876b1
+      Id: 6d87edfa-567b-4d6d-95d1-fea8c019e25c
 - SessionEnd:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
     as_child: false
 - TurnEnd:
-    agent_id: 224967556622149351
+    agent_id: 17305592540996434448
