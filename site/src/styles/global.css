@@ -17,30 +17,28 @@
   --ink: #241c14; /* deep warm wood */
   --gray: #b3a892;
   --coral: #d97757; /* Claude coral */
-  --coral-deep: #a8431f; /* darkened for WCAG AA: ~5:1 on the cream --paper */
+  --coral-deep: #a8431f; /* darkened to clear WCAG AA on the cream --paper */
   --coral-cta: #b5592f; /* AA-capped coral — white label clears 4.5:1. Theme-independent, never retinted. */
   --coral-cta-deep: #ad5230; /* darker than --coral-cta, so a white label gains contrast on it */
   --amber: #e6a356; /* warm amber — gradient end */
   --blue: #6a9bcc;
   --green: #788c5d;
-  --ok: #556b2f; /* AA "ok" green for the boot log — 5.15:1 on cream (raw --green is 3.18:1) */
+  --ok: #556b2f; /* the boot log's "ok": raw --green misses AA on cream */
   /* Gradient-headline stops, AA-tuned and theme-aware via --grad-2, so the .hl
      word stays legible (deep coral → deep amber) and — unlike --coral/--amber —
      is NOT dragged below contrast by the gallery retint. */
-  --grad-2: #9c5a12; /* deep amber — 4.68:1 on the cream --bg */
+  --grad-2: #9c5a12; /* deep amber */
   --grad: linear-gradient(100deg, var(--coral-deep), var(--grad-2));
   /* Focus ring — kept a LITERAL (not `var(--coral-deep)`) and theme-aware, so no
      retint / theme override can drag the focus affordance below WCAG 1.4.11's
      3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
   --focus-ring: #a8431f;
 
-  /* Hardware tokens — the office's own screens/LEDs (promoted from the
-     .terminal__screen / lift-digit literals; the statusline + every opaque
-     interactive chip sits on --screen regardless of theme). */
+  /* Hardware tokens — the office's own screens/LEDs (the statusline + every
+     opaque interactive chip sits on --screen regardless of theme). */
   --screen: #0e0d0c;
   /* the ONE hardware hover/active ground (statusline floor buttons, tenant
-     board rows, docs elevator rows + callout code) — was 6 copies of the
-     same literal across 3 files before wb-5's review round tokenized it */
+     board rows, docs elevator rows + callout code) */
   --hw-hover: #1c1916;
   /* the "adjacent chunk in one section" rhythm (.section-head's gap; the
      pantry band reuses it) — one scale, not per-component copies */
@@ -49,26 +47,16 @@
   --led-glow: rgba(141, 224, 105, 0.55);
   --led-off: #6f675a; /* an unlit LED (also the statusline idle dot) */
   /* The LED hue for the one place it is NOT on --screen: the studio dial,
-     whose active channel number + "live" tag sit BARE over the office. --led is
-     tuned for the always-dark hardware ground, so day's light office composite
-     dropped it to 1.13:1 (measured, worst office pixel + dimmer). This is the
+     whose active channel number + "live" tag sit BARE over the office. This is the
      --office-ink move applied to the LED: dark for day, unchanged where the
-     office is already dark. Day's #33601e measures 5.12:1 worst-case against the
-     real dial composite (#3f6b28 only reached 4.33). */
+     office is already dark. */
   --led-ink: #33601e;
-  /* opaque-theme --bg at 95% (day) / 94% (night, dracula) — plain rgba() on
-     purpose: the scrim is load-bearing legibility, so it must not depend on
-     color-mix() support (see the @supports fallback note below). Mirrors
-     --bg per theme. Near-opaque (not the old 90%/72%) so the office pixels
-     underneath stop showing through as mud — the crisp terminal-panel idiom
+  /* Mirrors --bg per theme, in plain rgba() on purpose: the scrim is
+     load-bearing legibility, so it must not depend on color-mix() support (see
+     the @supports fallback note below). Near-opaque so the office pixels
+     underneath don't show through as mud — the crisp terminal-panel idiom
      (`.text-scrim` below) reads as an intentional card, not a translucent
-     smudge. Worst case (the scrimmed --fg-muted `.install__note`, over the
-     office pixel + this section's dimmer), measured via computed styles in a
-     real render, not estimated: day 5.18:1, night 7.35:1, dracula 7.23:1 —
-     floor 4.5:1. Which office pixel is the worst one FLIPS with the theme: for
-     day's dark-on-light pairing it is the DARKEST underlying pixel, for
-     night/dracula's light-on-dark pairing the BRIGHTEST, so both extremes get
-     measured rather than assuming day's. */
+     smudge. */
   --scrim: rgba(244, 238, 226, 0.95);
 
   /* Semantic tokens — DAY (warm cream) */
@@ -78,8 +66,8 @@
   --surface-2: #ece1cd;
   --fg: var(--ink);
   /* Tuned against --surface-2, the TIGHTEST opaque plate muted text lands on
-     (the terminal chrome bar) — not --bg: the old #6f6453 cleared the page at
-     5.02:1 but only reached 4.476:1 on the bar. */
+     (the terminal chrome bar) — not --bg: an ink can clear AA on the page and
+     miss it on the bar. */
   --fg-muted: #6c614f;
   --border: color-mix(in srgb, var(--ink) 12%, transparent);
   --border-strong: color-mix(in srgb, var(--ink) 20%, transparent);
@@ -99,13 +87,11 @@
   --radius: 16px;
   --radius-sm: 10px;
   /* The nav bar's row height — single-sourced because THREE consumers must
-     agree: Nav.astro sizes .nav__inner with it; Hero.astro reserves exactly
-     this much top padding so the bottom-anchored hero copy can never rise
-     underneath the index's floating (absolute) nav when the copy outgrows the
-     viewport (the mobile eyebrow-under-logo overlap; headless cleared it by
-     only ~10px, real iOS text metrics crossed the line); and Wing.astro
-     derives its rail top + heading scroll-margin from it (clearing the sticky
-     nav variant). */
+     agree: Nav.astro sizes .nav__inner with it; Hero.astro reserves it in the
+     top padding so the bottom-anchored hero copy can never rise underneath the
+     index's floating (absolute) nav when the copy outgrows the viewport; and
+     Wing.astro derives its rail top + heading scroll-margin from it (clearing
+     the sticky nav variant). */
   --nav-h: 60px;
 
   /* Screen chrome — text that sits on/over the office render, THEME-INDEPENDENT
@@ -120,27 +106,17 @@
   --chrome-halo: none;
   /* The chip family's ACCENT ink — one branded hue for a chip-borne CTA (the
      footer's ☕ link). Theme-independent and a LITERAL for the same reason
-     --focus-ring is: on the dark chip, day's --coral measures 3.70:1 and
-     night's 4.26:1, and a gallery retint can move --coral anywhere, so an
-     accent that inherits the theme token cannot hold the 4.5:1 floor. 5.53:1
-     on --chip-bg — the same lightened coral a dark ground wants, which is why
-     it is night's --coral-deep value rather than a fourth invented orange. */
+     --focus-ring is: a gallery retint can move --coral anywhere, so an accent
+     that inherits the theme token cannot hold the 4.5:1 floor. Night's
+     --coral-deep value, the lightened coral a dark ground wants, rather than a
+     fourth invented orange. */
   --chip-accent: #f0a07f;
 
-  /* Bare-over-office ink (no plate/scrim behind it): text read directly against
-     the live office at its RESTING dim level (the hero caps at 0.74, other sections at
-     the shared 0.86 DIM_MAX). Real-canvas-sampled worst case: the office's
-     rendered luminance spans a bright sprite (~236,236,236 — a monitor/window
-     highlight) to a dark floor pixel (~26-29), and DAY's dimmer LIGHTENS that
-     range (its --bg is the light --paper) while NIGHT's DARKENS it (--bg is
-     dark) — opposite directions, so day needs a dark ink and night a light
-     one; --fg-muted/--coral-deep weren't dark/light enough at either extreme
-     (measured worst-case ~2.8-3.7:1, short of the 4.5:1 floor). --office-ink
-     is that nudge for plain body/muted text (measured worst-case ≥5.1:1 in
-     both themes, both widths sampled); --office-ink-accent is the same nudge
-     for the coral-branded eyebrow, which can't reuse --office-ink without
-     losing the coral accent every other section's eyebrow carries (measured
-     worst-case ≥5.2:1 day, ≥5.1:1 night). */
+  /* Bare-over-office ink (no plate/scrim behind it): text read against the office
+     through the dimmer. DAY's dimmer LIGHTENS the office (its --bg is the light
+     --paper) while NIGHT's DARKENS it, so day needs a dark ink and night a light
+     one, each further out than --fg-muted and --coral-deep. --office-ink is for
+     plain text, --office-ink-accent for text that keeps the coral. */
   --office-ink: #453e34;
   --office-ink-accent: #6b2a10;
 }
@@ -150,7 +126,7 @@
   --coral: #e3845f;
   --coral-deep: #f0a07f;
   --amber: #ecae66;
-  --ok: #788c5d; /* 4.79:1 on the night --bg */
+  --ok: #788c5d;
   --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
   --focus-ring: #e3845f; /* literal; matches the night --coral (see :root note) */
   --bg: #1d1813;
@@ -174,19 +150,19 @@
   --office-ink: var(--chip-ink);
   --office-ink-accent: #f5c9a0;
   /* the office composite is already dark here, so the raw LED is the legible
-     one (9.34:1 measured) — day's darkening would invert the problem. */
+     one — day's darkening would invert the problem. */
   --led-ink: var(--led);
 }
 
-/* color-mix() landed in Safari 16.2 (Dec 2022). On an older engine an invalid
+/* color-mix() landed in Safari 16.2. On an older engine an invalid
    color-mix() poisons the whole declaration at computed-value time, so
    `border: 1px solid var(--border)` resets to border-style:none (borders VANISH)
    and --chip-bg goes transparent (light chrome text over the day office drops to
-   low contrast). Mirror the load-bearing translucent tokens in rgba() (which
-   predates color-mix by a decade); component-level decorative color-mix degrades
-   harmlessly — a `color:` use inherits its parent color, a `background:`/
-   `box-shadow:`/gradient-stop use drops to its initial value (transparent/none) —
-   never illegible, so only these load-bearing tokens need the fallback. Every
+   low contrast). Mirror the load-bearing translucent tokens in rgba();
+   component-level decorative color-mix degrades harmlessly — a `color:` use
+   inherits its parent color, a `background:`/`box-shadow:`/gradient-stop use
+   drops to its initial value (transparent/none) — never illegible, so only these
+   load-bearing tokens need the fallback. Every
    visitor-reachable theme that redefines them in color-mix (day, night, AND the
    dracula egg) needs an arm here, or its borders vanish on the old engine. */
 @supports not (color: color-mix(in srgb, red, red)) {
@@ -209,11 +185,10 @@
 }
 
 /* Metric-matched fallback for the Lora body face: local Georgia scaled to Lora's
-   metrics so an optional-font miss stays visually close. size-adjust is MEASURED
-   against the built pages (rendered Georgia is ~94.5% of Lora's advance width, so
-   scale it up ~105.85%); ascent/descent overrides come from the real Lora
-   latin-400 (ascent 1006, descent -274 per 1000 em) divided by size-adjust.
-   Re-measure if the body face changes. */
+   metrics so an optional-font miss stays visually close. size-adjust is Lora's
+   advance width over Georgia's, MEASURED on the built pages; the ascent/descent
+   overrides are the real Lora latin-400's divided by it. Re-measure if the body
+   face changes. */
 @font-face {
   font-family: 'Lora Fallback';
   src: local('Georgia');
@@ -273,21 +248,19 @@ a {
   text-underline-offset: 2px;
 }
 /* :not(.btn) keeps this repaint off button-anchors — unscoped it outranks
-   .btn-primary's white label and rendered the CTA coral-on-coral. The theme
+   .btn-primary's white label and renders the CTA coral-on-coral. The theme
    selector is wrapped in :where() so this night shift carries ZERO extra
    specificity — the whole selector is (0,1,1). It recolors bare content links
    (base `a`, (0,0,1)) but must NOT outrank a component's own (0,2,0)+ anchor
-   colour (hero ghost, nav logo, docs pager, plaque) — the old (0,3,1) form
-   flipped those coral AT REST in night only, breaking Hero's documented
-   AA-at-rest-over-office invariant and killing the docs-pager night hover cue
-   (audit C1; day/dracula were already correct). */
+   colour (hero ghost, nav logo, docs pager, plaque): coral at rest would drop
+   the hero's links below AA over the office and cost the docs pager its hover
+   cue. */
 :where(:root[data-theme='night']) a:not(.btn) {
   color: var(--coral);
 }
 
 /* Visible keyboard focus on every interactive control (WCAG 2.4.7,
-   https://www.w3.org/TR/WCAG22/#focus-visible) — the design defined :hover but had no
-   focus affordance. */
+   https://www.w3.org/TR/WCAG22/#focus-visible). */
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -376,8 +349,8 @@ h3 {
 /* THE blinking-caret idiom — one declaration block, two consumers: the h1's
    .cursor span and the hero prompt's typed-name caret (a ::after that
    can't carry the class attribute, hence the selector list — the caret is
-   ALWAYS a styled box, never a text glyph: glyph fallback metrics caused the
-   Safari badge jitter). A metrics/color tweak here moves BOTH carets. */
+   ALWAYS a styled box, never a text glyph, whose fallback metrics jitter the
+   badge in Safari). A metrics/color tweak here moves BOTH carets. */
 .cursor,
 .hero__badge-name > span::after {
   display: inline-block;
@@ -601,14 +574,13 @@ section {
 }
 /* Every bare muted-text surface over the office rides the hero's tuned inks
    (day LIGHTENS the composite, night DARKENS it — stock --fg-muted clears
-   neither extreme; see --office-ink's doc comment above). Lens B measured the
-   studio lead at 2.69-3.88:1 day before this rule; .roster__body gets the same
-   token in Showcase.astro's scoped styles (scoped specificity wins there). */
+   neither extreme; see --office-ink's doc comment above). .roster__body gets
+   the same token in Showcase.astro's scoped styles (scoped specificity wins there). */
 section[data-lit] .section-head .lead {
   color: var(--office-ink);
 }
 section[data-lit] .section-head .eyebrow {
-  /* same nudge for the coral eyebrows (hero's own scoped rule pioneered it) */
+  /* same nudge for the coral eyebrows */
   color: var(--office-ink-accent);
 }
 
@@ -634,8 +606,8 @@ section[data-lit] .section-head .eyebrow {
     min-height: 70svh;
   }
 }
-/* the closing hold reads at a shorter beat — the caption (and wb-2's install
-   line) sit low, so 55svh keeps the emotional hold without a full empty screen
+/* the closing hold reads at a shorter beat — the caption sits low, so this
+   keeps the emotional hold without a full empty screen
    (the caption is position:absolute off the bottom edge, so this height is
    pure held-air, never a content floor). Hold #1 (the "real thing" gap)
    deliberately KEEPS the full-viewport base. */
@@ -676,8 +648,7 @@ section[data-lit] .section-head .eyebrow {
   image-rendering: crisp-edges;
 }
 
-/* visually hidden, still screen-reader available (shared; previously copied
-   byte-for-byte into three component <style> blocks). */
+/* visually hidden, still screen-reader available */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -808,7 +779,7 @@ code {
   --coral: #bd93f9;
   --coral-deep: #caa6fb;
   --amber: #ff79c6;
-  --ok: #9db87e; /* 6.50:1 on the dracula --bg */
+  --ok: #9db87e;
   --grad-2: #ff79c6; /* light pink — high contrast on the dark dracula --bg */
   --focus-ring: #caa6fb; /* literal; matches the dracula --coral-deep (see :root note) */
   --bg: #282a36;
@@ -820,11 +791,8 @@ code {
   /* Dracula's own palette steps much further from --bg (#282a36) to --surface-2
      (#44475a, upstream "Selection": https://draculatheme.com/spec#color-palette)
      than day/night do, so the muted ink has
-     to climb to match: the old #8b92bd measured 3.03:1 on the terminal bar and
-     3.90:1 on --surface (the OSD chips, the stage caption, the sky ticks, the
-     docs pager). Lightening the INK, not darkening the plate — no ink clears
-     4.5:1 on #44475a from below #8b92bd's luminance, and the plate hexes are
-     upstream Dracula. */
+     to climb to match. The INK is lightened, not the plate darkened: the
+     plate hexes are upstream Dracula. */
   --fg-muted: #b2b9e0;
   --border: color-mix(in srgb, #f8f8f2 13%, transparent);
   --border-strong: color-mix(in srgb, #f8f8f2 24%, transparent);
@@ -834,10 +802,10 @@ code {
   --chrome-halo: 0 1px 8px rgba(0, 0, 0, 0.45);
   /* dracula's --bg is dark too, so its dimmer DARKENS the office like night's, but
      less (its --bg is lighter), so at midday --chip-ink and --coral-deep alone
-     measured under AA (smoke.spec's office moments): both are lifted, keeping the eyebrow purple. */
+     miss AA (smoke.spec's office moments): both are lifted, keeping the eyebrow purple. */
   --office-ink: var(--chip-bright);
   --office-ink-accent: color-mix(in srgb, var(--coral-deep) 35%, white);
-  /* dark office composite, same as night — raw LED stays legible (7.52:1). */
+  /* dark office composite, same as night — raw LED stays legible. */
   --led-ink: var(--led);
 }
 
@@ -884,8 +852,8 @@ code {
   margin-top: 1.4rem;
   font-size: 0.72rem;
   /* the sole "press any key to skip" instruction — it must stay readable, so the
-     de-emphasis comes from size alone (opacity:0.55 dropped it to ~2.2:1 in day,
-     below WCAG 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum); inherited
+     de-emphasis comes from size alone, not from an opacity, which costs contrast
+     (WCAG 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum); inherited
      --fg-muted clears AA in every theme. */
 }
 /* mobile: the whole viewport is the tap target (the overlay's click handler);
@@ -934,12 +902,12 @@ code {
 .prose a {
   color: var(--coral-deep);
   font-weight: 600;
-  /* #503: long unbreakable link text (repo paths, URLs) was the widest box on
-     a docs page at phone widths — it expanded the whole mobile layout
-     viewport (375→526). break-word, NOT anywhere: `anywhere` feeds soft-wrap
-     into MIN-CONTENT sizing and re-crushes table columns (the #501 class,
-     documented on the docs-table guard); break-word wraps at overflow time
-     only, leaving intrinsic sizing alone. */
+  /* Long unbreakable link text (repo paths, URLs) would be the widest box on
+     a docs page at phone widths and expand the whole mobile layout viewport
+     (#503). break-word, NOT anywhere: `anywhere` feeds soft-wrap into
+     MIN-CONTENT sizing and crushes table columns (see the table code rule
+     below); break-word wraps at overflow time only, leaving intrinsic sizing
+     alone. */
   overflow-wrap: break-word;
 }
 :root[data-theme='night'] .prose a,
@@ -950,10 +918,9 @@ code {
    chip's --surface-2 plate. Dracula's accent is upstream Dracula Purple
    (#bd93f9) and its --surface-2 is upstream Selection (#44475a,
    https://draculatheme.com/spec#color-palette) — a pairing
-   that measures 3.79:1, and both hexes are palette fidelity, not ours to
-   retune. Dropping this one chip to the calmer --surface plate buys 4.89:1.
-   Day (4.65:1) and night (5.30:1) already clear the floor on --surface-2, so
-   they keep the shared chip shade. */
+   that misses AA, and both hexes are palette fidelity, not ours to retune, so
+   this one chip drops to the calmer --surface plate, which clears it. Day and
+   night clear it on --surface-2, so they keep the shared chip shade. */
 :root[data-theme='dracula'] .prose a > code {
   background: var(--surface);
 }
