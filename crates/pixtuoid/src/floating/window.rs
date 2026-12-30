@@ -78,7 +78,7 @@ pub(crate) struct FloatingApp {
     /// The buffer size the floor capacities were last published for — capacity only
     /// changes with the window size, so re-publish only on a size change (not every frame).
     last_caps_size: Option<(u16, u16)>,
-    /// Latest cursor position (physical px) — for the corner resize hit-test on click.
+    /// The pointer's last position, in physical px.
     cursor: PhysicalPosition<f64>,
     /// Whether the pointer is over the window, where a hover shows its tooltip.
     cursor_in: bool,

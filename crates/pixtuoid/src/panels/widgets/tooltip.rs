@@ -1174,8 +1174,8 @@ mod tests {
             height: 24,
         };
 
-        // Box height is 3 (1 content line wrapped in `Padding::uniform(1)`), so the
-        // content row = box-top + 1.
+        // Box height is 3 (1 content line inside its padding), so the content row
+        // = box-top + 1.
         let mut top = Terminal::new(TestBackend::new(40, 24)).unwrap();
         top.draw(|f| {
             paint_simple_tooltip(

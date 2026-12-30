@@ -908,7 +908,7 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
 /// Past the GATE's `CHILD_END_GATE_TTL` the entry is deliberately RETAINED:
 /// a parentless revival re-links through its `parent_id` across an unbounded
 /// turn gap, so the link rides the longer relink budget. (Pruning at the gate's
-/// TTL is what made a multi-turn child idle >90s come back an orphan.)
+/// TTL is what made a multi-turn child idle past it come back an orphan.)
 #[test]
 fn child_lifecycle_is_stamped_on_sweep_and_pruned_by_gc() {
     use crate::AgentId;

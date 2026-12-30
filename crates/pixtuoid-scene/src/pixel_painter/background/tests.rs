@@ -610,7 +610,8 @@ fn lightning_flash_matches_the_per_pixel_blend_reference() {
 
 /// The spill leans away from the sun. The disc (`Disc::of`) and the spill
 /// (`Light::Spill`) each map the one azimuth to a side on their own, so this is
-/// the only check that sees them disagree, read off the pixels each paints.
+/// the only check that sees them disagree: the disc's side is read off its
+/// `cx`, the spill's off the pixels it paints.
 #[test]
 fn the_spill_leans_away_from_the_disc() {
     const BUF_W: u16 = 192;

@@ -12,8 +12,10 @@ use crate::source::jsonl::FailureLatch;
 
 use super::{CONN_TIMEOUT, MAX_CONCURRENT_CONNS};
 
-/// First retry delay after an accept() error. mio/tokio only clear readiness on
-/// EWOULDBLOCK, so a persistent accept errno (the EMFILE class) returns
+/// First retry delay after an accept() error. tokio clears readiness only on
+/// EWOULDBLOCK
+/// (<https://github.com/tokio-rs/tokio/blob/tokio-1.55.0/tokio/src/runtime/io/registration.rs#L186-L188>),
+/// so a persistent accept errno (the EMFILE class) returns
 /// Ready(Err) on every await — an unthrottled retry is a 100% CPU spin.
 const ACCEPT_BACKOFF_FIRST: Duration = Duration::from_millis(100);
 /// Backoff ceiling: fd pressure can persist for minutes, but the daemon must
@@ -112,7 +114,8 @@ fn is_owned_fallback_in(path: &Path, owned: &Path) -> bool {
 }
 
 /// Create `dir` as a `0700` directory owned by `uid`, or — if it already exists —
-/// validate it IS one, else error.
+/// validate it is a directory `uid` owns that no group or other can reach, else
+/// error.
 #[cfg(unix)]
 fn ensure_private_dir(dir: &Path, uid: u32) -> Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};

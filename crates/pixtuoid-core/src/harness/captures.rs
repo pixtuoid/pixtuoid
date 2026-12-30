@@ -212,7 +212,7 @@ pub fn version_answer(out: &std::process::Output) -> Option<String> {
 
 /// How long a server the rig starts gets to come up.
 pub const BOOT: Duration = Duration::from_secs(60);
-/// How often a server that is coming up is asked whether it serves.
+/// How often [`wait_until`] asks.
 const POLL: Duration = Duration::from_millis(200);
 
 /// Waits up to `within` for `ready` to answer true; an error it returns ends

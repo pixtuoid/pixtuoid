@@ -183,7 +183,7 @@ impl Source for OmpSource {
                     // the user sees (#157), not only the log.
                     match finished {
                         Ok(Err(e)) => {
-                            tracing::warn!(source = SOURCE_NAME, error = %e, "omp watcher exited");
+                            tracing::warn!(source = SOURCE_NAME, error = ?e, "omp watcher exited");
                             last_error = Some(e);
                         }
                         Err(join) => {

@@ -30,7 +30,7 @@ tests/
 │   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
 │   │                    (delegating runs, two sprites), copilot (refusal endings, a failed
-│   │                    child's own end), omp (bridge rounds whose hook keys go through
+│   │                    child's own end), omp (its transcripts, and bridge rounds whose hook keys go through
 │   │                    `normalize_path_key`, which differs per OS, #951), kimi (a turn
 │   │                    end registers its session)
 │   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`

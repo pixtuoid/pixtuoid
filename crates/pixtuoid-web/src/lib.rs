@@ -479,8 +479,8 @@ impl Office {
         self.audio.as_mut().map_or(0, |a| a.warmup_step())
     }
 
-    /// The engine's sample rate (Hz) — JS builds its `AudioBuffer`s at this rate
-    /// (the browser resamples to the AudioContext rate).
+    /// The engine's sample rate (Hz) — JS builds its `AudioContext` and its
+    /// `AudioBuffer`s at this rate.
     pub fn audio_sample_rate(&self) -> u32 {
         pixtuoid_scene::audio::SAMPLE_RATE
     }

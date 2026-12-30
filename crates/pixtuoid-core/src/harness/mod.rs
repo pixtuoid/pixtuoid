@@ -15,8 +15,9 @@
 //!    decodes to no start makes no slot however well it decodes.
 //!    [`crate::harness::Drive::seeded`] stands in for `emit_registration`,
 //!    through `Sight::registers`, the head scan and `first_sight_start` from
-//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`)
-//!    and a claim's `LabelHint` stay out, as does every reader in the
+//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`),
+//!    the skip of a pending span over `MAX_PENDING_BYTES` and a claim's
+//!    `LabelHint` stay out, as does every reader in the
 //!    registry's native-only `NativeTranscript` column (the title, the label, a
 //!    path-derived cwd, and the tail-activity reader whose sidecar-only verdict
 //!    vetoes a registration), which a wasm-clean build lacks.
@@ -296,10 +297,6 @@ const _: () = assert!(
 /// PER-FLOOR desk capacity for the driven scene. Registration past the TOTAL is
 /// kept unseated: in the scene but drawn on no floor, so `wire_to_pixels` would
 /// measure no pixels for it.
-///
-/// SECOND consumer, in another crate: `wire_to_pixels` shapes its EMPTY pixel
-/// baseline with this same value, so changing it moves that test's measured
-/// delta.
 pub const DRIVEN_DESKS: usize = 64;
 
 /// [`Drive::first_sight`]'s working directory when its head names none. Production then
