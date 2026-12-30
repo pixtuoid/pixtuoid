@@ -1,17 +1,19 @@
 name: nightly
 
-# What no gate before a merge runs: Homebrew's build and the site's e2e, which a
-# release runs again (ci.yml's `full`), and each profiled CLI's latest release
-# against the scripted model, where a CLI that renamed or reshaped what pixtuoid
-# reads in a recorded scenario turns a verdict red before a user upgrades into
-# it, and one that added a type its decoders drop is filed as New.
+# What a merge doesn't wait for: Homebrew's build and, outside site.yml's
+# `scope`, the site's e2e, both of which a release waits for (ci.yml's `full`),
+# and each profiled CLI's latest release against the scripted model, where a CLI
+# that renamed or reshaped what pixtuoid reads in a recorded scenario turns a
+# verdict red before a user upgrades into it, and one that added a type its
+# decoders drop is filed as New.
 
 on:
   schedule:
     - cron: "23 7 * * *" # daily 07:23 UTC
   workflow_dispatch:
 permissions: {}
-# Every `gh issue` call's, so the file job admits only what triage listed.
+# Every `gh issue` call's, so the file job admits only what triage listed. The
+# label marks a called job's issue too: the plan finds its open issues by it.
 env:
   HERMETIC_LABEL: hermetic
   HERMETIC_LIMIT: 1000
@@ -77,7 +79,7 @@ jobs:
     name: plan the pin bumps
     needs: drift
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -146,7 +148,7 @@ jobs:
     name: check the bump patches
     needs: [plan, bump]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.proposals != '[]' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -227,7 +229,7 @@ jobs:
     # A clean night closes issues, so this plans whatever the jobs before it came
     # to, failed or not.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read # the run's jobs: whether a runner took each, and which bump failed

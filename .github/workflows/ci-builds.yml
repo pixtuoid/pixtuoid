@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       merge:
-        description: 'False on a PR outside the merge queue: `hawk` is then skipped'
+        description: 'Whether `hawk` runs too'
         type: boolean
         required: true
       full:

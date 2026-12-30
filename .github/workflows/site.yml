@@ -77,7 +77,9 @@ jobs:
           shared-key: site
       - uses: ./.github/actions/gen-demos
       - run: npm run test:demos
-      # Built fresh, so a Rust change that breaks a wasm export the page calls fails before it deploys.
+      # Built fresh, so a Rust change that breaks a wasm export the page calls
+      # fails here. For one outside `scope`'s paths that is the nightly, after
+      # pages.yml deployed it.
       - uses: ./.github/actions/gen-wasm
       - run: npm run build
         env:

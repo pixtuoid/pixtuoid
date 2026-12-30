@@ -1,6 +1,6 @@
 //! The nightly's issues: one per source a leg judged anything but Pass or whose
-//! pin bump failed, one per leg that ran and lost its verdicts, one per job of
-//! the full tier's other workflows that failed, and what each night does to
+//! pin bump failed, one per leg that ran and lost its verdicts, one per failed
+//! job of its `ci-builds.yml` and `site.yml` calls, and what each night does to
 //! them. The workflow only carries a [`Plan`] out with `gh`. Every input is
 //! untrusted, since the legs ran just-published CLIs: what one could forge is a
 //! `hermetic`-labelled issue's text and whether it is open, never code.
@@ -91,7 +91,7 @@ fn leg_of(job: &str) -> Option<Leg> {
     Leg::named(os, shard)
 }
 
-/// What `nightly.yml` names its calls of the full tier's other workflows, each of
+/// What `nightly.yml` names its calls of `ci-builds.yml` and `site.yml`, each of
 /// whose jobs GitHub names `<call> / <job>`.
 const CALLS: [&str; 2] = ["Builds & Packaging", "Site"];
 
@@ -177,8 +177,8 @@ pub struct Plan {
     /// Why the night's verdicts are incomplete, but for a leg no runner took
     /// ([`Plan::unacquired`]); any entry turns the filing red.
     pub(crate) lost: Vec<String>,
-    /// Each leg or bump whose job no runner took, as run 41662052721's macOS
-    /// shard 2 leg's; the filing logs each as a warning.
+    /// Each leg, bump or called job no runner took, as run 41662052721's macOS
+    /// shard 2 leg; the filing logs each as a warning.
     pub(crate) unacquired: Vec<String>,
 }
 

@@ -611,8 +611,8 @@
   why: >-
     A tag is checked only for its ancestry and version, so a commit whose CI
     failed or has not finished would build and publish to npm and the GitHub
-    release; every build waits for that commit's own full-gate, or for a tester
-    tag's, whose commit only its PR ran, its ci-gate.
+    release; every build waits for that commit's own full-gate, or its ci-gate
+    for a tester tag, whose commit only its PR's run covers.
   assert: |
     .jobs["ci-passed"].uses == "./.github/workflows/wait-gate.yml"
       and .jobs["ci-passed"].with.check == "${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}"

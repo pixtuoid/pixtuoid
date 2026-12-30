@@ -113,8 +113,9 @@ steps:
 - **The crates.io upload waits for CI.** It runs in the `release` job on the
   merge push, which first waits for that commit's own `full-gate`, the check
   only a run of [the full tier](#the-ci-tiers) passes: a failure or a timeout
-  publishes nothing, and re-running the workflow after a passing `ci.yml`
-  re-run resumes it. The wait is in the workflow because the queue
+  publishes nothing. Re-run `ci.yml`, or dispatch it on a ref at that commit
+  where its run skipped the full tier; once `full-gate` passes, re-running the
+  workflow resumes it. The wait is in the workflow because the queue
   can land other PRs while a release PR is open, so no merge-time check
   proves the tree it publishes.
 - **Credentials.** `release-plz.yml`'s `release-pr` and `release` jobs
@@ -290,10 +291,12 @@ Each tier runs what the ones above it do, and more:
 | Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
-  files an issue for each job that fails.
-- So a break only the full tier sees can reach `main`, and is found within a
-  day. A PR that changes a CLI's integration owes the live run in
-  [REVIEW.md's must-run](../REVIEW.md#must-run) for that reason.
+  files an issue per failing source or job. One no runner took is only a warning
+  on the run.
+- So a break only the full tier sees can reach `main`, and the site's deploy,
+  until a nightly's job runs and files it. A PR that changes a CLI's integration
+  owes the live run in [REVIEW.md's must-run](../REVIEW.md#must-run) for that
+  reason.
 
 #### How Mergify merges
 

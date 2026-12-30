@@ -38,9 +38,9 @@ jobs:
       # The queue's branches live in this repo; a fork's same-named branch must
       # not buy itself the merge tier's runners.
       merge: &merge ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
-      # The rest is the nightly's (nightly.yml), and a release's before it
-      # publishes: its commit has the title release-plz.toml's `pr_name` gives.
-      # One this misses is refused by `full-gate`, never published.
+      # True for a dispatch, and for a release's commit, known by the title
+      # release-plz.toml's `pr_name` gives it. A release commit this misses skips
+      # `full-gate`, so wait-gate.yml refuses to publish it.
       full: &full >-
         ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}
 

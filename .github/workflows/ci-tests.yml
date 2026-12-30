@@ -69,7 +69,7 @@ jobs:
       - name: Node tests
         if: runner.os == 'macOS'
         run: just npm-check
-      # Both tiers run the instrumented suite: rust-cache keys a job's cache on
+      # Every tier runs the instrumented suite: rust-cache keys a job's cache on
       # the job and toolchain, not the build, and a PR restores what main's
       # merge tier saved, so a plain PR build recompiled the whole graph.
       - name: Unit tests under coverage

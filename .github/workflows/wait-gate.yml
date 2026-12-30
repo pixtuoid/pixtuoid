@@ -44,7 +44,7 @@ jobs:
               ;;
             absent | pending) sleep "$POLL_SECONDS" ;;
             *)
-              echo "::error::$CHECK_NAME concluded $verdict at ${SHA::7}, so nothing is published. Once a ci.yml re-run passes, or, where its run skipped the full tier, a ci.yml dispatch on a ref at this commit, re-run the calling workflow"
+              echo "::error::$CHECK_NAME concluded $verdict at ${SHA::7}, so nothing is published. Re-run ci.yml at this commit, or, where its run skipped the full tier, dispatch ci.yml on a ref at this commit; once $CHECK_NAME passes, re-run the calling workflow"
               exit 1
               ;;
             esac
