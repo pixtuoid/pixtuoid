@@ -153,18 +153,16 @@ pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
     /// Every event folded for the reads fed, in order: each life's decoded
-    /// events, all of them unless the drive is [`Drive::seeded`]. Then its seed
-    /// leads it where `Sight::registers` admits it, and `past_registration`
-    /// drops what the watcher would.
+    /// events, and any its transcript's meta file holds. Where the drive is [`Drive::seeded`],
+    /// a registration leads each life `Sight::registers` admits, and
+    /// `past_registration` drops what the watcher would.
     pub events: Vec<AgentEvent>,
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
     pub presence: Vec<PresenceMsg>,
-    /// The index in `events` of each event of a SEED, a start and its folder
-    /// where no line of the read moved there: it stands in for the watcher's
-    /// registration, not the wire's own output. A census reports
-    /// [`Self::wire_events`]: the start registers a slot unconditionally, so
-    /// counting it scores garbage 1/1.
+    /// The index in `events` of each `Delivered::Seed`. A census reports
+    /// [`Self::wire_events`]: a registration's start registers a slot
+    /// unconditionally, so counting it scores garbage 1/1.
     pub(crate) seeds: Vec<usize>,
     /// Non-blank lines driven (blank lines are skipped, not counted).
     pub lines: usize,
@@ -718,8 +716,8 @@ impl Drive {
     }
 
     /// Lead each life of the transcript that `Sight::registers` admits, a life
-    /// after its own end within one read included, with the `SessionStart` the
-    /// watcher's `emit_registration` would emit for it, keyed by the source's
+    /// after its own end within one read included, with the start and folder the
+    /// watcher's `emit_registration` would send for it, keyed by the source's
     /// registry row.
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
@@ -859,6 +857,8 @@ struct Sighted {
 /// One event a read delivers: a seed, or the wire's own.
 #[derive(Debug, Clone)]
 enum Delivered {
+    /// A registration's start, or the folder it sends where no line of the read
+    /// decoded a move.
     Seed(AgentEvent),
     Wire(AgentEvent),
 }
@@ -1105,8 +1105,8 @@ impl Fold {
     }
 
     /// What one live read of `lines` delivers: each life of `decoded`
-    /// ([`each_life`]) as a read of its own, led by any seed
-    /// [`Self::registration`] gives it, which also keeps the claim. Folds
+    /// ([`each_life`]) as a read of its own, led by any
+    /// [`Self::registration`] it has, which also keeps the claim. Folds
     /// nothing: [`Self::send`] does.
     fn deliver<S: AsRef<str>>(
         &mut self,
@@ -1428,7 +1428,7 @@ mod tests {
         let linked = slots(&fold);
         assert!(matches!(linked[..], [(_, Some(_))]), "{linked:?}");
         fold.feed(&child, [wire(&call)], at);
-        // Each registration is a start and its folder.
+        // Each registration is a start and the folder its head names.
         assert_eq!(fold.driven().seeds.len(), 4, "a child's feed showing life");
         assert_eq!(slots(&fold), linked);
     }

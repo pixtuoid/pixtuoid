@@ -32,7 +32,7 @@ pub struct Step {
     /// The stream its line rode.
     pub transport: Transport,
     /// Its line's index among its stream's non-blank lines, from 0. A
-    /// transcript line is a read of its own, and its seed rides in with it.
+    /// transcript line is a read of its own, and any registration rides in with it.
     pub line: usize,
     /// When it reached the reducer.
     #[cfg(test)]
@@ -52,7 +52,7 @@ pub struct Merged {
     pub steps: Vec<Step>,
 }
 
-/// A line `read` delivered events for, its seed alone included, and when its
+/// A line `read` delivered events for, a registration alone included, and when its
 /// CLI wrote it: no sooner than `at`, and no later than `until`'s stamp allows.
 #[derive(Debug)]
 struct Written {
