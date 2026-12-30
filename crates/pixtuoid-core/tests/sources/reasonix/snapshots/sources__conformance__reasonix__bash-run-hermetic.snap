@@ -26,7 +26,7 @@ expression: events
       Generic:
         tool: bash
         target: cat NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 16714584773488238213
     source: reasonix

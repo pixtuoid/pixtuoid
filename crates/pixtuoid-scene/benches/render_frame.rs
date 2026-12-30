@@ -75,7 +75,7 @@ const NIGHT: u32 = 23;
 fn office_scene(n: usize, max_desks: usize, base: SystemTime, busy: bool) -> SceneState {
     let mut s = SceneState::uniform(max_desks);
     let kinds = [
-        ToolKind::Bash,
+        ToolKind::Shell,
         ToolKind::Edit,
         ToolKind::Read,
         ToolKind::Search,

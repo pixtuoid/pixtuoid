@@ -26,7 +26,7 @@ expression: events
       Generic:
         tool: bash
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
 - UserActionRequest:
     agent_id: 11838990098454597893
     reason: "permission: shell"

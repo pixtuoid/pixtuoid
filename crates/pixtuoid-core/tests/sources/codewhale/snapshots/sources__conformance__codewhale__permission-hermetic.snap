@@ -34,7 +34,7 @@ expression: events
       Generic:
         tool: bash
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 11028499046527892232
     source: codewhale

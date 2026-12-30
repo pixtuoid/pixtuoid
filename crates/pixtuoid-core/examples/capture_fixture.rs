@@ -1099,8 +1099,9 @@ mod recorder {
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
     /// The `HOME` is the operator's own except in a sandbox, where it is a temp
     /// path of the run's.
-    /// `descriptor` is the source of a capture a hit refuses; `None` where a hit is
-    /// only redacted, so a word the CLI shares costs nothing.
+    /// `descriptor` is the source whose capture a hit refuses: a git name that is a
+    /// whole word of its display name is no needle. `None` where a hit is only
+    /// redacted, which costs no recording.
     fn identity_needles(
         git: impl Fn(&str) -> Option<String>,
         own_home: bool,
@@ -2239,13 +2240,18 @@ mod recorder {
         fn a_git_name_that_is_a_word_of_the_recorded_clis_name_is_no_needle() {
             const HOME: &str = "/home/claude";
             const EMAIL: &str = "claude@example.org";
+            const USER: &str = "Code";
             let hits = |source: &str, name: &str, body: &str| {
                 let git =
                     |key: &str| Some(if key == "user.name" { name } else { EMAIL }.to_string());
                 let descriptor = registry::descriptor_for(source);
                 assert!(descriptor.is_some(), "{source}");
                 temp_env::with_vars(
-                    [("HOME", Some(HOME)), ("USER", None), ("LOGNAME", None)],
+                    [
+                        ("HOME", Some(HOME)),
+                        ("USER", Some(USER)),
+                        ("LOGNAME", None),
+                    ],
                     || pii_hits(body, &identity_needles(git, true, descriptor)),
                 )
             };
@@ -2258,7 +2264,12 @@ mod recorder {
                 ["Claud"],
                 "part of a word"
             );
-            for own in [HOME, EMAIL] {
+            assert_eq!(
+                hits("claude-code", "claude", r#"{"cwd":"/x/.claude/p"}"#),
+                ["claude"],
+                "the word in another case"
+            );
+            for own in [HOME, EMAIL, USER] {
                 assert_eq!(hits("claude-code", "Claude", own), [own]);
             }
         }

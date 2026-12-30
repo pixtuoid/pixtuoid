@@ -18,7 +18,7 @@ expression: events
       Generic:
         tool: Bash
         target: git push origin main
-        kind: Bash
+        kind: Shell
     copy_id: toolu_JICtqQwTqvt_Zn9r
 - ToolUseEnd:
     agent_id: 5223190930197385258
@@ -54,7 +54,7 @@ expression: events
       Generic:
         tool: Bash
         target: git push origin main
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 5223190930197385258
     source: claude-code

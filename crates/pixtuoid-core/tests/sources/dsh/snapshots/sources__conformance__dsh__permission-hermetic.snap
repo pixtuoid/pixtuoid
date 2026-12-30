@@ -42,7 +42,7 @@ expression: events
       Generic:
         tool: bash
         target: ~
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 15280167061252399492
     source: dsh

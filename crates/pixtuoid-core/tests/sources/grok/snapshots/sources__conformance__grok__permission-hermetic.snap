@@ -39,7 +39,7 @@ expression: events
       Generic:
         tool: run_terminal_command
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 1055217276604659033
     source: grok
