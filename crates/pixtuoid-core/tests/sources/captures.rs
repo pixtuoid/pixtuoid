@@ -189,6 +189,42 @@ fn the_walk_sees_every_provenance_on_disk() {
     );
 }
 
+/// The org's CI review doesn't judge a file marked `linguist-generated`, so a
+/// mark on anything the recorder did not write hides that file's defects.
+#[test]
+fn what_the_recorder_writes_is_what_is_marked_generated() {
+    let root = pixtuoid_core::harness::hermetic::bump::repo_root();
+    let tracked = |pathspec: &[&str]| -> BTreeSet<PathBuf> {
+        let out = std::process::Command::new("git")
+            .current_dir(&root)
+            // Without the developer's global marks.
+            .args(["-c", "core.attributesFile=/dev/null", "ls-files", "-z"])
+            .args(pathspec)
+            .output()
+            .expect("git ls-files");
+        assert!(out.status.success(), "git ls-files failed: {out:?}");
+        (out.stdout.split(|&b| b == 0))
+            .filter(|name| !name.is_empty())
+            .map(|name| root.join(String::from_utf8_lossy(name).as_ref()))
+            .filter(|path| path.is_file())
+            .collect()
+    };
+    // Tracked files alone, so a new recording counts once it is staged: an
+    // attribute pathspec skips an untracked directory that lacks the attribute
+    // itself, as a new capture's does.
+    let all = tracked(&[]);
+    let recorded: BTreeSet<PathBuf> = (every_capture().iter())
+        .flat_map(|c| c.claimed().into_iter().chain([c.provenance_path.clone()]))
+        .filter(|path| all.contains(path))
+        .collect();
+    let marked = tracked(&["--", ":(attr:linguist-generated)"]);
+    let mismarked: Vec<_> = marked.symmetric_difference(&recorded).collect();
+    assert!(
+        mismarked.is_empty(),
+        "`.gitattributes` marks `linguist-generated` what `just hermetic --record` writes, and nothing else: {mismarked:#?}"
+    );
+}
+
 /// Every capture's layout resolves to a REGISTERED source. A dir name that
 /// matches no source is a typo that would otherwise route the capture's rules
 /// to a descriptor lookup that silently returns `None`.

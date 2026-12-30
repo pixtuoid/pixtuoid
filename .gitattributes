@@ -2,3 +2,7 @@
 # fixtures are byte-compared; autocrlf=true (Git for Windows default on GHA
 # runners) would corrupt them on checkout.
 * -text
+
+# The CLI captures `just hermetic --record` writes: GitHub folds them in a PR's
+# diff, and the org's CI review reads them only as context.
+crates/pixtuoid-core/tests/sources/*/fixtures/*-hermetic/** linguist-generated
