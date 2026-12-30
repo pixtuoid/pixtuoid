@@ -142,7 +142,7 @@ impl DecodedPresence {
     /// Its deltas, each tagged with `source`'s instance they route to, then a
     /// `PidSeen` for its pid: after them, so a resurrecting update brings the
     /// daemon up first, since a Down daemon adopts no pid; never alone: an unmapped
-    /// event would create an entry, or restamp a Down one's removal clock.
+    /// event would restamp a Down one's removal clock.
     pub(crate) fn into_msgs(self, source: &str) -> impl Iterator<Item = PresenceMsg> {
         let key = DaemonInstanceKey::new(source, self.instance);
         let seen = self.pid.filter(|_| !self.updates.is_empty());
@@ -229,9 +229,8 @@ impl DaemonPresence {
 /// Merge one presence delta into `key`'s `(source, instance)` entry of
 /// `scene.daemons` — never a source-wide one. Called by the reducer task off the
 /// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure).
-/// Every update but `PidExited` refreshes `last_seen`. An absent daemon is
-/// materialized by its own activity, never by its stop, its death or the
-/// `PidSeen` that trails either; only a start brings a Down one back.
+/// Every update but `PidExited` refreshes `last_seen`. No stop, death or `PidSeen`
+/// materializes an absent daemon; only a start brings a Down one back.
 pub fn apply_presence(
     scene: &mut SceneState,
     key: &DaemonInstanceKey,

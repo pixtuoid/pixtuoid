@@ -6,6 +6,9 @@ fail() {
     exit 1
 }
 
+# Each script below runs under the flags GitHub gives its step: `bash -e` with no
+# `shell:`, `bash -eo pipefail` with `shell: bash`
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
 workflow_step_script() {
     local yaml_file="$1"
     local step_name="$2"
@@ -126,7 +129,7 @@ assert_wait() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.sleeps"
     if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME=full-gate \
         FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token POLL_SECONDS=0 REPOSITORY=owner/repo SHA=abc1234 \
-        bash -c "$wait_script" >/dev/null 2>&1; then
+        bash -e -c "$wait_script" >/dev/null 2>&1; then
         [[ "$expect" == pass ]] || fail "the release wait passed $label"
     else
         [[ "$expect" == fail ]] || fail "the release wait failed $label"
@@ -156,7 +159,7 @@ assert_detect() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.endpoints"
     if ! PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token \
         GITHUB_OUTPUT="$output_file" PR_BRANCH_PREFIX="$detect_prefix" REPOSITORY=owner/repo SHA=abc1234 \
-        bash -c "$detect_script" >/dev/null 2>&1; then
+        bash -e -c "$detect_script" >/dev/null 2>&1; then
         [[ "$expect" == error ]] || fail "the release detection exited non-zero on $label"
         grep -q '^release=true$' "$output_file" && fail "the release detection failed open on $label"
         return 0
@@ -219,7 +222,7 @@ assert_brew() {
     : >"$summary"
     printf '%s\n' "$live" >"$brew_dir/live.rb"
     out="$(PATH="$brew_dir/bin:$PATH" GITHUB_STEP_SUMMARY="$summary" COMMITTED="$brew_committed" \
-        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -c "$brew_script" 2>&1)" ||
+        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -e -c "$brew_script" 2>&1)" ||
         fail "the homebrew step held the release on $label: $out"
     if [[ -n "$out" ]]; then
         lines="$(wc -l <<<"$out" | tr -d ' ')"
@@ -280,7 +283,7 @@ run_apt() {
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
     PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES="pkg-a pkg-b" \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -c "$apt_script" >/dev/null 2>&1
+        bash -eo pipefail -c "$apt_script" >/dev/null 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
@@ -317,9 +320,6 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
-# Each script runs under the flags GitHub's `shell:` gives it: `bash -e` for none,
-# `-eo pipefail` for `bash`
-# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
 changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
@@ -489,7 +489,7 @@ chmod +x "$pw_bin/npx"
 pw_run() {
     : >"$test_dir/pw.out"
     FAKE_REPORT="$1" FAKE_STATUS="$2" GITHUB_OUTPUT="$test_dir/pw.out" PATH="$pw_bin:$PATH" \
-        bash -c "$pw_script" >/dev/null 2>&1
+        bash -e -c "$pw_script" >/dev/null 2>&1
 }
 pw_run 'All system dependencies are installed.' 0 || fail "the Playwright step failed with nothing missing"
 [[ "$(<"$test_dir/pw.out")" == "packages=" ]] || fail "nothing missing still asked apt-install for: $(<"$test_dir/pw.out")"

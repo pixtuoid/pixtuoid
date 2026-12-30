@@ -37,7 +37,7 @@ pub(crate) struct AStarRouter;
 
 impl Router for AStarRouter {
     fn route(&self, layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Vec<Point> {
-        route(layout, from, to, aim).unwrap_or_else(|| vec![from, to])
+        find_route(layout, from, to, aim).unwrap_or_else(|| vec![from, to])
     }
 }
 
@@ -45,7 +45,7 @@ impl Router for AStarRouter {
 ///
 /// `#[doc(hidden)] pub` for `benches/routing.rs`.
 #[doc(hidden)]
-pub fn route(layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Option<Vec<Point>> {
+pub fn find_route(layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Option<Vec<Point>> {
     find_path(&layout.walkable, Some(layout.corridor), from, to, aim)
 }
 

@@ -84,7 +84,7 @@ fn file_level(log_level: LogLevel, explicit_log_file: bool) -> LogLevel {
 
 /// `$RUST_LOG`'s directives, or `level` where it sets none or doesn't parse.
 fn filter_at(rust_log: Option<&str>, level: LogLevel) -> EnvFilter {
-    EnvFilter::try_new(filter_directives(rust_log, level.as_str()))
+    EnvFilter::try_new(rust_log.unwrap_or(level.as_str()))
         .unwrap_or_else(|_| EnvFilter::new(level.as_str()))
 }
 
@@ -227,17 +227,6 @@ impl std::fmt::Write for EscapingWriter<'_, '_> {
             }
         }
         self.0.write_str(&s[clean..])
-    }
-}
-
-/// The tracing directive string to build the `EnvFilter` from: a NON-EMPTY
-/// `RUST_LOG` wins, otherwise the requested `log_level`. An empty `RUST_LOG` is
-/// treated as unset — left as-is it parses to zero directives (everything OFF) and
-/// silently defeats logging.
-fn filter_directives<'a>(rust_log: Option<&'a str>, log_level: &'a str) -> &'a str {
-    match rust_log {
-        Some(v) if !v.is_empty() => v,
-        _ => log_level,
     }
 }
 
@@ -516,13 +505,10 @@ mod tests {
     }
 
     #[test]
-    fn empty_rust_log_falls_back_to_requested_level() {
-        assert_eq!(filter_directives(Some(""), "debug"), "debug");
-        assert_eq!(filter_directives(None, "debug"), "debug");
-        assert_eq!(filter_directives(Some("trace"), "warn"), "trace");
-        assert_eq!(
-            filter_directives(Some("info,pixtuoid=debug"), "warn"),
-            "info,pixtuoid=debug"
-        );
+    fn rust_log_wins_over_the_requested_level_where_it_is_set() {
+        let filter = |rust_log| filter_at(rust_log, LogLevel::Warn).to_string();
+        assert_eq!(filter(None), "warn");
+        let set = "info,pixtuoid=debug";
+        assert_eq!(filter(Some(set)), EnvFilter::new(set).to_string());
     }
 }

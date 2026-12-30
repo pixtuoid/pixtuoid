@@ -32,7 +32,7 @@ fn layout_compute(c: &mut Criterion) {
 
 fn find_path_group(c: &mut Criterion) {
     let l = layout(CLASSIC_WIDE).expect("the wide office lays out");
-    let route = |from: Point, to: Point| pathfind::route(&l, from, to, to);
+    let route = |from: Point, to: Point| pathfind::find_route(&l, from, to, to);
     let door = l.door_threshold;
     let desks: Vec<Point> = l.home_desks.iter().map(|d| d.at).collect();
     // Each case must route as its name claims, else it measures another query.

@@ -667,8 +667,8 @@ impl RootStatus {
         matches!(self.root, Ok((_, true)))
     }
 
-    /// Whether there is something to mend: a home that resolves to none, or a root
-    /// missing WHILE that source's override is set.
+    /// Whether there is something to mend: a home that resolves to none, or a
+    /// missing root that source's override moved.
     fn alarms(&self) -> bool {
         self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
     }
@@ -763,14 +763,6 @@ fn probe_terminal_caps(
     (truecolor_probe, graphics_plan)
 }
 
-/// Whether an override set to `dir` is why the root is `root`: omp ignores its own under
-/// a named profile (`source::omp`), while Codex canonicalizes the one it takes.
-fn moves_root(dir: &std::path::Path, root: Option<&std::path::Path>) -> bool {
-    root.is_none_or(|root| {
-        root.starts_with(dir) || dir.canonicalize().is_ok_and(|dir| root.starts_with(dir))
-    })
-}
-
 /// A wrong root has no symptom but an empty office, so state it outright (#880). Goes
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
@@ -784,10 +776,13 @@ fn collect_roots() -> Vec<RootStatus> {
                 // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
                 // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
                 let set = pixtuoid_core::platform::path_env(v);
-                (
-                    v,
-                    set.is_some_and(|dir| moves_root(&dir, resolved.as_deref())),
-                )
+                // omp alone may ignore its override, under a named profile, and it takes one
+                // unexpanded.
+                let ignored = |dir: &std::path::PathBuf| {
+                    d.name == pixtuoid_core::source::omp::SOURCE_NAME
+                        && !resolved.as_ref().is_some_and(|root| root.starts_with(dir))
+                };
+                (v, set.is_some_and(|dir| !ignored(&dir)))
             });
             let root = match resolved {
                 Some(root) => {
@@ -2122,6 +2117,24 @@ mod tests {
             assert!(matches!(category.status, CategoryStatus::Warn));
             assert!(category.details.iter().any(|row| row.contains(reason)));
         }
+    }
+
+    #[test]
+    fn an_override_its_cli_expands_still_explains_a_missing_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        temp_env::with_vars(
+            [
+                ("HOME", Some(tmp.path().as_os_str())),
+                ("USERPROFILE", Some(tmp.path().as_os_str())),
+                ("HERMES_HOME", Some("~/gone".as_ref())),
+            ],
+            || {
+                let roots = collect_roots();
+                let hermes = roots.iter().find(|r| r.source == "hermes").unwrap();
+                assert_eq!(hermes.env, Some(("HERMES_HOME", true)));
+                assert!(hermes.alarms());
+            },
+        );
     }
 
     #[test]

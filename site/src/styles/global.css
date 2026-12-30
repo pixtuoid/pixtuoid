@@ -98,14 +98,14 @@
   --maxw: 1120px;
   --radius: 16px;
   --radius-sm: 10px;
-  /* The nav bar's row height — single-sourced because THREE consumers must
+  /* The nav bar's row height — single-sourced because its consumers must
      agree: Nav.astro sizes .nav__inner with it; Hero.astro reserves exactly
      this much top padding so the bottom-anchored hero copy can never rise
      underneath the index's floating (absolute) nav when the copy outgrows the
      viewport (the mobile eyebrow-under-logo overlap; headless cleared it by
-     only ~10px, real iOS text metrics crossed the line); and Wing.astro
-     derives its rail top + heading scroll-margin from it (clearing the sticky
-     nav variant). */
+     only ~10px, real iOS text metrics crossed the line); Wing.astro derives its
+     rail top from it; and `html`'s `scroll-padding-top` clears the sticky nav
+     with it. */
   --nav-h: 60px;
 
   /* Screen chrome — text that sits on/over the office render, THEME-INDEPENDENT

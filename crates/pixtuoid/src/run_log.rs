@@ -530,7 +530,6 @@ mod tests {
         assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
     }
 
-    /// `PIXTUOID_LOG=/dev/null` throws the log away, as it always did.
     #[cfg(unix)]
     #[test]
     fn a_named_log_that_is_a_fifo_is_unreadable_and_never_waited_on() {
@@ -546,6 +545,8 @@ mod tests {
         assert!(text.is_empty() && warning.is_some_and(|w| w.contains("log unreadable")));
     }
 
+    /// `PIXTUOID_LOG=/dev/null` throws the log away, as it always did.
+    #[cfg(unix)]
     #[test]
     fn a_log_into_dev_null_opens() {
         open_private_append(Path::new("/dev/null"), OpenOptions::new()).expect("opens");

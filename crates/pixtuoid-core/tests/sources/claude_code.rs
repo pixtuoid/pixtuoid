@@ -1,6 +1,6 @@
-//! Claude Code subagent lifecycle (parallels the sibling `codex` module), its
-//! wire the hermetic tier's recordings, `claude_code/fixtures/subagent*-hermetic/`
-//! and `workflow-hermetic/`: each child ends on its CLI's record of its run.
+//! Claude Code's unique behavior over the hermetic tier's recordings: its
+//! subagents, each ending on its CLI's record of its run, its token meter and its
+//! model switch.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};

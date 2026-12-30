@@ -104,12 +104,16 @@ fn shell_form_runs_shim(command: &str) -> bool {
 }
 
 /// The variable `word` sets, in `sh` (`NAME=value`) or PowerShell
-/// (`$env:NAME=value`,
+/// (`$env:NAME=value`, in any case,
 /// <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-variable-syntax>):
 /// its value is no program.
 fn assigned_name(word: &str) -> Option<&str> {
     let (name, _) = word.split_once('=')?;
-    let name = name.strip_prefix("$env:").unwrap_or(name);
+    const POWERSHELL: &str = "$env:";
+    let name = match name.split_at_checked(POWERSHELL.len()) {
+        Some((scope, name)) if scope.eq_ignore_ascii_case(POWERSHELL) => name,
+        _ => name,
+    };
     is_env_name(name).then_some(name)
 }
 
@@ -193,6 +197,7 @@ mod tests {
             "FOO=1 echo PIXTUOID_SOURCE=x",
             "FOO=/opt/bin/pixtuoid-hook my-relay",
             r#"$env:X="C:\bin\pixtuoid-hook.exe" ; wrapper"#,
+            r#"$Env:X="C:\bin\pixtuoid-hook.exe" ; wrapper"#,
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE",
             r"C:\PIXTUO~.EXE --source codex",
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE --source notasource",
