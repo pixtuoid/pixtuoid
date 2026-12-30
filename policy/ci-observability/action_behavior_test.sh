@@ -75,7 +75,8 @@ sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
 # one would let a failed install skip them.
 bootstrap_plan="$(cd "$test_dir/trusting" && env -i PATH="$PATH" HOME="$test_dir/trusting/home" MISE_OFFLINE=1 mise --yes bootstrap --dry-run --only packages 2>&1)" ||
     fail "\`mise bootstrap --dry-run\` fails"
-[[ "$bootstrap_plan" == *"pre-packages hooks"*"git config core.hooksPath .githooks"* ]] ||
+first_phase="${bootstrap_plan#*pre-packages hooks}"
+[[ "${first_phase%%mise bootstrap:*}" == *"git config core.hooksPath .githooks"* ]] ||
     fail "\`mise bootstrap\` does not activate the git hooks before its installs"
 
 # ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
