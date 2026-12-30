@@ -19,7 +19,6 @@ use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_st
 use crate::sprite::Frame;
 use pixtuoid_core::AgentSlot;
 use pixtuoid_core::state::{ActivityState, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse};
-use std::sync::Arc;
 use std::time::SystemTime;
 use strum::VariantArray as _;
 
@@ -2283,11 +2282,11 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
 #[test]
 fn cwd_backfill_invalidates_cached_outfit_frames() {
     let pack = crate::pack::test_office();
-    let unknown = make_slot_cwd("/p/heal.jsonl", "", true);
+    let unknown = make_slot_cwd("/p/heal.jsonl", "");
     // Pick a cwd whose Team-Palette outfit differs from the id-seeded fallback,
     // or the assertion has no teeth.
     let healed = (0..64)
-        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}"), false))
+        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}")))
         .find(|h| color_of(h, SHIRT_KEY) != color_of(&unknown, SHIRT_KEY))
         .expect("some cwd lands on a different outfit than the fallback");
 
@@ -6250,7 +6249,7 @@ fn a_pose_is_its_placements_frame_facing_and_glow() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some(Arc::from("Edit src/main.rs")),
+                detail: Some("Edit: main.rs".into()),
                 kind: ToolKind::Edit,
             }),
         },

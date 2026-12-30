@@ -24,9 +24,9 @@ use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
+    Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize, generic_keyed_detail, non_empty,
+    required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
@@ -36,6 +36,30 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The Reasonix CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "reasonix";
+
+/// <https://github.com/esengine/DeepSeek-Reasonix/tree/v2.61.0/internal/tools/builtin>.
+const TOOLS: Tools = Tools {
+    // A question fires `Notification`.
+    asking: &[],
+    edit: &[
+        "edit_file",
+        "write_file",
+        "multi_edit",
+        "notebook_edit",
+        "delete_range",
+        "delete_symbol",
+    ],
+    read: &["read_file"],
+    search: &["glob", "grep", "code_index"],
+    shell: &["bash"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -74,8 +98,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `Notification`.
-        asking_tools: &[],
+        tools: &TOOLS,
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
@@ -174,8 +197,8 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         // next prompt.
         "SessionStart" | "UserPromptSubmit" => vec![start()],
         "PreToolUse" => {
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or_default();
             vec![
                 register(),
                 AgentEvent::ToolUseStart {
@@ -262,15 +285,11 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
 /// Reasonix-side tool detail: the dispatch family is name-keyed because Reasonix
 /// args carry no `subagent_type` for the shared semantic detection to see.
-/// Everything else gets a `"name: target"` display from the keys the v1.2.0
-/// builtin tools actually emit — `path`, NOT CC's `file_path` (no builtin uses
-/// it); `url` is `web_fetch`.
 fn rx_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if SUBAGENT_TOOLS.contains(&tool) {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &["command", "path", "pattern", "url"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 #[cfg(test)]
@@ -371,7 +390,7 @@ mod tests {
         }));
         assert!(
             matches!(grep, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "grep: src")
+            if d.display() == "grep: TODO")
         );
     }
 

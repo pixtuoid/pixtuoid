@@ -79,9 +79,9 @@ pub static CYBERPUNK: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x3c78ff),
         read: Rgb::from_u32(0xff3cb4),
-        bash: Rgb::from_u32(0xff8c00),
-        agent: Rgb::from_u32(0xbf24ff),
-        grep: Rgb::from_u32(0x00ff8c),
+        shell: Rgb::from_u32(0xff8c00),
+        task: Rgb::from_u32(0xbf24ff),
+        search: Rgb::from_u32(0x00ff8c),
         default: Rgb::from_u32(0x00ffc8),
     },
     ui: UiColors {

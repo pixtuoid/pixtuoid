@@ -499,7 +499,7 @@ fn build_rows_carries_requires_action_and_running_state() {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: None,
-                    detail: Some(Arc::from("Edit x")),
+                    detail: Some("Edit: x".into()),
                     kind: ToolKind::Edit,
                 }),
             },

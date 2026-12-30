@@ -3,43 +3,53 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     source: codewhale
-    session_id: sess_528c08ed
+    session_id: sess_319f5216
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     source: codewhale
-    session_id: sess_528c08ed
+    session_id: sess_319f5216
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     source: codewhale
-    session_id: sess_528c08ed
+    session_id: sess_319f5216
+    cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 9578714279062025918
+    by: Answered
+- Identity:
+    agent_id: 9578714279062025918
+    source: codewhale
+    session_id: sess_319f5216
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 17860704927872092810
-    tool_use_id: 47a0fc9c-6ff1-4626-8976-44cfb36118e6
+    agent_id: 9578714279062025918
+    tool_use_id: ec84e440-35cb-4a88-b493-955498d37762
     detail:
       Generic:
-        display: "read: NOTE.txt"
+        tool: read
+        target: NOTE.txt
+        kind: Read
 - Identity:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     source: codewhale
-    session_id: sess_528c08ed
+    session_id: sess_319f5216
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 17860704927872092810
-    tool_use_id: 47a0fc9c-6ff1-4626-8976-44cfb36118e6
+    agent_id: 9578714279062025918
+    tool_use_id: ec84e440-35cb-4a88-b493-955498d37762
 - Identity:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     source: codewhale
-    session_id: sess_528c08ed
+    session_id: sess_319f5216
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
 - SessionEnd:
-    agent_id: 17860704927872092810
+    agent_id: 9578714279062025918
     as_child: false

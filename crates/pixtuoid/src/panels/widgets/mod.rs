@@ -30,7 +30,7 @@ use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Clear};
 
 use pixtuoid_scene::display::cells::{CARD_SHADOW, CellGrid};
-use pixtuoid_scene::display::text::{cells, clusters};
+use pixtuoid_scene::display::text::{cells, clusters, fitting, truncate};
 use pixtuoid_scene::theme::Theme;
 
 pub(crate) fn to_color(c: Rgb) -> Color {
@@ -260,32 +260,6 @@ fn source_tag(prefix: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] 
         ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(prefix))),
         ratatui::text::Span::styled(format!("{prefix:<2}"), ink(theme.ui.tooltip_text)),
     ]
-}
-
-/// As many of `clusters`, from the first on, as `width` cells hold.
-fn fitting<'a>(
-    clusters: impl Iterator<Item = (&'a str, u16)>,
-    width: usize,
-) -> impl Iterator<Item = &'a str> {
-    clusters
-        .scan(0, |used, (cluster, n)| {
-            *used += usize::from(n);
-            Some((cluster, *used))
-        })
-        .take_while(move |&(_, used)| used <= width)
-        .map(|(cluster, _)| cluster)
-}
-
-/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
-/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
-fn truncate(s: &str, max: usize) -> String {
-    if usize::from(cells(s)) <= max {
-        return s.to_string();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
 }
 
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:

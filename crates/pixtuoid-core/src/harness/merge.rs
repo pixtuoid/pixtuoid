@@ -2,12 +2,12 @@
 //! in: a hook at its forwarded-at stamp
 //! ([`FORWARDED_AT_STAMP`](crate::source::decoder::FORWARDED_AT_STAMP)), and a
 //! transcript line no sooner than it was written and at most the watcher's
-//! `DEFAULT_POLL_INTERVAL` after, behind every line above it, since the
-//! watcher reads a file in order. A line's write stamp dates its write, or
-//! for a line with none, the stamped lines around it do. By the same stamps,
-//! [`calls_after_child_end`], a corpus rule, folds a recorded run's every file
-//! to list the calls a child makes once the reducer ended it, and
-//! [`write_windows`] dates a capture's bytes.
+//! `DEFAULT_POLL_INTERVAL` after it or a line above it was, behind every such
+//! line, since the watcher reads a file in order. A line's write stamp dates
+//! its write, or for a line with none, the stamped lines around it do. By the
+//! same stamps, [`calls_after_child_end`], a corpus rule, folds a recorded
+//! run's every file to list the calls a child makes once the reducer ended it,
+//! and [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ pub struct Step {
     /// The stream its line rode.
     pub transport: Transport,
     /// Its line's index among its stream's non-blank lines, from 0. A
-    /// transcript line is a read of its own, and its seed rides in with it.
+    /// transcript line is a read of its own, and any registration rides in with it.
     pub line: usize,
     /// When it reached the reducer.
     #[cfg(test)]
@@ -52,7 +52,7 @@ pub struct Merged {
     pub steps: Vec<Step>,
 }
 
-/// A line `read` delivered events for, its seed alone included, and when its
+/// A line `read` delivered events for, a registration alone included, and when its
 /// CLI wrote it: no sooner than `at`, and no later than `until`'s stamp allows.
 #[derive(Debug)]
 struct Written {
@@ -285,8 +285,8 @@ fn written<S: Borrow<WireLine>>(
 }
 
 /// For each transcript line, the fewest and the most `hooks` that can precede
-/// it: every hook stamped before it was written does, none stamped past the
-/// poll interval after it can, and neither bound may break the file's order.
+/// it: every hook stamped before it or a line above it was written does, and none
+/// stamped past the poll interval after all of them can.
 fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = transcript
         .iter()
@@ -302,9 +302,7 @@ fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<(usize, usize)> {
         .collect();
     for i in 1..out.len() {
         out[i].0 = out[i].0.max(out[i - 1].0);
-    }
-    for i in (1..out.len()).rev() {
-        out[i - 1].1 = out[i - 1].1.min(out[i].1);
+        out[i].1 = out[i].1.max(out[i - 1].1);
     }
     out
 }
@@ -898,6 +896,20 @@ mod tests {
                 .collect();
             assert_eq!(jsonl, [0, 1], "{order:?}");
         }
+    }
+
+    #[test]
+    fn a_line_stamped_early_can_arrive_as_late_as_the_one_above_it() {
+        let hooks = [hook("SessionStart", 1_000), hook("PostToolUse", 70_000)];
+        let got = orders(
+            drive()
+                .merges(&hooks, &[call(69_000), output(2_000)])
+                .expect("codex merges"),
+        );
+        assert!(
+            got.contains(&vec![(H, 0), (H, 1), (J, 0), (J, 1)]),
+            "{got:?}"
+        );
     }
 
     #[test]

@@ -479,8 +479,7 @@ mod tests {
             let payload = serde_json::json!({
                 SOURCE_STAMP: pixtuoid_core::source::dsh::SOURCE_NAME,
                 "type": ty, "sessionId": sid, "cwd": "/r",
-                "callId": "c1", "toolName": "bash",
-                "outcome": "allowed-once", "model": "m",
+                "id": "a1", "callId": "c1", "toolName": "bash", "model": "m",
                 "inputTokens": 1, "outputTokens": 1,
             });
             let evs = decode_hook_payload(payload)

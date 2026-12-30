@@ -109,7 +109,7 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
     );
     let parent = d.scene.agents.get(&child.1).expect("the parent's slot");
     assert!(
-        !matches!(&parent.state, ActivityState::Running { item: Some(ToolUse { detail: Some(d), .. }) } if &**d == "Delegating"),
+        !matches!(&parent.state, ActivityState::Running { item: Some(ToolUse { detail: Some(d), .. }) } if d.is_task()),
         "the parent still delegates: {:?}",
         parent.state
     );

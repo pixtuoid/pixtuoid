@@ -3,53 +3,58 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     source: copilot
-    session_id: 8d71ac62-8450-42af-a4ff-38b4c2596694
+    session_id: a28b2ee8-d6cd-4541-b509-1873b5c3dd03
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 5793395193457082766
-    fresh_tokens: 5664
-    reading_id: 0af4abdb-ff8e-42bf-9747-16aee939a391
+    agent_id: 15837181562064645093
+    fresh_tokens: 14953
+    reading_id: 1612fb7a-c4c3-4a4f-bb11-05d1cb099ca9
 - ToolUseStart:
-    agent_id: 5793395193457082766
-    tool_use_id: call_R5pCzZB1aTKp-pMb
+    agent_id: 15837181562064645093
+    tool_use_id: call_Hb1ZlWAG77iBrOSN
     detail:
       Generic:
-        display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: view
+        target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
-    agent_id: 5793395193457082766
-    tool_use_id: call_R5pCzZB1aTKp-pMb
+    agent_id: 15837181562064645093
+    tool_use_id: call_Hb1ZlWAG77iBrOSN
 - ModelInfo:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 5793395193457082766
-    fresh_tokens: 5652
-    reading_id: 9f2488db-d4ec-4731-95fc-ab0f279bc42e
+    agent_id: 15837181562064645093
+    fresh_tokens: 14955
+    reading_id: 25e01c71-7555-4d02-b1fd-2899d8a28816
 - SessionEnd:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     as_child: false
 - SessionStart:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     source: copilot
-    session_id: 8d71ac62-8450-42af-a4ff-38b4c2596694
+    session_id: a28b2ee8-d6cd-4541-b509-1873b5c3dd03
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
+- Cwd:
+    agent_id: 15837181562064645093
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 5793395193457082766
-    fresh_tokens: 5672
-    reading_id: d167c9a3-722b-4c63-a94d-1f150a9044fb
+    agent_id: 15837181562064645093
+    fresh_tokens: 14975
+    reading_id: 98781d9e-b219-42e3-bed7-5621fe42828b
 - SessionEnd:
-    agent_id: 5793395193457082766
+    agent_id: 15837181562064645093
     as_child: false

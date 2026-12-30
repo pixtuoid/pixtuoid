@@ -2362,7 +2362,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::theme::Theme
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::theme::Theme
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::theme::Theme
 pub struct pixtuoid_scene::theme::ToolGlowColors
-pub pixtuoid_scene::theme::ToolGlowColors::agent: pixtuoid_scene::sprite::Rgb
 impl pixtuoid_scene::theme::ToolGlowColors
 pub fn pixtuoid_scene::theme::ToolGlowColors::for_kind(&self, pixtuoid_core::state::ToolKind) -> pixtuoid_scene::sprite::Rgb
 impl core::clone::Clone for pixtuoid_scene::theme::ToolGlowColors

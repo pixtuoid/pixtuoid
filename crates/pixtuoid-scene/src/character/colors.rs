@@ -392,7 +392,6 @@ mod tests {
     use super::*;
     use crate::character::test_support::{color_of, make_slot, make_slot_cwd, override_of};
     use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
-    use std::sync::Arc;
 
     /// The closest any cap ink comes to any hair, in OKLab: measured off
     /// [`CAP_INKS`] as picked, not a perceptual threshold. A ratchet: an ink
@@ -476,52 +475,25 @@ mod tests {
     }
 
     #[test]
-    fn kind_derivation_reproduces_the_string_parse_tint_for_representative_displays() {
-        use pixtuoid_core::ToolDetail;
+    fn a_running_slot_glows_in_its_kind_s_hue() {
         let id = pixtuoid_core::AgentId::from_transcript_path("/g.jsonl");
         let glow = &crate::theme::NORMAL.tool_glow;
-        let running = |detail: Option<&ToolDetail>| {
-            make_slot(
-                id,
-                ActivityState::Running {
-                    item: Some(ToolUse {
-                        tool_use_id: None,
-                        detail: detail.map(|d| Arc::from(d.display())),
-                        kind: detail.map_or(ToolKind::Other, ToolKind::from_detail),
-                    }),
-                },
-            )
-        };
-        let generic = |display: &str| ToolDetail::Generic {
-            display: display.into(),
-        };
-        let table: &[(Option<ToolDetail>, Rgb)] = &[
-            (Some(ToolDetail::Task), glow.agent),
-            (Some(generic("Edit src/main.rs")), glow.edit),
-            (Some(generic("Write: src/foo.rs")), glow.edit),
-            (Some(generic("MultiEdit lib.rs")), glow.edit),
-            (Some(generic("Read: README.md")), glow.read),
-            (Some(generic("Bash: cargo test")), glow.bash),
-            (Some(generic("Grep: TODO")), glow.grep),
-            (Some(generic("Glob **/*.rs")), glow.grep),
-            (Some(generic("WebFetch https://x")), glow.default),
-            (None, glow.default),
-        ];
-        for (detail, expected) in table {
-            assert_eq!(
-                work_glow_tint(&running(detail.as_ref()), glow),
-                Some(*expected),
-                "display {:?} must keep its pre-ToolKind tint",
-                detail.as_ref().map(ToolDetail::display),
-            );
+        for (kind, hue) in [
+            (ToolKind::Task, glow.task),
+            (ToolKind::Edit, glow.edit),
+            (ToolKind::Read, glow.read),
+            (ToolKind::Shell, glow.shell),
+            (ToolKind::Search, glow.search),
+            (ToolKind::Other, glow.default),
+        ] {
+            let item = Some(ToolUse {
+                tool_use_id: None,
+                detail: None,
+                kind,
+            });
+            let slot = make_slot(id, ActivityState::Running { item });
+            assert_eq!(work_glow_tint(&slot, glow), Some(hue), "{kind:?}");
         }
-        // A Generic tool that merely SPELLS a delegation word is NOT kind Task —
-        // impossible from production decoders, which type every dispatch as
-        // ToolDetail::Task upstream.
-        assert_eq!(
-            work_glow_tint(&running(Some(&generic("Delegating imposter"))), glow),
-            Some(glow.default)
-        );
     }
 
     #[test]
@@ -559,8 +531,8 @@ mod tests {
 
     #[test]
     fn agent_overrides_outfit_is_keyed_by_cwd_basename_not_id() {
-        let a = make_slot_cwd("/demo/api/aaaa.jsonl", "/demo/api", false);
-        let b = make_slot_cwd("/other/api/bbbb.jsonl", "/other/api", false);
+        let a = make_slot_cwd("/demo/api/aaaa.jsonl", "/demo/api");
+        let b = make_slot_cwd("/other/api/bbbb.jsonl", "/other/api");
         assert_eq!(
             color_of(&a, SHIRT_KEY),
             color_of(&b, SHIRT_KEY),
@@ -579,12 +551,12 @@ mod tests {
     }
 
     #[test]
-    fn agent_overrides_unknown_cwd_falls_back_to_id_outfit() {
-        let unknown = make_slot_cwd("/x/aaaa.jsonl", "/whatever", true);
-        let empty = make_slot_cwd("/x/aaaa.jsonl", "", false);
-        assert_eq!(color_of(&unknown, SHIRT_KEY), color_of(&empty, SHIRT_KEY));
-        assert_eq!(color_of(&unknown, PANTS_KEY), color_of(&empty, PANTS_KEY));
-        let other = make_slot_cwd("/x/zzzz.jsonl", "", false);
+    fn a_folder_with_no_name_falls_back_to_the_ids_outfit() {
+        let root = make_slot_cwd("/x/aaaa.jsonl", "/");
+        let empty = make_slot_cwd("/x/aaaa.jsonl", "");
+        assert_eq!(color_of(&root, SHIRT_KEY), color_of(&empty, SHIRT_KEY));
+        assert_eq!(color_of(&root, PANTS_KEY), color_of(&empty, PANTS_KEY));
+        let other = make_slot_cwd("/x/zzzz.jsonl", "");
         assert_ne!(
             color_of(&other, SHIRT_KEY),
             color_of(&empty, SHIRT_KEY),
@@ -594,8 +566,8 @@ mod tests {
 
     #[test]
     fn agent_overrides_same_id_different_cwd_basename_changes_outfit() {
-        let a = make_slot_cwd("/p/aaaa.jsonl", "/demo/api", false);
-        let b = make_slot_cwd("/p/aaaa.jsonl", "/demo/infra", false);
+        let a = make_slot_cwd("/p/aaaa.jsonl", "/demo/api");
+        let b = make_slot_cwd("/p/aaaa.jsonl", "/demo/infra");
         assert_ne!(
             color_of(&a, SHIRT_KEY),
             color_of(&b, SHIRT_KEY),

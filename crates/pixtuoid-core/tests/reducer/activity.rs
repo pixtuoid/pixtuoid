@@ -1134,7 +1134,7 @@ fn an_approval_resume_shows_its_calls_own_start() {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
         } => {
-            assert_eq!(detail.as_deref(), Some("bash: rm -rf /tmp/x"));
+            assert_eq!(*detail, Some("bash: rm -rf /tmp/x".into()));
         }
         other => panic!("expected Running after the resume, got {other:?}"),
     }
@@ -2227,6 +2227,373 @@ fn a_cc_notification_waits_only_where_somebody_must_act() {
         let notice = json!({"notification_type": kind, "message": "m"});
         feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
         assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+/// Claude Code repeats a prompt nobody answered for some seconds in a notice
+/// that names the session alone, a subagent's prompt too
+/// (<https://code.claude.com/docs/en/hooks#permissionrequest>).
+#[test]
+fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let root = AgentId::from_parts("claude-code", "sess-cc");
+    let child = AgentId::from_parts("claude-code", "agent-a1");
+    let by_child = json!({"agent_id": "a1", "agent_type": "general-purpose"});
+    for (kind, child_asks, child_left, root_waits) in [
+        ("permission_prompt", true, false, false),
+        ("permission_prompt", true, true, true),
+        ("permission_prompt", false, false, true),
+        ("elicitation_dialog", true, false, true),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        feed(
+            &mut r,
+            &mut scene,
+            cc_hook("SubagentStart", by_child.clone()),
+            t0,
+        );
+        if child_asks {
+            let ask = cc_hook("PermissionRequest", by_child.clone());
+            feed(&mut r, &mut scene, ask, t0);
+        }
+        let later = t0 + Duration::from_secs(6);
+        if child_left {
+            let end = AgentEvent::SessionEnd {
+                agent_id: child,
+                as_child: true,
+            };
+            r.apply(&mut scene, end, later, Transport::Jsonl);
+        }
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), later);
+        let case = format!("{kind}, the child asks: {child_asks}, and left: {child_left}");
+        assert_eq!(requires_action(&scene, root), root_waits, "{case}");
+        if !child_left {
+            assert_eq!(requires_action(&scene, child), child_asks, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_cc_answer_to_a_form_ends_its_wait() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+    for (kind, waits) in [
+        ("elicitation_dialog", true),
+        ("elicitation_response", false),
+    ] {
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+/// Another dialog can wait behind the form
+/// (<https://code.claude.com/docs/en/hooks#notification>).
+#[test]
+fn a_cc_answer_to_a_form_leaves_a_calls_prompt() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    let notice = |kind: &str| json!({"notification_type": kind, "message": "m"});
+    for (event, extra) in [
+        ("PreToolUse", json!({"tool_use_id": "t1"})),
+        (
+            "PreToolUse",
+            json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"}),
+        ),
+        ("Notification", notice("elicitation_dialog")),
+        ("PermissionRequest", json!({})),
+        ("Notification", notice("elicitation_response")),
+    ] {
+        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+    }
+    assert!(requires_action(&scene, id), "Bash's prompt still waits");
+    let bash = json!({"tool_use_id": "t1"});
+    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
+    assert!(!requires_action(&scene, id));
+}
+
+/// An elicitation beside a command's prompt, beside a sandboxed command's network
+/// prompt, whose notice alone reaches us
+/// (<https://code.claude.com/docs/en/hooks#permissionrequest>), or beside a second
+/// elicitation: neither one's answer is the other's.
+#[test]
+fn a_cc_elicitation_waits_apart_from_any_other_prompt() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    let bash = || json!({"tool_use_id": "t1"});
+    let notice = |kind: &str| json!({"notification_type": kind, "message": kind});
+    let form = || ("Notification", notice("elicitation_dialog"));
+    for (events, still_asks, then) in [
+        (
+            vec![form(), ("Notification", notice("permission_prompt"))],
+            "permission_prompt",
+            ("Notification", notice("elicitation_response")),
+        ),
+        (
+            vec![("PermissionRequest", json!({})), form()],
+            "elicitation_dialog",
+            ("PostToolUse", bash()),
+        ),
+        (
+            vec![form(), ("Notification", notice("elicitation_url_dialog"))],
+            "elicitation_url_dialog",
+            ("Notification", notice("elicitation_response")),
+        ),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        start_at(&mut r, &mut scene, id, t0);
+        let form_tool = json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"});
+        let calls = [("PreToolUse", bash()), ("PreToolUse", form_tool)];
+        for (event, extra) in calls.into_iter().chain(events).chain([then]) {
+            feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+        }
+        let asks = match &scene.agents[&id].state {
+            ActivityState::RequiresAction { reason } => reason.as_deref(),
+            _ => None,
+        };
+        assert_eq!(asks, Some(still_asks));
+    }
+}
+
+/// A grok session with the hooks it fires, for itself and for its subagents.
+struct Grok {
+    r: Reducer,
+    scene: SceneState,
+    at: SystemTime,
+}
+
+impl Grok {
+    const ROOT: &'static str = "root";
+
+    fn new() -> Self {
+        let mut grok = Self {
+            r: Reducer::new(),
+            scene: SceneState::uniform(4),
+            at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
+        };
+        grok.hook(Self::ROOT, "session_start", serde_json::json!({}));
+        grok
+    }
+
+    fn hook(&mut self, session: &str, event: &str, mut v: serde_json::Value) {
+        v["hookEventName"] = event.into();
+        v["sessionId"] = session.into();
+        v["cwd"] = "/repo".into();
+        v["_pixtuoid_source"] = "grok".into();
+        self.at += Duration::from_millis(50);
+        let evs = pixtuoid_core::source::decoder::decode_hook_payload(v).expect("decodes");
+        feed(&mut self.r, &mut self.scene, evs, self.at);
+    }
+
+    fn starts(&mut self, session: &str, tool: &str, call: &str) {
+        let v = serde_json::json!({"toolName": tool, "toolUseId": call});
+        self.hook(session, "pre_tool_use", v);
+    }
+
+    fn ends(&mut self, session: &str, call: &str) {
+        let v = serde_json::json!({"toolUseId": call});
+        self.hook(session, "post_tool_use", v);
+    }
+
+    fn spawns(&mut self, child: &str) {
+        let v = serde_json::json!({"subagentId": child});
+        self.hook(Self::ROOT, "subagent_start", v);
+    }
+
+    /// The root's session sends every question's notice
+    /// (`grok/fixtures/subagent-permission-hermetic`).
+    fn asks(&mut self, kind: &str) {
+        let v = serde_json::json!({"notificationType": kind, "message": "m"});
+        self.hook(Self::ROOT, "notification", v);
+    }
+
+    /// The sessions whose agents wait.
+    fn waiting<'a>(&self, sessions: &[&'a str]) -> Vec<&'a str> {
+        (sessions.iter())
+            .filter(|s| requires_action(&self.scene, AgentId::from_parts("grok", s)))
+            .copied()
+            .collect()
+    }
+}
+
+#[test]
+fn a_grok_question_waits_with_the_only_agent_that_can_ask() {
+    let mut grok = Grok::new();
+    grok.starts(Grok::ROOT, "spawn_subagent", "spawn-1");
+    grok.asks("permission_prompt");
+    assert_eq!(grok.waiting(&[Grok::ROOT]), [Grok::ROOT], "may it spawn");
+    grok.spawns("one");
+    let all = &[Grok::ROOT, "one"];
+    assert!(grok.waiting(all).is_empty(), "it spawned");
+
+    grok.starts("one", "read_file", "read");
+    grok.starts("one", "run_terminal_cmd", "command");
+    grok.asks("permission_prompt");
+    assert_eq!(grok.waiting(all), ["one"], "the subagent asks");
+    grok.ends("one", "read");
+    assert_eq!(grok.waiting(all), ["one"], "not about the read");
+    grok.ends("one", "command");
+    assert!(grok.waiting(all).is_empty(), "the command ran");
+
+    grok.starts("one", "run_terminal_cmd", "again");
+    grok.asks("permission_prompt");
+    grok.starts("one", "read_file", "beside");
+    assert!(grok.waiting(all).is_empty(), "a further call was announced");
+}
+
+#[test]
+fn a_grok_question_passes_over_the_calls_of_a_subagent_that_left() {
+    let mut grok = Grok::new();
+    let all = &[Grok::ROOT, "one", "two"];
+    for child in ["one", "two"] {
+        grok.starts(Grok::ROOT, "spawn_subagent", child);
+        grok.spawns(child);
+    }
+    grok.starts("two", "run_terminal_cmd", "asked");
+    grok.starts("one", "run_terminal_cmd", "left-open");
+    grok.hook("one", "session_end", serde_json::json!({}));
+    grok.asks("permission_prompt");
+    assert_eq!(grok.waiting(all), ["two"]);
+}
+
+/// Their prompts open one at a time, each with its notice, so neither the notice
+/// nor the order of their calls says which of two agents at work asks: the session
+/// the notice names waits, and a further subagent's start answers nothing.
+#[test]
+fn a_grok_question_waits_with_the_session_while_two_agents_work() {
+    let mut grok = Grok::new();
+    let all = &[Grok::ROOT, "one", "two"];
+    for child in ["one", "two"] {
+        grok.starts(Grok::ROOT, "spawn_subagent", child);
+        grok.spawns(child);
+    }
+    grok.starts("one", "run_terminal_cmd", "asked");
+    grok.starts("two", "read_file", "read");
+    grok.asks("permission_prompt");
+    assert_eq!(grok.waiting(all), [Grok::ROOT]);
+    grok.starts(Grok::ROOT, "spawn_subagent", "three");
+    grok.asks("permission_prompt");
+    grok.spawns("three");
+    assert_eq!(grok.waiting(all), [Grok::ROOT], "one still asks");
+}
+
+/// A dispatch runs in the background unless told otherwise
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L1470-L1478>),
+/// so the session can ask about its next one while a subagent works, whichever
+/// started a call last.
+#[test]
+fn a_grok_question_about_a_dispatch_waits_with_the_session_that_makes_it() {
+    let read = ("one", "read_file", "read");
+    let dispatch = (Grok::ROOT, "spawn_subagent", "two");
+    for calls in [[read, dispatch], [dispatch, read]] {
+        let mut grok = Grok::new();
+        grok.starts(Grok::ROOT, "spawn_subagent", "one");
+        grok.spawns("one");
+        for (session, tool, call) in calls {
+            grok.starts(session, tool, call);
+        }
+        grok.asks("permission_prompt");
+        assert_eq!(
+            grok.waiting(&[Grok::ROOT, "one"]),
+            [Grok::ROOT],
+            "{calls:?}"
+        );
+    }
+}
+
+/// Grok announces a call again once it has rewritten the call's arguments, and
+/// asks after that
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L1684-L1698>).
+#[test]
+fn a_grok_question_about_a_call_announced_twice_waits_with_its_agent() {
+    for (asker, reads) in [(Grok::ROOT, true), ("one", false)] {
+        let mut grok = Grok::new();
+        grok.starts(Grok::ROOT, "spawn_subagent", "spawn-1");
+        grok.ends(Grok::ROOT, "spawn-1");
+        grok.spawns("one");
+        if reads {
+            grok.starts("one", "read_file", "read");
+        }
+        for _ in 0..2 {
+            grok.starts(asker, "use_tool", "mcp");
+        }
+        grok.asks("permission_prompt");
+        assert_eq!(grok.waiting(&[Grok::ROOT, "one"]), [asker]);
+        grok.ends(asker, "mcp");
+        assert!(
+            grok.waiting(&[Grok::ROOT, "one"]).is_empty(),
+            "{asker} ran it"
+        );
+    }
+}
+
+/// A subagent starts some time after its dispatch was allowed, more where a
+/// worktree is made for it
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/agent/subagent/handle_request.rs#L666-L706>),
+/// and one in the background may start after its dispatch ended, so the session can
+/// be asked about a later call by then.
+#[test]
+fn a_grok_subagents_start_answers_no_question_about_a_later_call() {
+    for dispatch_ended in [true, false] {
+        let mut grok = Grok::new();
+        let all = &[Grok::ROOT, "one"];
+        grok.starts(Grok::ROOT, "spawn_subagent", "spawn-1");
+        if dispatch_ended {
+            grok.ends(Grok::ROOT, "spawn-1");
+        }
+        grok.starts(Grok::ROOT, "run_terminal_cmd", "command");
+        grok.asks("permission_prompt");
+        grok.spawns("one");
+        assert_eq!(grok.waiting(all), [Grok::ROOT], "{dispatch_ended}");
+        grok.ends(Grok::ROOT, "command");
+        assert!(grok.waiting(all).is_empty(), "the command ran");
+    }
+}
+
+/// One model reply can hold a form and a dispatch, which run together
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L728-L731>).
+#[test]
+fn a_grok_subagents_start_leaves_an_open_form() {
+    let mut grok = Grok::new();
+    grok.starts(Grok::ROOT, "ask_user_question", "form");
+    grok.starts(Grok::ROOT, "spawn_subagent", "spawn-1");
+    grok.asks("elicitation_dialog");
+    grok.spawns("one");
+    let all = &[Grok::ROOT, "one"];
+    assert_eq!(grok.waiting(all), [Grok::ROOT], "the form still waits");
+    grok.starts(Grok::ROOT, "read_file", "next");
+    assert!(grok.waiting(all).is_empty(), "the agent works again");
+}
+
+/// The session that asks a form sends its notice itself, whatever its subagents
+/// run (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2335-L2343>),
+/// and a question while nothing runs is its own.
+#[test]
+fn a_grok_form_and_a_question_with_no_call_open_wait_with_the_session() {
+    for (kind, child_runs) in [("elicitation_dialog", true), ("permission_prompt", false)] {
+        let mut grok = Grok::new();
+        grok.starts(Grok::ROOT, "spawn_subagent", "spawn-1");
+        grok.spawns("one");
+        if child_runs {
+            grok.starts("one", "run_terminal_cmd", "command");
+        } else {
+            grok.ends(Grok::ROOT, "spawn-1");
+        }
+        grok.asks(kind);
+        assert_eq!(grok.waiting(&[Grok::ROOT, "one"]), [Grok::ROOT], "{kind}");
     }
 }
 

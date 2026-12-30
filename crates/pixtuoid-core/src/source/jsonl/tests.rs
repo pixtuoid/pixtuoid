@@ -7,7 +7,9 @@ use super::walk::{SKIP_RESCAN_BYTES, park_if_truncated_below_cursor, scan_root, 
 use super::*;
 use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
-use crate::source::decoder::{HeadVerdict, PathKind, default_id_from_path, every_path_a_session};
+use crate::source::decoder::{
+    HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
+};
 use crate::source::first_sight::{Registration, first_sight_start};
 use crate::source::{AgentEvent, Resolution, Transport};
 use crate::state::TurnKey;
@@ -304,8 +306,8 @@ fn t_decode_lifecycle(t: &str, s: &str, v: serde_json::Value) -> Vec<AgentEvent>
         _ => vec![],
     }
 }
-fn t_label(_p: &Path, _s: &str, _c: &Path) -> String {
-    "t".to_string()
+fn t_label(_p: &Path) -> Option<String> {
+    Some("t".to_string())
 }
 
 async fn walk_once_with(
@@ -871,6 +873,48 @@ async fn a_header_past_the_first_read_is_still_found() {
     assert!(cursors.lock().await.contains_key(&late));
 }
 
+/// A first line longer than the head leaves no record in it to judge. codex's is a
+/// session all the same, and omp's is none.
+#[tokio::test]
+async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
+    let line = format!(
+        "{{\"type\":\"session_meta\",\"payload\":{{\"dynamic_tools\":\"{}\"}}}}\n",
+        "x".repeat(HEAD_BYTES)
+    );
+    for (source, name, shows) in [
+        (
+            "codex",
+            format!("rollout-2026-10-18T02-22-01-{CODEX_ROOT}.jsonl"),
+            true,
+        ),
+        (
+            "omp",
+            format!("2026-10-18T02-22-01-000Z_{CODEX_ROOT}.jsonl"),
+            false,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(name), &line).unwrap();
+        let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
+        let decoders = watcher.expect("it has transcripts").decoders;
+        let events = collected(async |tx: &TaggedSender| {
+            let ctx = WatchCtx {
+                source: &Arc::from(source),
+                cursors: &Default::default(),
+                seen: &Default::default(),
+                tx,
+                window: Duration::from_secs(60),
+                live: &Default::default(),
+                follower: None,
+            };
+            walk_jsonl(dir.path(), decoders, &ctx, false).await;
+        })
+        .await;
+        let started = (events.iter()).any(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }));
+        assert_eq!(started, shows, "{source}");
+    }
+}
+
 #[tokio::test]
 async fn an_oversized_append_revives_an_ended_transcript_only_on_life() {
     // The last row's final line is longer than the activity tail's window.
@@ -1124,14 +1168,14 @@ async fn oversized_first_sight_names_the_slot_from_the_head_label() {
     assert_eq!(
         first_rename(&events),
         Some("t·Ship the parser"),
-        "the head label must win over the cwd deriver, got {events:?}"
+        "the head label must win over the path's, got {events:?}"
     );
 }
 
 /// The head label is an OVERRIDE, not a requirement: a head with none leaves
-/// the cwd-basename deriver in charge.
+/// the path's name.
 #[tokio::test]
-async fn oversized_first_sight_falls_back_to_the_deriver_without_a_head_label() {
+async fn oversized_first_sight_falls_back_to_the_paths_name_without_a_head_label() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("big-untitled.jsonl");
     let mut full = String::from("{\"type\":\"title\",\"title\":\"\"}\n");
@@ -1144,8 +1188,8 @@ async fn oversized_first_sight_falls_back_to_the_deriver_without_a_head_label() 
     let events = walk_once_with_head_label(&path, &cursors, &seen).await;
     assert_eq!(
         first_rename(&events),
-        Some(t_label(&path, "test", Path::new("/repo/head")).as_str()),
-        "an empty title must leave the deriver's label, got {events:?}"
+        t_label(&path).as_deref(),
+        "an empty title must leave the path's name, got {events:?}"
     );
 }
 
@@ -1622,7 +1666,7 @@ fn failure_latch_fires_once_per_state_change() {
 fn t_decoders() -> SourceDecoders {
     SourceDecoders {
         decode_line: t_decode,
-        derive_label: t_label,
+        path_label: Some(t_label),
         activity_recency: super::no_activity_recency,
         id_derive: super::folded::FoldedDeriver::new(default_id_from_path),
         classifier: every_path_a_session,
@@ -2543,6 +2587,262 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
         })
         .collect();
     assert_eq!(settings, [false], "{events:?}");
+}
+
+fn cc_decoders() -> SourceDecoders {
+    SourceDecoders {
+        decode_line: crate::source::claude_code::decode_cc_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
+        path_label: None,
+        ..t_decoders()
+    }
+}
+
+/// The folder each start and each move of `events` names.
+fn folders(events: &[(Transport, AgentEvent)]) -> Vec<PathBuf> {
+    (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::SessionStart { cwd, .. } | AgentEvent::Cwd { cwd, .. } => Some(cwd.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A read that registers says its last folder there alone: sent again after it,
+/// the ones before would walk the desk back through them. The start Copilot's
+/// transcript opens with (`copilot/fixtures/tool-run-hermetic`) names the first
+/// of them, and moves no desk.
+#[tokio::test]
+async fn a_read_that_registers_sends_no_folder_it_left() {
+    let relocated = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});
+    let changed =
+        |to: &str| serde_json::json!({"type": "session.context_changed", "data": {"cwd": to}});
+    let start = serde_json::json!({
+        "type": "session.start", "data": {"sessionId": "sid", "context": {"cwd": "/work/a"}}
+    });
+    let copilot = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let rows = [
+        (
+            cc_decoders(),
+            format!("{HEAD_LINE}{}\n{}\n", relocated("/work/b"), relocated("/")),
+        ),
+        (
+            copilot,
+            format!("{start}\n{}\n{}\n", changed("/work/b"), changed("/")),
+        ),
+    ];
+    for (decoders, body) in rows {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sid").join("events.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        tokio::fs::write(&path, body).await.unwrap();
+        let (cursors, seen) = Default::default();
+        let events =
+            walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+        let moves: Vec<_> = (events.iter())
+            .filter_map(|(_, e)| match e {
+                AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, [Path::new("/")], "{events:?}");
+        let office = office_after(&events);
+        let desks: Vec<_> = office.agents.values().map(|slot| &*slot.cwd).collect();
+        assert_eq!(desks, [Path::new("/")], "{events:?}");
+    }
+}
+
+/// A read of sidecar lines alone sends no registration, so the folder one names
+/// goes out by itself: a hook can have made the desk already.
+#[tokio::test]
+async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
+    let decoders = SourceDecoders {
+        activity_recency: crate::source::claude_code::cc_activity_recency,
+        ..cc_decoders()
+    };
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let (cursors, seen) = Default::default();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    tokio::fs::write(&path, moved("/work/a")).await.unwrap();
+    let gated = walk().await;
+    assert!(gated.is_empty(), "{gated:?}");
+
+    let both = moved("/work/a") + &moved("/work/b");
+    tokio::fs::write(&path, both).await.unwrap();
+    let events = walk().await;
+    assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
+}
+
+/// The same past the skip's cap, on a transcript the first-sight gate left
+/// unregistered.
+#[tokio::test]
+async fn an_oversized_read_that_sends_no_registration_sends_its_last_move() {
+    let decoders = SourceDecoders {
+        activity_recency: crate::source::claude_code::cc_activity_recency,
+        ..cc_decoders()
+    };
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let mut body = String::new();
+    while body.len() as u64 <= super::walk::MAX_PENDING_BYTES {
+        body.push_str(&moved("/work/a"));
+    }
+    body.push_str(&moved("/work/b"));
+    tokio::fs::write(&path, body).await.unwrap();
+    let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 0)])));
+    let seen = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
+    assert!(
+        !seen.lock().await.contains_key(&path),
+        "it claims no session"
+    );
+}
+
+/// A move buried in a skip is re-emitted, and the path's every registration
+/// sends the new folder: a desk the idle sweep removed comes back
+/// from it.
+#[tokio::test]
+async fn an_oversized_backlog_keeps_its_last_move() {
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc-big.jsonl");
+    let mut body = oversized_body(&[moved("/work/b"), moved("/work/new")]);
+    tokio::fs::write(&path, &body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let decoders = cc_decoders();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let events = walk().await;
+    // The registration's two, and the move's own.
+    let new = Path::new("/work/new");
+    assert_eq!(folders(&events), [new; 3], "{events:?}");
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    body.push_str(&format!("{call}\n"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let again = walk().await;
+    assert_eq!(folders(&again), [new; 2], "{again:?}");
+}
+
+/// The lines a skip passes over can hold a move, so the folder the head names
+/// may be one the session left: it makes a desk there, and moves none.
+#[tokio::test]
+async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc-big.jsonl");
+    let rest = oversized_body(&[]).split_off(HEAD_LINE.len());
+    let mut body = format!("{HEAD_LINE}{}{rest}", moved("/work/b"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let decoders = cc_decoders();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let kinds = |events: &[(Transport, AgentEvent)]| -> (usize, usize) {
+        let count = |f: fn(&AgentEvent) -> bool| events.iter().filter(|(_, e)| f(e)).count();
+        (
+            count(|e| matches!(e, AgentEvent::SessionStart { .. })),
+            count(|e| matches!(e, AgentEvent::Cwd { .. })),
+        )
+    };
+    let first = walk().await;
+    assert_eq!(kinds(&first), (1, 0), "{first:?}");
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    body.push_str(&format!("{call}\n"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let again = walk().await;
+    assert_eq!(kinds(&again), (1, 0), "{again:?}");
+
+    body.push_str(&format!("{}{call}\n", moved("/work/c")));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let last = walk().await;
+    let to = Path::new("/work/c");
+    assert_eq!(folders(&last), [to; 2], "{last:?}");
+}
+
+/// A claim made before a skip can be left by a move the skip buried, as a head
+/// can ([`a_folder_only_the_head_names_moves_no_desk_past_a_skip`]).
+#[tokio::test]
+async fn a_claims_folder_moves_no_desk_past_a_later_skip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let (cursors, seen) = Default::default();
+    let decoders = cc_decoders();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    tokio::fs::write(&path, HEAD_LINE).await.unwrap();
+    let head = Path::new("/repo/head");
+    assert_eq!(folders(&walk().await), [head; 2]);
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    let moved = serde_json::json!({"type": "relocated", "relocatedCwd": "/work/b"});
+    let skipped = format!(
+        "{HEAD_LINE}{moved}\n{}",
+        oversized_body(&[format!("{call}\n")])
+    );
+    tokio::fs::write(&path, &skipped).await.unwrap();
+    let past = walk().await;
+    assert_eq!(folders(&past), [head], "{past:?}");
+}
+
+/// A resume that names no folder says nothing of where the life before it went.
+#[tokio::test]
+async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
+    let decoders = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let line = |kind: &str, data: serde_json::Value| {
+        // `cwd` for the test source's extractor, on the start alone.
+        let head = (kind == "session.start").then_some("/work/a");
+        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
+    };
+    let body = [
+        line(
+            "session.start",
+            serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
+        ),
+        line(
+            "session.context_changed",
+            serde_json::json!({"cwd": "/work/b"}),
+        ),
+        line("session.shutdown", serde_json::json!({})),
+        line("session.resume", serde_json::json!({})),
+        line(
+            "tool.execution_start",
+            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
+        ),
+    ]
+    .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sid").join("events.jsonl");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    tokio::fs::write(&path, body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
+    assert!(events.iter().any(|(_, e)| ends(e)), "{events:?}");
+    let moves: Vec<_> = (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moves, [Path::new("/work/b")], "{events:?}");
 }
 
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
@@ -3688,7 +3988,8 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let claimed = Sight::Claimed(Registration {
         start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
-        label: Some("cc·repo".into()),
+        folder_unconfirmed: false,
+        label: None,
         meta_read: false,
     });
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));
@@ -4870,6 +5171,7 @@ mod backlog {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Sent {
         Start,
+        Cwd,
         Rename,
         Hint,
         Usage,
@@ -4878,11 +5180,12 @@ mod backlog {
         Opens,
         Closes,
     }
-    use Sent::{Closes, End, Hint, Opens, Rename, Start, Tool, Usage};
+    use Sent::{Closes, Cwd, End, Hint, Opens, Rename, Start, Tool, Usage};
 
     fn sent(event: &AgentEvent) -> Sent {
         match event {
             AgentEvent::SessionStart { .. } => Start,
+            AgentEvent::Cwd { .. } => Cwd,
             AgentEvent::Rename { .. } => Rename,
             AgentEvent::LabelHint { .. } => Hint,
             AgentEvent::Usage { .. } => Usage,
@@ -5106,8 +5409,8 @@ mod backlog {
     /// A scan replays any directory but `RootRead::last`.
     #[tokio::test]
     async fn a_scan_replays_a_root_the_last_scan_did_not_list() {
-        const REPLAYED: &[Sent] = &[Start, Rename, Closes, Usage, Tool, Opens];
-        const LIVE: &[Sent] = &[Start, Rename, Opens, Usage, Tool];
+        const REPLAYED: &[Sent] = &[Start, Cwd, Rename, Closes, Usage, Tool, Opens];
+        const LIVE: &[Sent] = &[Start, Cwd, Rename, Opens, Usage, Tool];
         let mut root = Root::absent();
         assert_eq!(root.scan().await, [], "absent");
         root.replaced_by("a.jsonl");
@@ -5165,7 +5468,11 @@ mod backlog {
             (
                 "a replay that works and ends registers nothing",
                 &[
-                    (Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool]),
+                    (
+                        Append(WORK),
+                        Walk,
+                        &[Start, Cwd, Rename, Opens, Usage, Tool],
+                    ),
                     (Append(USAGE), Walk, &[Opens, Usage]),
                     (Rewrite(TOOL_THEN_END), Walk, &[Closes, Tool, End, Opens]),
                 ],
@@ -5176,14 +5483,18 @@ mod backlog {
                     (
                         Append(WORK),
                         Boot,
-                        &[Start, Rename, Closes, Usage, Tool, Opens],
+                        &[Start, Cwd, Rename, Closes, Usage, Tool, Opens],
                     ),
-                    (Append(TOOL), Walk, &[Start, Hint, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Cwd, Hint, Opens, Tool]),
                 ],
             ),
             (
                 "a session first seen later opens before its events",
-                &[(Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool])],
+                &[(
+                    Append(WORK),
+                    Walk,
+                    &[Start, Cwd, Rename, Opens, Usage, Tool],
+                )],
             ),
             (
                 "a file gated as history declares nothing at its seed, which would fill the \
@@ -5196,15 +5507,23 @@ mod backlog {
             (
                 "a truncation replays between a close and an open",
                 &[
-                    (Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool]),
-                    (Rewrite(TOOL), Walk, &[Start, Hint, Closes, Tool, Opens]),
-                    (Append(TOOL), Walk, &[Start, Hint, Opens, Tool]),
+                    (
+                        Append(WORK),
+                        Walk,
+                        &[Start, Cwd, Rename, Opens, Usage, Tool],
+                    ),
+                    (
+                        Rewrite(TOOL),
+                        Walk,
+                        &[Start, Cwd, Hint, Closes, Tool, Opens],
+                    ),
+                    (Append(TOOL), Walk, &[Start, Cwd, Hint, Opens, Tool]),
                 ],
             ),
             (
                 "a rewrite read after its truncation still replays",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (Rewrite(""), Walk, &[]),
                     (Rewrite(USAGE), Walk, &[Closes, Usage, Opens]),
                 ],
@@ -5213,13 +5532,13 @@ mod backlog {
                 "a revouch replays between a close and an open",
                 &[
                     (History, Scan, &[]),
-                    (Vouch, Scan, &[Start, Rename, Closes, Usage, Opens]),
+                    (Vouch, Scan, &[Start, Cwd, Rename, Closes, Usage, Opens]),
                 ],
             ),
             (
                 "an ended session opens again on the append that revives it",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (Append(END), Walk, &[Opens, End]),
                     (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
                 ],
@@ -5227,7 +5546,7 @@ mod backlog {
             (
                 "a life after its own end in one read opens again after it registers again",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (
                         Append(END_THEN_TOOL),
                         Walk,
@@ -5424,6 +5743,11 @@ async fn a_claimed_paths_hint_carries_its_own_last_rename() {
     }
     assert_eq!(
         hints,
-        [vec![], vec!["t"], vec!["Fix login"], vec!["Fix login"]]
+        [
+            vec![],
+            vec!["Fix login"],
+            vec!["Fix login"],
+            vec!["Fix login"]
+        ]
     );
 }

@@ -1,0 +1,44 @@
+{
+  "origin": "recorded",
+  "cli": "omp",
+  "version": "omp/19.8.14",
+  "captured": "2026-12-28",
+  "command": "just hermetic --record omp",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 116
+  },
+  "seed": "tests/sources/omp/hermetic/plan-review",
+  "aimock": "1.59.2",
+  "script": "tests/sources/omp/hermetic/plan-review.json",
+  "dropped": {
+    "at": {
+      "/customType": [
+        "committed-head",
+        "date-cwd-reminder",
+        "session_activation",
+        "tool_execution_start"
+      ],
+      "/message/content/*/type": [
+        "text"
+      ],
+      "/message/role": [
+        "user"
+      ],
+      "/type": [
+        "custom",
+        "message",
+        "mode_change",
+        "model_change"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "2026-12-28T14-54-19-900Z_01a2bd25-2cfc-76a0-8e13-6fae641cdc1f.jsonl": [
+      "4:/usage/cacheWrite",
+      "5:/usage/cacheWrite",
+      "6:/usage/cacheWrite",
+      "8:/message/usage/cacheWrite"
+    ]
+  }
+}

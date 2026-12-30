@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 56
+    "blanked": 68
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/cancel.json",
@@ -16,7 +16,6 @@
         "item_completed",
         "message",
         "reasoning",
-        "thread_settings_applied",
         "token_count"
       ],
       "/type": [

@@ -24,7 +24,9 @@ expression: events
     tool_use_id: ~
     detail:
       Generic:
-        display: "read_file: NOTE.txt"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 16510878678014860290
     source: reasonix

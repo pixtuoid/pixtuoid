@@ -74,7 +74,7 @@ async fn antigravity_source_run_emits_events_from_transcript() {
         "step_index": 1,
         "cwd": "/repo",
         "type": "PLANNER_RESPONSE",
-        "tool_calls": [ { "name": "list_dir", "args": { "DirectoryPath": "\"/repo/src\"" } } ]
+        "tool_calls": [ { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } } ]
     });
     let mut f = tokio::fs::OpenOptions::new()
         .create(true)

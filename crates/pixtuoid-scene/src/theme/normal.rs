@@ -79,9 +79,9 @@ pub static NORMAL: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x64a0ff),
         read: Rgb::from_u32(0x50dcf0),
-        bash: Rgb::from_u32(0xf0aa50),
-        agent: Rgb::from_u32(0xc88cff),
-        grep: Rgb::from_u32(0xb4dc78),
+        shell: Rgb::from_u32(0xf0aa50),
+        task: Rgb::from_u32(0xc88cff),
+        search: Rgb::from_u32(0xb4dc78),
         default: Rgb::from_u32(0x8cf0aa),
     },
     ui: UiColors {

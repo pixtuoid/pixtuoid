@@ -28,10 +28,9 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, asked, ellipsize, generic_keyed_detail,
-    non_empty, required, required_or_err,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize,
+    generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -41,6 +40,23 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
+
+/// <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>.
+const TOOLS: Tools = Tools {
+    // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
+    asking: &[],
+    edit: &["write_file", "patch"],
+    read: &["read_file"],
+    search: &["search_files"],
+    shell: &["terminal"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -81,9 +97,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // The wait's own event, `on_human_input_request`, names no call and may name no
-        // session (`approval/human_input_hooks.py:38-49`, `:79` at v1.1.1).
-        asking_tools: &["clarify"],
+        tools: &TOOLS,
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
@@ -265,7 +279,8 @@ fn resolver_inputs(windows: bool) -> Vec<&'static str> {
 
 const ON_SESSION_START: &str = "on_session_start";
 const PRE_TOOL_CALL: &str = "pre_tool_call";
-const PRE_APPROVAL_REQUEST: &str = "pre_approval_request";
+const ON_HUMAN_INPUT_REQUEST: &str = "on_human_input_request";
+const ON_HUMAN_INPUT_RESOLVED: &str = "on_human_input_resolved";
 const POST_TOOL_CALL: &str = "post_tool_call";
 const ON_SESSION_END: &str = "on_session_end";
 const ON_SESSION_FINALIZE: &str = "on_session_finalize";
@@ -289,7 +304,8 @@ const DISPATCH_TOOL: &str = "delegate_task";
 pub const DECODED_EVENTS: &[&str] = &[
     ON_SESSION_START,
     PRE_TOOL_CALL,
-    PRE_APPROVAL_REQUEST,
+    ON_HUMAN_INPUT_REQUEST,
+    ON_HUMAN_INPUT_RESOLVED,
     POST_TOOL_CALL,
     ON_SESSION_END,
     ON_SESSION_FINALIZE,
@@ -320,19 +336,25 @@ pub const DECODED_FIELDS: &[&str] = &[
     "cwd",
     "tool_name",
     "tool_call_id",
-    "description",
+    "request_id",
+    "kind",
     "model",
     PARENT_SESSION_ID,
     CHILD_SESSION_ID,
 ];
 
-/// The `args` keys a tool's detail is read from.
-const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-
-/// [`KEYS`], for the plugin's pin.
+/// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: &[&str] = KEYS;
+pub const DETAIL_KEYS: [&str; TOOLS.targets.len()] = {
+    let mut names = [""; TOOLS.targets.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = TOOLS.targets[i].name();
+        i += 1;
+    }
+    names
+};
 
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
@@ -354,8 +376,19 @@ const ENVELOPE: Envelope = Envelope {
 ///
 /// If the payload lacks the session it keys on, `session_id` or a delegation's
 /// [`CHILD_SESSION_ID`], or a delegation's start lacks its [`PARENT_SESSION_ID`].
+/// An empty `session_id` on a human-input event decodes to nothing instead.
 pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
+    // "Hermes session id when known, else `""`"
+    // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1679>).
+    if matches!(event, ON_HUMAN_INPUT_REQUEST | ON_HUMAN_INPUT_RESOLVED)
+        && obj
+            .get(ENVELOPE.session_field.field)
+            .and_then(serde_json::Value::as_str)
+            == Some("")
+    {
+        return Ok(Some(vec![]));
+    }
     let named =
         |key: &'static str| required_or_err(SOURCE_NAME, Some(event), key, |k| field(obj, k));
     // A delegation's hooks are its child's.
@@ -375,33 +408,27 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
     };
     let identity =
         || AgentEvent::identity(agent_id, SOURCE_NAME, session_id, cwd.map(PathBuf::from));
-    // A call's start, its approval wait and its end each carry it
-    // (`_CallIds` at `model_tools.py:668`, `tools/approval_context.py:67` at v0.23.3),
-    // so a wait names the call whose end clears it.
     let tool_use_id = || field(obj, "tool_call_id").map(String::from);
+    let request_id = || required(SOURCE_NAME, event, "request_id", |k| field(obj, k));
 
     let mut evs = match event {
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
-            let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or("?");
-            let call = tool_use_id();
-            let keys = RequestKeys::ended_by(call.as_deref());
-            let wait = asked(SOURCE_NAME, agent_id, tool, keys, None);
-            let mut evs = vec![
+            let tool =
+                required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or_default();
+            vec![
                 identity(),
                 AgentEvent::ToolUseStart {
                     agent_id,
-                    tool_use_id: call,
+                    tool_use_id: tool_use_id(),
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), KEYS)
+                        generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))
                     }),
                     copy_id: None,
                 },
-            ];
-            evs.extend(wait);
-            evs
+            ]
         }
         POST_TOOL_CALL => vec![
             identity(),
@@ -410,21 +437,29 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 tool_use_id: tool_use_id(),
             },
         ],
-        // The gate's WHY rides `description` (`website/docs/user-guide/features/hooks.md:490`
-        // at v0.23.3).
-        PRE_APPROVAL_REQUEST => {
-            let reason = field(obj, "description")
-                .map(|d| ellipsize(d, MAX_DECODED_FIELD_CHARS))
-                .unwrap_or_else(|| "permission".to_string());
+        // An MCP form's prompt fires it too, and an approval the auxiliary LLM
+        // decides doesn't
+        // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1658-L1666>).
+        // Nor does a secret's or a password manager's, though a person answers it
+        // (`#L1750` there).
+        ON_HUMAN_INPUT_REQUEST => {
+            let kind = required(SOURCE_NAME, event, "kind", |k| field(obj, k));
             vec![
                 identity(),
                 AgentEvent::user_action_request(
                     agent_id,
-                    Some(reason),
-                    RequestKeys::ended_by(tool_use_id().as_deref()),
+                    kind.map(|k| ellipsize(k, MAX_DECODED_FIELD_CHARS)),
+                    RequestKeys::ended_by(request_id()),
                 ),
             ]
         }
+        ON_HUMAN_INPUT_RESOLVED => vec![
+            identity(),
+            AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: request_id().map(String::from),
+            },
+        ],
         // THE session end, as `on_session_end` is not: `finalize_session` closes the
         // Relay conversation under the same `session_id` (`hermes_cli/lifecycle.py:99-111`
         // at v0.23.3). The gateway fires it when a session's last viewer closes it
@@ -515,12 +550,41 @@ mod tests {
     #[test]
     fn a_payload_without_a_session_id_is_an_error_never_keyed_on_its_cwd() {
         for ev in DECODED_EVENTS {
-            for payload in [
-                json!({"hook_event_name": ev, "cwd": "/Users/dev/proj"}),
-                json!({"hook_event_name": ev, "session_id": "", "cwd": "/Users/dev/proj"}),
-            ] {
-                assert!(test_decode(SOURCE_NAME, &payload).is_err(), "{payload}");
+            let absent = json!({"hook_event_name": ev, "cwd": "/Users/dev/proj"});
+            assert!(test_decode(SOURCE_NAME, &absent).is_err(), "{absent}");
+            let empty = json!({"hook_event_name": ev, "session_id": "", "cwd": "/Users/dev/proj"});
+            let got = test_decode(SOURCE_NAME, &empty);
+            if [ON_HUMAN_INPUT_REQUEST, ON_HUMAN_INPUT_RESOLVED].contains(ev) {
+                assert_eq!(got.expect("a prompt no session asked"), [], "{empty}");
+            } else {
+                assert!(got.is_err(), "{empty}");
             }
+        }
+    }
+
+    /// Each kind of prompt waits under the id its end repeats, whatever its
+    /// outcome.
+    #[test]
+    fn a_prompt_waits_under_its_own_id_until_it_is_resolved() {
+        for kind in ["approval", "clarify", "elicitation", "sudo"] {
+            let prompt = |ev: &str| {
+                decode_all(
+                    json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
+                    "request_id": "r1", "kind": kind}),
+                )
+            };
+            let asked = prompt("on_human_input_request");
+            assert!(
+                matches!(&asked[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                    tool_use_id: Some(id), reason: Some(why), .. }] if id == "r1" && why == kind),
+                "{asked:?}"
+            );
+            let resolved = prompt("on_human_input_resolved");
+            assert!(
+                matches!(&resolved[..], [AgentEvent::Identity { .. },
+                    AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. }] if id == "r1"),
+                "{resolved:?}"
+            );
         }
     }
 
@@ -552,12 +616,12 @@ mod tests {
     }
 
     #[test]
-    fn a_calls_start_wait_and_end_name_it_and_its_start_names_the_tool() {
+    fn a_calls_start_and_end_name_it_and_its_start_names_the_tool() {
         let id = |ev: &str| {
             decode(
                 json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
                 "tool_name": "read_file", "tool_call_id": "call_1",
-                "args": {"path": "NOTE.txt"}, "description": "recursive delete"}),
+                "args": {"path": "NOTE.txt"}}),
             )
         };
         let start = id("pre_tool_call");
@@ -571,10 +635,6 @@ mod tests {
         };
         assert_eq!(tool_use_id.as_deref(), Some("call_1"));
         assert!(detail.display().contains("NOTE.txt"), "{detail:?}");
-        assert!(
-            matches!(id("pre_approval_request"), AgentEvent::UserActionRequest {
-            tool_use_id: Some(t), reason: Some(r), .. } if t == "call_1" && r == "recursive delete")
-        );
         assert!(matches!(id("post_tool_call"), AgentEvent::ToolUseEnd {
             tool_use_id: Some(t), .. } if t == "call_1"));
     }
@@ -696,7 +756,7 @@ mod tests {
     #[test]
     fn every_decoded_field_is_read() {
         let full = json!({"session_id": "s", "cwd": "/r", "tool_name": "terminal",
-            "tool_call_id": "c", "description": "why", "model": "m",
+            "tool_call_id": "c", "request_id": "r", "kind": "sudo", "model": "m",
             "parent_session_id": "p", "child_session_id": "k"});
         let decoded = |ev: &str, payload: &Value| {
             let mut payload = payload.clone();

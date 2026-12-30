@@ -549,12 +549,14 @@ enum Unkeyed {
     ModelHint,
     Effort,
     Ultracode,
+    Cwd,
     Label,
     /// A start supersedes the open turn whatever its key, so starts are
     /// ordered across turns.
     TurnStart,
     TurnEnd,
-    /// A wait naming no call: a tool's name binds every call pending under it.
+    /// A wait naming no call, since a tool's name binds every call pending under
+    /// it, or an answer naming no wait.
     Wait,
     Tool,
     Usage,
@@ -574,11 +576,16 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         .collect(),
         AgentEvent::ModelHint { .. } => vec![Unkeyed::ModelHint],
         AgentEvent::Ultracode { .. } => vec![Unkeyed::Ultracode],
+        AgentEvent::Cwd { .. } => vec![Unkeyed::Cwd],
         AgentEvent::Rename { .. } => vec![Unkeyed::Label],
         AgentEvent::TurnStart { .. } => vec![Unkeyed::TurnStart],
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],
         AgentEvent::UserActionRequest {
             tool_use_id: None, ..
+        }
+        | AgentEvent::UserActionResolved {
+            by: Resolution::Answered | Resolution::SubagentStarted | Resolution::Elicitation,
+            ..
         } => vec![Unkeyed::Wait],
         AgentEvent::ToolUseStart {
             tool_use_id: None, ..

@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 106
+    "blanked": 117
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/code-mode-failure.json",
@@ -16,8 +16,7 @@
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -29,9 +28,9 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T06-10-58-01a2bcfd-7c3d-7ae0-96c7-2d82630fd5a0.jsonl": [
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "7:/payload/info/last_token_usage/cached_input_tokens"
+    "rollout-2026-12-28T08-31-01-01a2bd7d-b252-7053-b168-1481e66521df.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

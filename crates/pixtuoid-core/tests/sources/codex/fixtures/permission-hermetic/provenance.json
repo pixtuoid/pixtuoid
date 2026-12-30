@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 82
+    "blanked": 94
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/permission.json",
@@ -15,8 +15,7 @@
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -28,8 +27,8 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T06-08-46-01a2bcfb-77b9-7ef0-bea8-59d5177580fb.jsonl": [
-      "6:/payload/info/last_token_usage/cached_input_tokens"
+    "rollout-2026-12-28T08-28-47-01a2bd7b-a948-7fe2-b2d5-0c82093dc655.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

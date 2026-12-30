@@ -7,13 +7,17 @@ expression: events
     tool_use_id: ag-2
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - ToolUseStart:
     agent_id: 5340055080742928489
     tool_use_id: ag-3
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
     agent_id: 5340055080742928489
     tool_use_id: ag-2
@@ -41,7 +45,9 @@ expression: events
     tool_use_id: ag-2
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 5340055080742928489
     source: antigravity
@@ -60,7 +66,9 @@ expression: events
     tool_use_id: ag-3
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 5340055080742928489
     source: antigravity
