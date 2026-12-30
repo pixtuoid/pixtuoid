@@ -70,7 +70,7 @@ impl Proposal {
 
 /// The releases to propose, given every verdicts file the legs uploaded and the
 /// run's `jobs`: each profiled source that moved to one release, above its pin,
-/// on every OS in `OSES` a runner took its leg on, [`RECORDING_OS`] among them,
+/// on every OS in `OSES` a runner took its leg on, `RECORDING_OS` among them,
 /// under a title no PR has taken (an open one proposes it, a closed one declined
 /// it). A leg that ran and reported nothing moved nothing. That no runner took
 /// one is GitHub's word, never a leg's.
@@ -84,7 +84,7 @@ pub fn plan(
     taken: &[String],
 ) -> Result<Vec<Proposal>, String> {
     let no_runner = issues::unacquired_legs(jobs);
-    let (legs, _) = issues::by_leg(reported);
+    let (legs, lost) = issues::by_leg(reported);
     let mut proposals = Vec::new();
     for p in PROFILES {
         let Some(shard) = shard_of(p.source) else {
@@ -94,7 +94,10 @@ pub fn plan(
         for &os in OSES {
             let leg = Leg { os, shard };
             match &legs[&leg] {
-                Reported::Missing if no_runner.contains(&leg) => unacquired.push(os),
+                // A lost file may be what an earlier attempt of this leg left.
+                Reported::Missing if lost.is_empty() && no_runner.contains(&leg) => {
+                    unacquired.push(os);
+                }
                 reported => {
                     let moved = reported.verdicts().map_or(&[][..], |v| &v.moved);
                     let row = moved.iter().find(|m| m.source == p.source);
@@ -378,6 +381,14 @@ mod tests {
             rerun.extend(night(&[(os, &[])]));
             let planned = super::plan(&rerun, &cancelled(os, "codex", false), &[]);
             assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it");
+            let mut unread = without(os);
+            unread.push(Err(std::io::Error::other("empty")));
+            let planned = super::plan(&unread, &cancelled(os, "codex", false), &[]);
+            assert_eq!(planned, Ok(vec![]), "{os}'s leg may have run");
+            // A re-run cancelled on its runner takes back no pass.
+            let passed = everywhere(&[("codex", &up)]);
+            let planned = super::plan(&passed, &cancelled(os, "codex", true), &[]);
+            assert_eq!(planned.expect("a plan").len(), 1, "{os}'s leg passed it");
         }
     }
 
