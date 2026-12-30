@@ -793,7 +793,7 @@ pub(crate) fn hook_on_path() -> Option<PathBuf> {
     // A hook runs in its session's current directory, under `sh`
     // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH
     // entry that holds the shim here names another folder there. `~/bin` counts as
-    // one: `which` expands it, but bash as `sh` doesn't (item 17 of
+    // one, since bash as `sh` doesn't expand it (item 17 of
     // https://tiswww.case.edu/php/chet/bash/POSIX), macOS's 3.2 aside
     // (https://github.com/apple-oss-distributions/bash/blob/bash-144/bash-3.2/findcmd.c#L457).
     std::env::split_paths(&std::env::var_os("PATH")?)

@@ -1840,7 +1840,10 @@ mod tests {
         assert_eq!(line(InstallOutcome::AlreadyUpToDate, false, None), plain);
         let noted = line(InstallOutcome::Installed, true, None);
         let hook = crate::install::io::HOOK_BIN;
-        assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
+        assert!(
+            noted.contains(&format!("{hook} under no absolute PATH entry")),
+            "{noted}"
+        );
         let stepped = line(
             InstallOutcome::Installed,
             false,

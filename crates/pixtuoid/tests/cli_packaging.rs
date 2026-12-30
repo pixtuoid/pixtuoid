@@ -438,7 +438,7 @@ fn a_connect_warns_while_the_shim_is_off_path() {
             .output()
             .expect("run pixtuoid");
         assert!(out.status.success(), "{out:?}");
-        String::from_utf8_lossy(&out.stdout).contains("not on PATH")
+        String::from_utf8_lossy(&out.stdout).contains("under no absolute PATH entry")
     };
     assert!(connect(), "beside pixtuoid is not on PATH");
     std::os::unix::fs::symlink(shim, home.path().join(".fake-bin/pixtuoid-hook"))

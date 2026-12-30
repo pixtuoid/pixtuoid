@@ -49,7 +49,7 @@ impl OwnedFiles {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BinaryStrategy {
     /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
-    /// (falls back to the bare name); warn if not on PATH.
+    /// (falls back to the bare name); warn if no absolute PATH entry holds it.
     BareNameOnPath,
     /// EMBED the resolved absolute path. An unresolvable binary is FATAL.
     EmbedAbsolute,

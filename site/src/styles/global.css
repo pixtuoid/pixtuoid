@@ -153,7 +153,7 @@
   --led-ink: var(--led);
 }
 
-/* color-mix() landed in Safari 16.2. On an older engine an invalid
+/* Not every engine supports color-mix(). On one that doesn't, an invalid
    color-mix() poisons the whole declaration at computed-value time, so
    `border: 1px solid var(--border)` resets to border-style:none (borders VANISH)
    and --chip-bg goes transparent (light chrome text over the day office drops to
@@ -163,7 +163,7 @@
    drops to its initial value (transparent/none) — never illegible, so only these
    load-bearing tokens need the fallback. Every
    visitor-reachable theme that redefines them in color-mix (day, night, AND the
-   dracula egg) needs an arm here, or its borders vanish on the old engine. */
+   dracula egg) needs an arm here, or its borders vanish there. */
 @supports not (color: color-mix(in srgb, red, red)) {
   :root {
     --border: rgba(36, 28, 20, 0.12);

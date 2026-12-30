@@ -630,8 +630,8 @@ pub(crate) enum InstallOutcome {
 #[derive(Debug)]
 pub(crate) struct InstallReport {
     pub outcome: InstallOutcome,
-    /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
-    /// hook).
+    /// True when the bare `pixtuoid-hook` is under no absolute PATH entry
+    /// (Claude/Unix, no explicit hook).
     pub path_warning: bool,
     /// [`Target::step_after`] this connect.
     pub step: Option<&'static str>,
