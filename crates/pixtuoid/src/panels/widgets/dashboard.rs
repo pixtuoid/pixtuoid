@@ -10,7 +10,9 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::{Overflow, Panel, SOURCE_TAG_W, marquee_or_truncate, source_tag, to_color};
+use super::{
+    Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, source_tag, to_color, up_down,
+};
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
 use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::text::{cells, one_line};
@@ -59,9 +61,12 @@ pub(crate) fn paint_dashboard(
         return;
     };
     let title = format!(
-        " Agents ({})  [\u{2191}\u{2193} \u{2190}\u{2192} {} \u{23ce} esc] ",
+        " Agents ({})  [{} {} {} {} esc] ",
         rows.len(),
-        crate::panels::keys::DASHBOARD_FOLD_ALL
+        up_down(),
+        left_right(),
+        crate::panels::keys::DASHBOARD_FOLD_ALL,
+        Icon::Enter.terminal()
     );
     // Build EVERY row; `Panel::paint` windows the list at the real inner height,
     // follows the selection, and appends the `⋮ N more ▾` cue. A `None` selection

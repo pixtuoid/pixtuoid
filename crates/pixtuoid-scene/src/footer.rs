@@ -402,8 +402,8 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         None => String::new(),
     };
     let audio_glyph = match (ctx.audio_audible, ctx.volume_flash) {
-        (true, Some(pct)) => format!(" \u{2669} {pct}%"),
-        (true, None) => " \u{2669}".to_string(),
+        (true, Some(pct)) => format!(" {} {pct}%", Icon::Sound.terminal()),
+        (true, None) => format!(" {}", Icon::Sound.terminal()),
         (false, _) => String::new(),
     };
     let tails = [

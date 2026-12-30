@@ -273,6 +273,20 @@ fn cursor(is_selected: bool) -> &'static str {
     }
 }
 
+/// A key hint's up and down arrows.
+fn up_down() -> String {
+    [Icon::ArrowUp, Icon::ArrowDown]
+        .map(Icon::terminal)
+        .concat()
+}
+
+/// A key hint's left and right arrows.
+fn left_right() -> String {
+    [Icon::ArrowLeft, Icon::ArrowRight]
+        .map(Icon::terminal)
+        .concat()
+}
+
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:
 /// `Options::new` takes OptimalFit under textwrap's `smawk` feature and Unicode
 /// breaks under `unicode-linebreak` (0.16.4 `src/options.rs:97-98`), which

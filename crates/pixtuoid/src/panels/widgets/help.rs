@@ -4,6 +4,7 @@ use ratatui::text::{Line, Span};
 
 use super::{Overflow, Panel, to_color};
 use crate::panels::keys;
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::theme::Theme;
 
 /// A key and what it does, one help row.
@@ -41,7 +42,14 @@ fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
         shortcut(keys::DASHBOARD, "agent dashboard"),
         shortcut(keys::SOURCES, "sources (connect / health)"),
         shortcut(keys::HELP, "toggle this overlay"),
-        shortcut("\u{2191} \u{2193} j k PgUp/Dn", "switch floor"),
+        shortcut(
+            format!(
+                "{} {} j k PgUp/Dn",
+                Icon::ArrowUp.terminal(),
+                Icon::ArrowDown.terminal()
+            ),
+            "switch floor",
+        ),
         shortcut("click agent", "focus its terminal"),
         shortcut(
             format!("{} (dashboard)", keys::DASHBOARD_FOCUS),

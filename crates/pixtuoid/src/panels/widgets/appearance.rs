@@ -1,4 +1,4 @@
-use super::{Overflow, Panel, cursor, to_color};
+use super::{Overflow, Panel, cursor, left_right, to_color, up_down};
 use crate::panels::ui_state::AppearancePick;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -46,9 +46,13 @@ pub(crate) fn paint_appearance(
         })
         .collect();
     let (title, above) = match shown.look {
-        None => ("Theme [\u{2191}\u{2193}/jk] Enter/Esc", vec![]),
+        None => (format!("Theme [{}/jk] Enter/Esc", up_down()), vec![]),
         Some(look) => (
-            "Appearance [\u{2191}\u{2193}/jk \u{2190}\u{2192}/hl] Enter/Esc",
+            format!(
+                "Appearance [{}/jk {}/hl] Enter/Esc",
+                up_down(),
+                left_right()
+            ),
             vec![
                 Line::from(vec![
                     TSpan::styled("  Look  \u{2039} ", idle),
@@ -61,7 +65,7 @@ pub(crate) fn paint_appearance(
     };
     let title_w = u16::try_from(title.chars().count()).unwrap_or(u16::MAX);
     Panel {
-        title: Some(title),
+        title: Some(&title),
         content_w: THEME_W.max(title_w),
         above,
         list: items,
