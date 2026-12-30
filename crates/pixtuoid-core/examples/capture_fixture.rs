@@ -1099,11 +1099,12 @@ mod recorder {
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
     /// The `HOME` is the operator's own except in a sandbox, where it is a temp
     /// path of the run's.
-    /// `recorded` is the source whose capture is scanned, where there is one.
+    /// `descriptor` is the source of a capture a hit refuses; `None` where a hit is
+    /// only redacted, so a word the CLI shares costs nothing.
     fn identity_needles(
         git: impl Fn(&str) -> Option<String>,
         own_home: bool,
-        recorded: Option<&registry::SourceDescriptor>,
+        descriptor: Option<&registry::SourceDescriptor>,
     ) -> BTreeSet<String> {
         let mut needles: BTreeSet<String> = BTreeSet::new();
         let vars: &[&str] = if own_home {
@@ -1118,10 +1119,10 @@ mod recorder {
                 needles.insert(v);
             }
         }
-        // A CLI writes its own name itself, so a word of it says nothing about the
-        // operator.
+        // A CLI may write its own name itself, so a word of it says nothing about
+        // the operator.
         let by_the_cli = |v: &str| {
-            recorded.is_some_and(|d| d.display_name.split_whitespace().any(|word| word == v))
+            descriptor.is_some_and(|d| d.display_name.split_whitespace().any(|word| word == v))
         };
         needles.extend(git("user.name").filter(|v| !v.is_empty() && !by_the_cli(v)));
         needles.extend(git("user.email").filter(|v| !v.is_empty()));
@@ -2241,11 +2242,11 @@ mod recorder {
             let hits = |source: &str, name: &str, body: &str| {
                 let git =
                     |key: &str| Some(if key == "user.name" { name } else { EMAIL }.to_string());
-                let recorded = registry::descriptor_for(source);
-                assert!(recorded.is_some(), "{source}");
+                let descriptor = registry::descriptor_for(source);
+                assert!(descriptor.is_some(), "{source}");
                 temp_env::with_vars(
                     [("HOME", Some(HOME)), ("USER", None), ("LOGNAME", None)],
-                    || pii_hits(body, &identity_needles(git, true, recorded)),
+                    || pii_hits(body, &identity_needles(git, true, descriptor)),
                 )
             };
             // `claude_code/fixtures/permission-hermetic`'s `Notification`.
