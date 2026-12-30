@@ -1,14 +1,14 @@
 //! copilot's recorded runs: two refusals, the `-p` auto-deny, whose call then
 //! ends, and Esc at an interactive prompt, which aborts the turn with no end for
 //! the call, each one call that resolves its wait; a child whose request errs,
-//! which its own failure ends; the meter of a resume, a re-read and a child;
+//! which its own failure ends, and a background one, which outlives its
+//! dispatch; the meter of a resume, a re-read and a child;
 //! and a session's reasoning effort.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use pixtuoid_core::harness::{Drive, Driven, Reach, WireLine};
-use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::state::{ActivityState, ToolUse};
 
 const SRC: &str = "copilot";
@@ -74,8 +74,8 @@ fn an_esc_at_the_prompt_resolves_its_wait() {
     assert_the_refusal_resolves_its_wait("Esc cancel", &d);
 }
 
-/// A child whose request errs, recorded: `subagent.failed` ends it before its
-/// parent's failed dispatch could drain it, and the parent stops delegating.
+/// A child whose request errs, recorded: its own `subagent.failed` ends it, and
+/// its parent stops delegating.
 #[test]
 fn a_failed_child_leaves_and_its_parent_stops_delegating() {
     let t = transcript("child-error-hermetic");
@@ -90,16 +90,6 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
     d.assert_clean("child error");
     let child = d.linked_child().expect("the recording's child");
     assert!(d.reaches.contains(&(child.1, Reach::Delegating)));
-    let at = |end: &dyn Fn(&AgentEvent) -> bool| d.events.iter().position(end);
-    let failed =
-        at(&|e| matches!(e, AgentEvent::SessionEnd { agent_id, .. } if *agent_id == child.0));
-    let drained = at(
-        &|e| matches!(e, AgentEvent::ToolUseEnd { agent_id, tool_use_id: Some(_) } if *agent_id == child.1),
-    );
-    assert!(
-        failed.is_some_and(|f| drained.is_none_or(|d| f < d)),
-        "the child's own failure never ended it"
-    );
     assert!(
         d.scene
             .agents
@@ -112,6 +102,48 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
         !matches!(&parent.state, ActivityState::Running { item: Some(ToolUse { detail: Some(d), .. }) } if d.is_task()),
         "the parent still delegates: {:?}",
         parent.state
+    );
+}
+
+/// A background dispatch returns as its child starts, recorded: the child stays
+/// until its own `subagent.completed`, and the child it runs sits under it.
+#[test]
+fn a_background_child_outlives_its_dispatch_and_parents_its_own_child() {
+    let t = transcript("background-subagent-hermetic");
+    let lines = super::captures::fixture_lines(&t);
+    let nth = |kind: &str, n: usize| {
+        let kind = format!(r#""type":"{kind}""#);
+        (lines.iter().enumerate())
+            .filter(|(_, l)| l.as_str().contains(&kind))
+            .nth(n)
+            .unwrap_or_else(|| panic!("no {kind} number {n}"))
+            .0
+    };
+    let (nested, ends) = (nth("subagent.started", 1), nth("subagent.completed", 1));
+    assert!(
+        nth("tool.execution_complete", 0) < nested,
+        "the dispatch blocks here, so this recording proves nothing"
+    );
+    let drive = |n: usize| {
+        let d = Drive::transcript_at("copilot", &t)
+            .expect("copilot has a line decoder")
+            .seeded()
+            .lines(&lines[..n]);
+        d.assert_clean("background subagent");
+        d
+    };
+    let d = drive(nested + 1);
+    let (child, _) = d.linked_child().expect("the recording's child");
+    let stays = |d: &Driven| d.scene.agents[&child].exiting_at.is_none();
+    assert!(stays(&d), "the child left while its own child started");
+    assert!(
+        d.scene.agents.values().any(|a| a.parent_id == Some(child)),
+        "the child's own child is not under it"
+    );
+    assert!(stays(&drive(ends)), "the child left before its own end");
+    assert!(
+        !stays(&drive(ends + 1)),
+        "its own end never ended the child"
     );
 }
 

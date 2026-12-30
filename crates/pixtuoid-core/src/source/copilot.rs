@@ -87,7 +87,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The `task` dispatch emits `tool.execution_start`/`complete` AND
             // explicit `subagent.started`/`completed` events.
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
+            // A background dispatch returns as its child starts
+            // (`copilot/fixtures/background-subagent-hermetic`).
+            child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
@@ -358,12 +360,18 @@ pub(crate) fn decode_copilot_line(
                 return vec![];
             };
             let child = AgentId::from_parts(source, child_key);
+            // "Absent when the root session spawned this child" (1.0.129's
+            // `schemas/session-events.schema.json:28993-28996`).
+            let parent = data
+                .and_then(|d| str_at(d, "parentId"))
+                .filter(|s| !s.is_empty())
+                .map_or(root, |id| AgentId::from_parts(source, id));
             let mut evs = vec![AgentEvent::SessionStart {
                 agent_id: child,
                 source: source.to_string(),
                 session_id: child_key.to_string(),
                 cwd: PathBuf::new(), // sub-agents carry no cwd
-                parent_id: Some(root),
+                parent_id: Some(parent),
             }];
             if let Some(name) = data
                 .and_then(|d| str_at(d, "agentDisplayName"))
