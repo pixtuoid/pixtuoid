@@ -19,6 +19,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 const CONNECTION_POPUP_W: u16 = 66;
+/// A row's lead cell: the selected row's cursor and its gap.
+const CURSOR_W: usize = 2;
 /// The name's cell: as much of the name as [`NAME_FIT`] holds, then its [`GAP`].
 const NAME_W: usize = 13;
 /// What follows the tag and the name, so a cut name still stands apart from
@@ -34,12 +36,13 @@ const SIGN_W: usize = 2;
 /// The left indent of the panel's text rows; the detail's right margin mirrors it.
 const INDENT: &str = "  ";
 
-/// The column header, kept as one fn so the "Live" position can't drift from the
-/// data row. The two trailing spaces before "Live" mirror the fixed 2-col
-/// health-flag slot each data row carries — without them "Live" sits 2 cols
-/// left of its data.
+/// The column header, its columns a data row's: the blanks stand over the cursor
+/// and the health flag.
 fn column_header() -> String {
-    format!("  {:<CLI_W$}{:<CONN_W$}  Live", "CLI", "Connection")
+    format!(
+        "{:CURSOR_W$}{:<CLI_W$}{:<CONN_W$}{:SIGN_W$}Live",
+        "", "CLI", "Connection", ""
+    )
 }
 
 pub(crate) fn paint_connection_panel(
@@ -184,7 +187,7 @@ fn connection_line(
     inner_w: u16,
     theme: &Theme,
 ) -> Line<'static> {
-    let prefix = if is_selected { "\u{25b8} " } else { "  " };
+    let cursor = if is_selected { "\u{25b8}" } else { "" };
 
     let base = if is_selected {
         Style::default().add_modifier(Modifier::REVERSED)
@@ -257,8 +260,7 @@ fn connection_line(
         marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now)
     );
 
-    let live_w =
-        usize::from(inner_w).saturating_sub(INDENT.len() + CLI_W + CONN_W + SIGN_W + SIGN_W);
+    let live_w = usize::from(inner_w).saturating_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W + SIGN_W);
     let l_text = marquee_or_truncate(&l_text, live_w, is_selected, now);
 
     // A fixed 2-col slot — blank rather than absent, to keep the Live column
@@ -273,7 +275,7 @@ fn connection_line(
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
     Line::from(vec![
-        Span::raw(prefix),
+        Span::raw(format!("{cursor:<CURSOR_W$}")),
         marker,
         letters,
         Span::raw(GAP),
@@ -808,6 +810,26 @@ mod tests {
                 line.ends_with(word) || line.ends_with('\u{2026}'),
                 "cut with no mark at {cols} columns: {line:?}"
             );
+        }
+    }
+
+    /// A row whose live word is cut fills the panel to its edge: a column that
+    /// drifts from its width leaves a gap there or is cut with no mark.
+    #[test]
+    fn a_row_with_a_cut_live_word_is_as_wide_as_the_panel() {
+        let bounds = Rect::new(0, 0, 55, 24);
+        let inner_w = Panel::inner_width(bounds, CONNECTION_POPUP_W).expect("room for a panel");
+        let live = LiveInfo {
+            dead: true,
+            ..Default::default()
+        };
+        let r = row("codex", "cx", ConnState::Connected);
+        for selected in [false, true] {
+            let now = SystemTime::UNIX_EPOCH;
+            let line = connection_line(&r, &live, selected, now, inner_w, &NORMAL);
+            let shown = line.to_string();
+            assert!(!shown.ends_with("transport died"), "premise: {shown:?}");
+            assert_eq!(line.width(), usize::from(inner_w), "{shown:?}");
         }
     }
 }
