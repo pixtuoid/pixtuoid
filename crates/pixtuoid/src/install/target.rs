@@ -496,6 +496,7 @@ pub(crate) const CODEWHALE: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     own_step: None,
+    // Neither the CLI nor the desktop app picks up a config change by itself once running.
     // The CLI's hooks load at launch, and only an action in a session, such as a
     // workspace switch, rebinds them
     // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
