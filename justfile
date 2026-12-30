@@ -31,8 +31,9 @@ _cargo_home := env('CARGO_HOME', '')
 # mise.toml's tools, ahead of ~/.cargo/bin (cargo resolves subcommands in PATH
 # order, and stale copies sit there). Directories, not shims: a shim errors
 # outside the repo, and the hermetic sandbox runs CLIs in temp dirs. `--yes`
-# trusts mise.toml, as `mise exec` does unasked: a recipe runs this checkout's
-# code already.
+# trusts mise.toml, as `mise exec` does unasked
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#implicit-trust):
+# a recipe runs this checkout's code already.
 _mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --yes --paths')
 export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\r?\n', PATH_VAR_SEP) + PATH_VAR_SEP }) + (if _cargo_home == '' { home_directory() / '.cargo' } else { _cargo_home }) / 'bin' + PATH_VAR_SEP + env('PATH')
 

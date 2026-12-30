@@ -5,7 +5,9 @@ min_version = "2026.10.11"
 idiomatic_version_file_enable_tools = ["npm"]
 
 [bootstrap.packages]
-# rustc links with its `cc`, and Node loads the libatomic it brings.
+# rustc links with its `cc` (https://doc.rust-lang.org/book/ch01-01-installation.html),
+# and Node loads the libatomic it brings
+# (https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md).
 "apt:build-essential" = "latest"
 # cargo-public-api has no prebuilt binary for arm64 Linux, so there it builds
 # from source, `curl`'s openssl-sys included

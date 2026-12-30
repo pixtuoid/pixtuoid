@@ -60,9 +60,9 @@ clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.tom
 unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
 [[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
 # mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
-# so without its `--yes` just fails in each fresh checkout.
-# A clean env: mise trusts every file under CI=true, and a caller's mise
-# config or state could trust it too.
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI
+# and a caller's own mise state each trust it too
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
 just_untrusted() {
     mkdir -p "$test_dir/$1/home" && cp mise.toml "$2" "$test_dir/$1/"
     (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
@@ -74,8 +74,8 @@ sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
     fail "the fresh-checkout probe passes a justfile without \`--yes\`, so it cannot fire"
 
 # A mistyped hook phase would leave each new clone's git hooks off, and a later
-# one would let a failed install skip them.
-yq -e -p toml '.bootstrap.hooks.pre-packages | any_c(. == "git config core.hooksPath .githooks")' mise.toml >/dev/null 2>&1 ||
+# place, in the phase or out, would let a failed install skip them.
+yq -e -p toml '.bootstrap.hooks.pre-packages[0] == "git config core.hooksPath .githooks"' mise.toml >/dev/null 2>&1 ||
     fail "\`mise bootstrap\` does not activate the git hooks before its installs"
 
 # ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
