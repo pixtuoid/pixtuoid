@@ -74,7 +74,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Grok Build",
     label_prefix: "gk",
-    verified_version: "2.0.25",
+    verified_version: "2.0.31",
     version_probe: Some(&["grok", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
