@@ -370,8 +370,8 @@ pub(crate) struct Tools {
     pub(crate) read: &'static [&'static str],
     /// The tools that search files, by name or by content.
     pub(crate) search: &'static [&'static str],
-    /// The tools that run a shell command or a script cell (codex's `exec`), or
-    /// talk to one running.
+    /// The tools that run a shell command or a code-mode cell (codex's
+    /// `CODE_MODE_TOOL`), or talk to one running.
     pub(crate) shell: &'static [&'static str],
     /// The arguments a call's target is read from, in priority order: what
     /// tells two calls of a tool apart comes first, as a search's pattern does
