@@ -156,7 +156,7 @@ use pixtuoid_scene::footer::activity;
 use pixtuoid_scene::nameplate::Namesakes;
 
 fn summarize(scene: &SceneState) -> String {
-    // One line lists every floor, so it is counted as one.
+    // One line lists every floor, so namesakes on two floors must read apart too.
     let namesakes = Namesakes::of(scene.agents.values());
     let agents: Vec<String> = scene
         .agents

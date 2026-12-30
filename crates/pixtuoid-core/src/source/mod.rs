@@ -901,11 +901,11 @@ pub mod antigravity;
 #[cfg(feature = "native")]
 pub(crate) mod cc_probe;
 
-/// Read a file's first `cap` bytes, fewer only where it ends — the one spelling
-/// for every bounded read in `source/`. Probes re-read theirs on every
-/// refresh, so an unbounded read lets a junk or runaway file balloon a per-scan
-/// allocation; truncated bytes just fail the caller's parse. The CAP stays at
-/// the call site, where its sizing rationale lives.
+/// Read a regular file's first `cap` bytes, fewer only where it ends: the one
+/// spelling for every capped read of a file's start in `source/`. Probes re-read
+/// theirs on every refresh, so an unbounded read lets a junk or runaway file
+/// balloon a per-scan allocation; a file cut at `cap` is the caller's to judge.
+/// The CAP stays at the call site, where its sizing rationale lives.
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_bounded_bytes(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;

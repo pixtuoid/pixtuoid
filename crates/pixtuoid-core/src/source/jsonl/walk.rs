@@ -414,6 +414,7 @@ pub(super) async fn walk_jsonl(
             // An already-ENDED span stays unregistered: a SessionStart or seeded
             // Task after the SessionEnd just sent would animate a ghost.
             let id = own_agent(path, source, decoders);
+            let buried = rescan_skipped_tail(path, decoders, ctx).await;
             let _ = tx
                 .send((
                     Transport::Jsonl,
@@ -425,7 +426,6 @@ pub(super) async fn walk_jsonl(
                 .await;
             // Ended AFTER the terminator, as a decoded end is below: a pinned
             // claim kept the path "registered" until a watcher restart.
-            let buried = rescan_skipped_tail(path, decoders, ctx).await;
             end_sight(path, ctx, last_folder(&buried, id)).await;
             return;
         }
@@ -766,7 +766,8 @@ async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
-/// to send: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
+/// to send, or, where the span ended the session, for the folder it ended in
+/// alone: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
 /// bracket, a start or a keyed end, each child end, its last ultracode setting,
 /// its last folder, each turn its CLI's own reviewer decides, and each agent's
 /// last model and level. Mid-attach to a delegating session whose backlog

@@ -779,8 +779,10 @@ impl Drive {
     }
 
     /// The registration the watcher's first sight makes for this transcript:
-    /// its head read off `read` alone. A later read lacks the head only where the
-    /// claim or its [`Sight::Ended`] already holds what the harness takes from it.
+    /// its head read off `read` alone. Only a life after an end is first-sighted
+    /// on a later read, and [`Registration::after_an_end`] gives that one its
+    /// folder. It would lose a parent only its head names, but no source with a
+    /// `parent_extractor` ends its own transcript.
     fn first_sight(&self, read: &[u8]) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
@@ -1128,7 +1130,7 @@ impl Fold {
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
     /// file holds one whole value. Only a registering drive's key is held to a
-    /// capture ([`Self::hold_read`]), so only it reads a meta file: an
+    /// capture ([`Self::hold_read`]), so only it reads a meta file: any
     /// other drive's could be composed. Once the fold holds a capture, the
     /// meta file must be one it owns ([`recorded_meta_file`], [`Self::hold`]),
     /// since a link, in the key or in the meta file, can put it elsewhere.

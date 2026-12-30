@@ -126,8 +126,9 @@ pub struct Namesakes<'a>(HashMap<&'a str, usize>);
 
 impl<'a> Namesakes<'a> {
     /// `agents`' labels, counted: the agents a frame draws together, as its
-    /// badges count them, agents it does not draw included. A list of a whole
-    /// multi-floor office counts each floor with [`FloorNamesakes`].
+    /// badges count them, agents it does not draw included. A list that names each
+    /// agent as its floor's badges do counts with [`FloorNamesakes`]; one that must
+    /// tell every agent in the office apart counts them all here.
     pub fn of(agents: impl IntoIterator<Item = &'a AgentSlot>) -> Self {
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for agent in agents {

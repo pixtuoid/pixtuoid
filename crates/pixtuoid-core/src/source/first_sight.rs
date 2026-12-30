@@ -36,9 +36,10 @@ pub(crate) enum Sight {
 }
 
 impl Sight {
-    /// The sight of a path held as `prev` whose session has ended, in the
-    /// `folder` its last life named, if it did: a replay of an end claims nothing
-    /// that would hold one.
+    /// The sight of a path held as `prev` once its session has ended: in `folder`,
+    /// the last its ended read named, else the one `prev` holds. A claim may lack
+    /// the first, as a replay that ends makes none and none takes in a move that
+    /// an ended skip buried.
     pub(crate) fn ended(prev: Option<&Self>, folder: Option<PathBuf>) -> Self {
         let folder = folder.or_else(|| match prev {
             Some(Self::Claimed(claim)) => {

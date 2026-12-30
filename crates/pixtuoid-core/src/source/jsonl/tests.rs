@@ -2878,7 +2878,7 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
             "tool.execution_start",
             serde_json::json!({"toolCallId": "t", "toolName": "view"}),
         );
-    // The third life ends on the folder the second kept.
+    // The third life starts in the folder the second, which named none, kept.
     let again = format!("{resumed}{shutdown}{resumed}");
     let skipped = "\n".repeat(MAX_PENDING);
     let (a, b) = (Some("/work/a"), Some("/work/b"));
