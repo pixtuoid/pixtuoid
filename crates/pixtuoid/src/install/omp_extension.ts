@@ -19,8 +19,8 @@
 //
 // HOOK_PATH is baked in at install time (a JSON-encoded absolute path). Safe
 // to delete — disconnecting omp in pixtuoid's Sources panel replaces this
-// with a removed-marker stub. Already-running omp sessions load extensions at
-// startup, so they must restart to pick this up.
+// with a removed-marker stub. A running omp session picks this up on a restart
+// or a `/reload`.
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -87,7 +87,11 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
-  observe(() => pi.on("session_shutdown", (ev, ctx) => forward("session_shutdown", ev, ctx)))
+  // A `/reload` replaces only this instance, and its successor gets `session_start`
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).
+  observe(() =>
+    pi.on("session_shutdown", (ev, ctx) => (ev.reason === "reload" ? undefined : forward("session_shutdown", ev, ctx))),
+  )
   observe(() => pi.on("plan_review_requested", (ev, ctx) => forward("plan_review_requested", ev, ctx)))
   observe(() => pi.on("plan_review_resolved", (ev, ctx) => forward("plan_review_resolved", ev, ctx)))
 }) satisfies ExtensionFactory
