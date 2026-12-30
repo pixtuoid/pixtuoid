@@ -833,6 +833,9 @@ mod tests {
         assert!(beat.is_ok_and(|line| !line.is_empty()));
     }
 
+    /// Past one beat and short of a second.
+    const ONE_BEAT: Duration = HEARTBEAT.saturating_add(HEARTBEAT.checked_div(2).unwrap());
+
     #[tokio::test(start_paused = true)]
     async fn a_reset_reaches_a_live_stream_within_a_heartbeat() {
         let fixture = fixture();
@@ -840,7 +843,7 @@ mod tests {
 
         fixture.store.reset().expect("it resets");
 
-        timeout(HEARTBEAT * 2, peer.ended())
+        timeout(ONE_BEAT, peer.ended())
             .await
             .expect("the stream ends")
             .expect("revoked is a clean end");
@@ -863,7 +866,7 @@ mod tests {
         let id = Hashed::of(&token);
         fixture.store.forget(id.short()).expect("one device has it");
 
-        timeout(HEARTBEAT * 2, forgotten.ended())
+        timeout(ONE_BEAT, forgotten.ended())
             .await
             .expect("the stream ends")
             .expect("forgotten is a clean end");
