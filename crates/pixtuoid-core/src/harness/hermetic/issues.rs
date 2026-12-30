@@ -91,10 +91,10 @@ struct Job {
 }
 
 impl Job {
-    /// Whether no runner ever took it, so it ran nothing: GitHub cancels a job
-    /// no runner acquires with runner 0 and no step, as it did run 41662052721's
-    /// macOS shard 2 leg (`tests/sources/hermetic/jobs/41662052721.json`). A job
-    /// that failed before it reached one has neither too, and is a failure.
+    /// Whether GitHub cancelled it for want of a runner, so it ran nothing: it
+    /// then has runner 0 and no step, as run 41662052721's macOS shard 2 leg
+    /// (`tests/sources/hermetic/jobs/41662052721.json`). A failed one is a
+    /// failure, runner or not.
     fn unacquired(&self) -> bool {
         self.conclusion.as_deref() == Some("cancelled")
             && self.runner_id.unwrap_or_default() == 0
@@ -137,7 +137,8 @@ fn runs_of(artifact: &str) -> Option<(u32, Leg)> {
 /// Where the runs each leg uploaded last are, as the upload's own `artifact-url`
 /// spells it
 /// (<https://github.com/actions/upload-artifact/blob/v7.0.2/src/shared/upload-artifact.ts#L25>).
-/// No job output carries that one: a matrix with a leg no runner took has none.
+/// A job output can't carry it: a matrix with a leg no runner took hands its
+/// caller none (<https://github.com/pixtuoid/pixtuoid/actions/runs/52556529051>).
 fn runs_urls(artifacts: &[ArtifactsPage], run_url: &str) -> BTreeMap<Leg, String> {
     let mut last: BTreeMap<Leg, (u32, u64)> = BTreeMap::new();
     for artifact in artifacts.iter().flat_map(|page| &page.artifacts) {
@@ -256,8 +257,8 @@ pub(crate) enum Action {
 pub struct Plan {
     /// Each issue's action, in order.
     pub(crate) actions: Vec<Action>,
-    /// Why the night's verdicts are incomplete, but for a leg no runner took
-    /// ([`Plan::unacquired`]); any entry turns the filing red.
+    /// Why the night's verdicts are incomplete, but for a leg cancelled for want
+    /// of a runner ([`Plan::unacquired`]); any entry turns the filing red.
     pub(crate) lost: Vec<String>,
     /// Each leg, bump or called job no runner took, as run 41662052721's macOS
     /// shard 2 leg; the filing logs each as a warning.
@@ -394,12 +395,12 @@ pub(super) fn by_leg(
 
 /// What to do with the `hermetic` issues `issues`, given the run's `artifacts`
 /// and `jobs`, every verdicts file the legs uploaded and the run's URL. A leg
-/// whose verdicts are missing though a runner took its job, or name a leg or a
-/// source the matrix gives it no part in, is lost: it files an issue of its own,
-/// and no profiled source's issue closes that night. A profiled source's closes
-/// only on a night no leg is lost, every leg running it reported its runs, each
-/// Pass, the bumps were picked, and a runner took its own, if it had one; a
-/// leg's, once it reported again; a called job's, once it passed.
+/// whose verdicts are missing, unless its job was cancelled for want of a runner,
+/// or name a leg or a source the matrix gives it no part in, is lost: it files an
+/// issue of its own, and no profiled source's issue closes that night. A profiled
+/// source's closes only on a night no leg is lost, every leg running it reported
+/// its runs, each Pass, the bumps were picked, and a runner took its own, if it
+/// had one; a leg's, once it reported again; a called job's, once it passed.
 pub fn plan(
     artifacts: &[ArtifactsPage],
     jobs: &[JobsPage],
@@ -642,9 +643,9 @@ mod tests {
         super::plan(artifacts, &[], reported, issues, run_url)
     }
 
-    /// Run 52797896560's uploads, as `gh api --paginate --slurp
-    /// repos/pixtuoid/pixtuoid/actions/runs/52797896560/artifacts` recorded them:
-    /// each leg uploaded its runs and its verdicts, and each bump its patch.
+    /// Run 52797896560's uploads while its last bump ran, as `gh api --paginate
+    /// --slurp repos/pixtuoid/pixtuoid/actions/runs/52797896560/artifacts` recorded
+    /// them: each leg's runs and its verdicts, and the other nine bumps' patches.
     fn recorded_uploads() -> Vec<ArtifactsPage> {
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
