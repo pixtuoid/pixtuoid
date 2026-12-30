@@ -1,6 +1,6 @@
 ---
 import sources from '../sources.json';
-import { asset } from '../consts';
+import { asset, DOCS } from '../consts';
 import { floorById, floorName } from '../../config/floors.mjs';
 import { REPO } from '../../config/github.mjs';
 import { starText } from '../../config/plaque-stars.mjs';
@@ -35,7 +35,8 @@ const MARK = (s: string): string => {
   if (s === 'no') return '<span class="tools__mark tools__dash" aria-hidden="true">–</span>';
   return '<span class="tools__mark tools__soon" aria-hidden="true">soon</span>';
 };
-// aria-label on a roleless <span> is naming-prohibited and gets dropped, so the
+// aria-label on a roleless <span> is naming-prohibited
+// (https://www.w3.org/TR/wai-aria-1.2/#generic) and gets dropped, so the
 // real value rides a visually-hidden sibling of the aria-hidden mark.
 const STATE_LABEL: Record<OsState, string> = {
   yes: 'supported',
@@ -47,6 +48,7 @@ const stateLabel = (s: string): string => STATE_LABEL[s as OsState] ?? s;
 
 const supported = sources.filter((s) => s.status === 'supported');
 const planned = sources.filter((s) => s.status === 'planned');
+const adapterGuide = DOCS.find((d) => d.file === 'CONTRIBUTING.md')!.route;
 
 // Derived from the states actually on screen — a hand-written legend drifted.
 const present = new Set<string>(supported.flatMap((s) => OSES.map((o) => s.platforms[o.key])));
@@ -64,7 +66,7 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
       <h2 class="statement statement--md">Whichever CLI<br />they run.</h2>
       <p class="lead">
         Each coding agent shows up as a coworker. Support is per-tool <em>and</em> per-OS. New CLIs
-        land via one <a href={asset('contributing/')}>Source adapter</a>.
+        land via one <a href={asset(adapterGuide)}>Source adapter</a>.
       </p>
     </div>
 

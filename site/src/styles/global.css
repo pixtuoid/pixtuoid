@@ -232,7 +232,13 @@
 }
 html {
   scroll-behavior: smooth;
+  /* A focused link scrolls clear of the bars fixed over the page (WCAG 2.4.11,
+     https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum). */
+  scroll-padding-bottom: var(--statusline-h);
   -webkit-text-size-adjust: 100%;
+}
+html:has(.nav:not(.nav--floating)) {
+  scroll-padding-top: var(--nav-h);
 }
 body {
   font-family: var(--font-body);

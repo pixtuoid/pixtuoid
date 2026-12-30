@@ -863,7 +863,7 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
   // Loaded reduced, a body resize down the page.
   await toInstall();
   const before = await bodyHeight();
-  await page.locator('.install__tab[data-tab="cargo"]').click();
+  await page.locator('.install__tab[data-tab="release"]').click();
   // teeth: a tab of the same height resizes nothing.
   expect(await bodyHeight()).not.toBe(before);
   // Past the frame that delivers the resize: measured after the scroll back up, it would fade nothing.
@@ -2606,6 +2606,10 @@ test('install: tabs swap panels and both clipboard branches deliver', async ({ p
   const brewCopy = page.locator('.install__panel.is-active .install__copy');
   await brewCopy.click();
   await expect(brewCopy).toHaveText('Select & copy');
+  // The keys that copy differ by platform, so the announcement names none.
+  const announced = page.locator('#install-panel-brew [data-copy-status]');
+  await expect(announced).toContainText('Command selected');
+  await expect(announced).not.toContainText('Ctrl');
   expect(await page.evaluate(() => String(getSelection()))).toContain('brew install');
   // The manual branch selects the commands alone too.
   await page.locator('.install__tab[data-tab="cargo"]').click();
@@ -2615,6 +2619,38 @@ test('install: tabs swap panels and both clipboard branches deliver', async ({ p
   const selected = await page.evaluate(() => String(getSelection()));
   expect(selected).toContain('cargo install');
   expect(selected).not.toContain('#');
+});
+
+test('a link reached by keyboard is never wholly behind the bars fixed over a doc page', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait out
+  await page.goto('./config/');
+  const hidden = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      if (!el.closest('main')) return null;
+      const box = el.getBoundingClientRect();
+      const top = document.querySelector('.nav')!.getBoundingClientRect().bottom;
+      const bottom = document.querySelector('.statusline')!.getBoundingClientRect().top;
+      return box.bottom <= top || box.top >= bottom ? el.textContent!.trim() : '';
+    });
+  for (const [key, from] of [
+    ['Tab', 'first'],
+    ['Shift+Tab', 'last'],
+  ] as const) {
+    await page.locator('main a').first().waitFor();
+    await page.locator('main a')[from]().focus();
+    const behind: string[] = [];
+    let stops = 0;
+    for (let at = await hidden(); at !== null; at = await hidden()) {
+      stops++;
+      if (at) behind.push(at);
+      await page.keyboard.press(key);
+    }
+    expect(stops, `${key} walked no page of links`).toBeGreaterThan(20);
+    expect(behind, `${key} left these behind a bar`).toEqual([]);
+  }
 });
 
 test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the clip plays', async ({
@@ -2810,7 +2846,11 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
   await expect
     .poll(() =>
       anchored.evaluate((h) =>
-        Math.abs(h.getBoundingClientRect().top - parseFloat(getComputedStyle(h).scrollMarginTop))
+        Math.abs(
+          h.getBoundingClientRect().top -
+            parseFloat(getComputedStyle(h).scrollMarginTop) -
+            parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+        )
       )
     )
     .toBeLessThan(1);

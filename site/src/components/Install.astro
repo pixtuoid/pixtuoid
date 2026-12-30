@@ -160,7 +160,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
           sel.removeAllRanges();
           sel.addRange(range);
         }
-        flash('Select & copy', 'Press Ctrl+C to copy the selected command');
+        flash('Select & copy', 'Command selected; copy it to use it');
       }
       btn.addEventListener('click', function () {
         if (!navigator.clipboard || !navigator.clipboard.writeText) {
