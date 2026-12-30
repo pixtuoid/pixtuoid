@@ -657,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_s_row_shows_the_target_its_desk_shows() {
+    fn a_tool_row_shows_the_decoded_target() {
         let texts = |s: &ProofScript| s.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
         assert_eq!(
             texts(&build_script(&session_path()).unwrap())[3..6],

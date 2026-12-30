@@ -726,13 +726,13 @@ fn place_wall_decor(
     // is the same degradation as the bare meeting room.
     let meeting_screen_x = meeting_room.and_then(|mr| {
         let sx = mr.bounds.x + 1;
-        (sx + screen.w < mr.bounds.x + mr.bounds.width).then_some(sx)
+        (sx + screen.w < mr.bounds.right()).then_some(sx)
     });
     let bookshelf_x = bookshelf_x(inner, screen.w, bookshelf.w, meeting_screen_x, meeting_room);
     // WEST of the vertical divider too: on narrow trio rooms the drain clamp can push it
     // onto the wall's top segment, where it pierces the glass. Dropping reopens the apron.
     let bookshelf_east_limit = meeting_room
-        .map_or(u16::MAX, |mr| mr.bounds.x + mr.bounds.width)
+        .map_or(u16::MAX, |mr| mr.bounds.right())
         .min(door.x);
     let mut wall_decor = Vec::new();
     if bookshelf_x + bookshelf.w < bookshelf_east_limit {
@@ -771,7 +771,7 @@ fn place_wall_decor(
                 }
             )
         })
-        .map(|f| (f.visual.x, f.visual.x + f.visual.width))
+        .map(|f| (f.visual.x, f.visual.right()))
         .collect();
     let band_east = pod_grid.band.right();
     // The westmost spot in the aisle east of the divider that hides no desk, chair,
@@ -849,7 +849,7 @@ fn bookshelf_x(
                 /// walkable channel plus slack.
                 const BOOKSHELF_DRAIN_GAP: u16 = furniture_def(Furniture::Bookshelf).pad + 4;
                 let spread = x.max(flush_east).max(sofa_pad_east + BOOKSHELF_DRAIN_GAP);
-                if spread + bookshelf_w < mr.bounds.x + mr.bounds.width {
+                if spread + bookshelf_w < mr.bounds.right() {
                     spread
                 } else {
                     // Falls back to FLUSH, NOT the `BOOKSHELF_X_PCT` anchor, which at these widths

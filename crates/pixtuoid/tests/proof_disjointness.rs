@@ -7,6 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use pixtuoid_core::source::AgentEvent;
+use pixtuoid_core::source::claude_code::{SOURCE_NAME, decode_cc_line};
+
 const STATUSLINE_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../site/src/components/Statusline.astro"
@@ -18,8 +21,8 @@ fn proof_session() -> PathBuf {
         .join("examples/snapshot/proof-session/01000000-0000-7000-8000-0000000000f4.jsonl")
 }
 
-/// The same content a viewer reads off the proof panel; JSON syntax and ids
-/// aren't "visible" in that sense and are deliberately excluded.
+/// What the proof panel types of the session: each prompt, and each call's
+/// target as the decoder reads it.
 fn session_visible_strings() -> Vec<String> {
     let path = proof_session();
     let transcript =
@@ -29,23 +32,16 @@ fn session_visible_strings() -> Vec<String> {
     for line in transcript.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("bad json in {}: {e}", path.display()));
-        let content = &v["message"]["content"];
-        if let Some(text) = content.as_str() {
+        if let Some(text) = v["message"]["content"].as_str() {
             out.push(text.to_string());
         }
-        if let Some(blocks) = content.as_array() {
-            for b in blocks {
-                if b["type"] != "tool_use" {
-                    continue;
-                }
-                let Some(input) = b["input"].as_object() else {
-                    continue;
-                };
-                for key in ["file_path", "command", "pattern", "path"] {
-                    if let Some(s) = input.get(key).and_then(|v| v.as_str()) {
-                        out.push(s.to_string());
-                    }
-                }
+        for ev in decode_cc_line(&path.to_string_lossy(), SOURCE_NAME, v) {
+            if let AgentEvent::ToolUseStart {
+                detail: Some(detail),
+                ..
+            } = ev
+            {
+                out.extend(detail.target().map(str::to_owned));
             }
         }
     }
