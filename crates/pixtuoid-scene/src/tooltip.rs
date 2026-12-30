@@ -10,7 +10,7 @@ use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line, truncate};
+use crate::display::text::{cells, clusters, fitting, one_line, truncate};
 use crate::display::{BADGE_MARKER, GatewayCard};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
@@ -22,6 +22,9 @@ use crate::theme::Theme;
 
 /// The longest tool detail or requires-action reason a tooltip shows, in cells.
 pub const DETAIL_CELLS: usize = 34;
+
+/// The longest folder path a tooltip shows, in cells.
+const CWD_CELLS: usize = 30;
 
 /// How a tooltip run draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,20 +379,19 @@ fn detail_line(text: &str) -> String {
     truncate(&one_line(text), DETAIL_CELLS)
 }
 
-/// A short form of a cwd path: the TAIL (most informative — project dir) with a
-/// leading `…`. Char-sliced, never a byte slice, so a multibyte path can't panic.
+/// `cwd` in at most [`CWD_CELLS`] cells, its start a `…` where it is cut: the
+/// project's folder is its end.
 fn short_cwd(cwd: &std::path::Path) -> String {
-    const MAX: usize = 30;
-    let s = cwd.to_string_lossy();
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= MAX {
-        s.into_owned()
-    } else {
-        format!(
-            "\u{2026}{}",
-            chars[chars.len() - (MAX - 1)..].iter().collect::<String>()
-        )
+    let path = cwd.to_string_lossy();
+    if usize::from(cells(&path)) <= CWD_CELLS {
+        return path.into_owned();
     }
+    let clusters: Vec<_> = clusters(&path).collect();
+    let kept = fitting(clusters.iter().rev().copied(), CWD_CELLS - 1).count();
+    let tail = &clusters[clusters.len() - kept..];
+    std::iter::once("\u{2026}")
+        .chain(tail.iter().map(|&(cluster, _)| cluster))
+        .collect()
 }
 
 /// The coffee machine's label.
@@ -496,30 +498,68 @@ mod tests {
         assert_eq!(row(None, true), "\u{2605} ultra");
     }
 
+    /// The `▤` row of the card of an agent in `cwd`.
+    fn folder_row(cwd: &str, unknown_cwd: bool) -> Option<String> {
+        let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
+        slot.unknown_cwd = unknown_cwd;
+        let id = slot.agent_id;
+        let mut office = SceneState::uniform(1);
+        office.agents.insert(id, slot);
+        let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
+        tip.rows.into_iter().find_map(|row| match row {
+            TipRow::Spans(spans) => (spans.first())
+                .map(|span| span.text.clone())
+                .filter(|text| text.starts_with('\u{25a4}')),
+            _ => None,
+        })
+    }
+
     /// The card's `▤` row is left out while no folder is known, which
     /// `unknown_cwd` does not say of a subagent whose start names none.
     #[test]
     fn the_cards_folder_row_is_left_out_without_a_folder() {
-        let folder_row = |cwd: &str, unknown_cwd: bool| {
-            let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
-            slot.unknown_cwd = unknown_cwd;
-            let id = slot.agent_id;
-            let mut office = SceneState::uniform(1);
-            office.agents.insert(id, slot);
-            let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
-            tip.rows.into_iter().find_map(|row| match row {
-                TipRow::Spans(spans) => (spans.first())
-                    .map(|span| span.text.clone())
-                    .filter(|text| text.starts_with('\u{25a4}')),
-                _ => None,
-            })
-        };
         assert_eq!(
             folder_row("/repo", false).as_deref(),
             Some("\u{25a4} /repo")
         );
         for unknown_cwd in [false, true] {
             assert_eq!(folder_row("", unknown_cwd), None, "{unknown_cwd}");
+        }
+    }
+
+    /// A long path keeps its tail, the project's folder, in at most
+    /// [`CWD_CELLS`] cells, a wide character taking two and a grapheme cluster
+    /// kept or dropped whole.
+    #[test]
+    fn the_cards_folder_row_keeps_a_long_paths_tail_by_cells() {
+        const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let row = |cwd: &str| {
+            let row = folder_row(cwd, false).expect("a folder row");
+            let path = row.strip_prefix("\u{25a4} ").expect("its icon").to_owned();
+            assert!(usize::from(cells(&path)) <= CWD_CELLS, "{path:?}");
+            path
+        };
+        let fits = "x".repeat(CWD_CELLS);
+        assert_eq!(row(&fits), fits);
+        let tail = CWD_CELLS - 1;
+        assert_eq!(
+            row(&"x".repeat(CWD_CELLS + 1)),
+            format!("\u{2026}{}", "x".repeat(tail))
+        );
+        let wide = "\u{65e5}".repeat(CWD_CELLS);
+        assert_eq!(
+            row(&format!("/{wide}/app")),
+            format!(
+                "\u{2026}{}/app",
+                "\u{65e5}".repeat((tail - "/app".len()) / 2)
+            )
+        );
+        for (after, kept) in [(tail - 2, FAMILY), (tail - 1, "")] {
+            let after = "x".repeat(after);
+            assert_eq!(
+                row(&format!("/home/{FAMILY}{after}")),
+                format!("\u{2026}{kept}{after}")
+            );
         }
     }
 
