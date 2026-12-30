@@ -2725,15 +2725,11 @@ fn a_mascot_hovers_as_its_instance_and_greys_when_degraded() {
 
 #[test]
 fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
-    let key = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
+    let key = crate::creatures::openclaw_key("18789");
     apply_presence(
         &mut scene,
         &key,
@@ -2769,14 +2765,10 @@ fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
 /// A drawn mascot hovers sized by the frame it blitted.
 #[test]
 fn a_mascot_hovers_sized_by_its_frame() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
-    let key = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
+    let key = crate::creatures::openclaw_key("18789");
     apply_presence(
         &mut scene,
         &key,
@@ -2819,16 +2811,12 @@ fn a_mascot_hovers_sized_by_its_frame() {
 
 #[test]
 fn sim_step_fits_every_mascot_frame_on_the_canvas() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
     for port in 0..32 {
-        let key = DaemonInstanceKey::new(
-            pixtuoid_core::source::openclaw::SOURCE_NAME,
-            DaemonInstanceId::new(format!("{}", 18789 + port)).expect("id"),
-        );
+        let key = crate::creatures::openclaw_key(&(18789 + port).to_string());
         apply_presence(
             &mut scene,
             &key,
@@ -4786,15 +4774,13 @@ fn an_upright_occupant_sorts_on_the_row_their_sprite_bottoms_out_on() {
 // so no single port/instant demonstrates it.
 #[test]
 fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
 
     let pack = crate::pack::test_office();
     let layout =
         SceneLayout::compute(crate::layout::Viewport::full(192, 128), None, 0).expect("layout");
     let boot = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let src = pixtuoid_core::source::openclaw::SOURCE_NAME;
     let pet = crate::pet::Pet::defaulted(crate::pet::PetKind::Cat);
 
     let mut escapes: Vec<String> = Vec::new();
@@ -4803,7 +4789,7 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
         // The pet's roam is keyed on the layout seed, the mascot's on its
         // instance id — vary both, or the pet half of the sweep rides one trajectory.
         let mut scene = SceneState::uniform(16);
-        let key = DaemonInstanceKey::new(src, DaemonInstanceId::new(port.to_string()).expect("id"));
+        let key = crate::creatures::openclaw_key(&port.to_string());
         apply_presence(
             &mut scene,
             &key,
