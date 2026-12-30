@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "agy",
-  "version": "1.6.1",
-  "captured": "2026-12-19",
+  "version": "1.6.6",
+  "captured": "2026-12-30",
   "command": "just hermetic --record antigravity",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 59
+    "blanked": 58
   },
-  "aimock": "1.50.0",
+  "aimock": "1.61.0",
   "script": "tests/sources/antigravity/hermetic/tool-run.json",
   "dropped": {
     "at": {
