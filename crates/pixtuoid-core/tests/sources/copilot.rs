@@ -69,7 +69,7 @@ fn an_esc_at_the_prompt_resolves_its_wait() {
     );
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
-        .seeded()
+        .registering()
         .lines(lines);
     assert_the_refusal_resolves_its_wait("Esc cancel", &d);
 }
@@ -85,7 +85,7 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
         .filter(|l| !l.as_str().contains(r#""type":"session.shutdown""#));
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
-        .seeded()
+        .registering()
         .lines(lines);
     d.assert_clean("child error");
     let child = d.linked_child().expect("the recording's child");
@@ -152,7 +152,7 @@ fn a_resumed_run_counts_each_call_once() {
     );
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
-        .seeded()
+        .registering()
         .lines(lines);
     d.assert_clean("resume");
     let meter: u64 = d.scene.agents.values().map(|a| a.tokens_used).sum();
@@ -170,7 +170,7 @@ fn a_rewinds_re_read_counts_no_call_twice() {
     let live = &lines[..last_end];
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
-        .seeded()
+        .registering()
         .lines(live.iter().chain(live));
     let meter: u64 = d.scene.agents.values().map(|a| a.tokens_used).sum();
     assert_eq!(meter, records.values().sum::<u64>());
@@ -187,7 +187,7 @@ fn a_childs_usage_is_its_own() {
     );
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
-        .seeded()
+        .registering()
         .lines(lines);
     d.assert_clean("subagent");
     let meters: BTreeMap<Option<String>, u64> = (d.scene.agents.values())

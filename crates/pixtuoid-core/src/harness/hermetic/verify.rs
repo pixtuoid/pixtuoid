@@ -743,14 +743,14 @@ fn judge(
         let body = WireBody::unchecked(std::fs::read(&file)?);
         files.push((file, body));
     }
-    // A seeded transcript's drive reads its meta file itself.
+    // A registering drive reads its meta file itself.
     for (t, body) in &files {
         let Some(drive) = Drive::for_file(p.source, t)
             .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
         else {
             continue;
         };
-        let driven = drive.seeded().body(body);
+        let driven = drive.registering().body(body);
         cut_off.extend(calls_cut_off(&driven.events));
         absorb(&t.display().to_string(), driven, findings);
     }

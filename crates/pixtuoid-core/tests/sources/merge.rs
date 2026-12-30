@@ -69,7 +69,7 @@ impl Run {
     fn merges(&self) -> Option<Merges> {
         Drive::transcript_at(&self.source, &self.transcript)
             .expect("a transcript source")
-            .seeded()
+            .registering()
             .merges(&self.hooks, &self.lines)
     }
 

@@ -429,7 +429,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
 
 /// The sources whose transcript lines decode to no event, so a transcript of
 /// theirs counts only for the watcher's first sight of it. The merge, replay and
-/// seeded-drive tests have no stream of its own to check, so each skips one
+/// registering-drive tests have no stream of its own to check, so each skips one
 /// ([`assert_skipped_eventless`]).
 pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
 
