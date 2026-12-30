@@ -68,9 +68,7 @@ pub(crate) struct RendererOffice {
 impl PixelSession for RendererOffice {
     fn draw(&mut self, look: Look, inputs: RenderInputs<'_, SceneState>) {
         // Nothing here plays its audio or reports its pacing.
-        let _ = self
-            .session
-            .render(look, inputs, &self.pets, inputs.theme.surface.bg_fallback);
+        let _ = self.session.render(look, inputs, &self.pets);
     }
 
     fn pixels(&self) -> Option<&RgbBuffer> {

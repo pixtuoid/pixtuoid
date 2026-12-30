@@ -31,7 +31,14 @@ const TARGETS = [
 ];
 
 // A release archive's notices as `just stage-notices` lays them out.
-const NOTICE_FILES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+// Read from the recipe, so one it renames is one generate.mjs must leave out.
+const COMPILED_NOTICES = [
+  ...readFileSync(join(dirname(SCRIPT), "..", "justfile"), "utf8").matchAll(
+    /"\$1\/licenses\/([\w.-]+)"$/gm,
+  ),
+].map(([, name]) => join("licenses", name));
+const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
 
 // A stand-in binary: it records its parent's pid and name, argv and stdin where
 // $RECORD names, and fails, which the hook shim must not pass on.
@@ -158,9 +165,18 @@ test("stamps launcher + every platform package", (t) => {
       );
     }
   }
-  for (const f of NOTICE_FILES) {
+  for (const f of LAUNCHER_NOTICES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
   }
+  assert.notEqual(COMPILED_NOTICES.length, 0, "the recipe stages none");
+  for (const f of COMPILED_NOTICES) {
+    assert.ok(!existsSync(join(npmDir, "pixtuoid", f)), `launcher has no binary for ${f}`);
+  }
+  assert.equal(
+    readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
+    readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),
+    "the launcher's npm page is the repository's README",
+  );
 });
 
 test("throws when a target's archive lacks the notices", (t) => {
@@ -257,7 +273,7 @@ test(
         },
       );
       const which = `${shim} ${execve ? "with" : "without"} execve`;
-      assert.equal(r.status, status, `${which}: ${r.stderr}`);
+      assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
       assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
       const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
       // A shell in the launcher's place has its pid; one it started doesn't.

@@ -293,7 +293,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
                 dim: self.chrome.frames.onboarding.dim,
             },
             &self.chrome.pets,
-            self.chrome.theme.surface.bg_fallback,
         );
         // Fed as it is composed, before anything can fail, muted or not:
         // `AudioObserver::frame`'s every-world-frame contract.

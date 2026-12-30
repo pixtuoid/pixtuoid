@@ -26,8 +26,8 @@ use crate::graphics::Plan;
 
 /// The scene feed of a painter (TUI, floating) or `serve`:
 /// [`SceneSink::Latest`](pipeline::SceneSink) publishes a fresh `Arc<SceneState>`
-/// after each change; the reader holds a `Receiver`, calls `borrow()` for an O(1)
-/// pointer read, and never blocks the writer.
+/// after each change. A reader clones the `Arc` out of `borrow()` before it uses
+/// the scene: a held borrow [blocks the writer](watch::Receiver::borrow).
 pub(crate) type SceneRx = watch::Receiver<Arc<SceneState>>;
 
 /// Fallback desk capacity when the terminal cannot be queried (e.g. headless mode).

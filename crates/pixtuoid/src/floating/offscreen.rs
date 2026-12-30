@@ -107,7 +107,6 @@ impl OfficeRenderer {
             gateway,
             dim,
         } = frame;
-        let gap = theme.surface.bg_fallback;
         let drawn = self.session.render(
             at.look(
                 pixtuoid_scene::look::LookKind::Cutaway,
@@ -122,7 +121,6 @@ impl OfficeRenderer {
                 dim,
             },
             &self.pets,
-            gap,
         );
         // Composed even when disabled or muted: `AudioObserver::frame`'s contract.
         self.audio.frame(drawn.audio);
@@ -495,7 +493,7 @@ mod tests {
             (160 * d, 96 * d),
             "the office at its densest art"
         );
-        // `ensure_size` pre-fills with `bg_fallback` (non-black) BEFORE the painter runs,
+        // `resize_fill` pre-fills with `bg_fallback` (non-black) BEFORE the painter runs,
         // so "any non-black pixel" would pass even if the painter no-op'd.
         let bg = theme.surface.bg_fallback;
         assert!(

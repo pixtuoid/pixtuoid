@@ -33,15 +33,18 @@ const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 #[doc(hidden)]
 pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
 
-/// Stale windows: `STALE_TOOL_TIMEOUT` (silence mid-tool is death), `STALE_IDLE_TIMEOUT` (never
-/// reap a human on a break), `STALE_BLOCKED_TIMEOUT` (a prompt, a hook-silent delegation);
-/// unknown-cwd is a seeding ghost.
+/// Silence mid-tool past this reads as death. It outlasts the ten minutes Claude
+/// Code lets a foreground command ask for by default
+/// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
 #[doc(hidden)]
-pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Never reaps a human on a break.
 #[doc(hidden)]
 pub const STALE_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// For a prompt that waits for its person, and a hook-silent delegation.
 #[doc(hidden)]
 pub const STALE_BLOCKED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// A slot that never named its cwd is a seeding ghost.
 #[doc(hidden)]
 pub const STALE_UNKNOWN_CWD_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
@@ -334,11 +337,26 @@ impl Reducer {
         self
     }
 
+    /// Whether each later event folds here as in `other`, on equal scenes.
+    #[cfg(feature = "harness")]
+    pub(crate) fn folds_alike(&self, other: &Self) -> bool {
+        let Self {
+            corr,
+            pending_b1_cascades,
+            next_label_n,
+            // It dates `SceneState::today`, which the scenes compare.
+            day_of: _,
+        } = self;
+        *corr == other.corr
+            && *pending_b1_cascades == other.pending_b1_cascades
+            && *next_label_n == other.next_label_n
+    }
+
     /// Run the GC + exit-sweep without applying an event. Must be called
     /// periodically so exiting slots are reclaimed, deferred cascades fire and a
     /// day that has passed is retired even when no event arrives to drive `apply`.
     /// Keep the calls under `DEFAULT_POLL_INTERVAL` apart: a longer gap reads as
-    /// the machine's sleep, across which no vouch ages.
+    /// the machine's sleep, which is no agent's silence.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
         self.corr.gc(now);
         self.sweep_exited(scene, now);
@@ -1665,20 +1683,24 @@ impl Reducer {
         scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
     }
 
-    /// Mark agents as exiting when they haven't emitted any event for longer
-    /// than their state-adaptive threshold. Uses `last_event_at` as the
-    /// liveness signal, NOT `state_started_at`, which only tracks the current
-    /// state's age.
+    /// Mark agents as exiting once their [silence](Correlation::silence) outlasts
+    /// their state-adaptive threshold. Uses `last_event_at` as the liveness
+    /// signal, NOT `state_started_at`, which only tracks the current state's age.
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
+        let silence = |slot: &AgentSlot| self.corr.silence(slot.last_event_at, now);
         let requires_action =
             |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
-        // A node gated by a `RequiresAction` relative is blocked with it, not dead: a
-        // subagent under a requires-action parent (its own permission event can land
-        // there, leaving it Running), or a parent over a requires-action subagent.
+        // A subagent under a requires-action parent is blocked with it, not dead:
+        // its own permission event can land there, leaving it Running.
         let under_requires_action = tree.descendants_of(requires_action);
-        let over_requires_action = tree.ancestors_of(requires_action);
+        // A parent lives while a subagent waits or works inside its own window: one
+        // that ended its turn over a background child may idle on a shorter one. An
+        // idle subagent holds nobody, or a rename of it would keep a dead parent.
+        let over_live = tree.ancestors_of(|slot| {
+            !matches!(slot.state, ActivityState::Idle) && silence(slot) <= stale_threshold(slot)
+        });
         // A vouched ancestor's DELEGATED subtree inherits it: the probe
         // never vouches subagent ids, and a parked parent reads Running.
         let under_vouched_delegation = tree.descendants_of(|a| {
@@ -1690,10 +1712,10 @@ impl Reducer {
             .filter(|slot| slot.exiting_at.is_none())
             .filter_map(|slot| {
                 let id = slot.agent_id;
-                // A requires-action descendant never exempts a requires-action node, so a
-                // requires-action pair can't exempt each other (#238).
+                // No descendant exempts a requires-action node, so a requires-action
+                // pair can't exempt each other (#238).
                 if under_requires_action.contains(&id)
-                    || (!requires_action(slot) && over_requires_action.contains(&id))
+                    || (!requires_action(slot) && over_live.contains(&id))
                 {
                     return None;
                 }
@@ -1702,9 +1724,7 @@ impl Reducer {
                 if self.corr.vouch_fresh(&id, now) || under_vouched_delegation.contains(&id) {
                     return None;
                 }
-                let age = now
-                    .duration_since(slot.last_event_at)
-                    .unwrap_or(Duration::ZERO);
+                let age = silence(slot);
                 let threshold = stale_threshold(slot);
                 if age <= threshold {
                     return None;

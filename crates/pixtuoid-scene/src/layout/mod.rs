@@ -565,10 +565,6 @@ pub(crate) const BARE_OFFICE: Bounds = Bounds {
 /// deterministic tests/snapshots pass as `Some(TEST_DEFAULT_DESKS)`.
 #[cfg(test)]
 pub(crate) const TEST_DEFAULT_DESKS: usize = CLASSIC_OFFICE_DESKS;
-/// The desk-grid vertical gap unit (px) — the lounge-waypoint bound in the layout
-/// tests reads it; the pod grid itself prices its own spacing.
-#[cfg(test)]
-pub(crate) const DESK_GAP_Y: u16 = 14;
 const MIN_DUAL_MEETING_H: u16 = 80;
 
 /// Number of desks per side in a pod (`POD_SIDE * POD_SIDE` total).

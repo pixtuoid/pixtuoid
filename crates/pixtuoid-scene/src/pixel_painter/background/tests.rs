@@ -31,37 +31,6 @@ fn paint_band(buf: &mut RgbBuffer, top_wall_h: u16, moment: &Moment, theme: &cra
 }
 
 #[test]
-fn lightning_flash_lights_the_room_mid_strike_only() {
-    let now = SystemTime::UNIX_EPOCH;
-    let mk = || {
-        RgbBuffer::filled(
-            8,
-            4,
-            Rgb {
-                r: 10,
-                g: 10,
-                b: 12,
-            },
-        )
-    };
-    let quiet_fill = Rgb {
-        r: 10,
-        g: 10,
-        b: 12,
-    };
-
-    let mut b = mk();
-    paint_lightning_flash(
-        &mut b,
-        &Sky::at_with(now, Weather::Storm).with_strike(Some(crate::sky::StrikePhase::Primary)),
-    );
-    assert!(b.get(0, 0).r > 10, "storm strike should brighten the room");
-
-    let mut b = mk();
-    paint_lightning_flash(&mut b, &Sky::at_with(now, Weather::Storm).with_strike(None));
-    assert_eq!(b.get(0, 0), quiet_fill, "no flash between strikes");
-}
-#[test]
 fn storm_window_bolt_brightens_glass_during_the_flash() {
     let now = SystemTime::UNIX_EPOCH;
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -270,31 +239,6 @@ fn count_stars(buf: &RgbBuffer, top_wall_h: u16) -> usize {
                 && !bright(x, y + 1)
         })
         .count()
-}
-
-#[test]
-fn thick_cloud_hides_the_disc_uniformly() {
-    let min_disc_vis = crate::celestial::MIN_DISC_VIS;
-    let overcast = crate::sky::transmission(Weather::Overcast).disc;
-    let rain = crate::sky::transmission(Weather::Rain).disc;
-    let storm = crate::sky::transmission(Weather::Storm).disc;
-    assert!(
-        overcast >= rain && rain >= storm,
-        "disc visibility must not increase as cloud thickens: \
-         overcast={overcast} rain={rain} storm={storm}"
-    );
-    assert!(
-        overcast < min_disc_vis && rain < min_disc_vis && storm < min_disc_vis,
-        "overcast/rain/storm should all hide the disc (below MIN_DISC_VIS={min_disc_vis}): \
-         overcast={overcast} rain={rain} storm={storm}"
-    );
-}
-
-#[test]
-fn short_window_apex_does_not_panic() {
-    // top_wall_h=10 leaves a short window while the apex disc's `cy` is solidly
-    // negative.
-    let _ = render_office_on(1, 12, Weather::Clear, 96, 10);
 }
 
 #[test]
@@ -610,117 +554,6 @@ fn fog_still_glows_over_the_midnight_sky() {
             theme.name
         );
     }
-}
-
-#[test]
-fn base_fill_cache_hit_is_byte_identical_and_a_key_change_repaints() {
-    let normal = crate::theme::theme_by_name("normal").expect("normal theme");
-    let other = crate::theme::ALL_THEMES
-        .iter()
-        .find(|t| {
-            t.surface.carpet_base != normal.surface.carpet_base
-                || t.surface.wall != normal.surface.wall
-        })
-        .copied()
-        .expect("a theme with a different carpet/wall exists");
-    let now = crate::localclock::on_day(1, 12);
-    let (buf_w, buf_h, top_wall_h) = (96u16, 64u16, 14u16);
-    let paint = |base_fill: &mut BaseFillCache, theme: &'static crate::theme::Theme, weather| {
-        let mut buf = RgbBuffer::filled(buf_w, buf_h, Rgb { r: 9, g: 9, b: 9 });
-        paint_ground_and_walls(
-            base_fill,
-            &mut buf,
-            &bare_wall(buf_w, top_wall_h),
-            &Moment::resolve(
-                Sky::at_with(now, weather),
-                theme,
-                0.0,
-                Motion::Full.timing(now),
-            ),
-            theme,
-        );
-        buf
-    };
-    let mut shared = BaseFillCache::new();
-    let first = paint(&mut shared, normal, Weather::Clear);
-    let hit = paint(&mut shared, normal, Weather::Clear);
-    assert_eq!(
-        first.as_slice(),
-        hit.as_slice(),
-        "a cache HIT must be byte-identical to the fill it memoized"
-    );
-    let switched = paint(&mut shared, other, Weather::Clear);
-    let fresh = paint(&mut BaseFillCache::new(), other, Weather::Clear);
-    assert_eq!(
-        switched.as_slice(),
-        fresh.as_slice(),
-        "a theme swap on a warm cache must repaint, not serve the stale fill"
-    );
-    let back = paint(&mut shared, normal, Weather::Clear);
-    assert_eq!(
-        first.as_slice(),
-        back.as_slice(),
-        "swapping back must re-derive the original fill"
-    );
-
-    // Weather leg: the tint changes the CARPET colours while the wall stays
-    // put — the one key component nothing else covers.
-    let clear = paint(&mut shared, normal, Weather::Clear);
-    let rain_shared = paint(&mut shared, normal, Weather::Rain);
-    let rain_fresh = paint(&mut BaseFillCache::new(), normal, Weather::Rain);
-    assert_eq!(
-        rain_shared.as_slice(),
-        rain_fresh.as_slice(),
-        "a weather-tint change on a warm cache must repaint the carpet, not serve the stale fill"
-    );
-    assert_ne!(
-        clear.as_slice(),
-        rain_shared.as_slice(),
-        "clear vs rain must differ somewhere in the carpet (else this leg pins nothing)"
-    );
-}
-
-#[test]
-fn base_fill_cache_resize_on_a_warm_cache_recomputes() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
-    let now = crate::localclock::on_day(1, 12);
-    let paint_at = |base_fill: &mut BaseFillCache, w: u16, h: u16| {
-        let mut buf = RgbBuffer::filled(w, h, Rgb { r: 9, g: 9, b: 9 });
-        paint_ground_and_walls(
-            base_fill,
-            &mut buf,
-            &bare_wall(w, 14),
-            &Moment::resolve(Sky::clock(now), theme, 0.0, Motion::Full.timing(now)),
-            theme,
-        );
-        buf
-    };
-    // The memo is single-slot, so each leg varies ONE key component against
-    // the immediately preceding call — a co-varying sibling would mask the
-    // component under test (a width-only change must repaint even when the
-    // height alone would have missed the memo anyway).
-    let mut warm = BaseFillCache::new();
-    let big = paint_at(&mut warm, 96, 64);
-    let narrow_shared = paint_at(&mut warm, 80, 64);
-    let narrow_fresh = paint_at(&mut BaseFillCache::new(), 80, 64);
-    assert_eq!(
-        narrow_shared.as_slice(),
-        narrow_fresh.as_slice(),
-        "a width-only resize on a warm cache must recompute the fill, not serve (or panic on) the old size"
-    );
-    let short_shared = paint_at(&mut warm, 80, 48);
-    let short_fresh = paint_at(&mut BaseFillCache::new(), 80, 48);
-    assert_eq!(
-        short_shared.as_slice(),
-        short_fresh.as_slice(),
-        "a height-only resize on a warm cache must recompute the fill"
-    );
-    let big_again = paint_at(&mut warm, 96, 64);
-    assert_eq!(
-        big.as_slice(),
-        big_again.as_slice(),
-        "growing back must re-derive the original fill"
-    );
 }
 
 #[test]

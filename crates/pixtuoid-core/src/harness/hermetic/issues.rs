@@ -1,8 +1,9 @@
 //! The nightly's hermetic issues: one per source a leg judged anything but
-//! Pass, one per leg that ran and lost its verdicts, and what each night does to them. The workflow only carries a
-//! [`Plan`] out with `gh`. Every input is untrusted, since the legs ran
-//! just-published CLIs: what one could forge is a `hermetic`-labelled issue's
-//! text and whether it is open, never code.
+//! Pass or whose pin bump failed, one per leg that ran and lost its verdicts, and
+//! what each night does to them. The workflow only carries a [`Plan`] out with
+//! `gh`. Every input is untrusted, since the legs ran just-published CLIs: what
+//! one could forge is a `hermetic`-labelled issue's text and whether it is open,
+//! never code.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,12 +54,13 @@ pub struct JobsPage {
     jobs: Vec<Job>,
 }
 
-/// A job of the run: its name is all that says which leg it ran, since a job
-/// carries no matrix values (`tests/sources/hermetic/jobs/`).
+/// A job of the run: its name is all that says which leg or bump it ran, since a
+/// job carries no matrix values (`tests/sources/hermetic/jobs/`).
 #[derive(Debug, Deserialize)]
 struct Job {
     name: String,
     runner_id: Option<u64>,
+    conclusion: Option<String>,
     #[serde(default)]
     steps: Vec<serde::de::IgnoredAny>,
 }
@@ -69,6 +71,10 @@ impl Job {
     /// macOS shard 2 leg (`tests/sources/hermetic/jobs/41662052721.json`).
     fn unacquired(&self) -> bool {
         self.runner_id.unwrap_or_default() == 0 && self.steps.is_empty()
+    }
+
+    fn succeeded(&self) -> bool {
+        self.conclusion.as_deref() == Some("success")
     }
 }
 
@@ -84,6 +90,21 @@ fn leg_of(job: &str) -> Option<Leg> {
     };
     Leg::named(os, shard)
 }
+
+/// What opens a bump job's name before its source, as `hermetic-nightly.yml`
+/// names it.
+const BUMP_JOB: &str = "bump ";
+
+/// The profiled source `job` is the bump of, if it is one. GitHub leaves the name
+/// of a matrix it skipped unexpanded, which names none
+/// (`tests/sources/hermetic/jobs/41662052721.json`).
+fn bump_of(job: &str) -> Option<&str> {
+    job.strip_prefix(BUMP_JOB)
+        .filter(|source| shard_of(source).is_some())
+}
+
+/// The job that picks the night's bumps, as `hermetic-nightly.yml` names it.
+const PICK_JOB: &str = "plan the pin bumps";
 
 /// A `hermetic`-labelled issue, as `gh issue list --json number,state,body`
 /// lists it.
@@ -147,8 +168,8 @@ pub struct Plan {
     /// Why the night's verdicts are incomplete, but for a leg no runner took
     /// ([`Plan::unacquired`]); any entry turns the filing red.
     pub(crate) lost: Vec<String>,
-    /// Each leg whose job no runner took, as run 41662052721's macOS shard 2
-    /// leg's; the filing logs each as a warning.
+    /// Each leg or bump whose job no runner took, as run 41662052721's macOS
+    /// shard 2 leg's; the filing logs each as a warning.
     pub(crate) unacquired: Vec<String>,
 }
 
@@ -237,8 +258,9 @@ impl Night<'_> {
 /// are missing though a runner took its job, or name a leg or a source the
 /// matrix gives it no part in, is lost: it files an issue of its own, and no
 /// profiled source's issue closes that night. A profiled source's closes only
-/// on a night no leg is lost and every leg running it reported its runs, each
-/// Pass; a leg's, once it reported again.
+/// on a night no leg is lost, every leg running it reported its runs, each
+/// Pass, the bumps were picked, and a runner took its own, if it had one; a
+/// leg's, once it reported again.
 pub fn plan(
     drift: &Map<String, Value>,
     jobs: &[JobsPage],
@@ -326,6 +348,23 @@ pub fn plan(
         );
     }
     let mut unacquired = Vec::new();
+    let mut untaken_bumps = BTreeSet::new();
+    let mut bumps_picked = true;
+    for job in jobs.iter().flat_map(|page| &page.jobs) {
+        let Some(source) = bump_of(&job.name) else {
+            bumps_picked &= job.name != PICK_JOB || job.succeeded();
+            continue;
+        };
+        if job.unacquired() {
+            unacquired.push(format!("{} got no runner, so it ran nothing", job.name));
+            untaken_bumps.insert(source);
+        } else if !job.succeeded() {
+            *filed.entry(Subject::Source(source.to_owned())).or_default() += &format!(
+                "\n**Not bumped** in {run_url}: the job `{}` failed, so {source}'s pin and recordings stay on the older release.\n",
+                job.name
+            );
+        }
+    }
     for (leg, night) in &nights {
         let why = match &night.reported {
             Reported::Missing if no_runner.contains(leg) => {
@@ -372,7 +411,10 @@ pub fn plan(
                 format!("{leg} reported its verdicts in {run_url}.")
             }
             Subject::Source(source)
-                if lost.is_empty() && reported_on_every_leg(source, &nights) =>
+                if lost.is_empty()
+                    && reported_on_every_leg(source, &nights)
+                    && bumps_picked
+                    && !untaken_bumps.contains(source.as_str()) =>
             {
                 format!("Every leg that runs {source} judged each of its runs Pass in {run_url}.")
             }
@@ -783,6 +825,78 @@ mod tests {
             &plan.actions[..],
             [Action::Open { title, .. }] if title == "hermetic: macos, shard 1 lost its verdicts"
         ));
+    }
+
+    /// A page holding one job `name`, taken by runner 1 or by none.
+    fn job(name: &str, runner: Option<u64>, conclusion: &str) -> Vec<JobsPage> {
+        let steps = if runner.is_some() { "[{}]" } else { "[]" };
+        serde_json::from_str(&format!(
+            r#"[{{"jobs": [{{"name": "{name}", "runner_id": {}, "steps": {steps},
+                "conclusion": "{conclusion}"}}]}}]"#,
+            runner.unwrap_or_default()
+        ))
+        .expect("a page of jobs")
+    }
+
+    #[test]
+    fn a_failed_bump_files_its_source_though_every_leg_passed() {
+        let plan_with = |jobs: &[JobsPage], edit: fn(&str, &mut Vec<RunVerdict>)| {
+            super::plan(&drift(&[]), jobs, &night(edit), &[], RUN)
+        };
+        for conclusion in ["failure", "timed_out"] {
+            let plan = plan_with(&job("bump hermes", Some(1), conclusion), |_, _| {});
+            let [Action::Open { title, body }] = &plan.actions[..] else {
+                panic!("one issue for the bump: {:?}", plan.actions);
+            };
+            assert_eq!(title, "hermetic: hermes");
+            assert!(body.contains("**Not bumped**"), "{body}");
+        }
+        let both = plan_with(&job("bump hermes", Some(1), "failure"), hermes_fails);
+        let [Action::Open { body, .. }] = &both.actions[..] else {
+            panic!("one issue for the source: {:?}", both.actions);
+        };
+        assert!(
+            body.contains("**Fail** on") && body.contains("**Not bumped**"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_source_issue_closes_only_on_a_bump_that_ran() {
+        let open = [issue(7, State::Open, &hermes())];
+        let plan_with =
+            |jobs: &[JobsPage]| super::plan(&drift(&[]), jobs, &night(|_, _| {}), &open, RUN);
+        assert!(closes(
+            &plan_with(&job("bump hermes", Some(1), "success")),
+            7
+        ));
+        let untaken = plan_with(&job("bump hermes", None, "cancelled"));
+        assert!(untaken.actions.is_empty(), "{:?}", untaken.actions);
+        assert_eq!(
+            untaken.unacquired,
+            ["bump hermes got no runner, so it ran nothing"]
+        );
+        for (runner, conclusion) in [(Some(1), "failure"), (None, "cancelled")] {
+            let unpicked = plan_with(&job(PICK_JOB, runner, conclusion));
+            assert!(unpicked.actions.is_empty(), "{:?}", unpicked.actions);
+        }
+        assert!(closes(&plan_with(&job(PICK_JOB, Some(1), "success")), 7));
+    }
+
+    #[test]
+    fn the_nightly_names_its_bump_jobs_as_read_here() {
+        let yml =
+            std::fs::read_to_string(repo_root().join(".github/workflows/hermetic-nightly.yml"))
+                .expect("hermetic-nightly.yml");
+        assert!(
+            yml.contains(&format!("name: {BUMP_JOB}${{{{ matrix.source }}}}")),
+            "the name `bump_of` reads"
+        );
+        assert!(yml.contains(&format!("name: {PICK_JOB}\n")), "{PICK_JOB}");
+        assert_eq!(bump_of("bump hermes"), Some("hermes"));
+        for other in ["bump ${{ matrix.source }}", "check the bump patches"] {
+            assert_eq!(bump_of(other), None, "{other}");
+        }
     }
 
     #[test]

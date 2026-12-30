@@ -20,7 +20,8 @@ You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
 `mise install` brings `just` and the other dev tools. On Linux you also need
 `pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
 and, with no GPU driver, Mesa's software Vulkan for the GPU
-tests (`apt install mesa-vulkan-drivers`).
+tests (`apt install mesa-vulkan-drivers`). On Windows, work in WSL2 as on Linux:
+neither `mise install` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes
@@ -414,8 +415,8 @@ that fails without it.
 3. **Implement the `Source` trait**: an async `run(self, tx)` that watches and
    decodes until the session universe ends.
    - **Hook-only CLI?** Skip the decoder, the trait and step 7. Put
-     `transcript: None` in the registry row and the format knowledge in a
-     `HookDecoding::ClaimsAll` decoder, and do step 8 instead.
+     `transcript: None` in the registry row and the format knowledge in its
+     `HookDecoding`, and do step 8 instead.
 4. **Add the module's `DESCRIPTOR`** to `source/registry.rs`'s `REGISTRY`.
    `just test` fails without it.
    - `display_name`, as upstream's README writes it.

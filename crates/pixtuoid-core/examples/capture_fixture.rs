@@ -29,7 +29,7 @@ mod recorder {
 
     use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
     use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir, lifeline};
-    use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
+    use pixtuoid_core::harness::plan::{Argv, CapturePlan, DaemonPlan, Invocation, Word};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
@@ -302,6 +302,31 @@ mod recorder {
         })
     }
 
+    /// The longest [`run`] may last from its daemon's start to the end of its last
+    /// turn.
+    fn reach(daemon: Option<&DaemonPlan>, second_turn: Option<&Argv<Word>>) -> Duration {
+        let boot = daemon.map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
+        let turn = *TURN_BUDGET.here();
+        let second = second_turn.map_or(Duration::ZERO, |_| Tap::LONGEST_SETTLE + turn);
+        boot + turn + second
+    }
+
+    /// How long a run that would start at `now` waits, so that no UTC midnight
+    /// falls within its `reach`. omp sends the new date in a message of its own
+    /// after the tool result (`can1357/oh-my-pi` v19.8.6,
+    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), and
+    /// aimock looks for the tool result a script line names only in the last
+    /// message (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`), so past
+    /// midnight no line of the script matches.
+    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
+        const DAY: Duration = Duration::from_hours(24);
+        let since = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
+        (left <= reach).then_some(left)
+    }
+
     /// One capture, as `plan` spells it.
     fn run(plan: &CapturePlan) -> std::io::Result<()> {
         if let Some(why) = workspace_refusal(plan.workspace.as_path()) {
@@ -342,6 +367,15 @@ mod recorder {
             Some(Endpoint::at(plan.tee.as_path().to_path_buf())),
         )?;
 
+        // Asked again after each sleep, as the system clock isn't monotonic
+        // (https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html).
+        while let Some(hold) = midnight_hold(
+            SystemTime::now(),
+            reach(plan.daemon.as_ref(), plan.second_turn.as_ref()),
+        ) {
+            println!("holding for {hold:.0?}, until UTC midnight has passed");
+            std::thread::sleep(hold);
+        }
         println!("capturing {source}/{scenario}");
         let started = SystemTime::now();
         let wiring = CliWiring {
@@ -569,6 +603,8 @@ mod recorder {
             dropped,
             sentinel_reads,
         };
+        fresh.push(write_provenance(staged.path(), fresh_record.clone())?);
+        refuse_on_pii(run, staged.path(), &fresh, needles)?;
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
                 == (Recorded {
@@ -605,7 +641,6 @@ mod recorder {
                 }
             }
         }
-        let mut wrote = Vec::new();
         for staged_file in &fresh {
             let to = dest.join(
                 staged_file
@@ -616,10 +651,7 @@ mod recorder {
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::copy(staged_file, &to)?;
-            wrote.push(to);
         }
-        let record_path = write_provenance(&dest, fresh_record)?;
-        refuse_on_pii(&wrote, &record_path, needles)?;
         println!("recorded {named} into {}", dest.display());
         Ok(())
     }
@@ -1122,44 +1154,47 @@ mod recorder {
             .collect()
     }
 
-    fn scan_for_pii(files: &[PathBuf], needles: &BTreeSet<String>) -> Vec<String> {
+    fn scan_for_pii(
+        staged: &Path,
+        files: &[PathBuf],
+        needles: &BTreeSet<String>,
+    ) -> std::io::Result<Vec<String>> {
         let mut found = Vec::new();
         for f in files {
-            let Ok(body) = std::fs::read_to_string(f) else {
-                continue;
-            };
-            let hits = pii_hits(&body, needles);
+            let hits = pii_hits(&std::fs::read_to_string(f)?, needles);
             if !hits.is_empty() {
-                found.push(format!("{}: {}", f.display(), hits.join(", ")));
+                found.push(format!(
+                    "{}: {}",
+                    slashed_under(staged, f)?,
+                    hits.join(", ")
+                ));
             }
         }
-        found
+        Ok(found)
     }
 
-    /// Refuses the capture when its `wire` or the `record` written beside it
-    /// embeds a needle: a record's `dropped` keeps text the strip took out of
-    /// the wire.
-    ///
-    /// A REFUSAL, not a warning. The old form printed to stderr and left the exit
-    /// code at 0 on a run that had already written into the repo tree, so the
-    /// capturer had to notice a line scrolling past — and twice did not.
+    /// Refuses `run` when one of its `staged` `files` embeds a needle, the record
+    /// included: its `dropped` keeps text the strip took out of the wire. Before
+    /// any reaches the fixture, or the next run's keep check would accept them as
+    /// the committed ones.
     fn refuse_on_pii(
-        wire: &[PathBuf],
-        record: &Path,
+        run: &Path,
+        staged: &Path,
+        files: &[PathBuf],
         needles: &BTreeSet<String>,
     ) -> std::io::Result<()> {
-        let files: Vec<PathBuf> = wire.iter().cloned().chain([record.to_path_buf()]).collect();
-        let found = scan_for_pii(&files, needles);
+        let found = scan_for_pii(staged, files, needles)?;
         if found.is_empty() {
             return Ok(());
         }
         for line in &found {
             eprintln!("PII: {line}");
         }
-        Err(std::io::Error::other(
-            "the capture embeds the recorder's own identity — redact those files, \
-             then re-run. The bytes are on disk; nothing was discarded.",
-        ))
+        Err(std::io::Error::other(format!(
+            "the capture embeds the recorder's own identity, so the fixture is as it was: \
+             redact {}, promote it again, and say so in its record's `note`",
+            run.display()
+        )))
     }
 
     fn count_units(source: &str, p: &Path) -> usize {
@@ -1204,7 +1239,6 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::plan::Argv;
         use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
@@ -1460,15 +1494,15 @@ mod recorder {
         #[test]
         fn the_operator_in_the_written_record_is_refused_like_one_in_the_bytes() {
             let d = tempfile::tempdir().expect("tempdir");
-            let wire = d.path().join(HOOK_PAYLOADS);
-            std::fs::write(&wire, "{}\n").expect("wire");
+            let refusal =
+                |record: &Path| refuse_on_pii(d.path(), d.path(), &[record.into()], &needles());
             let record = d.path().join(PROVENANCE);
             let dropped =
                 serde_json::json!({"dropped": {"at": {"/title": [format!("{OPERATOR}'s note")]}}});
             std::fs::write(&record, dropped.to_string()).expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_err());
+            assert!(refusal(&record).is_err());
             std::fs::write(&record, "{}").expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_ok());
+            assert!(refusal(&record).is_ok());
         }
 
         #[test]
@@ -1476,10 +1510,17 @@ mod recorder {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |lines| {
                 lines[0]["cwd"] = format!("/Users/{OPERATOR}/proj").into();
             });
-            assert!(
-                promoted(&p.run, &p.root).is_err(),
-                "the operator's name is refused"
-            );
+            for turn in ["first", "second"] {
+                assert!(
+                    promoted(&p.run, &p.root).is_err(),
+                    "the {turn} promotion accepted the operator's name"
+                );
+                assert!(
+                    p.dest.join("old").join("old.jsonl").is_file()
+                        && !p.dest.join(HOOK_PAYLOADS).exists(),
+                    "the {turn} promotion left the fixture whole"
+                );
+            }
         }
 
         #[test]
@@ -2774,6 +2815,7 @@ mod recorder {
         #[cfg(unix)]
         #[test]
         fn a_signal_that_ends_the_recorder_ends_its_turn() {
+            use pixtuoid_core::harness::BOOT;
             const TEST: &str = "a_signal_that_ends_the_recorder_ends_its_turn";
             if let Some(dir) = as_fake_turn(TEST) {
                 if std::env::args().any(|a| a == FAKE_RECORDER) {
@@ -2857,6 +2899,38 @@ mod recorder {
             let running = start_fake(TEST, dir.path(), SLOW * 3).expect("a slow probe answers");
             assert!(started.elapsed() >= SLOW, "{:?}", started.elapsed());
             running.stop(*DAEMON_STOP_GRACE.here()).expect("it stops");
+        }
+
+        #[test]
+        fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
+            let reach = Duration::from_secs(240);
+            for (now, hold) in [
+                ("12:00:00", None),
+                ("23:55:59", None),
+                // Midnight falls on the last moment the run may last to.
+                ("23:56:00", Some(240)),
+                ("23:59:56", Some(4)),
+                ("00:00:00", None),
+            ] {
+                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
+                assert_eq!(
+                    midnight_hold(at.try_into().expect("a system time"), reach),
+                    hold.map(Duration::from_secs),
+                    "{now}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_run_reaches_over_its_daemons_boot_every_turn_and_the_wait_between_two() {
+            let daemon = daemon_of(&["serve"], &["probe"], &[]);
+            let second = Argv::try_from(vec![Word::Session]).expect("a word");
+            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
+            let two = turn * 2 + Tap::LONGEST_SETTLE;
+            assert_eq!(reach(None, None), turn);
+            assert_eq!(reach(None, Some(&second)), two);
+            assert_eq!(reach(Some(&daemon), None), boot + turn);
+            assert_eq!(reach(Some(&daemon), Some(&second)), boot + two);
         }
 
         #[test]

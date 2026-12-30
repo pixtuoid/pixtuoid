@@ -329,7 +329,7 @@ impl FloorPlan {
         };
         let cubicle_aisle = Bounds {
             x: right_x,
-            y: top_margin + cubicle_h,
+            y: cubicle_band.bottom(),
             width: right_w,
             height: cubicle_aisle_h,
         };
