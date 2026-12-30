@@ -304,14 +304,14 @@ pub(crate) struct Resolved {
     pub(crate) theme: &'static pixtuoid_scene::theme::Theme,
     pub(crate) desk_cap: Option<usize>,
     pub(crate) pets: Vec<pixtuoid_scene::pet::Pet>,
-    pub(crate) look: crate::graphics::LookMode,
+    pub(crate) look: crate::graphics::LookChoice,
     pub(crate) motion: MotionMode,
     pub(crate) audio: AudioConfig,
     pub(crate) floating: FloatingConfig,
 }
 
-/// Every setting resolved, so `doctor`, which passes no flags, lists each warning a
-/// launch prints.
+/// Every setting resolved, so `doctor` lists each warning a launch prints and
+/// reads the look a `run` of its own look flags takes.
 ///
 /// # Errors
 ///
@@ -320,14 +320,17 @@ pub(crate) fn resolve(
     config: &AppConfig,
     cli_theme: Option<&str>,
     cli_max_desks: Option<usize>,
-    cli_look: Option<crate::graphics::LookMode>,
+    cli_look: crate::cli::LookArgs,
     warnings: &mut Vec<String>,
 ) -> Result<Resolved> {
     Ok(Resolved {
         theme: resolve_theme(config, cli_theme, warnings)?,
         desk_cap: resolve_desk_cap(config, cli_max_desks, warnings),
         pets: resolve_pets(config, warnings),
-        look: resolve_look(config, cli_look, warnings),
+        look: crate::graphics::LookChoice::new(
+            resolve_look(config, cli_look.look, warnings),
+            cli_look.protocol,
+        ),
         motion: resolve_motion(config, warnings),
         audio: resolve_audio(config),
         floating: resolve_floating(config),

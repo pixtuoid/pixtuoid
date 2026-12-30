@@ -243,12 +243,12 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 - **core**: session lifecycle, identity and seating (registration, dedup,
   first-sight, the liveness ladder, subagent parenting, feature boundaries).
 - **scene**: look and motion (per-agent palette recolor, walk timing,
-  footprints, sky and light invariants, reachability).
+  footprints, sky and light invariants, reachability), and what a pointer hits.
 - **binary**: install and runtime wiring (config rewriting, publishing desk
   capacities, boot order, doctor, daemon announce-only).
-- **tui**: the flush (popup geometry, the office's hit-test ladder).
-- **panels**: what both painters' panels share (their key dispatch and mouse
-  ladder).
+- **tui**: the flush, and the office area under a terminal cell.
+- **panels**: what both painters' panels share (their geometry, key dispatch and
+  mouse ladder).
 
 Terminal cell aspect drives sprite design: the half-block ▀ technique assumes
 ~1:2 cells. Bundled base character poses fit `layout::CHARACTER_SPRITE_W` ×

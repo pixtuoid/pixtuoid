@@ -46,15 +46,13 @@ pub mod dev {
     };
     pub use crate::floating::offscreen::{OfficeRenderer, Pressing, WindowFrame};
     pub use crate::floating::overlays::{
-        OverlayLayers, Overlays, footer_budget, panel_names, panel_preview,
+        OverlayLayers, Overlays, footer_budget, panel_frames, panel_names, panels_grid,
     };
     pub use crate::pacing::{Protocol, cutaway_office, forget_frame, render, renderer, warm};
-    pub use crate::panels::OverlayFrame;
     pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     pub use crate::panels::ui_state::{
         AppearanceFrame, AppearancePick, RenderFrames, VersionPopupFrame, footer_warning,
-        popup_whole,
     };
     pub use crate::panels::welcome::{OnboardingFrame, WelcomeRow, dim_opening};
     pub use crate::panels::widgets::grid_of;
