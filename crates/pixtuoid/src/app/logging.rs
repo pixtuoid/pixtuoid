@@ -254,7 +254,8 @@ mod tests {
     }
 
     #[test]
-    fn a_rust_log_that_does_not_parse_leaves_the_level_its_run_asked() {
+    fn rust_log_wins_only_where_it_is_set_and_parses() {
+        assert_eq!(filter_at(None, LogLevel::Error).to_string(), "error");
         assert_eq!(
             filter_at(Some("pixtuoid=verbose"), LogLevel::Error).to_string(),
             "error"
@@ -502,13 +503,5 @@ mod tests {
         #[cfg(unix)]
         drop(stalled);
         ended.expect("a quit waited on the full queue's guard");
-    }
-
-    #[test]
-    fn rust_log_wins_over_the_requested_level_where_it_is_set() {
-        let filter = |rust_log| filter_at(rust_log, LogLevel::Warn).to_string();
-        assert_eq!(filter(None), "warn");
-        let set = "info,pixtuoid=debug";
-        assert_eq!(filter(Some(set)), EnvFilter::new(set).to_string());
     }
 }
