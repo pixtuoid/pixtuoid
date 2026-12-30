@@ -1,7 +1,6 @@
 /* ============================================================
    pixtuoid — "Cozy Terminal" skin
-   Claude warmth (paper #faf9f5 · ink #141413 · coral #d97757) kept as the base,
-   pushed toward terminal/pixel character:
+   Claude warmth pushed toward terminal/pixel character:
    Display: Jersey 10  ·  UI/code: Monaspace Neon  ·  Body: Lora  ·  Office: Fusion Pixel 8px
    coral→amber accent gradient · blinking cursor · ASCII dividers · CRT scanlines
    ============================================================ */
@@ -37,8 +36,7 @@
   /* Hardware tokens — the office's own screens/LEDs (the statusline + every
      opaque interactive chip sits on --screen regardless of theme). */
   --screen: #0e0d0c;
-  /* the ONE hardware hover/active ground (statusline floor buttons, tenant
-     board rows, docs elevator rows + callout code) */
+  /* the ONE hardware hover/active ground */
   --hw-hover: #1c1916;
   /* the "adjacent chunk in one section" rhythm (.section-head's gap; the
      pantry band reuses it) — one scale, not per-component copies */
@@ -113,9 +111,10 @@
   --chip-accent: #f0a07f;
 
   /* Bare-over-office ink (no plate/scrim behind it): text read against the office
-     through the dimmer. DAY's dimmer LIGHTENS the office (its --bg is the light
-     --paper) while NIGHT's DARKENS it, so day needs a dark ink and night a light
-     one, each further out than --fg-muted and --coral-deep. --office-ink is for
+     through the dimmer, which must clear WCAG AA over its brightest and its darkest
+     pixel. DAY's dimmer LIGHTENS the office (its --bg is the light --paper) while
+     NIGHT's DARKENS it, so day needs a dark ink and night a light one, each further
+     out than --fg-muted and --coral-deep, which miss AA there. --office-ink is for
      plain text, --office-ink-accent for text that keeps the coral. */
   --office-ink: #453e34;
   --office-ink-accent: #6b2a10;
@@ -542,7 +541,7 @@ section {
   );
 }
 
-/* ── Working Building primitives (§5) ──────────────────────────────────
+/* ── Working Building primitives ──────────────────────────────────────
    ONE geometry rule: HARDWARE components (screens, boards, the statusline)
    are .hw-panel — sharp corners, 1px light top edge,
    dark --screen ground. PAPER components (cards, quotes) stay the existing
