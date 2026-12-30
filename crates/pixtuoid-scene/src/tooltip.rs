@@ -20,7 +20,8 @@ use crate::nameplate::{FloorNamesakes, Suffix};
 use crate::pet::PetKind;
 use crate::theme::Theme;
 
-/// The longest tool detail or requires-action reason a tooltip shows, in cells.
+/// The longest tool name, tool detail or requires-action reason a tooltip shows,
+/// in cells.
 pub const DETAIL_CELLS: usize = 34;
 
 /// The longest folder path a tooltip shows, in cells.
@@ -272,7 +273,10 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                 }),
         }) => {
             state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-            state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
+            state.push(TipSpan::new(
+                detail_line(d.tool()),
+                TipTone::Tool(*tool_kind),
+            ));
             detail = d.target().map(detail_line);
         }
         Some(ActivityState::RequiresAction {
@@ -725,6 +729,37 @@ mod tests {
             rows.iter().any(|r| r.contains("  ?allow this ")),
             "{rows:#?}"
         );
+    }
+
+    /// A long tool name, as an MCP server's can be, is cut as its detail is.
+    #[test]
+    fn a_long_tool_name_is_cut_on_its_card() {
+        let id = AgentId::from_transcript_path("/tip/tool.jsonl");
+        let shown = |tool: &str| {
+            let running = ActivityState::Running {
+                item: Some(ToolUse {
+                    tool_use_id: None,
+                    detail: Some(tool.into()),
+                    kind: ToolKind::Other,
+                }),
+            };
+            let mut office = SceneState::uniform(1);
+            let slot = crate::character::test_support::make_slot(id, running);
+            office.agents.insert(id, slot);
+            let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
+            tip.rows.into_iter().find_map(|row| match row {
+                TipRow::Spans(spans) => spans
+                    .into_iter()
+                    .find(|span| matches!(span.tone, TipTone::Tool(_)))
+                    .map(|span| span.text),
+                _ => None,
+            })
+        };
+        let fits = "x".repeat(DETAIL_CELLS);
+        assert_eq!(shown(&fits), Some(fits));
+        let cut = format!("mcp__{}\u{2026}", "\u{65e5}".repeat((DETAIL_CELLS - 6) / 2));
+        let long = format!("mcp__{}", "\u{65e5}".repeat(DETAIL_CELLS));
+        assert_eq!(shown(&long), Some(cut));
     }
 
     /// An office of two four-desk floors.

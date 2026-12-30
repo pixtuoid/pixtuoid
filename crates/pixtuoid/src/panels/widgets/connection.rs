@@ -34,14 +34,26 @@ const CONN_W: usize = 15;
 /// A sign and its gap, before a state's word; the health flag's slot is one
 /// too, blank on a healthy row.
 const SIGN_W: usize = 2;
-/// The left indent of the panel's text rows; the detail's right margin mirrors it.
+/// The left indent of the socket, detail and key-hint rows; the detail's right
+/// margin mirrors it.
 const INDENT: &str = "  ";
+/// The Live column's header.
+const LIVE: &str = "Live";
+
+/// The cells the Live column has in a panel `inner_w` wide; `None` where they
+/// don't hold its header, which the panel's edge would cut with no mark.
+fn live_room(inner_w: u16) -> Option<usize> {
+    usize::from(inner_w)
+        .checked_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W)
+        .filter(|&room| room >= LIVE.len())
+}
 
 /// The column header, its columns a data row's: the blanks stand over the cursor
 /// and the health flag.
-fn column_header() -> String {
+fn column_header(inner_w: u16) -> String {
+    let live = live_room(inner_w).map_or("", |_| LIVE);
     format!(
-        "{:CURSOR_W$}{:<CLI_W$}{:<CONN_W$}{:SIGN_W$}Live",
+        "{:CURSOR_W$}{:<CLI_W$}{:<CONN_W$}{:SIGN_W$}{live}",
         "", "CLI", "Connection", ""
     )
 }
@@ -73,7 +85,7 @@ pub(crate) fn paint_connection_panel(
     let above = vec![
         Line::from(Span::styled(format!("{INDENT}{socket_line}"), dim)),
         Line::from(""),
-        Line::from(Span::styled(column_header(), dim)),
+        Line::from(Span::styled(column_header(inner_w), dim)),
     ];
 
     let list: Vec<Line<'static>> = rows
@@ -180,7 +192,7 @@ pub(crate) fn paint_connection_panel(
 }
 
 /// One CLI row: its [`source_tag`], the name (tinted/reversed by selection), the
-/// connection-state column, and the live-activity column.
+/// connection-state column, and the live-activity column where it has room.
 fn connection_line(
     row: &ConnectionRow,
     live: &LiveInfo,
@@ -258,9 +270,6 @@ fn connection_line(
     let name = marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now);
     let name_cell = pad(name, NAME_FIT) + GAP;
 
-    let live_w = usize::from(inner_w).saturating_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W + SIGN_W);
-    let l_text = marquee_or_truncate(&l_text, live_w, is_selected, now);
-
     // Blank rather than absent, to keep the Live column aligned. SEPARATE from
     // the Connection column on purpose: ConnState is the lifecycle, health is the
     // sub-state it annotates.
@@ -272,7 +281,7 @@ fn connection_line(
     };
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
-    Line::from(vec![
+    let mut line = Line::from(vec![
         Span::raw(pad(cursor(is_selected).to_owned(), CURSOR_W)),
         marker,
         letters,
@@ -280,8 +289,15 @@ fn connection_line(
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
         Span::styled(pad(flag.to_owned(), SIGN_W), base.fg(to_color(flag_color))),
-        Span::styled(format!("{l_glyph} {l_text}"), base.fg(to_color(l_color))),
-    ])
+    ]);
+    if let Some(room) = live_room(inner_w) {
+        let text = marquee_or_truncate(&l_text, room - SIGN_W, is_selected, now);
+        line.push_span(Span::styled(
+            format!("{l_glyph} {text}"),
+            base.fg(to_color(l_color)),
+        ));
+    }
+    line
 }
 
 pub(crate) fn fmt_age(d: Duration) -> String {
@@ -366,7 +382,7 @@ mod tests {
 
     #[test]
     fn live_header_aligns_with_the_live_data_column() {
-        let header = column_header();
+        let header = column_header(CONNECTION_POPUP_W);
         let header_live_col = header.find("Live").expect("header has a Live column");
 
         for health in [
@@ -405,6 +421,55 @@ mod tests {
         }
     }
 
+    /// The desktop window lays its office out down to a panel too narrow for
+    /// the Live column, whose header and cells are then left out.
+    #[test]
+    fn the_live_column_is_left_out_where_it_has_no_room() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let live = LiveInfo {
+            facet: LiveFacet::Agents {
+                agents: 12,
+                last_event_age: Some(Duration::from_secs(3)),
+            },
+            ..Default::default()
+        };
+        let frame = ConnectionFrame {
+            open: true,
+            // The first is selected, so it scrolls.
+            rows: vec![
+                (row("codex", "cx", ConnState::Disconnected), live.clone()),
+                (row("claude", "cc", ConnState::Connected), live),
+            ],
+            ..Default::default()
+        };
+        let mut kept = std::collections::BTreeSet::new();
+        // From where the columns before it just fit.
+        for cols in 40..=CONNECTION_POPUP_W + 4 {
+            let mut term = Terminal::new(TestBackend::new(cols, 24)).expect("a terminal");
+            term.draw(|f| {
+                paint_connection_panel(f, &frame, SystemTime::UNIX_EPOCH, f.area(), &NORMAL);
+            })
+            .expect("a frame");
+            let buf = term.backend().buffer();
+            let painted = |of: &str| -> String {
+                let mut rows = (0..buf.area.height)
+                    .map(|y| -> String { (0..cols).map(|x| buf[(x, y)].symbol()).collect() });
+                let row = rows.find(|r| r.contains(of));
+                row.expect("the row").trim_end().to_owned()
+            };
+            let (header, source) = (painted("CLI"), painted("cc Name"));
+            let live = header.ends_with(LIVE);
+            let whole = if live {
+                source.ends_with("12 agents \u{b7} 3s ago") || source.ends_with('\u{2026}')
+            } else {
+                header.ends_with("Connection") && source.ends_with("connected")
+            };
+            assert!(whole, "{cols} cells:\n{header}\n{source}");
+            kept.insert(live);
+        }
+        assert_eq!(kept.len(), 2, "kept, and left out");
+    }
+
     /// The registry's longest name overflows [`NAME_FIT`], scrolling when
     /// selected and cut to an ellipsis when not, and still stands apart from its
     /// state glyph, which sits under the header's Connection.
@@ -419,7 +484,7 @@ mod tests {
             "{:?} no longer overflows the name column, so this pins nothing",
             longest.display_name
         );
-        let header_col = column_header()
+        let header_col = column_header(CONNECTION_POPUP_W)
             .find("Connection")
             .expect("header has a Connection column");
         let r = ConnectionRow {
