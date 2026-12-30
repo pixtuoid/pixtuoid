@@ -129,11 +129,11 @@ fn blanked(
     out
 }
 
-/// Take out of `unit` each container no decoder reads for the unit's own
-/// discriminators: none holds a value a decoder names, and `kept`, the unit as
-/// the strip keeps it, holds nothing there. A type inside one is no New type:
-/// Claude Code's `api-request-blob` can hold a copy of a `user` line's
-/// `tool_result`. `kept` is asked too because codex's decoders read the
+/// Take out of `unit` each container no decoder reads: `unit` has
+/// discriminators of its own, none holding a value a decoder names, and `kept`,
+/// the unit as the strip keeps it, holds nothing there. A type inside one is no
+/// New type: Claude Code's `api-request-blob` can hold a copy of a `user`
+/// line's `tool_result`. `kept` is asked too because codex's decoders read the
 /// `payload` of a `session_meta`, a type they never name.
 fn prune_unread(
     named: &BTreeSet<String>,
