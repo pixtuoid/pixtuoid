@@ -39,7 +39,7 @@ expression: events
       Generic:
         tool: Bash
         target: rm NOTE.txt
-        kind: Bash
+        kind: Shell
 - Identity:
     agent_id: 6435872354037757700
     source: kimi

@@ -288,7 +288,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
                     detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Bash,
+                    kind: ToolKind::Shell,
                 }),
             },
             D::from_millis(140),

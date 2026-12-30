@@ -375,6 +375,7 @@ const ENVELOPE: Envelope = Envelope {
 ///
 /// If the payload lacks the session it keys on, `session_id` or a delegation's
 /// [`CHILD_SESSION_ID`], or a delegation's start lacks its [`PARENT_SESSION_ID`].
+/// An empty `session_id` on a human-input event decodes to nothing instead.
 pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
     // "Hermes session id when known, else `""`"

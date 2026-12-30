@@ -23,7 +23,7 @@ expression: events
       Generic:
         tool: bash
         target: tee COPY.txt < NOTE.txt
-        kind: Bash
+        kind: Shell
 - UserActionRequest:
     agent_id: 15018930670637321579
     reason: "permission: shell"

@@ -153,7 +153,7 @@ mod tests {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
                     detail: Some("Bash: ls".into()),
-                    kind: pixtuoid_core::state::ToolKind::Bash,
+                    kind: pixtuoid_core::state::ToolKind::Shell,
                 }),
             },
             state_started_at: SystemTime::UNIX_EPOCH,

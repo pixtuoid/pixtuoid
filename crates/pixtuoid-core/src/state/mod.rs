@@ -109,13 +109,13 @@ impl FloorDesk {
 pub enum ToolKind {
     /// Subagent dispatch (the typed `ToolDetail::Task`, displayed "Delegating").
     Task,
-    /// Writes a file.
+    /// Writes or edits a text file.
     Edit,
-    /// Reads a file.
+    /// Reads a text file.
     Read,
-    /// Runs a command.
-    Bash,
-    /// Searches files.
+    /// Runs a shell command or a code-mode cell, or talks to one running.
+    Shell,
+    /// Searches files, by name or by content.
     Search,
     /// Anything else, including a detail-less Running.
     Other,
