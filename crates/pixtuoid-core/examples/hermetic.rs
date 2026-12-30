@@ -1470,17 +1470,17 @@ mod run {
     }
 
     /// Installs a download's binary at `to`: a tarball's `member`, else the
-    /// download itself.
+    /// download itself. The tarball's other files land beside it, as jcode's
+    /// installer puts them: its x86_64 Linux `member` only execs one
+    /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {
+                let dir = to.with_file_name("");
                 let mut untar = tool(TAR);
-                untar
-                    .args(["-xOzf"])
-                    .arg(payload)
-                    .arg(member)
-                    .stdout(std::fs::File::create(to)?);
+                untar.arg("-xzf").arg(payload).arg("-C").arg(&dir);
                 succeed(untar)?;
+                std::fs::rename(dir.join(member), to)?;
             }
             None => std::fs::rename(payload, to)?,
         }
@@ -4414,7 +4414,7 @@ mod run {
         // GNU tar reads an archive path's `C:` as a remote host.
         #[cfg(unix)]
         #[test]
-        fn release_payload_installs_raw_binaries_and_only_the_named_archive_member() {
+        fn release_payload_installs_a_raw_binary_or_a_whole_tarball() {
             let dir = tempfile::tempdir().expect("sandbox");
             let payload = dir.path().join("payload");
             let program = dir.path().join("installed");
@@ -4422,22 +4422,24 @@ mod run {
             install_payload(&payload, None, &program).unwrap();
             assert_eq!(std::fs::read(&program).unwrap(), b"raw executable");
 
-            let member = "cli-macos-aarch64";
-            std::fs::write(dir.path().join(member), b"archived executable").unwrap();
-            std::fs::write(dir.path().join("unrelated"), b"must not be unpacked").unwrap();
+            let (member, beside) = ("cli-linux-x86_64", "cli-linux-x86_64.bin");
+            std::fs::write(dir.path().join(member), b"archived launcher").unwrap();
+            std::fs::write(dir.path().join(beside), b"what it execs").unwrap();
             let mut pack = tool(TAR);
             pack.arg("-czf")
                 .arg(&payload)
                 .arg("-C")
                 .arg(dir.path())
-                .args([member, "unrelated"]);
+                .args([member, beside]);
             succeed(pack).unwrap();
             std::fs::remove_file(dir.path().join(member)).unwrap();
-            std::fs::remove_file(dir.path().join("unrelated")).unwrap();
+            std::fs::remove_file(dir.path().join(beside)).unwrap();
             install_payload(&payload, Some(member), &program).unwrap();
-            assert_eq!(std::fs::read(&program).unwrap(), b"archived executable");
-            assert!(!dir.path().join(member).exists());
-            assert!(!dir.path().join("unrelated").exists());
+            assert_eq!(std::fs::read(&program).unwrap(), b"archived launcher");
+            assert_eq!(
+                std::fs::read(dir.path().join(beside)).unwrap(),
+                b"what it execs"
+            );
             assert!(install_payload(&payload, Some("absent"), &program).is_err());
         }
 
