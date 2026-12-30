@@ -3062,6 +3062,33 @@ fn antigravity_connect_writes_and_enables_its_plugin() {
     });
 }
 
+#[test]
+fn a_disconnect_that_cannot_reach_its_cli_logs_that_cli_once() {
+    with_fake_hosts(|fake| {
+        temp_env::with_var("XDG_CONFIG_HOME", Some(fake), || {
+            for t in target::TARGETS {
+                let Some(command) = t.host().map(|h| h.cli.command) else {
+                    continue;
+                };
+                let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
+                install_target_from(t, None, hook).unwrap();
+                let ext = if cfg!(windows) { ".cmd" } else { "" };
+                std::fs::remove_file(fake.join(format!("{command}{ext}"))).unwrap();
+                let logged = crate::test_capture::capture(|| {
+                    temp_env::with_var("PATH", Some(fake), || {
+                        uninstall_target(t, None).unwrap();
+                    });
+                });
+                let field = format!("cli=\"{command}\"");
+                let [line] = logged.lines().collect::<Vec<_>>()[..] else {
+                    panic!("{command}: {logged}")
+                };
+                assert!(line.contains(&field), "{line}");
+            }
+        });
+    });
+}
+
 /// `dir` spelled relative to this process's cwd, so a write a refusal lets
 /// through still lands in `dir`. A cwd on another drive than `dir` would take
 /// the `..` climb elsewhere, hence Unix only.

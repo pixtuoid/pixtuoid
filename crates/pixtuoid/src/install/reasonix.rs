@@ -293,7 +293,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     let installed = plugin_entry()?.is_some();
     if installed {
         if CLI.find()?.is_none() {
-            tracing::warn!("reasonix not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }
         CLI.run(&[
