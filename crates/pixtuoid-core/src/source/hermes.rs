@@ -43,7 +43,7 @@ pub const SOURCE_NAME: &str = "hermes";
 
 /// <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>.
 const TOOLS: Tools = Tools {
-    // A question fires `on_human_input_request`, whose arm cites it.
+    // A question fires `on_human_input_request` (`hermes/fixtures/ask-hermetic`).
     asking: &[],
     edit: &["write_file", "patch"],
     read: &["read_file"],
