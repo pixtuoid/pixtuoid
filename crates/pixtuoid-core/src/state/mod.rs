@@ -194,7 +194,7 @@ impl SlotLabel {
 
     /// A label's text: `prefix`, [`SEP`](Self::SEP), then `rest`, joined here
     /// alone so every writer spells the separator one way.
-    pub fn join(prefix: &str, rest: &str) -> String {
+    pub(crate) fn join(prefix: &str, rest: &str) -> String {
         format!("{prefix}{}{rest}", Self::SEP)
     }
 

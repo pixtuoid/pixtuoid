@@ -651,7 +651,7 @@ pub fn footer_warning(
     }
     let prefixes = drifted
         .iter()
-        .map(|p| SlotLabel::join(p, ""))
+        .map(|p| format!("{p}{}", SlotLabel::SEP))
         .collect::<Vec<_>>()
         .join(" ");
     // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the

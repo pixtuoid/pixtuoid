@@ -387,11 +387,12 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unasked => ink.dim("unknown"),
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
-    let name = format!("{:<SOURCE_W$}", row.desc.name);
     let mut out = format!(
-        "{DETAIL_INDENT}{} {} {} {}",
+        "{DETAIL_INDENT}{} {}{}{:<SOURCE_W$} {} {}",
         verdict_glyph(row, ink),
-        SlotLabel::join(row.desc.label_prefix, &name),
+        row.desc.label_prefix,
+        SlotLabel::SEP,
+        row.desc.name,
         conn,
         version
     );
@@ -949,6 +950,11 @@ const CONT_INDENT: &str = "          ";
 /// The column a source's registry name fills.
 const SOURCE_W: usize = 13;
 
+/// A source as a detail row names it.
+fn tag(d: &registry::SourceDescriptor) -> String {
+    format!("{}{}{}", d.label_prefix, SlotLabel::SEP, d.name)
+}
+
 fn terminal_category(r: &DoctorReport) -> Category {
     let verdict = crate::term::truecolor_verdict(r.colorterm_env.as_deref(), r.truecolor_probe);
     let refused = matches!(
@@ -1083,7 +1089,7 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
     let row = |(r, installed): &(&DoctorSourceRow, semver::Version), tail: String| {
         format!(
             "{DETAIL_INDENT}{:<15} {} installed \u{b7} {} verified{tail}",
-            SlotLabel::join(r.desc.label_prefix, r.desc.name),
+            tag(r.desc),
             installed,
             r.desc.verified_version
         )
@@ -1226,7 +1232,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         });
         let row = format!(
             "{DETAIL_INDENT}{} — pid probe{}",
-            SlotLabel::join(p.source.label_prefix, p.source.name),
+            tag(p.source),
             if fallback {
                 " (stamp-less fallback)"
             } else {
@@ -1263,7 +1269,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         if d.is_daemon() {
             continue;
         }
-        let tag = SlotLabel::join(d.label_prefix, d.name);
+        let tag = tag(d);
         match d.focus_channel() {
             FocusChannel::ShimStamp(_) => shim_stamp.push(tag),
             FocusChannel::PluginStamp => plugin_stamp.push(tag),
