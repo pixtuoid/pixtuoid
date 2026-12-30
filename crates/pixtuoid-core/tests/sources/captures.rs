@@ -204,9 +204,11 @@ fn what_the_recorder_writes_is_what_is_marked_generated() {
     let tracked = |pathspec: &[&str]| -> BTreeSet<PathBuf> {
         let out = std::process::Command::new("git")
             .current_dir(&root)
-            // The tracked marks alone: git reads `info/attributes` from here,
-            // not from the clone (git-scm.com/docs/gitrepository-layout), and
-            // neither the developer's nor the machine's file.
+            // The tracked marks alone, without the other three files git reads
+            // (https://github.com/git/git/blob/v2.56.1/attr.c#L910-L948): the
+            // machine's, the developer's, and the clone's `info/attributes`,
+            // which it looks for in this empty repository instead
+            // (https://git-scm.com/docs/gitrepository-layout).
             .env("GIT_COMMON_DIR", no_marks.path())
             .env("GIT_ATTR_NOSYSTEM", "1")
             .args(["-c", "core.attributesFile=/dev/null", "ls-files", "-z"])
@@ -220,9 +222,8 @@ fn what_the_recorder_writes_is_what_is_marked_generated() {
             .filter(|path| path.is_file())
             .collect()
     };
-    // Tracked files alone, so a new recording counts once it is staged: an
-    // attribute pathspec skips an untracked directory that lacks the attribute
-    // itself, as a new capture's does.
+    // Tracked files alone, as `marked` is, so a new recording counts once it is
+    // staged.
     let all = tracked(&[]);
     let recorded: BTreeSet<PathBuf> = (every_capture().iter())
         .flat_map(|c| c.claimed().into_iter().chain([c.provenance_path.clone()]))
