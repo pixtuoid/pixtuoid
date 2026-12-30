@@ -765,16 +765,16 @@ async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
 /// How far back from EOF an oversized skip is rescanned for what it buried.
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
-/// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
-/// to send, or, where the span ended the session, for the folder it ended in
-/// alone: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
-/// bracket, a start or a keyed end, each child end, its last ultracode setting,
-/// its last folder, each turn its CLI's own reviewer decides, and each agent's
-/// last model and level. Mid-attach to a delegating session whose backlog
-/// exceeds `MAX_PENDING_BYTES` never decodes the in-flight dispatch line,
-/// leaving the reducer no Task in flight: the parent never shows Delegating and
-/// the b1 completion cascade never arms. A re-emitted start shows the turn the
-/// session is in; a re-emitted end closes its own turn, and on one ordered
+/// Tail-scan an oversized skipped span for what the skip buried: its IN-FLIGHT
+/// Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a start or a
+/// keyed end, each child end, its last ultracode setting, its last folder, each
+/// turn its CLI's own reviewer decides, and each agent's last model and level.
+/// [`resend`] sends them, except where the span ended the session: its caller
+/// then keeps the folder alone ([`last_folder`]). Mid-attach to a delegating
+/// session whose backlog exceeds `MAX_PENDING_BYTES` never decodes the in-flight
+/// dispatch line, leaving the reducer no Task in flight: the parent never shows
+/// Delegating and the b1 completion cascade never arms. A re-emitted start shows
+/// the turn the session is in; a re-emitted end closes its own turn, and on one ordered
 /// stream (the turn ledger's `Brackets::OneStream`) whatever turn the skip
 /// buried the end of.
 ///
