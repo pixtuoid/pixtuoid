@@ -1105,8 +1105,8 @@ impl Reducer {
     }
 
     /// Minted as a `Rename` is, so a slot brought back carries the label its
-    /// transcript last gave it. No liveness: the start it rides behind already
-    /// wrote that.
+    /// transcript or its path last gave it. No liveness: the start it rides
+    /// behind already wrote that.
     fn apply_label_hint(scene: &mut SceneState, agent_id: AgentId, label: &str) {
         if let Some(slot) = scene.agents.get_mut(&agent_id)
             && !slot.label.is_renamed()

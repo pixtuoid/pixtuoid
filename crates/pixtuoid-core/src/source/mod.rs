@@ -273,17 +273,17 @@ pub enum AgentEvent {
         /// The new display label.
         label: String,
     },
-    /// The name a transcript last gave its session, for a slot nothing has
-    /// named since: a rename's name is never replaced, and an absent slot
-    /// stays absent.
+    /// The name a transcript, or else its path, last gave its session, for a slot
+    /// nothing has named since: a rename's name is never replaced, and an absent
+    /// slot stays absent.
     LabelHint {
         /// The agent the label names.
         agent_id: AgentId,
         /// The name.
         label: String,
     },
-    /// The folder a session's transcript says it works in: its head's, or the one
-    /// it named since (a `/cd`, a resume elsewhere). A start that repeats never
+    /// The folder a session works in by its transcript: its head's, its path's, or the
+    /// one it named since (a `/cd`, a resume elsewhere). A start that repeats never
     /// replaces a slot's folder; this does, and the name the old folder gave it.
     /// An absent slot stays absent.
     Cwd {

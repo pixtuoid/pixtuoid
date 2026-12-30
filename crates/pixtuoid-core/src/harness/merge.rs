@@ -2,12 +2,12 @@
 //! in: a hook at its forwarded-at stamp
 //! ([`FORWARDED_AT_STAMP`](crate::source::decoder::FORWARDED_AT_STAMP)), and a
 //! transcript line no sooner than it was written and at most the watcher's
-//! `DEFAULT_POLL_INTERVAL` after, behind every line above it, since the
-//! watcher reads a file in order. A line's write stamp dates its write, or
-//! for a line with none, the stamped lines around it do. By the same stamps,
-//! [`calls_after_child_end`], a corpus rule, folds a recorded run's every file
-//! to list the calls a child makes once the reducer ended it, and
-//! [`write_windows`] dates a capture's bytes.
+//! `DEFAULT_POLL_INTERVAL` after it or a line above it was, behind every such
+//! line, since the watcher reads a file in order. A line's write stamp dates
+//! its write, or for a line with none, the stamped lines around it do. By the
+//! same stamps, [`calls_after_child_end`], a corpus rule, folds a recorded
+//! run's every file to list the calls a child makes once the reducer ended it,
+//! and [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -285,8 +285,8 @@ fn written<S: Borrow<WireLine>>(
 }
 
 /// For each transcript line, the fewest and the most `hooks` that can precede
-/// it: every hook stamped before it was written does, none stamped past the
-/// poll interval after it can, and neither bound may break the file's order.
+/// it: every hook stamped before it or a line above it was written does, and none
+/// stamped past the poll interval after all of them can.
 fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = transcript
         .iter()

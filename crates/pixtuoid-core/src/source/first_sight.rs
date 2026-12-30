@@ -1,7 +1,7 @@
-//! A transcript's first sight: the head scan, the `SessionStart` the JSONL
-//! watcher registers it with, and the lifecycle verdict on when it registers
-//! again, which the harness runs through the same code. A wasm-clean
-//! build has neither caller.
+//! A transcript's first sight: the head scan, the [`Registration`] the JSONL
+//! watcher sends, what of its read still follows ([`past_registration`]), and the
+//! lifecycle verdict on when it registers again. The harness runs the same code,
+//! and a wasm-clean build has neither caller.
 
 use std::path::{Path, PathBuf};
 
@@ -16,7 +16,8 @@ use crate::source::decoder::{CwdExtractor, HEAD_BYTES, ParentExtractor, detect_p
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Sight {
     /// Registered as its reads last resolved it: a read [`Sight::registers`]
-    /// admits re-registers it, so a slot the reducer forgot comes back.
+    /// admits, sidecar lines alone aside, re-registers it, so a slot the reducer
+    /// forgot comes back.
     Claimed(Registration),
     /// Its session ended: the last lifecycle evidence of a read or of an
     /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
@@ -56,13 +57,14 @@ pub(crate) struct Registration {
     /// Whether `start`'s folder is not known to hold the session: it is the
     /// harness's stand-in, a read has left out lines since the one that named it,
     /// or the claim was made after the session's own end, and no `Cwd` has been
-    /// decoded since. It still names a new desk, and moves none.
+    /// decoded since. It still names a desk with no folder, and moves no
+    /// other.
     pub(crate) folder_may_be_left: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
     /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
-    /// read for it, which happens once: a re-registration resends no word of
+    /// read for it, which happens once a claim: a re-registration resends no word of
     /// a life it may have outlived.
     pub(crate) meta_read: bool,
 }
@@ -284,7 +286,7 @@ pub(crate) struct HeadFields {
     pub(crate) label: Option<String>,
     pub(crate) parent: Option<String>,
     /// Whether the read left out lines between this head and the ones it decoded,
-    /// as only the watcher's can.
+    /// which only the watcher tracks here.
     #[cfg(feature = "native")]
     pub(crate) skipped: bool,
 }

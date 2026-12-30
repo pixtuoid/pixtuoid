@@ -704,9 +704,9 @@ async fn emit_registration(
     }
 }
 
-/// Read a file's first [`HEAD_BYTES`]. Returned raw because first-sight pulls
-/// TWO fields out of the same bytes (`cwd`, and the head label for a source
-/// that names its session there) — one read, not one per field.
+/// Read a file's first [`HEAD_BYTES`]. Returned raw because first sight pulls
+/// each of [`HeadFields`]' fields out of the same bytes — one read, not one per
+/// field.
 async fn read_head(path: &Path) -> Option<Vec<u8>> {
     read_prefix(path, HEAD_BYTES).await
 }

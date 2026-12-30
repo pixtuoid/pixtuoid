@@ -10,15 +10,16 @@
 //!
 //! Two things here are load-bearing rather than incidental:
 //!
-//! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event
-//!    for an unknown id is a documented no-op, so an unregistered transcript
-//!    makes no slot however well it decodes. [`crate::harness::Drive::seeded`] stands
-//!    in for `emit_registration`, through `Sight::registers`, the head scan and
-//!    `first_sight_start` from the SAME registry row. The seed-at-EOF decision
-//!    (`should_seed_at_eof`) and a claim's `LabelHint` stay out, as does every
-//!    reader in the registry's native-only `NativeTranscript` column (the title,
-//!    the label, a path-derived cwd, and the tail-activity reader whose
-//!    sidecar-only verdict vetoes a registration), which a wasm-clean build lacks.
+//! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event but a
+//!    start is a documented no-op for an unknown id, so a transcript that
+//!    decodes to no start makes no slot however well it decodes.
+//!    [`crate::harness::Drive::seeded`] stands in for `emit_registration`,
+//!    through `Sight::registers`, the head scan and `first_sight_start` from
+//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`)
+//!    and a claim's `LabelHint` stay out, as does every reader in the
+//!    registry's native-only `NativeTranscript` column (the title, the label, a
+//!    path-derived cwd, and the tail-activity reader whose sidecar-only verdict
+//!    vetoes a registration), which a wasm-clean build lacks.
 //! 2. **Transport is load-bearing** (the reducer reads it,
 //!    [`Transport`](crate::Transport) says for what), so it is not a free
 //!    parameter.
@@ -722,7 +723,8 @@ impl Drive {
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
     /// registered in production by the watcher, so an offline driver must
-    /// too; one whose head line IS a `SessionStart` would only get a duplicate.
+    /// too; one whose head line IS a `SessionStart` gets both,
+    /// as the watcher sends both.
     #[must_use]
     pub fn seeded(mut self) -> Self {
         self.seeded = true;
@@ -791,8 +793,8 @@ impl Drive {
         if fields.lack_the_head(parent) {
             fields = scan(head);
         }
-        // The stand-in is no folder its head named, so it moves no desk a hook
-        // made.
+        // The stand-in is no folder its head named, so it moves no desk that has
+        // one.
         let stands_in = fields.cwd.is_none();
         Some(Registration {
             start: first_sight_start(
@@ -858,7 +860,7 @@ struct Sighted {
 #[derive(Debug, Clone)]
 enum Delivered {
     /// A registration's start, or the folder it sends where no line of its life
-    /// decoded a move.
+    /// decoded a `Cwd`.
     Seed(AgentEvent),
     Wire(AgentEvent),
 }
@@ -1135,7 +1137,7 @@ impl Fold {
                 }
                 None => life,
             };
-            // The folder of a move this life decoded is the wire's own.
+            // The folder of a `Cwd` this life decoded is the wire's own.
             let events = registration.into_iter().flat_map(Registration::into_events);
             fed.extend(events.map(|ev| match named && moved(&ev) {
                 true => Delivered::Wire(ev),
@@ -1538,10 +1540,10 @@ mod tests {
         assert_eq!(lives, (vec!["start", "end", "start", "end"], 2));
     }
 
-    /// A recording's wire is its events less each life's seed, a seed past its
+    /// A recording's wire is its events less every seed, those past its
     /// first life included.
     #[test]
-    fn the_wire_is_every_event_but_each_lifes_seed() {
+    fn the_wire_is_every_event_but_the_seeds() {
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let recording = [tool_line(), wire(&exit), tool_line()];
         let drive = || Drive::transcript(SOURCE, TRANSCRIPT).unwrap();
@@ -1554,7 +1556,7 @@ mod tests {
     /// A new life's read that lacks the head's cwd reads the transcript's start
     /// back for it, as the watcher reads the file's head.
     #[test]
-    fn a_new_lifes_seed_reads_back_the_transcripts_head() {
+    fn a_new_lifes_registration_reads_back_the_transcripts_head() {
         let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
         let at = default_now();
         let head = serde_json::json!({"type": "session", "cwd": "/repo/head"});
@@ -1628,8 +1630,8 @@ mod tests {
         assert_eq!(labels, ["cp#1"]);
     }
 
-    /// A folder the wire named counts as the wire's, though the registration
-    /// sends it.
+    /// A move the wire made counts as the wire's, though the registration sends
+    /// it.
     #[test]
     fn a_registrations_folder_is_the_wires_only_where_its_read_moved() {
         let session = "/h/session-state/0b1e/events.jsonl";
@@ -1655,7 +1657,7 @@ mod tests {
         }
     }
 
-    /// The head an ended session's file still opens with names no folder of its
+    /// The head an ended session's file still opens with moves no desk in its
     /// next life, as the watcher takes it.
     #[test]
     fn a_new_lifes_registration_moves_no_desk_to_the_heads_folder() {

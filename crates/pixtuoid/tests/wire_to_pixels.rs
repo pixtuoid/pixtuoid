@@ -90,7 +90,7 @@ enum Wire {
     },
     /// The fixture is a `hook-payloads.jsonl`, driven through the shared
     /// `decode_hook_payload` on `Transport::Hook`. Never seeded: a hook that may
-    /// register carries its identity, and a seed would hide one that doesn't.
+    /// register carries its identity, and a registration would hide one that doesn't.
     Hooks,
 }
 

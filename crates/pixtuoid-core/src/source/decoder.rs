@@ -374,7 +374,7 @@ pub(crate) struct Tools {
     pub(crate) shell: &'static [&'static str],
     /// The arguments a call's target is read from, in priority order: what
     /// tells two calls of a tool apart comes first, as a search's pattern does
-    /// before its path. Empty where the decoder reads no argument.
+    /// before its path. Empty where the decoder reads none by key.
     pub(crate) targets: &'static [TargetKey],
 }
 
