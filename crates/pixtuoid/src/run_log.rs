@@ -205,7 +205,17 @@ fn open_rotated(path: &Path) -> std::io::Result<std::fs::File> {
 fn read_log(path: &std::path::Path, max: u64) -> (String, Option<String>) {
     let tail = || -> std::io::Result<String> {
         use std::io::{Read, Seek, SeekFrom};
-        let mut file = std::fs::File::open(path)?;
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        // `$PIXTUOID_LOG` can name a FIFO or a terminal, where a blocking open or
+        // read waits for a writer (POSIX `open`,
+        // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(libc::O_NONBLOCK);
+        }
+        let mut file = opts.open(path)?;
         // One byte before the cut, so a cut on a line start keeps that line.
         let skip = file.metadata()?.len().saturating_sub(max).saturating_sub(1);
         file.seek(SeekFrom::Start(skip))?;
@@ -522,6 +532,20 @@ mod tests {
 
     /// `PIXTUOID_LOG=/dev/null` throws the log away, as it always did.
     #[cfg(unix)]
+    #[test]
+    fn a_named_log_that_is_a_fifo_is_unreadable_and_never_waited_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fifo = tmp.path().join("log");
+        let at = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: mkfifo only reads the NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "mkfifo");
+        let (sent, read) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sent.send(read_log(&fifo, LOG_READ_BYTES)));
+        let (text, warning) = (read.recv_timeout(std::time::Duration::from_secs(20)))
+            .expect("the read returns with no writer");
+        assert!(text.is_empty() && warning.is_some_and(|w| w.contains("log unreadable")));
+    }
+
     #[test]
     fn a_log_into_dev_null_opens() {
         open_private_append(Path::new("/dev/null"), OpenOptions::new()).expect("opens");
