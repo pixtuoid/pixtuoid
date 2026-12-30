@@ -710,8 +710,8 @@ impl<'a> Hook<'a> {
 
     /// The session the payload names, refused when missing or EMPTY: an empty
     /// id keys no session. An arm reads it only where it uses it, as its key or
-    /// a child's parent: a subagent's end keys on the child alone, so a wire that
-    /// leaves it off there costs nothing.
+    /// a child's parent: a CC-shaped `SubagentStop` keys on the child alone, so a
+    /// wire that leaves it off there costs nothing.
     pub(crate) fn session(&self) -> DecodeResult<&'a str> {
         let SessionField { within, field } = self.session_field;
         required_or_err(self.source, Some(self.event), field, |k| match within {
@@ -918,8 +918,8 @@ pub(crate) fn subagent_fired(
             // `Identity` registers is left unlinked here, by which the reducer
             // tells its delayed start from its next turn's
             // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
-            // Kimi's decoder links each child itself, so a start of its that lands
-            // after the end of a child on screen reads as the next turn's.
+            // Kimi's decoder links each child itself, so a child's start that lands
+            // after its own end reads as that child's next turn.
             *parent_id = hook
                 .session()
                 .ok()

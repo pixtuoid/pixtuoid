@@ -47,14 +47,14 @@ use crate::source::{AgentEvent, registry};
 /// The Kimi CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "kimi";
 
-/// <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>.
+/// <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.12.0/docs/en/reference/tools.md>.
 const TOOLS: Tools = Tools {
     // The call awaits its answer, and no approval precedes it
-    // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
+    // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:162`,
     // `packages/agent-core-v2/src/agent/permissionPolicy/policies/default-tool-approve.ts:22`).
     // `ExitPlanMode` asks through an approval, a `PermissionRequest`
-    // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:34`), all at
-    // `@moonshot-ai/kimi-code@2.10.1`.
+    // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:32`), all at
+    // `@moonshot-ai/kimi-code@2.12.0`.
     asking: &["AskUserQuestion"],
     edit: &["Edit", "Write"],
     read: &["Read"],
@@ -100,9 +100,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
-        // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
+        // kimi-code 2.12.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
-        // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
+        // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:54-55`,
         // https://nodejs.org/docs/v26.14.0/api/child_process.html#child_processspawncommand-args-options):
         // re-check both if either changes.
         focus: FocusChannel::ShimStamp(Corroboration::OnceViaShell),
@@ -117,8 +117,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 const MAIN_AGENT: &str = "main";
 
 /// Kimi's events as the shared arms read them, a subagent's under a session of
-/// its own and a turn's under CC's names, and `PermissionResult`, which they
-/// don't read.
+/// its own and a turn's under CC's names, except a subagent's turn end, which
+/// ends it, and `PermissionResult`, which they don't read.
 pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     // Read under the event's own name, so a missing id breadcrumbs as sent.
     let session = hook.session()?;
@@ -142,7 +142,8 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
             // A subagent leaves with its turn. A hook that blocks its `Stop`
             // "starts a new continuation turn"
             // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
-            // whose `TurnStarted` brings it back.
+            // whose `TurnStarted` brings it back
+            // (`kimi/fixtures/subagent-stop-hook-hermetic`).
             if child.is_some() {
                 return Ok(Some(vec![AgentEvent::SessionEnd {
                     agent_id,
@@ -214,19 +215,33 @@ mod tests {
 
     #[test]
     fn a_turn_starts_and_ends_as_its_shared_arms_do() {
-        for (kimis, shared) in [
-            ("TurnStarted", "UserPromptSubmit"),
-            ("StopFailure", "Stop"),
-            ("Interrupt", "Stop"),
+        for (kimis, shared, agent) in [
+            ("TurnStarted", "UserPromptSubmit", MAIN_AGENT),
+            ("TurnStarted", "UserPromptSubmit", "agent-0"),
+            ("StopFailure", "Stop", MAIN_AGENT),
+            ("Interrupt", "Stop", MAIN_AGENT),
         ] {
-            for agent in [MAIN_AGENT, "agent-0"] {
-                let but_identity = |event| {
-                    let mut evs = decode(event, Some(agent));
-                    evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
-                    evs
-                };
-                assert_eq!(but_identity(kimis), but_identity(shared), "{kimis}");
-            }
+            let but_identity = |event| {
+                let mut evs = decode(event, Some(agent));
+                evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
+                evs
+            };
+            assert_eq!(
+                but_identity(kimis),
+                but_identity(shared),
+                "{agent}: {kimis}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagents_turn_end_ends_it_as_a_child() {
+        for event in ["Stop", "StopFailure", "Interrupt"] {
+            let end = AgentEvent::SessionEnd {
+                agent_id: AgentId::from_parts(SOURCE_NAME, "s/agent-0"),
+                as_child: true,
+            };
+            assert_eq!(decode(event, Some("agent-0")), [end], "{event}");
         }
     }
 

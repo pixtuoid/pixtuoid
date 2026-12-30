@@ -33,9 +33,17 @@ impl Run {
 
     /// Where `agent` first sends `event`.
     fn at(&self, agent: &str, event: &str) -> usize {
+        self.at_from(0, agent, event)
+    }
+
+    /// Where `agent` first sends `event` from line `from` on.
+    fn at_from(&self, from: usize, agent: &str, event: &str) -> usize {
         (self.wire.iter())
-            .position(|v| v["hook_event_name"] == event && v["agent_id"] == agent)
-            .unwrap_or_else(|| panic!("{agent:?} records no {event}"))
+            .enumerate()
+            .skip(from)
+            .find(|(_, v)| v["hook_event_name"] == event && v["agent_id"] == agent)
+            .unwrap_or_else(|| panic!("{agent:?} records no {event} from {from} on"))
+            .0
     }
 
     fn session(&self) -> &str {
@@ -103,18 +111,23 @@ fn a_subagent_first_heard_mid_turn_joins_its_session() {
     assert_eq!(child.parent_id, Some(run.root()));
 }
 
-/// `Agent`'s `resume` takes the "ID of an existing Agent to resume"
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>).
-/// No recording holds one, so the subagent's first start stands in for its next.
+/// A hook that blocks a subagent's stop starts its next turn, as `Agent`'s
+/// `resume` does
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>),
+/// which no recording holds.
 #[test]
-fn a_resumed_subagent_comes_back() {
-    let run = Run::recorded("subagent-hermetic");
-    let (start, stop) = (run.at("agent-0", "TurnStarted"), run.at("agent-0", "Stop"));
+fn a_subagents_next_turn_brings_it_back() {
+    let run = Run::recorded("subagent-stop-hook-hermetic");
+    let stop = run.at("agent-0", "Stop");
+    let next = run.at_from(stop, "agent-0", "TurnStarted");
     let mut fold = Fold::default();
-    let child = fed(&mut fold, &run.lines[..=stop], run.child()).expect("it walks out");
-    assert!(child.exiting_at.is_some(), "premise");
-    let child = fed(&mut fold, &run.lines[start..=start], run.child()).expect("it returns");
+    let child = fed(&mut fold, &run.lines[..next], run.child()).expect("it walks out");
+    assert!(child.exiting_at.is_some(), "its first turn's end ends it");
+    let child = fed(&mut fold, &run.lines[next..=next], run.child()).expect("it returns");
     assert_eq!(child.exiting_at, None);
+    let last = run.at_from(next, "agent-0", "Stop");
+    let child = fed(&mut fold, &run.lines[next + 1..=last], run.child()).expect("it walks out");
+    assert!(child.exiting_at.is_some());
 }
 
 /// Kimi fires `TurnStarted` and goes on

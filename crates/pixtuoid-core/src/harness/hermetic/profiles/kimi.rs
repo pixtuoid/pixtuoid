@@ -2,7 +2,9 @@
 //! unless a cite names its own ref.
 
 use super::{AIMOCK_V1, hook_event_name};
-use crate::harness::hermetic::{Package, PerOs, Profile, Scenario, Shape, Surface, Turn, tui};
+use crate::harness::hermetic::{
+    ConfigFile, Package, PerOs, Profile, Scenario, Shape, Surface, Turn, tui,
+};
 use crate::harness::plan::Placeholder;
 
 /// kimi's TUI. Always Ask, its default mode, asks before a command
@@ -84,7 +86,18 @@ pub(crate) const PROFILE: Profile = Profile {
     // `packages/agent-core-v2/src/features/skill/catalog/skillRoots.ts:73`),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    config: &[],
+    // A user's hooks come from here alone, no project's
+    // (`docs/en/customization/hooks.md:55` at `@moonshot-ai/kimi-code@2.12.0`), so
+    // this Stop hook runs the script a scenario seeds, and allows the stop where
+    // none is.
+    config: &[ConfigFile {
+        home: "HOME",
+        path: ".kimi-code/config.toml",
+        template: r#"[[hooks]]
+event = "Stop"
+command = '''node -e "const s='./.kimi-code/stop-once.js';require('fs').existsSync(s)&&require(s)"'''
+"#,
+    }],
     scenarios: &[
         Scenario {
             name: "tool-run",
@@ -127,6 +140,26 @@ pub(crate) const PROFILE: Profile = Profile {
                 "Stop",
             ],
             turn: Turn::PROFILE,
+        },
+        // The seed's Stop hook blocks the child's first stop, which starts a further
+        // turn (`docs/en/customization/hooks.md:135` at
+        // `@moonshot-ai/kimi-code@2.12.0`). Its dispatch returned with the first, so
+        // the parent's reply is held past the second.
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
+                ..Turn::PROFILE
+            },
         },
         Scenario {
             name: "permission",

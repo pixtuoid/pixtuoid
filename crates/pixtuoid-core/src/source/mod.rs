@@ -320,15 +320,15 @@ pub enum AgentEvent {
         /// The ending agent.
         agent_id: AgentId,
         /// True ONLY when this end's SUBJECT is a CHILD agent ending *as a
-        /// child*, on a record its CLI writes once every hook has decided:
-        /// never on a stop a hook can veto, which the child outlives (CC's and
+        /// child*, on a record its CLI writes once the child's turn is over:
+        /// never on a stop whose hook can keep that turn going (CC's and
         /// codex's `SubagentStop`); `captures::no_child_calls_after_its_own_end`
-        /// fails a recorded run whose child works past one. Every other
-        /// constructor stamps `false` on a root end. The reducer's lifecycle
-        /// record keys on the stamp: `true`, or any end of a child it already
-        /// knows, starts the child's gate on a late transcript re-registration,
-        /// and any other `false` from a hook makes only a hook start revive the
-        /// root for the straggler window.
+        /// fails a recorded run whose child calls a tool past one before its
+        /// next start. Every other constructor stamps `false` on a root end.
+        /// The reducer's lifecycle record keys on the stamp: `true`, or any end
+        /// of a child it already knows, starts the child's gate on a late
+        /// transcript re-registration, and any other `false` from a hook makes
+        /// only a hook start revive the root for the straggler window.
         as_child: bool,
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
