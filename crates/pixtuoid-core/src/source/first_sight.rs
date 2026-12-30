@@ -52,7 +52,7 @@ impl Sight {
 pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder a read
     /// last named.
-    pub(crate) start: AgentEvent,
+    pub(crate) start: Start,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
@@ -62,17 +62,43 @@ pub(crate) struct Registration {
     pub(crate) meta_read: bool,
 }
 
+/// The fields of the [`AgentEvent::SessionStart`] a registration sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Start {
+    pub(crate) agent_id: AgentId,
+    pub(crate) source: String,
+    pub(crate) session_id: String,
+    pub(crate) cwd: PathBuf,
+    pub(crate) parent_id: Option<AgentId>,
+}
+
+impl From<Start> for AgentEvent {
+    fn from(start: Start) -> Self {
+        let Start {
+            agent_id,
+            source,
+            session_id,
+            cwd,
+            parent_id,
+        } = start;
+        AgentEvent::SessionStart {
+            agent_id,
+            source,
+            session_id,
+            cwd,
+            parent_id,
+        }
+    }
+}
+
 impl Registration {
     /// Take in what a read `said` of its session since: a rename or a folder.
     pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
-        let own = self.start.agent_id();
-        let AgentEvent::SessionStart { cwd, .. } = &mut self.start else {
-            return;
-        };
+        let own = self.start.agent_id;
         for ev in said.iter().filter(|ev| ev.agent_id() == own) {
             match ev {
                 AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
-                AgentEvent::Cwd { cwd: to, .. } => cwd.clone_from(to),
+                AgentEvent::Cwd { cwd, .. } => self.start.cwd.clone_from(cwd),
                 _ => {}
             }
         }
@@ -83,17 +109,37 @@ impl Registration {
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
-        let cwd_event = match &self.start {
-            AgentEvent::SessionStart { agent_id, cwd, .. } if !cwd.as_os_str().is_empty() => {
-                Some(AgentEvent::Cwd {
-                    agent_id: *agent_id,
-                    cwd: cwd.clone(),
-                })
-            }
-            _ => None,
-        };
-        std::iter::once(self.start).chain(cwd_event)
+        let Start { agent_id, cwd, .. } = &self.start;
+        let folder = (!cwd.as_os_str().is_empty()).then(|| AgentEvent::Cwd {
+            agent_id: *agent_id,
+            cwd: cwd.clone(),
+        });
+        std::iter::once(self.start.into()).chain(folder)
     }
+}
+
+/// What of `life`, one life of a read, follows the read's registration:
+/// `registers` when [`Sight::registers`] admits it, and `sends` when its
+/// registration goes out, which a read of sidecar lines alone holds back.
+pub(crate) fn past_registration(
+    mut life: Vec<AgentEvent>,
+    own: AgentId,
+    registers: bool,
+    sends: bool,
+) -> Vec<AgentEvent> {
+    life.retain(|event| match event {
+        _ if event.agent_id() != own => true,
+        // A read that registers nothing sends no start of its own, one a
+        // decoder bears (`copilot/fixtures/resume-hermetic`) refused as the
+        // watcher's is. Where it registers, the decoder's start alone names
+        // an omp child's parent.
+        AgentEvent::SessionStart { .. } => registers,
+        // The registration said the last folder, and the ones before it
+        // would take the desk back through them.
+        AgentEvent::Cwd { .. } => !sends,
+        _ => true,
+    });
+    life
 }
 
 /// What a decoded event says of its transcript's session.
@@ -252,7 +298,7 @@ pub(crate) fn transcript_session(
     (session_id, agent_id)
 }
 
-/// The `SessionStart` a transcript's first sight registers for its
+/// The [`Start`] a transcript's first sight registers for its
 /// [`transcript_session`]; its `subagents/` nesting names the parent before its
 /// head does.
 pub(crate) fn first_sight_start(
@@ -261,9 +307,9 @@ pub(crate) fn first_sight_start(
     id_for: impl FnOnce(&Path) -> String,
     cwd: PathBuf,
     head_parent: Option<String>,
-) -> AgentEvent {
+) -> Start {
     let (session_id, agent_id) = transcript_session(source, path, id_for);
-    AgentEvent::SessionStart {
+    Start {
         agent_id,
         source: source.to_string(),
         session_id,

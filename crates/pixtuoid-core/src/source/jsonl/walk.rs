@@ -11,7 +11,7 @@ use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, transcript_session,
+    holds_life, last_life, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -457,13 +457,10 @@ pub(super) async fn walk_jsonl(
             }
         });
         // #222: read before the registration, which takes its folder, and sent
-        // after it. Only when registered — JSONL events for an unknown id are
-        // reducer no-ops.
-        if head.is_some() || matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
-            let buried = rescan_skipped_tail(path, decoders, ctx).await;
-            emit_registration(path, decoders, ctx, head, &buried).await;
-            resend(buried, path, tx).await;
-        }
+        // after it, or alone: a hook can have made the desk already.
+        let buried = rescan_skipped_tail(path, decoders, ctx).await;
+        emit_registration(path, decoders, ctx, head, &buried).await;
+        resend(buried, path, tx).await;
         read_meta_file(path, decoders, ctx).await;
         return;
     }
@@ -541,7 +538,7 @@ pub(super) async fn walk_jsonl(
             replaying,
         })
     };
-    for (nth, mut life) in each_life(decoded, own).into_iter().enumerate() {
+    for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
         let verdict = last_life(&life, own);
         let registers = Sight::registers(
             seen.lock().await.get(path),
@@ -562,18 +559,7 @@ pub(super) async fn walk_jsonl(
             read
         });
         emit_registration(path, decoders, ctx, head, &life).await;
-        life.retain(|event| match event {
-            _ if event.agent_id() != own => true,
-            // A read that registers nothing sends no start of its own, one a
-            // decoder bears (`copilot/fixtures/resume-hermetic`) refused as the
-            // watcher's is. Where it registers, the decoder's start alone names
-            // an omp child's parent.
-            AgentEvent::SessionStart { .. } => registers,
-            // The registration said the last folder, and the ones before it
-            // would take the desk back through them.
-            AgentEvent::Cwd { .. } => !sends,
-            _ => true,
-        });
+        let life = past_registration(life, own, registers, sends);
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
@@ -690,7 +676,7 @@ async fn emit_registration(
     if !sends {
         return;
     }
-    let agent_id = registration.start.agent_id();
+    let agent_id = registration.start.agent_id;
     // The session's own name beats its folder's, which every concurrent session
     // in a repo shares.
     let label = (registration.label.clone()).or_else(|| (decoders.path_label)?(path));

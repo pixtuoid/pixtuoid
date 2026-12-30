@@ -2680,6 +2680,34 @@ async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
     assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
 }
 
+/// The same past the skip's cap, on a transcript the first-sight gate left
+/// unregistered.
+#[tokio::test]
+async fn an_oversized_read_that_sends_no_registration_sends_its_last_move() {
+    let decoders = SourceDecoders {
+        activity_recency: crate::source::claude_code::cc_activity_recency,
+        ..cc_decoders()
+    };
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let mut body = String::new();
+    while body.len() as u64 <= super::walk::MAX_PENDING_BYTES {
+        body.push_str(&moved("/work/a"));
+    }
+    body.push_str(&moved("/work/b"));
+    tokio::fs::write(&path, body).await.unwrap();
+    let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 0)])));
+    let seen = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
+    assert!(
+        !seen.lock().await.contains_key(&path),
+        "it claims no session"
+    );
+}
+
 /// A move buried in a skip is re-emitted, and the path's every registration
 /// sends the new folder: a desk the idle sweep removed comes back
 /// from it.

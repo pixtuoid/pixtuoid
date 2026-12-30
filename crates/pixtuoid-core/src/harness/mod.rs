@@ -38,8 +38,8 @@ use crate::source::decoder::{
     DecodeError, HEAD_BYTES, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
-    last_life, transcript_session,
+    Life, Registration, Sight, Start, each_life, extract_head_fields, first_sight_start,
+    holds_life, last_life, past_registration, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};
@@ -780,7 +780,7 @@ impl Drive {
     /// The `SessionStart` the watcher's first sight emits for this transcript:
     /// its head read off `read`, or off `head`, the transcript's start, where
     /// `read` lacks what only a head carries.
-    fn seed(&self, read: &[u8], head: &[u8]) -> Option<AgentEvent> {
+    fn seed(&self, read: &[u8], head: &[u8]) -> Option<Start> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
         let scan = |bytes: &[u8]| {
@@ -1116,6 +1116,13 @@ impl Fold {
         let mut fed = Vec::new();
         for life in lives {
             let registration = self.registration(drive, own, lines, &life);
+            let life = match own.filter(|_| drive.seeded) {
+                Some(own) => {
+                    let registers = registration.is_some();
+                    past_registration(life, own, registers, registers)
+                }
+                None => life,
+            };
             // The stand-in is no folder its head named, so it moves no desk a
             // hook made.
             let seed = (registration.into_iter().flat_map(Registration::into_events)).filter(
@@ -1579,6 +1586,34 @@ mod tests {
             matches!(seed, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/new")),
             "{seed:?}"
         );
+    }
+
+    /// A read that registers sends the folder it ends in alone, as the watcher's
+    /// does (`a_read_that_registers_sends_no_folder_it_left`).
+    #[test]
+    fn a_seeded_read_sends_no_folder_it_left() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let drive = Drive::transcript("copilot", session).unwrap().seeded();
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/old"}});
+        let mut fold = Fold::default();
+        let read = [
+            line("session.start", start),
+            changed("/work/mid"),
+            changed("/"),
+        ];
+        fold.feed(&drive, read, default_now());
+        let d = fold.finish();
+        let moves: Vec<_> = (d.events.iter())
+            .filter_map(|e| match e {
+                AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, [Path::new("/")], "{:?}", d.events);
+        let labels: Vec<_> = d.scene.agents.values().map(|s| &*s.label).collect();
+        assert_eq!(labels, ["cp#1"]);
     }
 
     /// As the watcher's registration does.

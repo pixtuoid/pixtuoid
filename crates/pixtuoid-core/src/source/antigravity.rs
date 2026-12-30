@@ -291,8 +291,8 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     }))
 }
 
-/// The first present path/command field of an Antigravity tool call's `args`,
-/// quote-stripped — the `: target` half of the Generic display.
+/// What the first target key present in an Antigravity call's `args` shows
+/// ([`TargetKey::shown`]), quote-stripped.
 fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
     // <https://antigravity.google/docs/hooks#supported-tools>
     const KEYS: [TargetKey; 3] = [

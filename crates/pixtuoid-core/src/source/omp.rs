@@ -1412,7 +1412,7 @@ mod tests {
     }
 
     #[test]
-    fn a_subagent_goes_by_its_task_and_a_root_by_its_folder() {
+    fn a_path_names_only_a_subagent() {
         let named = |stem: &str| {
             let child = format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/{stem}.jsonl");
             omp_path_label(Path::new(&child)).expect("a subagent's path names it")
