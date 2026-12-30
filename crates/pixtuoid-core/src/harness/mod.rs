@@ -1050,10 +1050,10 @@ impl Fold {
                 ..
             }) => Some(claim.clone()),
             _ if !registers => None,
-            Some(Sighted { head, .. }) => {
-                drive.first_sight(&read, head).map(|claim| Registration {
-                    folder_unconfirmed: true,
-                    ..claim
+            Some(Sighted { sight, head }) => {
+                (drive.first_sight(&read, head)).map(|claim| match sight {
+                    Sight::Ended { folder } => claim.after_an_end(folder.clone()),
+                    _ => claim,
                 })
             }
             None => drive.first_sight(&read, &read),
@@ -1063,9 +1063,11 @@ impl Fold {
             claim
         });
         let sent = claim.clone().filter(|_| registers);
-        let sight = match (verdict, claim) {
-            (Some(Life::Ended), _) => Sight::Ended,
-            (_, Some(claim)) => Sight::Claimed(claim),
+        let sight = match (verdict, claim.map(Sight::Claimed)) {
+            (Some(Life::Ended), claim) => {
+                Sight::ended(claim.as_ref().or(sighted.map(|s| &s.sight)))
+            }
+            (_, Some(claim)) => claim,
             (_, None) => return None,
         };
         match self.sights.entry(id) {
@@ -1687,6 +1689,32 @@ mod tests {
         );
     }
 
+    /// As the watcher's registration does
+    /// (`a_new_life_starts_in_the_folder_the_last_one_ended_in`).
+    #[test]
+    fn a_new_lifes_registration_names_the_folder_the_last_one_ended_in() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/a"}});
+        let moved = serde_json::json!({"cwd": "/work/b"});
+        let call = serde_json::json!({"toolCallId": "t", "toolName": "view"});
+        let drive = Drive::transcript("copilot", session).unwrap().seeded();
+        let mut fold = Fold::default();
+        let first = [
+            line("session.start", start),
+            line("session.context_changed", moved),
+            line("session.shutdown", serde_json::json!({})),
+        ];
+        fold.feed(&drive, first, default_now());
+        let before = fold.driven().events.len();
+        fold.feed(&drive, [line("tool.execution_start", call)], default_now());
+        let next = &fold.driven().events[before];
+        assert!(
+            matches!(next, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/b")),
+            "{next:?}"
+        );
+    }
+
     /// As the watcher's registration does.
     #[test]
     fn a_registrations_folder_replaces_the_one_a_hook_named() {
@@ -2265,7 +2293,7 @@ mod tests {
         );
         drove.driven.lines += 1;
         let head = Vec::new();
-        let sight = Sight::Ended;
+        let sight = Sight::ended(None);
         sighted.sights.insert(id, Sighted { sight, head });
         held.capture = Some(Arc::from(Path::new("capture")));
         assert!(Fold::default().folds_alike(&Fold::default()));

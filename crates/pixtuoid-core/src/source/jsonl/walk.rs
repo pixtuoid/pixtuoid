@@ -425,7 +425,7 @@ pub(super) async fn walk_jsonl(
                 .await;
             // Ended AFTER the terminator, as a decoded end is below: a pinned
             // claim kept the path "registered" until a watcher restart.
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
+            end_sight(path, ctx).await;
             return;
         }
         // The span is too big to hold, so the tail is the instrument — a
@@ -580,7 +580,7 @@ pub(super) async fn walk_jsonl(
             }
         }
         if ended {
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
+            end_sight(path, ctx).await;
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -589,6 +589,12 @@ pub(super) async fn walk_jsonl(
         }
     }
     read_meta_file(path, decoders, ctx).await;
+}
+
+async fn end_sight(path: &Path, ctx: &WatchCtx<'_>) {
+    let mut seen = ctx.seen.lock().await;
+    let ended = Sight::ended(seen.get(path));
+    seen.insert(path.to_path_buf(), ended);
 }
 
 /// Send what `path`'s meta file holds, once: on a walk its registration stands
@@ -651,11 +657,8 @@ async fn emit_registration(
         source, seen, tx, ..
     } = ctx;
     let sends = head.is_some();
-    let (claimed, ended) = match seen.lock().await.get(path) {
-        Some(Sight::Claimed(_)) => (true, false),
-        Some(Sight::Ended) => (false, true),
-        _ => (false, false),
-    };
+    let held = seen.lock().await.get(path).cloned();
+    let claimed = matches!(held, Some(Sight::Claimed(_)));
     if let Some(head) = head
         && !claimed
     {
@@ -668,9 +671,13 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_unconfirmed: head.skipped || ended,
+            folder_unconfirmed: head.skipped,
             label: head.label,
             meta_read: false,
+        };
+        let registration = match held {
+            Some(Sight::Ended { folder }) => registration.after_an_end(folder),
+            _ => registration,
         };
         seen.lock()
             .await

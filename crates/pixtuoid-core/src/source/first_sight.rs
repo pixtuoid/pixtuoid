@@ -23,7 +23,11 @@ pub(crate) enum Sight {
     /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
     /// re-vouch won't replay it however live the probe says the (still-open)
     /// transcript is.
-    Ended,
+    Ended {
+        /// Where its claim left the session, `None` where nothing named a folder
+        /// or no read claimed it.
+        folder: Option<PathBuf>,
+    },
     /// Its opening bytes hold no session to show (`decoder::HeadVerdict::Refuses`), so
     /// no read of it registers, however much is appended. Only the watcher keeps
     /// a refusal: the offline walk never lists the file.
@@ -32,6 +36,19 @@ pub(crate) enum Sight {
 }
 
 impl Sight {
+    /// The sight of a path held as `prev` whose session has ended.
+    pub(crate) fn ended(prev: Option<&Self>) -> Self {
+        let folder = match prev {
+            Some(Self::Claimed(claim)) => {
+                let cwd = &claim.start.cwd;
+                (!cwd.as_os_str().is_empty()).then(|| cwd.clone())
+            }
+            Some(Self::Ended { folder }) => folder.clone(),
+            _ => None,
+        };
+        Self::Ended { folder }
+    }
+
     /// Whether a read after `prev` registers its session: a first sight does, a
     /// seen one only when the read `lives`, so a trailer flushed after its end line
     /// registers nothing. A read whose `verdict` is
@@ -99,6 +116,16 @@ impl From<SessionStart> for AgentEvent {
 }
 
 impl Registration {
+    /// It as made after the session's own end, which left it in `folder`: a life
+    /// that names none starts there, not in the folder its transcript opens with.
+    pub(crate) fn after_an_end(mut self, folder: Option<PathBuf>) -> Self {
+        if let Some(folder) = folder {
+            self.start.cwd = folder;
+        }
+        self.folder_unconfirmed = true;
+        self
+    }
+
     /// Take in what a read `said` of its session since: a rename or a folder.
     pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
         let own = self.start.agent_id;
@@ -346,7 +373,7 @@ mod tests {
     /// when it ends; a replay that ends registers nothing.
     #[test]
     fn a_read_registers_on_life_and_a_replay_never_on_its_end() {
-        let ended = Some(Sight::Ended);
+        let ended = Some(Sight::ended(None));
         let rows = [
             (None, false, None, false, true),
             (None, false, Some(Life::Ended), false, false),
