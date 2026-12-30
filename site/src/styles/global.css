@@ -481,6 +481,9 @@ section {
   font-size: 0.78rem;
   color: var(--fg-muted);
 }
+.terminal__body {
+  position: relative;
+}
 .terminal__screen {
   display: block;
   width: 100%;
@@ -632,10 +635,7 @@ section[data-lit] .section-head .eyebrow {
 /* scanline overlay — very faint, only reads as CRT texture up close */
 .terminal__scan {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  top: 38px; /* below the title bar */
+  inset: 0;
   pointer-events: none;
   background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 3px);
   mix-blend-mode: multiply;
