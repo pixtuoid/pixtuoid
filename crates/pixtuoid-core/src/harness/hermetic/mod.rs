@@ -202,8 +202,8 @@ pub(crate) enum Shape {
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
-    /// the gated call ends, or its turn where the call never started or, in the
-    /// CLI's own transcript, the turn ended before the answer came (an Esc's
+    /// the gated call ends, or its turn where no event carries a call id or, in
+    /// the CLI's own transcript, the turn ended before the answer came (an Esc's
     /// refusal).
     Permission,
     /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the

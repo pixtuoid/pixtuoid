@@ -142,8 +142,8 @@ shfmt-fix:
 shellcheck:
     shellcheck -x {{ SHELL_SOURCES }}
 
-# action_behavior_test.sh runs the workflows' own shell against stubs, which no
-# static contract can do.
+# action_behavior_test.sh runs what no static contract can: the workflows' own
+# shell against stubs, and a recipe in a fresh checkout.
 [doc('Check the CI contracts actionlint and zizmor cannot see')]
 [group('rust')]
 ci-observability:

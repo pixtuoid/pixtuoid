@@ -786,7 +786,7 @@ impl Drive {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
         let scan = |bytes: &[u8]| {
-            // The title deriver is in the native-only `NativeTranscript` column.
+            // `head_label` is in the native-only `NativeTranscript` column.
             extract_head_fields(bytes, registry::cwd_extractor_for(source), None, parent)
         };
         let mut fields = scan(read);
