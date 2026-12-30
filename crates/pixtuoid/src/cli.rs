@@ -182,14 +182,15 @@ pub(crate) enum Cmd {
     ///
     /// It reads decode drift from the log. Changes no config.
     Doctor {
-        /// The look the `graphics:` row plans, as `run --look` takes it.
+        /// Report for a `run` with this `--look`.
         ///
-        /// Defaults to `cutaway` whatever the `look` config key says: the row
-        /// reports what this terminal can do.
+        /// Without it the report is for a bare `run`, but the `graphics:` row
+        /// still plans the cutaway whatever the `look` config key says: the row
+        /// shows what this terminal can do.
         #[arg(long, value_enum)]
         look: Option<crate::graphics::LookMode>,
-        /// The protocol the row plans the cutaway in, as `run --protocol`
-        /// takes it.
+        /// Report for a `run` with this `--protocol`, which implies
+        /// `--look cutaway`.
         #[arg(long, value_enum, conflicts_with = "look")]
         protocol: Option<crate::graphics::ImageProtocol>,
     },

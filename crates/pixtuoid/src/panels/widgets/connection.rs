@@ -269,7 +269,7 @@ fn connection_line(
     let (flag, flag_color) = if row.health.is_some() {
         ("\u{26a0} ", theme.ui.label_warn)
     } else {
-        // A selected row fills its blanks with their ink.
+        // Reversed, a blank shows its ink as a block, so it takes its neighbor's.
         ("  ", c_color)
     };
 
@@ -346,6 +346,22 @@ mod tests {
                 .add_modifier
                 .contains(Modifier::REVERSED)
         );
+    }
+
+    #[test]
+    fn a_selected_healthy_rows_flag_slot_takes_its_neighbors_color() {
+        let r = row("codex", "cx", ConnState::Connected);
+        let line = connection_line(
+            &r,
+            &LiveInfo::default(),
+            true,
+            SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
+            &NORMAL,
+        );
+        let [connection, flag] = [&line.spans[5], &line.spans[6]];
+        assert_eq!(flag.content.trim(), "", "premise: a healthy slot is blank");
+        assert_eq!(flag.style, connection.style);
     }
 
     // Char-count == column here only because every glyph is single-width BMP.

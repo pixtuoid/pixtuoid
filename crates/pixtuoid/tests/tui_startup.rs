@@ -733,7 +733,7 @@ fn a_redirected_stdin_leaves_the_office_its_keys() {
 /// This terminal answers nothing, so each question runs out its budget.
 #[test]
 fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
-    let out = doctor_on_a_silent_terminal(&["doctor"], SIZE, "");
+    let out = doctor_on_a_terminal(&["doctor"], SIZE, "", silence);
     let normal = on_the_normal_screen(&out);
     for question in [ANSWERS[DECRQSS].0, b"\x1b_Ga=q,"] {
         let asked = question.escape_ascii();
@@ -758,7 +758,7 @@ fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
         ..SIZE
     };
     let args = ["doctor", "--protocol", "kitty"];
-    let out = doctor_on_a_silent_terminal(&args, size, "look = \"classic\"\n");
+    let out = doctor_on_a_terminal(&args, size, CLASSIC, silence);
     let report = String::from_utf8_lossy(&out);
     assert!(
         report.contains("graphics: kitty (forced by --protocol) on a 10x20 cell"),
@@ -767,9 +767,36 @@ fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
     assert!(!report.contains("`run` paints classic"), "{report}");
 }
 
+/// Over a config that names the classic, `doctor` answers for a bare `run`, and
+/// with a `--look` for a `run` with that.
+#[test]
+fn doctor_answers_for_a_run_with_its_own_look() {
+    for (args, paints_classic) in [
+        (&["doctor"][..], true),
+        (&["doctor", "--look", "cutaway"], false),
+    ] {
+        let out = doctor_on_a_terminal(args, SIZE, CLASSIC, reply);
+        let report = String::from_utf8_lossy(&out);
+        assert!(report.contains("graphics: kitty"), "{args:?}: {report}");
+        assert_eq!(
+            report.contains("`run` paints classic"),
+            paints_classic,
+            "{args:?}: {report}"
+        );
+    }
+}
+
+/// A config that names the classic.
+const CLASSIC: &str = "look = \"classic\"\n";
+
+/// The [`Answer`] of a terminal that answers nothing.
+fn silence(_: usize) -> Vec<u8> {
+    Vec::new()
+}
+
 /// What `args`' doctor, reading `config`, writes to a `size`d terminal that
-/// answers nothing.
-fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize, config: &str) -> Vec<u8> {
+/// replies with `answer`.
+fn doctor_on_a_terminal(args: &[&str], size: PtySize, config: &str, answer: Answer) -> Vec<u8> {
     let home = tempfile::tempdir().expect("home");
     let (path, _) = seed_config(home.path());
     std::fs::write(path, config).expect("config");
@@ -777,11 +804,18 @@ fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize, config: &str) -> Ve
     doctor.env("TERM", "xterm-256color");
     let pty = NativePtySystem::default().openpty(size).expect("openpty");
     let mut reader = pty.master.try_clone_reader().expect("pty reader");
+    let mut writer = pty.master.take_writer().expect("pty writer");
     let (sent, received) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut out = Vec::new();
+        let (mut out, mut chunk, mut scanned) = (Vec::new(), [0u8; 4096], 0);
         // A pty whose last writer left may end in an error, `out` kept.
-        let _ = reader.read_to_end(&mut out);
+        while let Ok(n @ 1..) = reader.read(&mut chunk) {
+            out.extend_from_slice(&chunk[..n]);
+            while let Some((row, end)) = next_query(&out[scanned..]) {
+                let _ = writer.write_all(&answer(row)).and_then(|()| writer.flush());
+                scanned += end;
+            }
+        }
         let _ = sent.send(out);
     });
     let _doctor = Reaped(
