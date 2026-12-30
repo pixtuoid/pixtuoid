@@ -553,6 +553,16 @@ mod tests {
     }
 
     #[test]
+    fn the_nightly_reads_every_key_a_proposal_writes() {
+        let yml = workflow("nightly.yml");
+        let proposal =
+            serde_json::to_value(Proposal::new("codex", &v("1.0.0"), &[])).expect("JSON");
+        for key in proposal.as_object().expect("an object").keys() {
+            assert!(yml.contains(&format!("${{{{ matrix.{key} }}}}")), "{key}");
+        }
+    }
+
+    #[test]
     fn the_nightly_finds_taken_releases_by_the_title_bumps_open_with() {
         assert!(workflow("nightly.yml").contains(&format!("in:title \"{TITLE_PREFIX}\"")));
         assert!(
