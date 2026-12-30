@@ -1324,12 +1324,14 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
     let mut home_desks = Vec::with_capacity(n.min(grid_desk_cap.max(1)));
     // Ground, not slot, on BOTH axes: a walk-behind desk's blocked ground runs
     // DESK_GROUND_H/W past its Point, and the slot dims let it spill past the band.
-    let desk_y_max =
-        (cubicle_band.y + cubicle_band.height).saturating_sub(super::decor::DESK_GROUND_H);
+    let desk_y_max = cubicle_band
+        .bottom()
+        .saturating_sub(super::decor::DESK_GROUND_H);
     // `pod_cols` floors at 1, so a narrow band's forced pod puts its 2nd desk column
     // past the edge — an invisible desk whose walk anchor sits outside the mask.
-    let desk_x_max =
-        (cubicle_band.x + cubicle_band.width).saturating_sub(super::decor::DESK_GROUND_W);
+    let desk_x_max = cubicle_band
+        .right()
+        .saturating_sub(super::decor::DESK_GROUND_W);
     let push_desk = |desks: &mut Vec<HomeDesk>, x: u16, y: u16, facing: Facing| -> bool {
         if desks.len() >= n || y > desk_y_max || x > desk_x_max {
             return desks.len() >= n;
@@ -1458,10 +1460,10 @@ pub(super) fn compute_pod_decor(
     let mut slot_idx: usize = 0;
     // Mirror of push_desk's x clamp: a slot centre past the band edge would promote a
     // PhoneBooth/StandingDesk to a waypoint, sending idle agents to invisible furniture.
-    let band_right = cubicle_band.x + cubicle_band.width;
+    let band_right = cubicle_band.right();
     // Vertical twin: the LAST POD ROW's slot centre can sit close enough to the bottom
     // that a tall centred visual crosses into cubicle_aisle and blocks its cells.
-    let band_bottom = cubicle_band.y + cubicle_band.height;
+    let band_bottom = cubicle_band.bottom();
     let mut push_slot = |pod_decor: &mut Vec<PodDecorItem>, x: u16, slot_y: u16, across: Point| {
         let kind = decor_for_slot(floor_seed, slot_idx);
         // The cycle advances even when the slot drops, so survivors keep the kinds

@@ -895,7 +895,9 @@ fn pod_grid_fills_every_desk_row_that_fits() {
             }
             let lowest = l.home_desks.iter().map(|d| d.at.y).max().unwrap();
             let next_row_y = lowest + DESK_H + INTER_POD_AISLE_Y;
-            let desk_y_max = (l.cubicle_band.y + l.cubicle_band.height)
+            let desk_y_max = l
+                .cubicle_band
+                .bottom()
                 .saturating_sub(super::decor::DESK_GROUND_H);
             assert!(
                 next_row_y > desk_y_max,
