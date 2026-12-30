@@ -75,6 +75,8 @@ jobs:
     needs: [lint, builds, tests, site, raycast, hermetic]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      full: *full
     steps:
       # toJSON(needs) carries every group this job needs, so a group added to
       # `needs` is judged without also being named in a verdict script.
@@ -88,7 +90,9 @@ jobs:
   full-gate:
     name: full-gate
     needs: gate
-    if: *full
+    # A bare `if` is `success()` too, which a job skipped inside any group fails
+    # (raycast's is, on a dispatch and on a push).
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

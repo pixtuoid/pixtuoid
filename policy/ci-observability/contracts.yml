@@ -478,20 +478,28 @@
   why: >-
     The full tier's jobs gate no merge, so `full-gate` is all that holds a
     release to them: it must run on the condition every group's `full` has, and
-    only once `gate` judged them. A release commit is known by the title
+    only once `gate` passed them. Without a status function its `if` would be
+    `success()` too, which the group jobs a release commit skips fail, so no
+    release could publish. A release commit is known by the title
     release-plz.toml gives it.
   assert: |
     "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}" as $full
     | ($full | contains("'" + ($against.workspace.pr_name | sub("\\{\\{ version \\}\\}$"; "")) + "'"))
-      and ([.jobs[].with.full | select(. != null)] | unique == [$full])
-      and (.jobs["full-gate"] | .if == $full and .needs == "gate"
+      and ([.jobs[].with.full, .jobs.gate.outputs.full | select(. != null)] | unique == [$full])
+      and (.jobs["full-gate"] | .needs == "gate"
+           and .if == "${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}"
            and (has("continue-on-error") | not))
   break:
     - .jobs["full-gate"].if = "${{ always() }}"
     - del(.jobs["full-gate"].if)
+    - .jobs["full-gate"].if = "${{ needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}"
+    - .jobs["full-gate"].if = "${{ !cancelled() && needs.gate.outputs.full == 'true' }}"
+    - .jobs.gate.outputs.full = "true"
     - .jobs["full-gate"].needs = "lint"
     - .jobs["full-gate"]["continue-on-error"] = true
     - .jobs.hermetic.with.full = false
+
+# ── Publishing
 
 - id: releases-run-only-in-this-repository
   file:
