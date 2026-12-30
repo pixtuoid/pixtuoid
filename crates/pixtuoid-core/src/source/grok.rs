@@ -46,7 +46,7 @@ pub use native::GrokSource;
 /// The Grok Build source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "grok";
 
-/// <https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md>.
+/// `10-hooks.md:347-356`.
 const TOOLS: Tools = Tools {
     // A question fires `elicitation_dialog`, and a plan's review
     // `permission_prompt`

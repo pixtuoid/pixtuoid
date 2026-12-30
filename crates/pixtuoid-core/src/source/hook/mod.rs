@@ -1129,7 +1129,14 @@ mod tests {
     async fn a_recorded_start_leaves_its_pid_on_its_slot() {
         use crate::harness::{HOOK_PAYLOADS, WireLine, fixtures_dir, sources_root};
         let now = std::time::SystemTime::UNIX_EPOCH;
-        for source in ["antigravity", "dsh", "omp", "reasonix"] {
+        let stamped = crate::source::registry::REGISTRY
+            .iter()
+            .filter(|d| d.focus_channel().stamps_focus_pid())
+            .map(|d| d.name)
+            // Its start fires as its first prompt is sent
+            // (`kimi/fixtures/ask-hermetic`), so no click comes between.
+            .filter(|source| *source != crate::source::kimi::SOURCE_NAME);
+        for source in stamped {
             let recording = fixtures_dir(&sources_root(), source)
                 .join("tool-run-hermetic")
                 .join(HOOK_PAYLOADS);
@@ -1144,7 +1151,8 @@ mod tests {
             let pids: Vec<_> = (scene.agents.values())
                 .map(|slot| slot.pid.map(|p| i64::from(p.pid)))
                 .collect();
-            assert_eq!(pids, [payload[PID_STAMP].as_i64()], "{source}");
+            let recorded = payload[PID_STAMP].as_i64().expect(source);
+            assert_eq!(pids, [Some(recorded)], "{source}");
         }
     }
 

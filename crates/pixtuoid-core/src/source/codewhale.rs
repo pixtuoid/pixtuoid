@@ -189,14 +189,18 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
     Ok(Some(match event {
         // message_submit (every TUI prompt: `docs/HOOKS.md:245`) re-registers a swept TUI
-        // session.
-        "session_start" | "message_submit" => vec![AgentEvent::SessionStart {
-            agent_id,
-            source: SOURCE_NAME.to_string(),
-            session_id: session.to_string(),
-            cwd: cwd.into(),
-            parent_id: None,
-        }],
+        // session. The focus pid rides an `Identity`, so a session no prompt has
+        // reached still names it.
+        "session_start" | "message_submit" => vec![
+            AgentEvent::SessionStart {
+                agent_id,
+                source: SOURCE_NAME.to_string(),
+                session_id: session.to_string(),
+                cwd: cwd.into(),
+                parent_id: None,
+            },
+            identity(),
+        ],
         "tool_call_before" => {
             let tool =
                 required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str()).unwrap_or_default();
