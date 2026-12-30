@@ -1,19 +1,19 @@
-//! The nightly's pin bumps, one subcommand per job; the rules are
-//! `pixtuoid_core::harness::hermetic::bump`'s.
+//! The nightly's pin bumps, one subcommand per job, whose arguments `USAGE`
+//! names; the rules are `pixtuoid_core::harness::hermetic::bump`'s.
 //!
-//! - `plan <taken.json> <jobs.json> <verdicts>`: the proposals, as JSON, given the
-//!   titles `gh pr list --json title` names, the run's jobs as `gh api --paginate
-//!   --slurp` lists them and every leg's verdicts under the `verdicts` dir.
+//! - `plan`: the proposals, as JSON, given the titles `gh pr list --json title`
+//!   names, the run's jobs as `gh api --paginate --slurp` lists them and every
+//!   leg's verdicts under the `verdicts` dir.
 //! - `plugin-types`: every plugin host's npm packages at its source's
 //!   `verified_version`, one `name@version` per line, for `just plugin-types`.
-//! - `patch <source> <out>`: the tree's bump of `source` as a patch at `out`;
-//!   nothing is written when the tree is unchanged.
-//! - `check <proposals.json> <patches>`: each proposal's patch in `patches`,
-//!   applied to the clean tree and judged by what git says it changed, then
-//!   wiped; prints what publish opens, as JSON.
+//! - `patch`: the tree's bump of `source` as a patch at `out`; nothing is written
+//!   when the tree is unchanged.
+//! - `check`: each proposal's patch in `patches`, applied to the clean tree and
+//!   judged by what git says it changed, then wiped; prints what publish opens, as
+//!   JSON.
 //!
-//! Exits 0 on success, 1 on a refusal (any patch refused refuses them all) or an
-//! input it can't read, and 2 on a usage error.
+//! Exits 0 on success, 2 on a usage error, and 1 on any other failure (any patch
+//! refused refuses them all).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -170,7 +170,7 @@ fn check(proposals: &Path, patches: &Path) -> Result<(), String> {
     for proposal in read_json::<Vec<Proposal>>(proposals).map_err(|e| e.to_string())? {
         let file = patches.join(bump::patch_name(&proposal.source));
         if !file.is_file() {
-            eprintln!("{}: no patch, so its bump leg failed", proposal.source);
+            eprintln!("{}: no patch, so its bump job failed", proposal.source);
             continue;
         }
         let p = profile(&proposal.source)?;

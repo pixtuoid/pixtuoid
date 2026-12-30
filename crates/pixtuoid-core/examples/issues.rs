@@ -1,13 +1,11 @@
-//! The nightly's issues; the rules are
+//! The nightly's issues, whose arguments `USAGE` names; the rules are
 //! `pixtuoid_core::harness::hermetic::issues`'.
 //!
-//! `plan <artifacts.json> <jobs.json> <issues.json> <verdicts> <run-url>`:
-//! what to do with the issues `gh issue list --json number,state,body` names,
-//! as JSON, given the run's uploads and jobs as `gh api --paginate --slurp` lists
-//! them and every leg's verdicts under the `verdicts` dir.
+//! `plan`: what to do with the issues `gh issue list --json number,state,body`
+//! names, as JSON, given the run's uploads and jobs as `gh api --paginate --slurp`
+//! lists them and every leg's verdicts under the `verdicts` dir.
 //!
-//! Exits 0 on success, 1 when the uploads, the jobs or the issues can't be read
-//! or a file under `verdicts` is named for no leg, and 2 on a usage error.
+//! Exits 0 on success, 2 on a usage error, and 1 on any other failure.
 
 use std::path::Path;
 

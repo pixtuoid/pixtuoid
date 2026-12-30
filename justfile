@@ -756,7 +756,7 @@ hermetic-build:
 hermetic *args: hermetic-build
     cargo run --release -q -p pixtuoid-core --example hermetic -- "$@"
 
-# The nightly's bump leg: snapshots rewritten for the re-recorded fixtures.
+# The nightly's bump job: snapshots rewritten for the re-recorded fixtures.
 [doc('Re-record a source at a release, moving its pin, and write the bump as a patch')]
 [group('rust')]
 hermetic-bump source release out: (hermetic "--cli" release "--record" source)

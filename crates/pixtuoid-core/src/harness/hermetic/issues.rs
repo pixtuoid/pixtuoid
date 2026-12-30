@@ -861,14 +861,19 @@ mod tests {
         let urls = runs_urls(&recorded_uploads(), RUN);
         assert!(urls.keys().copied().eq(legs().collect::<BTreeSet<_>>()));
         let rerun: Vec<ArtifactsPage> = serde_json::from_str(
-            r#"[{"artifacts": [{"id": 9, "name": "hermetic-runs-1-2-linux-1"}]},
-                {"artifacts": [{"id": 10, "name": "hermetic-runs-1-1-linux-1"}]}]"#,
+            r#"[{"artifacts": [{"id": 9, "name": "hermetic-runs-1-2-linux-1"},
+                               {"id": 12, "name": "hermetic-runs-1-1-linux-2"}]},
+                {"artifacts": [{"id": 10, "name": "hermetic-runs-1-1-linux-1"},
+                               {"id": 11, "name": "hermetic-runs-1-2-linux-2"}]}]"#,
         )
         .expect("two pages of uploads");
-        let leg = Leg::named("linux", "1").expect("a leg");
+        let leg = |shard| Leg::named("linux", shard).expect("a leg");
         assert_eq!(
             runs_urls(&rerun, RUN),
-            BTreeMap::from([(leg, format!("{RUN}/artifacts/9"))])
+            BTreeMap::from([
+                (leg("1"), format!("{RUN}/artifacts/9")),
+                (leg("2"), format!("{RUN}/artifacts/11")),
+            ])
         );
     }
 

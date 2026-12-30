@@ -1,6 +1,6 @@
 //! A pin bump as the nightly proposes it: which moved releases become bot PRs,
-//! and what the tree a bump leg's patch leaves may hold before publish applies
-//! it. The patch is untrusted, since the leg ran a just-published CLI: it may
+//! and what the tree a bump job's patch leaves may hold before publish applies
+//! it. The patch is untrusted, since the job ran a just-published CLI: it may
 //! carry data a decoder reads, never code a same-repo PR's CI would run. The
 //! threat is a poisoned release, not one crafted against these checks (the
 //! owner's call): a bypass that needs input built for this pipeline is out of
@@ -22,7 +22,7 @@ use crate::harness::sources_root;
 /// would only fail that job.
 const RECORDING_OS: &str = "linux";
 
-/// The file a bump leg writes its patch for `source` to, and check reads it from.
+/// The file a bump job writes its patch for `source` to, and check reads it from.
 pub fn patch_name(source: &str) -> String {
     format!("{source}.patch")
 }
@@ -540,8 +540,8 @@ mod tests {
     fn the_nightly_names_each_patch_where_check_reads_it() {
         let yml = workflow("nightly.yml");
         for (at, count, sites) in [
-            ("$SOURCE", 2, "the bump leg's write and publish's apply"),
-            ("${{ matrix.source }}", 1, "the bump leg's upload"),
+            ("$SOURCE", 2, "the bump job's write and publish's apply"),
+            ("${{ matrix.source }}", 1, "the bump job's upload"),
         ] {
             assert_eq!(yml.matches(&patch_name(at)).count(), count, "{sites}");
         }
