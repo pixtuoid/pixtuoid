@@ -40,8 +40,9 @@ fn home_unresolved() -> anyhow::Error {
 const HOME_ENV: &str = "JCODE_HOME";
 const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 
-/// A blank `JCODE_HOME` reads as unset, though Jcode takes it for the folder it starts
-/// in (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L164-L167>):
+/// A blank `JCODE_HOME` reads as unset, though Jcode takes it verbatim, relative to the
+/// folder it starts in
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L164-L167>):
 /// no install can name that folder.
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
@@ -195,7 +196,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
-/// The variable whose value Jcode runs in place of `event`'s config hook, an empty one
+/// The variable whose value Jcode reads in place of `event`'s config hook, an empty one
 /// turning it off
 /// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config/env_overrides.rs#L535-L570>).
 fn override_env(event: &str) -> String {
@@ -237,7 +238,7 @@ fn env_notes() -> Vec<String> {
         .collect();
     if !displaced.is_empty() {
         notes.push(format!(
-            "this environment sets {}, which Jcode runs in place of config.toml's hooks: \
+            "this environment sets {}, which Jcode reads in place of config.toml's hooks: \
              unset each, and keep any command of your own in config.toml's `[hooks]`",
             displaced.join(", ")
         ));
@@ -312,7 +313,7 @@ mod tests {
         };
         let displaced = |vars: &str| {
             vec![format!(
-                "this environment sets {vars}, which Jcode runs in place of config.toml's \
+                "this environment sets {vars}, which Jcode reads in place of config.toml's \
                  hooks: unset each, and keep any command of your own in config.toml's `[hooks]`"
             )]
         };
@@ -332,7 +333,7 @@ mod tests {
             ]),
             displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
         );
-        for kept in [&command, &ours_among] {
+        for kept in [&command, &format!(" {command} "), &ours_among] {
             assert!(
                 sets(&[("JCODE_HOOK_TURN_START", kept)]).is_empty(),
                 "{kept}"
@@ -347,6 +348,17 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verify_notes_no_override_jcode_cannot_read_as_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let unreadable = std::ffi::OsStr::from_bytes(b"\xff");
+        temp_env::with_var("JCODE_HOOK_TURN_START", Some(unreadable), || {
+            let notes = env_notes().join("; ");
+            assert!(!notes.contains("JCODE_HOOK_TURN_START"), "{notes}");
+        });
     }
 
     #[test]
