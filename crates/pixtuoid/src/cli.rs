@@ -181,18 +181,23 @@ pub(crate) enum Cmd {
     /// Diagnose source health: connection, hooks, and decode drift.
     ///
     /// It reads decode drift from the log. Changes no config.
+    // Doctor paints nothing, so `run`'s help for the flags they share misleads.
+    #[command(
+        mut_arg("look", |a| a
+            .help("Report for a `run` with this `--look`")
+            .long_help(
+                "Report for a `run` with this `--look`.\n\n\
+                 Without it the report is for a bare `run`, but the `graphics:` row still \
+                 plans the cutaway whatever the `look` config key says: the row shows what \
+                 this terminal can do."
+            )),
+        mut_arg("protocol", |a| a
+            .help("Report for a `run` with this `--protocol`, which implies `--look cutaway`")
+            .long_help(None))
+    )]
     Doctor {
-        /// Report for a `run` with this `--look`.
-        ///
-        /// Without it the report is for a bare `run`, but the `graphics:` row
-        /// still plans the cutaway whatever the `look` config key says: the row
-        /// shows what this terminal can do.
-        #[arg(long, value_enum)]
-        look: Option<crate::graphics::LookMode>,
-        /// Report for a `run` with this `--protocol`, which implies
-        /// `--look cutaway`.
-        #[arg(long, value_enum, conflicts_with = "look")]
-        protocol: Option<crate::graphics::ImageProtocol>,
+        #[command(flatten)]
+        look: LookArgs,
     },
     /// List agent sources + their connection state, or apply a set.
     ///
@@ -434,7 +439,7 @@ mod tests {
     fn doctor_takes_look_and_protocol() {
         use crate::graphics::{ImageProtocol, LookMode};
         let doctor = |args: &[&str]| match Cli::try_parse_from(args).expect("parses").cmd {
-            Some(Cmd::Doctor { look, protocol }) => (look, protocol),
+            Some(Cmd::Doctor { look }) => (look.look, look.protocol),
             other => panic!("{other:?}"),
         };
         assert_eq!(doctor(&["pixtuoid", "doctor"]), (None, None));
@@ -606,8 +611,7 @@ mod tests {
     fn cmd_or_default_preserves_explicit_subcommand() {
         let cli = Cli {
             cmd: Some(Cmd::Doctor {
-                look: None,
-                protocol: None,
+                look: LookArgs::default(),
             }),
             log_level: LogLevel::Debug,
         };

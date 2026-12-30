@@ -308,6 +308,7 @@ mod tests {
     }
     use super::*;
     use crate::panels::connection::DaemonRollup;
+    use crate::panels::widgets::{MARQUEE_END_PAUSE_MS, MARQUEE_MS_PER_CHAR};
     use crate::sources::Health;
     use pixtuoid_core::state::DaemonState;
     use pixtuoid_scene::theme::NORMAL;
@@ -847,5 +848,28 @@ mod tests {
             assert!(!shown.ends_with("transport died"), "premise: {shown:?}");
             assert_eq!(line.width(), usize::from(inner_w), "{shown:?}");
         }
+    }
+
+    #[test]
+    fn the_selected_rows_cut_live_word_scrolls() {
+        let bounds = Rect::new(0, 0, 55, 24);
+        let inner_w = Panel::inner_width(bounds, CONNECTION_POPUP_W).expect("room for a panel");
+        let live = LiveInfo {
+            dead: true,
+            ..Default::default()
+        };
+        let r = row("codex", "cx", ConnState::Connected);
+        let word_at = |now| {
+            let line = connection_line(&r, &live, true, now, inner_w, &NORMAL);
+            line.spans
+                .last()
+                .expect("the live word")
+                .content
+                .to_string()
+        };
+        assert!(!word_at(SystemTime::UNIX_EPOCH).ends_with("died"));
+        let one_step = Duration::from_millis(MARQUEE_END_PAUSE_MS + MARQUEE_MS_PER_CHAR);
+        let scrolled = word_at(SystemTime::UNIX_EPOCH + one_step);
+        assert!(scrolled.ends_with("died"), "{scrolled:?}");
     }
 }

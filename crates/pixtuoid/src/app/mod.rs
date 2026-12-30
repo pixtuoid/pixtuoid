@@ -182,11 +182,8 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
         }
         // homebrew-core contract: it exits 0 whatever it reports, and the
         // formula's `test do` reads its output only on that exit.
-        Cmd::Doctor { look, protocol } => {
-            let report = doctor::run(
-                &crate::run_log::LogLocation::from_env(),
-                crate::cli::LookArgs { look, protocol },
-            )?;
+        Cmd::Doctor { look } => {
+            let report = doctor::run(&crate::run_log::LogLocation::from_env(), look)?;
             write!(crate::cli_stdout(), "{report}")?;
             None
         }
