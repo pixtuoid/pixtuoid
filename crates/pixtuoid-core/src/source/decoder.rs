@@ -915,9 +915,10 @@ pub(crate) fn subagent_fired(
     for e in &mut evs {
         if let AgentEvent::SessionStart { parent_id, .. } = e {
             // Read for a start alone: no other arm names the root. A child an
-            // `Identity` registers stays unlinked, by which the reducer tells its
-            // delayed start from its next turn's
-            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
+            // `Identity` registers is left unlinked here, by which the reducer
+            // tells its delayed start from its next turn's
+            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`);
+            // kimi's decoder links its own, and gives that up.
             *parent_id = hook
                 .session()
                 .ok()

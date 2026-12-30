@@ -1,4 +1,5 @@
-//! kimi's DELEGATING runs, blocking and in the background. Conformance skips them
+//! kimi's delegating runs, blocking and in the background, and its turn ends,
+//! each of which registers its session. Conformance skips the delegating ones
 //! (`OUTSIDE_CONFORMANCE`): a child is a sprite of its own beside its session's,
 //! which the conformance harness's one-AgentId rule cannot hold.
 

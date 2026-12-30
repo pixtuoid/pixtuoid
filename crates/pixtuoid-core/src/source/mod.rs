@@ -305,8 +305,8 @@ pub enum AgentEvent {
     /// The call of its parent's that runs `agent_id` and returns once the
     /// child does, whatever the outcome (its return, a throw, the user's
     /// interrupt): that call's end ends the child, unless a
-    /// [`ParentLink`](Self::ParentLink) says the child runs on past it. It
-    /// registers no slot.
+    /// [`ParentLink`](Self::ParentLink) says it is not its end. It registers no
+    /// slot.
     Dispatched {
         /// The child.
         agent_id: AgentId,

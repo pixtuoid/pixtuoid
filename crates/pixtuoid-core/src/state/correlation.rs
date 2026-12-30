@@ -88,8 +88,7 @@ pub(super) enum ChildEnd {
     /// Its CLI's own SessionEnd for it.
     Reported(SystemTime),
     /// Its own turn's end
-    /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)),
-    /// read from its own transcript.
+    /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)).
     OwnTurn(SystemTime),
     /// Its slot was removed with no end of its own, after a cascade or a stale
     /// sweep: pixtuoid's guess.
@@ -283,7 +282,7 @@ pub(super) struct Correlation {
     /// [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched) call's end
     /// then doesn't end it, and the one its registration links under. Kept by
     /// id, since that word can land before the child's first hook.
-    pub(super) background: HashMap<AgentId, AgentId>,
+    pub(super) parent_links: HashMap<AgentId, AgentId>,
     /// Each open call an [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched)
     /// named, by its agent and id, with the child it runs: that call's end
     /// ends the child. Kept by id, since the call's start, and its end, can
@@ -312,7 +311,7 @@ impl Correlation {
             reading_holders,
             caught_up,
             model_set_by_info,
-            background,
+            parent_links,
             dispatched,
             last_gc_at: _,
             woke_at: _,
@@ -328,7 +327,7 @@ impl Correlation {
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
             ("model_set_by_info", model_set_by_info.len()),
-            ("background", background.len()),
+            ("parent_links", parent_links.len()),
             ("dispatched", dispatched.len()),
         ]
     }

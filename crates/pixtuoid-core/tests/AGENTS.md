@@ -29,9 +29,10 @@ tests/
 │   │                    snapshots/, hermetic/ (its aimock scripts and seeds), screens/
 │   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
-│   │                    and kimi (delegating runs, two sprites), copilot (refusal endings,
-│   │                    a failed child's own end), omp (bridge rounds whose hook keys go
-│   │                    through `normalize_path_key`, which differs per OS, #951)
+│   │                    (delegating runs, two sprites), kimi (the same, and a turn end
+│   │                    registers its session), copilot (refusal endings, a failed child's
+│   │                    own end), omp (bridge rounds whose hook keys go through
+│   │                    `normalize_path_key`, which differs per OS, #951)
 │   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`
 │   │                    for dsh and opencode): copilot, omp, dsh, opencode — one rule, one table
 │   └── hermetic/aimock/ the scripted model's npm lock, shared by every profile

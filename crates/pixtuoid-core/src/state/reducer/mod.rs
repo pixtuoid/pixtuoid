@@ -184,7 +184,7 @@ struct Attempt {
     kind: AttemptKind,
     /// The one parent both the decision and the link read: the event's own,
     /// else the one the id was last linked under, a known child's next life
-    /// (#246), else the one a background dispatch named it under before it
+    /// (#246), else the one an [`AgentEvent::ParentLink`] named before it
     /// registered.
     parent: Option<AgentId>,
 }
@@ -336,14 +336,14 @@ impl Reducer {
             scene.today = None;
         }
         // What no slot holds: a backlog marker, a gone slot's turns, which
-        // `remove_agent_correlation` keeps through a revive, and a background
-        // or dispatched child whose slot and parent's are both gone: their one
+        // `remove_agent_correlation` keeps through a revive, and a linked or
+        // dispatched child whose slot and parent's are both gone: their one
         // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         self.corr
             .caught_up
             .retain(|id| scene.agents.contains_key(id));
-        self.corr.background.retain(|child, parent| {
+        self.corr.parent_links.retain(|child, parent| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
         self.corr.dispatched.retain(|(parent, _), child| {
@@ -530,7 +530,7 @@ impl Reducer {
                 agent_id,
                 parent_id,
             } => {
-                self.corr.background.insert(agent_id, parent_id);
+                self.corr.parent_links.insert(agent_id, parent_id);
                 self.apply_parent_link(scene, agent_id, parent_id);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {
@@ -635,8 +635,8 @@ impl Reducer {
     }
 
     /// The end of the call `parent` ran `child` by
-    /// ([`AgentEvent::Dispatched`]): the child's end, but for a child its
-    /// parent said runs on past the call.
+    /// ([`AgentEvent::Dispatched`]): the child's end, unless an
+    /// [`AgentEvent::ParentLink`] said it is not.
     fn end_dispatched(
         &mut self,
         scene: &mut SceneState,
@@ -645,7 +645,7 @@ impl Reducer {
         from: Transport,
         now: SystemTime,
     ) {
-        if self.corr.background.get(&child) != Some(&parent) {
+        if self.corr.parent_links.get(&child) != Some(&parent) {
             self.apply_session_end(scene, child, true, from, now);
         }
     }
@@ -1270,7 +1270,7 @@ impl Reducer {
             kind,
             parent: named
                 .or_else(|| self.corr.remembered_parent(id))
-                .or_else(|| self.corr.background.get(&id).copied()),
+                .or_else(|| self.corr.parent_links.get(&id).copied()),
         }
     }
 

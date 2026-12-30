@@ -133,15 +133,15 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let child = non_empty(hook.obj, SUBAGENT_ID).filter(|agent| *agent != MAIN_AGENT);
     let root = AgentId::from_parts(SOURCE_NAME, session);
     let agent_id = child.map_or(root, |c| AgentId::from_parts(SOURCE_NAME, &own_session(c)));
-    let event = match hook.event {
+    let (event, is_turn_edge) = match hook.event {
         "PermissionResult" => return approval(hook, agent_id).map(Some),
-        "TurnStarted" => "UserPromptSubmit",
+        "TurnStarted" => ("UserPromptSubmit", true),
         // A cancelled turn fires `Interrupt` and a failed one `StopFailure` in place
         // of `Stop`
         // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:684-690`
         // at `@moonshot-ai/kimi-code@2.12.0`; `kimi/fixtures/model-error-hermetic`).
-        "StopFailure" | "Interrupt" => "Stop",
-        event => event,
+        "Stop" | "StopFailure" | "Interrupt" => ("Stop", true),
+        event => (event, false),
     };
     let shared = Hook { event, ..*hook };
     if child.is_some() {
@@ -158,13 +158,9 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
     // pid a click focuses and registers a session first heard at a turn's end.
     // Never a subagent's, whose end can trail its session's, which took it along.
-    let edge = matches!(
-        hook.event,
-        "TurnStarted" | "Stop" | "StopFailure" | "Interrupt"
-    )
-    .then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
+    let identity = is_turn_edge.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
     let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
-    Ok(evs.map(|evs| edge.into_iter().chain(evs).collect()))
+    Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
 }
 
 /// The answer to a `PermissionRequest`, which an approved call runs on past.

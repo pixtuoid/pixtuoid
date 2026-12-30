@@ -1278,7 +1278,7 @@ fn delegated(
         }
     }
     // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
-    // child, unless its parent said the child runs on past it. Order-free,
+    // child, unless a `ParentLink` says it is not its end. Order-free,
     // where the reducer and `merge::calls_after_child_end` read that word only
     // ahead of the end: `events` are the hook payloads and then each
     // transcript, so a word a transcript states after a hook's end may have come
