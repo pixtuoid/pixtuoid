@@ -657,7 +657,8 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, set)` — the override that may explain a missing root.
+    /// `(env var, whether it moved the root)` — the override that may explain a
+    /// missing one.
     env: Option<(&'static str, bool)>,
 }
 
@@ -762,6 +763,14 @@ fn probe_terminal_caps(
     (truecolor_probe, graphics_plan)
 }
 
+/// Whether an override set to `dir` is why the root is `root`: omp ignores its own under
+/// a named profile (`source::omp`), while Codex canonicalizes the one it takes.
+fn moves_root(dir: &std::path::Path, root: Option<&std::path::Path>) -> bool {
+    root.is_none_or(|root| {
+        root.starts_with(dir) || dir.canonicalize().is_ok_and(|dir| root.starts_with(dir))
+    })
+}
+
 /// A wrong root has no symptom but an empty office, so state it outright (#880). Goes
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
@@ -770,12 +779,17 @@ fn collect_roots() -> Vec<RootStatus> {
         .iter()
         .filter(|d| d.has_root())
         .filter_map(|d| {
-            let env = d
-                .home_env
+            let resolved = pixtuoid_core::source::resolved_source_root(d.name);
+            let env = d.home_env.map(|v| {
                 // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
                 // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
-                .map(|v| (v, pixtuoid_core::platform::path_env(v).is_some()));
-            let root = match pixtuoid_core::source::resolved_source_root(d.name) {
+                let set = pixtuoid_core::platform::path_env(v);
+                (
+                    v,
+                    set.is_some_and(|dir| moves_root(&dir, resolved.as_deref())),
+                )
+            });
+            let root = match resolved {
                 Some(root) => {
                     let exists = root.is_dir();
                     Ok((ShownPath::new(root), exists))
@@ -2095,6 +2109,46 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("none recorded"), "{out}");
+    }
+
+    #[test]
+    fn a_terminal_run_refuses_is_a_warning_with_its_reason() {
+        use crate::term::ColorPreflight::{RefuseDumbTerm, RefuseNoColor};
+        for refusal in [RefuseNoColor, RefuseDumbTerm] {
+            let mut r = summary_report(vec![]);
+            r.color_pf = refusal;
+            let reason = crate::term::color_status_row(refusal).expect("a refusal says why");
+            let category = terminal_category(&r);
+            assert!(matches!(category.status, CategoryStatus::Warn));
+            assert!(category.details.iter().any(|row| row.contains(reason)));
+        }
+    }
+
+    #[test]
+    fn omps_override_explains_its_root_only_where_omp_reads_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env_of_omp = |profile: Option<&str>| {
+            temp_env::with_vars(
+                [
+                    ("HOME", Some(tmp.path().as_os_str())),
+                    ("USERPROFILE", Some(tmp.path().as_os_str())),
+                    (
+                        "PI_CODING_AGENT_DIR",
+                        Some(tmp.path().join("agent").as_os_str()),
+                    ),
+                    ("OMP_PROFILE", profile.map(std::ffi::OsStr::new)),
+                    ("PI_PROFILE", None),
+                ],
+                || {
+                    let roots = collect_roots();
+                    let omp = roots.iter().find(|r| r.source == "omp").unwrap();
+                    (omp.env, omp.alarms())
+                },
+            )
+        };
+        let var = "PI_CODING_AGENT_DIR";
+        assert_eq!(env_of_omp(None), (Some((var, true)), true));
+        assert_eq!(env_of_omp(Some("work")), (Some((var, false)), false));
     }
 
     #[test]
