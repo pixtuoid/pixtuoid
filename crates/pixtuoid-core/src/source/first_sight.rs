@@ -54,9 +54,9 @@ pub(crate) struct Registration {
     /// last named.
     pub(crate) start: SessionStart,
     /// Whether the session can be elsewhere than `start`'s folder: a read has left
-    /// out lines since the one that named it, or it was named in a life before
-    /// this one, and no line since has named another. It still names a new
-    /// desk, and moves none.
+    /// out lines since the one that named it, or the claim was made after the
+    /// session's own end, and no `Cwd` has been decoded since. It still names a
+    /// new desk, and moves none.
     pub(crate) folder_may_be_left: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
