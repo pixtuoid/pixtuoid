@@ -362,16 +362,17 @@ impl UiState {
         if let Some(sel) = self.dashboard.selected
             && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
             && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
+            && root.folds()
         {
             self.dashboard.folds.fold_all([root.agent_id]);
         }
     }
 
-    /// `→/l`: only roots are collapsible; expand the selected one.
+    /// `→/l`: expand the selected root.
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
         let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && rows.iter().any(|r| r.agent_id == sel && r.depth == 0)
+            && rows.iter().any(|r| r.agent_id == sel && r.folds())
         {
             self.dashboard.folds.unfold_all([sel]);
         }
@@ -381,7 +382,7 @@ impl UiState {
     /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
         let mut roots = self.dashboard_rows(scene);
-        roots.retain(|r| r.depth == 0 && r.child_count > 0);
+        roots.retain(dashboard::DashboardRow::folds);
         let any_expanded = roots.iter().any(|r| !r.collapsed);
         let roots = roots.iter().map(|r| r.agent_id);
         if any_expanded {

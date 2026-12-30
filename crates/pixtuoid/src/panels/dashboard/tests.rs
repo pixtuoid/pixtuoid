@@ -291,6 +291,41 @@ fn one_press_unfolds_the_list_after_a_plain_agent_came_in() {
     );
 }
 
+/// Left and Right on an agent with no subagents leave the ones it dispatches
+/// later as if neither was pressed: listed, or folded past the threshold.
+#[test]
+fn a_fold_key_on_a_plain_agent_leaves_its_later_subagents_alone() {
+    let root = id("/p/team.jsonl");
+    let team = |n: usize| {
+        let kids = (0..n).map(|i| {
+            (
+                id(&format!("/p/team/subagents/agent-{i}.jsonl")),
+                Some(root),
+            )
+        });
+        seated(
+            &std::iter::once((root, None))
+                .chain(kids)
+                .collect::<Vec<_>>(),
+        )
+    };
+    type Press = fn(&mut UiState, &SceneState);
+    let cases: [(&str, Press, usize, usize); 2] = [
+        ("Left", |ui, s| ui.dashboard_fold_left(s), 1, 2),
+        (
+            "Right",
+            |ui, s| ui.dashboard_fold_right(s),
+            AUTO_COLLAPSE_THRESHOLD + 1,
+            1,
+        ),
+    ];
+    for (key, press, dispatched, rows) in cases {
+        let mut ui = open_on_the_last_row(&team(0));
+        press(&mut ui, &team(0));
+        assert_eq!(listed(&mut ui, &team(dispatched)).0.len(), rows, "{key}");
+    }
+}
+
 /// A subagent the list folds away hands the selection to its root, not to the
 /// first row: under the key that folds every root, under Left on a subagent's
 /// own subagent, since only a root folds, and in a family that folds itself.
