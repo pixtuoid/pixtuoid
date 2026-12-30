@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: view
         target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
     agent_id: 7267759532622188588
     tool_use_id: call_VXpMQC4ayIHURTDB
@@ -41,6 +42,7 @@ expression: events
       Generic:
         tool: task_complete
         target: ~
+        kind: Other
 - ToolUseEnd:
     agent_id: 7267759532622188588
     tool_use_id: call_8ZdtWX6W9O3cVdSr

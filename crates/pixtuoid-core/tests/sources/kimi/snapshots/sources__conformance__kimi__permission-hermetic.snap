@@ -28,6 +28,7 @@ expression: events
       Generic:
         tool: Bash
         target: rm NOTE.txt
+        kind: Bash
 - Identity:
     agent_id: 776691987758447646
     source: kimi

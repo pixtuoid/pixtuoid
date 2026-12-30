@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, asked, ellipsize, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
@@ -36,6 +36,25 @@ pub use native::CopilotSource;
 
 /// The GitHub Copilot CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "copilot";
+
+/// <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>.
+const TOOLS: Tools = Tools {
+    // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
+    // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
+    // `#L15312-L15325`).
+    asking: &["ask_user", "exit_plan_mode"],
+    edit: &["create", "edit", "apply_patch"],
+    read: &["view"],
+    search: &["glob", "grep", "rg"],
+    shell: &["bash", "powershell"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -73,10 +92,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
-        // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
-        // `#L15312-L15325`).
-        asking_tools: &["ask_user", "exit_plan_mode"],
+        tools: &TOOLS,
         focus: FocusChannel::Unsupported,
     },
     #[cfg(feature = "native")]
@@ -437,7 +453,7 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
     }
-    crate::source::decoder::generic_keyed_detail(tool, args, crate::source::decoder::TARGET_KEYS)
+    crate::source::decoder::generic_keyed_detail(SOURCE_NAME, tool, args)
 }
 
 #[cfg(test)]

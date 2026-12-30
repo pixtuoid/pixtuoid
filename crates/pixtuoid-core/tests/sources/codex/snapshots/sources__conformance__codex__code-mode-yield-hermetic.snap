@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: exec
         target: ~
+        kind: Bash
 - ToolUseEnd:
     agent_id: 2100801511256781216
     tool_use_id: call_ryDMJDCFZdYDSWfZ
@@ -37,6 +38,7 @@ expression: events
       Generic:
         tool: wait
         target: ~
+        kind: Other
 - ToolUseEnd:
     agent_id: 2100801511256781216
     tool_use_id: call_hermetic_wait_cell_1

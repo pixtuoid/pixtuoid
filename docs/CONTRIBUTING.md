@@ -411,9 +411,7 @@ that fails without it.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
    `PathLabel` where a path names its agent, and unit tests for mappings no
-   fixture reaches. Format knowledge lives here, but for its tools' kinds,
-   which join `decoder::tool_kind`, and an argument name another CLI shares,
-   which joins `decoder::TARGET_KEYS`.
+   fixture reaches. Format knowledge lives here.
 3. **Implement the `Source` trait**: an async `run(self, tx)` that watches and
    decodes until the session universe ends.
    - **Hook-only CLI?** Skip the decoder, the trait and step 7. Put
@@ -427,8 +425,9 @@ that fails without it.
      a source its tool ids.
    - Truthful capability flags. Lifecycle policy derives from them, so don't
      edit the reducer.
-   - `asking_tools`: each tool that waits on a person, unless the decoder reads
-     an event of that wait's own.
+   - `tools`: what the CLI calls its own tools and their arguments, by its own
+     tool list. Its `asking` holds each tool that waits on a person, unless the
+     decoder reads an event of that wait's own.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:

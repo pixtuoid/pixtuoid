@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: apply_patch
         target: ~
+        kind: Edit
 - ToolUseEnd:
     agent_id: 15076440745333293987
     tool_use_id: call_vwEE_IdQkO_cfrwG

@@ -357,73 +357,49 @@ impl TargetKey {
     }
 }
 
-/// The target keys more than one CLI's tools share, in priority order.
-pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
-    TargetKey::Text("command"),
-    TargetKey::Path("file_path"),
-    // Before `path`, which a search names too: the pattern is what tells two
-    // searches apart.
-    TargetKey::Text("pattern"),
-    TargetKey::Path("path"),
-    TargetKey::Text("url"),
-    TargetKey::Text("query"),
-];
+/// The names one CLI gives its tools and their arguments, exactly as its wire
+/// spells them: its registry row's `tools`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Tools {
+    /// The tools whose call holds until a person answers, where no event the
+    /// decoder reads reports that wait: it raises the wait through [`asked`].
+    pub(crate) asking: &'static [&'static str],
+    /// The tools that write or edit a text file.
+    pub(crate) edit: &'static [&'static str],
+    /// The tools that read one.
+    pub(crate) read: &'static [&'static str],
+    /// The tools that search files, by name or by content.
+    pub(crate) search: &'static [&'static str],
+    /// The tools that run a shell command, or talk to one running.
+    pub(crate) shell: &'static [&'static str],
+    /// The arguments a call's target is read from, in priority order: what
+    /// tells two calls of a tool apart comes first, as a search's pattern does
+    /// before its path. Empty where no argument reaches the decoder.
+    pub(crate) targets: &'static [TargetKey],
+}
 
-/// The kind of a tool by its name, whichever CLI's: no name here means two
-/// things among the CLIs' own tools.
-/// A CLI that renames the tool its `tool-run` scenario runs fails that
-/// scenario's next recording.
-pub(crate) fn tool_kind(tool: &str) -> ToolKind {
-    // The tools that read or edit text files, search files or run a shell
-    // command, by the recordings' names and, for the tools no scenario runs, by
-    // each CLI's list of its tools:
-    // <https://code.claude.com/docs/en/tools-reference>,
-    // <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>,
-    // <https://antigravity.google/docs/hooks#supported-tools>,
-    // <https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md>,
-    // <https://github.com/esengine/DeepSeek-Reasonix/tree/v2.61.0/internal/tools/builtin>,
-    // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>,
-    // <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>,
-    // <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>,
-    // <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>,
-    // <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>,
-    // <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>,
-    // <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>,
-    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.
-    // The whole name, since a part misleads: grok's `search_replace` edits and
-    // Copilot's `write_agent` messages an agent.
-    match tool.to_ascii_lowercase().as_str() {
-        "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
-        | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace"
-        | "str_replace_editor" | "ast_edit" | "delete_range" | "delete_symbol" => ToolKind::Edit,
-        "read" | "read_file" | "view" => ToolKind::Read,
-        "bash"
-        | "powershell"
-        | "pwsh"
-        | "shell"
-        | "terminal"
-        // Codex's commands run inside it (`codex/fixtures/code-mode-gate-hermetic`).
-        | crate::source::codex::CODE_MODE_TOOL
-        | "exec_command"
-        | "monitor"
-        | "terminal_run"
-        | "terminal_send"
-        | "run_command"
-        | "run_terminal_command" => ToolKind::Bash,
-        "grep" | "glob" | "rg" | "find" | "ast_grep" | "agentgrep" | "search_files"
-        | "grep_files" | "file_search" | "code_index" => ToolKind::Search,
-        _ => ToolKind::Other,
+impl Tools {
+    fn kind(&self, tool: &str) -> ToolKind {
+        [
+            (self.edit, ToolKind::Edit),
+            (self.read, ToolKind::Read),
+            (self.search, ToolKind::Search),
+            (self.shell, ToolKind::Bash),
+        ]
+        .into_iter()
+        .find(|(names, _)| names.contains(&tool))
+        .map_or(ToolKind::Other, |(_, kind)| kind)
     }
 }
 
 /// The first key in `keys` (priority order) whose value on `args` is a
 /// [`non_blank`] string, and that value.
-pub(crate) fn first_target(
-    args: &Value,
-    keys: impl IntoIterator<Item = TargetKey>,
-) -> Option<(TargetKey, &str)> {
+pub(crate) fn first_target<'a>(
+    args: &'a Value,
+    keys: &[TargetKey],
+) -> Option<(TargetKey, &'a str)> {
     let m = args.as_object()?;
-    keys.into_iter().find_map(|k| {
+    keys.iter().find_map(|&k| {
         let value = m.get(k.name())?.as_str().and_then(non_blank)?;
         Some((k, value))
     })
@@ -1006,7 +982,7 @@ pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Val
         }
         ToolDetail::Task
     } else {
-        generic_keyed_detail(tool_name, input, TARGET_KEYS)
+        generic_keyed_detail(source, tool_name, input)
     }
 }
 
@@ -1050,9 +1026,11 @@ pub(crate) fn approved(
 /// `*_tool_detail` so the cap policy can't drift between them: `tool` is capped
 /// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
 /// blank `tool`, what a decoder passes for a missing one, reads [`UNNAMED_TOOL`].
-pub(crate) fn generic_tool_detail(tool: &str, target: Option<&str>) -> ToolDetail {
+/// Its kind is `source`'s row's to say ([`Tools`]).
+pub(crate) fn generic_tool_detail(source: &str, tool: &str, target: Option<&str>) -> ToolDetail {
     let tool = non_blank(tool).unwrap_or(UNNAMED_TOOL);
     ToolDetail::Generic {
+        kind: tool_kind(source, tool),
         tool: ellipsize(tool, MAX_DECODED_FIELD_CHARS).into(),
         target: target
             .and_then(non_blank)
@@ -1060,17 +1038,21 @@ pub(crate) fn generic_tool_detail(tool: &str, target: Option<&str>) -> ToolDetai
     }
 }
 
-/// The "scan a key list, then assemble" last mile. Bundling the scan and
-/// the cap in ONE call means a source's Generic fallback cannot scan a target and
-/// format it raw, bypassing [`MAX_TOOL_TARGET_CHARS`]. The per-source `keys`
-/// vocabulary is passed IN as data, so this stays format-agnostic.
-pub(crate) fn generic_keyed_detail(
-    tool: &str,
-    args: Option<&Value>,
-    keys: impl IntoIterator<Item = TargetKey>,
-) -> ToolDetail {
+/// [`generic_tool_detail`] on the target `args` holds under one of the keys
+/// `source`'s row lists ([`Tools`]).
+pub(crate) fn generic_keyed_detail(source: &str, tool: &str, args: Option<&Value>) -> ToolDetail {
+    let keys = tools_of(source).map_or(&[][..], |tools| tools.targets);
     let target = args.and_then(|a| first_target(a, keys));
-    generic_tool_detail(tool, target.map(|(key, value)| key.shown(value)))
+    generic_tool_detail(source, tool, target.map(|(key, value)| key.shown(value)))
+}
+
+/// The kind of work `source`'s tool `tool` does ([`Tools`]).
+pub(crate) fn tool_kind(source: &str, tool: &str) -> ToolKind {
+    tools_of(source).map_or(ToolKind::Other, |tools| tools.kind(tool))
+}
+
+fn tools_of(source: &str) -> Option<&'static Tools> {
+    crate::source::registry::descriptor_for(source)?.tools()
 }
 
 /// Tighter cap for the tool-target descriptor (the `: file/cmd` suffix on a
@@ -1819,7 +1801,7 @@ mod tests {
             (json!({"command": "cat src/lib.rs"}), "t: cat src/lib.rs"),
         ] {
             assert_eq!(
-                generic_keyed_detail("t", Some(&args), TARGET_KEYS).display(),
+                generic_keyed_detail("copilot", "t", Some(&args)).display(),
                 shown
             );
         }
@@ -1911,29 +1893,33 @@ mod tests {
         }
     }
 
+    /// By the whole name, since a part misleads, and by its own CLI's names
+    /// alone, so one that renames a tool leaves no other CLI's word for it.
     #[test]
-    fn a_tool_s_kind_goes_by_its_whole_name_in_any_case() {
-        for (tool, kind) in [
-            ("PowerShell", ToolKind::Bash),
-            ("search_replace", ToolKind::Edit),
-            ("ast_edit", ToolKind::Edit),
-            ("delete_range", ToolKind::Edit),
-            (crate::source::codex::CODE_MODE_TOOL, ToolKind::Bash),
-            ("str_replace_editor", ToolKind::Edit),
-            ("find", ToolKind::Search),
-            ("view_image", ToolKind::Other),
-            ("write_agent", ToolKind::Other),
-            ("read_agent", ToolKind::Other),
-            ("web_search", ToolKind::Other),
+    fn a_tool_s_kind_is_its_own_clis_to_say() {
+        for (source, tool, kind) in [
+            ("claude-code", "PowerShell", ToolKind::Bash),
+            ("claude-code", "search_replace", ToolKind::Other),
+            ("grok", "search_replace", ToolKind::Edit),
+            ("omp", "ast_edit", ToolKind::Edit),
+            ("omp", "find", ToolKind::Search),
+            ("reasonix", "delete_range", ToolKind::Edit),
+            ("codex", "exec", ToolKind::Bash),
+            ("codex", "Bash", ToolKind::Bash),
+            ("codex", "view_image", ToolKind::Other),
+            ("copilot", "write_agent", ToolKind::Other),
+            ("copilot", "read_agent", ToolKind::Other),
+            ("no-such-cli", "Read", ToolKind::Other),
         ] {
-            assert_eq!(tool_kind(tool), kind, "{tool}");
+            let detail = generic_tool_detail(source, tool, None);
+            assert_eq!(detail.kind(), kind, "{source}: {tool}");
         }
     }
 
     #[test]
     fn a_tool_s_name_and_target_are_each_capped() {
         let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
-        let detail = generic_keyed_detail(&long, Some(&json!({ "path": long })), TARGET_KEYS);
+        let detail = generic_keyed_detail("copilot", &long, Some(&json!({ "path": long })));
         for (part, cap) in [
             (Some(detail.tool()), MAX_DECODED_FIELD_CHARS),
             (detail.target(), MAX_TOOL_TARGET_CHARS),
@@ -1947,7 +1933,11 @@ mod tests {
     #[test]
     fn a_tool_whose_line_gives_no_name_or_a_blank_one_reads_as_a_question_mark() {
         for name in ["", " "] {
-            assert_eq!(generic_tool_detail(name, None).tool(), "?", "{name:?}");
+            assert_eq!(
+                generic_tool_detail("copilot", name, None).tool(),
+                "?",
+                "{name:?}"
+            );
         }
     }
 
@@ -1958,11 +1948,14 @@ mod tests {
             // A model may leave an optional key blank: the scan reads past it.
             (json!({"command": " ", "path": "src"}), Some("src")),
         ] {
-            let detail = generic_keyed_detail("t", Some(&args), TARGET_KEYS);
+            let detail = generic_keyed_detail("copilot", "t", Some(&args));
             assert_eq!(detail.target(), target, "{args}");
         }
         // A target found without the scan (codex's) is blank-checked too.
-        assert_eq!(generic_tool_detail("Read", Some("  ")).target(), None);
+        assert_eq!(
+            generic_tool_detail("copilot", "view", Some("  ")).target(),
+            None
+        );
     }
 
     #[test]

@@ -9,13 +9,12 @@ use serde_json::Value;
 
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
-use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, ellipsize, extract_top_level_cwd,
-    hook_identity, make_tool_detail, non_empty, required,
-};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
+use crate::source::decoder::{
+    Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
+    extract_top_level_cwd, hook_identity, make_tool_detail, non_empty, required,
+};
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
     SourceKind, ToolIdKey, Transcript,
@@ -29,6 +28,24 @@ pub use native::{ClaudeCodeSource, live_cc_session_ids, registry_dir};
 
 /// The Claude Code source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "claude-code";
+
+/// <https://code.claude.com/docs/en/tools-reference>.
+const TOOLS: Tools = Tools {
+    // `AskUserQuestion` and `ExitPlanMode` each fire a `PermissionRequest`
+    // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
+    asking: &[],
+    edit: &["Edit", "Write", "NotebookEdit"],
+    read: &["Read"],
+    search: &["Glob", "Grep"],
+    shell: &["Bash", "PowerShell", "Monitor"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Path("file_path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -84,9 +101,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // `AskUserQuestion` and `ExitPlanMode` each fire a `PermissionRequest`
-        // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
-        asking_tools: &[],
+        tools: &TOOLS,
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]

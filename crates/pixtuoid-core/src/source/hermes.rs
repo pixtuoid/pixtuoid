@@ -28,10 +28,9 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, TARGET_KEYS, ellipsize, generic_keyed_detail,
-    non_empty, required, required_or_err,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize,
+    generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -41,6 +40,24 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The Hermes CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "hermes";
+
+/// <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>.
+const TOOLS: Tools = Tools {
+    // A question fires `on_human_input_request`, whose arm cites it.
+    asking: &[],
+    edit: &["write_file", "patch"],
+    read: &["read_file"],
+    search: &["search_files"],
+    shell: &["terminal"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Path("file_path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -81,8 +98,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `on_human_input_request`, whose arm cites it.
-        asking_tools: &[],
+        tools: &TOOLS,
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
@@ -331,11 +347,11 @@ pub const DECODED_FIELDS: &[&str] = &[
 /// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: [&str; TARGET_KEYS.len()] = {
-    let mut names = [""; TARGET_KEYS.len()];
+pub const DETAIL_KEYS: [&str; TOOLS.targets.len()] = {
+    let mut names = [""; TOOLS.targets.len()];
     let mut i = 0;
     while i < names.len() {
-        names[i] = TARGET_KEYS[i].name();
+        names[i] = TOOLS.targets[i].name();
         i += 1;
     }
     names
@@ -408,7 +424,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), TARGET_KEYS)
+                        generic_keyed_detail(SOURCE_NAME, tool, obj.get("args"))
                     }),
                     copy_id: None,
                 },

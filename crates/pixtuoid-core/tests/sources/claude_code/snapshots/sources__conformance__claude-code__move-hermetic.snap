@@ -18,6 +18,7 @@ expression: events
       Generic:
         tool: Read
         target: NOTE.txt
+        kind: Read
     copy_id: toolu_LFitcxwWtWVRTsbx
 - ToolUseEnd:
     agent_id: 14888208764911935443
@@ -62,6 +63,7 @@ expression: events
       Generic:
         tool: Read
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 14888208764911935443
     source: claude-code

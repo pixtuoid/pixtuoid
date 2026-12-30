@@ -9,6 +9,7 @@ expression: events
       Generic:
         tool: ask_question
         target: ~
+        kind: Other
 - UserActionRequest:
     agent_id: 1391326449640429644
     reason: ask_question
@@ -39,6 +40,7 @@ expression: events
       Generic:
         tool: ask_question
         target: ~
+        kind: Other
 - UserActionRequest:
     agent_id: 1391326449640429644
     reason: ask_question

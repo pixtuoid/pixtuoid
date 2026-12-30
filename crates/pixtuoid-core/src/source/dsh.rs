@@ -31,9 +31,9 @@
 //! liveness.
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, asked, ellipsize, generic_tool_detail, non_empty, required,
+    Hook, MAX_DECODED_FIELD_CHARS, Tools, asked, ellipsize, generic_tool_detail, non_empty,
+    required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -43,6 +43,21 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
+
+/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.
+const TOOLS: Tools = Tools {
+    // Both ask through the user-questions service
+    // (`packages/interaction/tool-ask-user/src/index.ts:101`,
+    // `packages/plan/plan-mode/src/index.ts:354`), whose one event, a waterfall, stops at
+    // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
+    // all at `dsh-v0.3.0-rc.4`.
+    asking: &["ask_user_question", "exit_plan_mode"],
+    edit: &["edit", "write", "apply_patch", "str_replace_editor"],
+    read: &["read"],
+    search: &["glob", "grep"],
+    shell: &["bash", "pwsh", "terminal_send"],
+    targets: &[],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -86,12 +101,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // Both ask through the user-questions service
-        // (`packages/interaction/tool-ask-user/src/index.ts:101`,
-        // `packages/plan/plan-mode/src/index.ts:354`), whose one event, a waterfall, stops at
-        // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
-        // all at `dsh-v0.3.0-rc.4`.
-        asking_tools: &["ask_user_question", "exit_plan_mode"],
+        tools: &TOOLS,
         // dsh's `boot` mounts every patch-layer entry, our plugin's row
         // included, into one root `Context` in its own process
         // (`packages/boot/app-boot/src/index.ts:1220-1247` at `dsh-v0.2.2-rc.5`),
@@ -178,7 +188,13 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
-    let generic = || generic_tool_detail(non_empty(obj, TOOL_NAME).unwrap_or_default(), None);
+    let generic = || {
+        generic_tool_detail(
+            SOURCE_NAME,
+            non_empty(obj, TOOL_NAME).unwrap_or_default(),
+            None,
+        )
+    };
     let tool_detail = || {
         if non_empty(obj, TOOL_NAME).is_some_and(|t| SUBAGENT_TOOLS.contains(&t)) {
             ToolDetail::Task

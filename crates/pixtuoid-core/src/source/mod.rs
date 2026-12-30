@@ -59,6 +59,8 @@ pub enum ToolDetail {
         /// What this call is on: a command, a file's name, a pattern.
         #[serde(with = "crate::state::opt_arc_str_serde")]
         target: Option<Arc<str>>,
+        /// The kind of work it does, by its CLI's own names.
+        kind: ToolKind,
     },
 }
 
@@ -82,7 +84,7 @@ impl ToolDetail {
     pub fn kind(&self) -> ToolKind {
         match self {
             ToolDetail::Task => ToolKind::Task,
-            ToolDetail::Generic { tool, .. } => decoder::tool_kind(tool),
+            ToolDetail::Generic { kind, .. } => *kind,
         }
     }
     /// One row's text: the tool, and `: target` after it.
@@ -92,27 +94,32 @@ impl ToolDetail {
             None => self.tool().into(),
         }
     }
+    /// Parses a `Generic`'s row, [`Self::display`]'s, for a scripted scene and a
+    /// test, `source` saying the kind of its own tools. Claude Code's dispatch
+    /// tool gives a `Task`, whose own row, `Delegating`, doesn't parse back.
+    pub fn from_row(source: &str, row: &str) -> Self {
+        if row == decoder::DISPATCH_TOOL {
+            return ToolDetail::Task;
+        }
+        let (tool, target) = row
+            .split_once(": ")
+            .map_or((row, None), |(t, on)| (t, Some(on)));
+        ToolDetail::Generic {
+            tool: tool.into(),
+            target: target.map(Into::into),
+            kind: decoder::tool_kind(source, tool),
+        }
+    }
     /// Whether this is the `Task` delegation category.
     pub fn is_task(&self) -> bool {
         matches!(self, ToolDetail::Task)
     }
 }
 
-/// Parses a `Generic`'s row, [`ToolDetail::display`]'s, for a scripted scene and
-/// a test. The dispatch tool's name gives a `Task`, whose own row, `Delegating`,
-/// doesn't parse back.
+/// [`ToolDetail::from_row`] for a Claude Code row.
 impl From<&str> for ToolDetail {
-    fn from(s: &str) -> Self {
-        if s == decoder::DISPATCH_TOOL {
-            return ToolDetail::Task;
-        }
-        let (tool, target) = s
-            .split_once(": ")
-            .map_or((s, None), |(t, on)| (t, Some(on)));
-        ToolDetail::Generic {
-            tool: tool.into(),
-            target: target.map(Into::into),
-        }
+    fn from(row: &str) -> Self {
+        Self::from_row(claude_code::SOURCE_NAME, row)
     }
 }
 

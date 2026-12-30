@@ -3,10 +3,9 @@ use serde_json::Value;
 use std::path::Path;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, TargetKey, asked, extract_top_level_cwd, first_target, generic_tool_detail,
-    non_empty, required,
+    Hook, PathKind, TargetKey, Tools, asked, extract_top_level_cwd, first_target,
+    generic_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -21,6 +20,22 @@ pub use native::AntigravitySource;
 
 /// The Antigravity CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "antigravity";
+
+/// <https://antigravity.google/docs/hooks#supported-tools>.
+const TOOLS: Tools = Tools {
+    // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
+    // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.
+    asking: &["ask_permission", "ask_question"],
+    edit: &["write_file", "edit_file"],
+    read: &["read_file"],
+    search: &[],
+    shell: &["run_command"],
+    targets: &[
+        TargetKey::Path("Path"),
+        TargetKey::Text("CommandLine"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -65,9 +80,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
-        // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.
-        asking_tools: &["ask_permission", "ask_question"],
+        tools: &TOOLS,
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
@@ -194,7 +207,7 @@ fn decode_ag_tool_call(
     let mut evs = vec![AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
-        detail: Some(generic_tool_detail(name, target)),
+        detail: Some(generic_tool_detail(SOURCE_NAME, name, target)),
         copy_id: None,
     }];
     evs.extend(wait);
@@ -294,13 +307,7 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 /// What the first target key present in an Antigravity call's `args` shows
 /// ([`TargetKey::shown`]), quote-stripped.
 fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
-    // <https://antigravity.google/docs/hooks#supported-tools>
-    const KEYS: [TargetKey; 3] = [
-        TargetKey::Path("Path"),
-        TargetKey::Text("CommandLine"),
-        TargetKey::Text("query"),
-    ];
-    let (key, raw) = first_target(args?, KEYS)?;
+    let (key, raw) = first_target(args?, TOOLS.targets)?;
     let clean = raw
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))

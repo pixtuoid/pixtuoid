@@ -28,6 +28,7 @@ expression: events
       Generic:
         tool: Read
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 16049385609316231162
     source: kimi

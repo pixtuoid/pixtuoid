@@ -24,6 +24,7 @@ expression: events
       Generic:
         tool: read_file
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 13852738513272266045
     source: hermes

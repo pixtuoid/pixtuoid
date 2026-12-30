@@ -28,6 +28,7 @@ expression: events
       Generic:
         tool: read
         target: ~
+        kind: Read
 - Identity:
     agent_id: 8901446098619571793
     source: opencode

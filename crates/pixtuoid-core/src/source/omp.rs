@@ -26,10 +26,9 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, TARGET_KEYS, approved, asked, ellipsize,
-    extract_top_level_cwd, first_target, generic_tool_detail, non_empty, required,
+    HeadVerdict, Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, approved, asked,
+    ellipsize, extract_top_level_cwd, first_target, generic_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -44,6 +43,22 @@ pub use native::OmpSource;
 
 /// The Oh My Pi (omp) source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "omp";
+
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>.
+const TOOLS: Tools = Tools {
+    // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
+    asking: &["ask"],
+    edit: &["edit", "write", "ast_edit"],
+    read: &["read"],
+    search: &["glob", "grep", "find", "ast_grep"],
+    shell: &["bash"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -99,8 +114,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
-        asking_tools: &["ask"],
+        tools: &TOOLS,
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
@@ -948,8 +962,12 @@ fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> To
     // The intent sits LAST, below every concrete target — a path beats a
     // paraphrase of that path. It earns its place on the tools with no keyed
     // target at all (`edit`, `todo`, `job`, `hub`, …).
-    let target = args.and_then(|a| first_target(a, TARGET_KEYS));
-    generic_tool_detail(tool, target.map(|(key, value)| key.shown(value)).or(intent))
+    let target = args.and_then(|a| first_target(a, TOOLS.targets));
+    generic_tool_detail(
+        SOURCE_NAME,
+        tool,
+        target.map(|(key, value)| key.shown(value)).or(intent),
+    )
 }
 
 /// The event an approval `record` `entry` carries for the call its `data`

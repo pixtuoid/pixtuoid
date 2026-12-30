@@ -39,6 +39,7 @@ expression: events
       Generic:
         tool: ask_user_question
         target: ~
+        kind: Other
 - Identity:
     agent_id: 14065479611541095358
     source: grok

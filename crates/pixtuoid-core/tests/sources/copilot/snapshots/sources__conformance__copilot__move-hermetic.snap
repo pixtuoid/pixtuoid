@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: view
         target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
     agent_id: 6331448951234153111
     tool_use_id: call_wpDF5_p0_WP6t5ct

@@ -13,10 +13,10 @@ use crate::source::decoder::DecodeResult as Result;
 use serde_json::{Map, Value};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HEAD_BYTES, HeadVerdict, asked, every_path_a_session, generic_tool_detail, hook_identity,
-    hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
+    HEAD_BYTES, HeadVerdict, Hook, TargetKey, Tools, asked, every_path_a_session,
+    generic_tool_detail, hook_identity, hook_tool_id_key, hook_tool_name, make_tool_detail,
+    non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
@@ -32,6 +32,22 @@ pub use native::CodexSource;
 
 /// The Codex source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codex";
+
+/// <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>, and `Bash`,
+/// what its hooks call a command (`codex/fixtures/tool-run-hermetic`).
+const TOOLS: Tools = Tools {
+    // Each awaits its answer
+    // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
+    // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
+    // rollout leaves out the event that says so
+    // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
+    asking: &["request_plugin_install", "request_user_input"],
+    edit: &["apply_patch"],
+    read: &[],
+    search: &[],
+    shell: &["Bash", CODE_MODE_TOOL, "exec_command"],
+    targets: &[TargetKey::Text("command")],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -105,12 +121,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // all at rust-v0.180.0.
             asking_calls_run_alone: true,
         },
-        // Each awaits its answer
-        // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
-        // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
-        // rollout leaves out the event that says so
-        // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
-        asking_tools: &["request_plugin_install", "request_user_input"],
+        tools: &TOOLS,
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]
@@ -513,7 +524,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
 /// codex's code-mode tool: a JavaScript cell whose nested calls run inside it,
 /// so the cell is the item (`codex-rs/code-mode-protocol/src/lib.rs:54` at
 /// rust-v0.164.0).
-pub(crate) const CODE_MODE_TOOL: &str = "exec";
+const CODE_MODE_TOOL: &str = "exec";
 
 /// Where a code-mode cell finds its nested tools, each named by a JavaScript
 /// identifier (`codex-rs/code-mode-protocol/src/description.rs:25` at
@@ -536,7 +547,9 @@ fn codex_tool_start(
         tool_use_id,
         detail: Some(match name {
             DISPATCH_TOOL => ToolDetail::Task,
-            CODE_MODE_TOOL => generic_tool_detail(name, field("input").and_then(cell_tool)),
+            CODE_MODE_TOOL => {
+                generic_tool_detail(SOURCE_NAME, name, field("input").and_then(cell_tool))
+            }
             _ => make_tool_detail(SOURCE_NAME, name, None),
         }),
         copy_id: None,
@@ -1647,7 +1660,7 @@ mod tests {
                 "type":"custom_tool_call","call_id":"call_x","name":CODE_MODE_TOOL,"input":input}}));
             assert!(
                 matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
-                    if *d == generic_tool_detail(CODE_MODE_TOOL, want)),
+                    if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, want)),
                 "{input:?}: {out:?}"
             );
         }

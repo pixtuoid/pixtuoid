@@ -39,6 +39,7 @@ expression: events
       Generic:
         tool: read_file
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 17305592540996434448
     source: grok
@@ -76,6 +77,7 @@ expression: events
       Generic:
         tool: read_file
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 17305592540996434448
     source: grok

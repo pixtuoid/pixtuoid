@@ -28,6 +28,7 @@ expression: events
       Generic:
         tool: question
         target: ~
+        kind: Other
 - Identity:
     agent_id: 17929276007788831695
     source: opencode

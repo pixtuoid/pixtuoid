@@ -24,6 +24,7 @@ expression: events
       Generic:
         tool: clarify
         target: ~
+        kind: Other
 - Identity:
     agent_id: 17157302530362627349
     source: hermes

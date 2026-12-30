@@ -197,14 +197,14 @@ impl Actor {
     pub fn spell(&self, at: Duration, calls: u32, tools: &[&str]) -> Vec<Cue> {
         (0..calls)
             .zip(tools.iter().cycle())
-            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, (*tool).into()))
+            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, self.tool(tool)))
             .collect()
     }
 
     /// A `tool` call parked on a permission prompt from `at` until it ends
     /// `held` later.
     pub fn wait(&self, at: Duration, held: Duration, tool: &str) -> [Cue; 3] {
-        let [start, end] = self.call(at, held, tool.into());
+        let [start, end] = self.call(at, held, self.tool(tool));
         let ask = self.cue(
             at,
             self.lifecycle,
@@ -262,6 +262,10 @@ impl Actor {
             transport,
             event,
         }
+    }
+
+    fn tool(&self, row: &str) -> ToolDetail {
+        ToolDetail::from_row(self.source, row)
     }
 
     /// One call from `at` for `held`, named by its start: one actor never

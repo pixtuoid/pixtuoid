@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: ask_user
         target: ~
+        kind: Other
 - UserActionRequest:
     agent_id: 3374942572006981247
     reason: ask_user

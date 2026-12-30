@@ -30,6 +30,7 @@ expression: events
       Generic:
         tool: read
         target: ~
+        kind: Read
 - Identity:
     agent_id: 9091620287348218431
     source: jcode

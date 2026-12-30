@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: exec_command
         target: ~
+        kind: Bash
 - ToolUseEnd:
     agent_id: 6117994117885828849
     tool_use_id: call_SIlPtxiDeJRxOOLN
@@ -59,6 +60,7 @@ expression: events
       Generic:
         tool: exec_command
         target: ~
+        kind: Bash
 - ToolUseEnd:
     agent_id: 6117994117885828849
     tool_use_id: call_N_uOAciEAxyUuMfL

@@ -201,12 +201,22 @@ fn walk() -> std::io::Result<BTreeSet<Literal>> {
     Ok(out)
 }
 
-/// Whether `ty` is a source's registry row, whose `asking_tools` alone is read
-/// off the wire. Its id, label and pin are ours, a profiled row's version probe
+/// Whether `ty` is a source's registry row, none of it read off the wire. Its id, label and pin are ours, a profiled row's version probe
 /// is one the hermetic run calls, and its home variable is a resolver axis
 /// ([`PATH_AXIS`]).
 fn is_roster_row(ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "SourceDescriptor"))
+    is_named(ty, "SourceDescriptor")
+}
+
+/// Whether `ty` is a source's `Tools`, whose `asking` names alone decide what a
+/// line decodes to. The others decide how a call is shown: a rename shows the
+/// default hue or the bare tool.
+fn is_tools(ty: &syn::Type) -> bool {
+    is_named(ty, "Tools")
+}
+
+fn is_named(ty: &syn::Type, name: &str) -> bool {
+    matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == name))
 }
 
 /// Whether `attrs` hold a `cfg` only a test build meets: `test`, or an
@@ -399,19 +409,19 @@ impl Collect {
         All(self).visit_expr(e);
     }
 
-    /// The asking tools `row`, a registry row's value, lists.
-    fn asking_tools_in(&mut self, row: &syn::Expr) {
+    /// The asking tools `tools`, a [`is_tools`] const's value, lists.
+    fn asking_in(&mut self, tools: &syn::Expr) {
         struct Rows<'b>(&'b mut Collect);
         impl<'ast> Visit<'ast> for Rows<'_> {
             fn visit_field_value(&mut self, f: &'ast syn::FieldValue) {
-                if matches!(&f.member, syn::Member::Named(n) if n == "asking_tools") {
+                if matches!(&f.member, syn::Member::Named(n) if n == "asking") {
                     self.0.lits_in(&f.expr);
                 } else {
                     syn::visit::visit_field_value(self, f);
                 }
             }
         }
-        Rows(self).visit_expr(row);
+        Rows(self).visit_expr(tools);
     }
 }
 
@@ -444,9 +454,9 @@ impl<'ast> Visit<'ast> for Collect {
 
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
         self.within(c.ident.to_string(), |v| {
-            if is_roster_row(&c.ty) {
-                v.asking_tools_in(&c.expr);
-            } else {
+            if is_tools(&c.ty) {
+                v.asking_in(&c.expr);
+            } else if !is_roster_row(&c.ty) {
                 v.lits_in(&c.expr);
             }
         });
@@ -872,9 +882,6 @@ mod tests {
     use super::*;
     use crate::harness::hermetic::PROFILES;
 
-    /// Why a tool-argument name a label shows needs no fixture.
-    const LABEL_DETAIL: &str = "a label's detail: a rename shows the bare tool name";
-    const KIND_HUE: &str = "a tool's kind: a rename shows the default hue";
     /// Why a value an arm matches only to decode it to nothing needs no
     /// fixture: a rename breadcrumbs, and no state hangs on it.
     const IGNORE_ARM: &str = "an ignore arm: it decodes to nothing either way";
@@ -935,7 +942,6 @@ mod tests {
     const EXEMPT: &[Exempt] = &[
         item("antigravity.rs", "CLI_APP_DATA_DIR", PATH_AXIS),
         item("antigravity.rs", "TRANSCRIPT", PATH_AXIS),
-        item("antigravity.rs", "KEYS", LABEL_DETAIL),
         item("cc_probe.rs", "cc_sessions_dir", PATH_AXIS),
         item("cc_probe.rs", "scan", PATH_AXIS),
         item(
@@ -988,8 +994,6 @@ mod tests {
              rotation threshold; rotation is disabled\"; neither `cli-main.js` nor \
              `changelog.json` names it), which no scenario sets",
         ),
-        item("decoder.rs", "TARGET_KEYS", LABEL_DETAIL),
-        item("decoder.rs", "tool_kind", KIND_HUE),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item(
             "decoder.rs",
@@ -1223,8 +1227,9 @@ mod tests {
         const BOTH: &str = "both_ends";
         const ROW: SourceDescriptor = SourceDescriptor {
             name: "ours",
-            kind: SourceKind::Agent { asking_tools: &["asks"], focus: "ours_too" },
+            kind: SourceKind::Agent { focus: "ours_too" },
         };
+        const TOOLS: Tools = Tools { asking: &["asks"], read: &["shown_only"] };
         fn decode(v: &Value, s: &str, field: impl Fn(&str) -> Option<&str>) {
             let _ = v["indexed"] == *"compared" || s == "rhs" || Some("some") == v.as_str();
             let _ = v.get("got").and_then(|x| x.pointer("/a/b"));
@@ -1288,6 +1293,7 @@ mod tests {
         assert_eq!(got.get(":planner"), Some(&Match::Suffix));
         assert_eq!(got.get(":inline_tail"), Some(&Match::Suffix));
         for absent in [
+            "shown_only",
             "breadcrumb",
             "test_only",
             "unix_test_only",

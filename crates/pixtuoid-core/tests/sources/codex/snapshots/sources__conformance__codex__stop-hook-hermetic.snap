@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: exec_command
         target: ~
+        kind: Bash
 - ToolUseEnd:
     agent_id: 7611974458661057908
     tool_use_id: call_YkHoezKa8M2ZitwP

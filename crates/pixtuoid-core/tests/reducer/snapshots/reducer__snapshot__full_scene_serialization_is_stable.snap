@@ -144,6 +144,7 @@ agents:
             Generic:
               tool: Read
               target: src/main.rs
+              kind: Read
           kind: Read
     state_started_at:
       secs_since_epoch: 2

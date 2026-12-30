@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::source::decoder::{
     CwdExtractor, HeadFilter, IdDeriver, LineDecoder, MetaFile, ParentExtractor, PathClassifier,
-    default_id_from_path, extract_top_level_cwd,
+    Tools, default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
     AgentEvent, antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode,
@@ -155,7 +155,7 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
-    /// Does no other call start while a call of its `asking_tools` is open, bar
+    /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its
     /// agent's next pre-use ends it, which in those cases can be too early.
     pub(crate) asking_calls_run_alone: bool,
@@ -421,10 +421,8 @@ pub(crate) enum SourceKind {
         /// transcript OR a hook — both `None` would decode nothing.
         hook: Option<HookDecoding>,
         caps: SourceCaps,
-        /// The tools whose call holds until a person answers, where no event
-        /// the decoder reads reports that wait: it raises the wait through
-        /// [`asked`](crate::source::decoder::asked).
-        asking_tools: &'static [&'static str],
+        /// Its tools' names and their arguments'.
+        tools: &'static Tools,
         /// The focus-jump pid channel. Lives INSIDE `Agent` so a daemon can't
         /// carry one — a mascot isn't clickable.
         focus: FocusChannel,
@@ -526,9 +524,15 @@ impl SourceDescriptor {
     }
 
     pub(crate) fn asks(&self, tool: &str) -> bool {
+        self.tools()
+            .is_some_and(|tools| tools.asking.contains(&tool))
+    }
+
+    /// Its [`Tools`] (`None` for a daemon, which runs none).
+    pub(crate) fn tools(&self) -> Option<&'static Tools> {
         match &self.kind {
-            SourceKind::Agent { asking_tools, .. } => asking_tools.contains(&tool),
-            SourceKind::Daemon { .. } => false,
+            SourceKind::Agent { tools, .. } => Some(tools),
+            SourceKind::Daemon { .. } => None,
         }
     }
 

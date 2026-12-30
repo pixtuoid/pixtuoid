@@ -23,6 +23,7 @@ expression: events
       Generic:
         tool: view
         target: NOTE.txt
+        kind: Read
 - ToolUseEnd:
     agent_id: 15837181562064645093
     tool_use_id: call_Hb1ZlWAG77iBrOSN

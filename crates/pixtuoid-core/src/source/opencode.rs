@@ -31,9 +31,9 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_detail, required,
+    DecodeResult as Result, Hook, MAX_DECODED_FIELD_CHARS, Tools, ellipsize, generic_tool_detail,
+    required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -44,6 +44,17 @@ use crate::state::TurnKey;
 
 /// The opencode CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "opencode";
+
+/// <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>.
+const TOOLS: Tools = Tools {
+    // A question fires `form.created`.
+    asking: &[],
+    edit: &["edit", "write", "patch"],
+    read: &["read"],
+    search: &["glob", "grep"],
+    shell: &["shell"],
+    targets: &[],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -77,8 +88,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: true,
             asking_calls_run_alone: false,
         },
-        // A question fires `form.created`.
-        asking_tools: &[],
+        tools: &TOOLS,
         // The plugin runs in the background server every TUI attaches to
         // (`packages/client/src/service-contender.ts:19-20` at v2.4.1), not in a TUI.
         focus: FocusChannel::ServerStamp,
@@ -315,7 +325,7 @@ fn tool_started(
             detail: Some(if name == DISPATCH_TOOL {
                 ToolDetail::Task
             } else {
-                generic_tool_detail(name, None)
+                generic_tool_detail(SOURCE_NAME, name, None)
             }),
             copy_id: None,
         },

@@ -34,6 +34,7 @@ expression: events
       Generic:
         tool: read
         target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 9578714279062025918
     source: codewhale

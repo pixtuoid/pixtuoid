@@ -1013,7 +1013,7 @@ fn tool_run(
     if scenario == "tool-run" && started.iter().all(|d| d.kind() == ToolKind::Other) {
         findings.push((
             Label::Fail,
-            "no tool start decoded of a kind the desk shows (`decoder::tool_kind`)".into(),
+            "no tool start decoded of a kind the desk shows (its source's `TOOLS`)".into(),
         ));
     }
     if !reached.contains(&Reach::Running) {
@@ -3454,7 +3454,7 @@ mod tests {
     fn a_tool_run_of_any_name_whose_tool_has_no_name_fails() {
         let agent_id = AgentId::from_parts("grok", "session");
         for (tool, named) in [("hermetic__probe", true), ("", false)] {
-            let detail = generic_tool_detail(tool, None);
+            let detail = generic_tool_detail("grok", tool, None);
             let events = [
                 AgentEvent::tool_use_start(agent_id, Some("call_1".into()), Some(detail)),
                 AgentEvent::turn_end(agent_id),
