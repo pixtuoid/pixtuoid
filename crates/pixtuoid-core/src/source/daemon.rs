@@ -229,8 +229,9 @@ impl DaemonPresence {
 /// Merge one presence delta into `key`'s `(source, instance)` entry of
 /// `scene.daemons` — never a source-wide one. Called by the reducer task off the
 /// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure).
-/// Every update but `PidExited`, a DEATH signal, refreshes `last_seen` and
-/// materializes an absent daemon; only a start brings a Down one back.
+/// Every update but `PidExited` refreshes `last_seen`. An absent daemon is
+/// materialized by its own activity, never by its stop, its death or the
+/// `PidSeen` that trails either; only a start brings a Down one back.
 pub fn apply_presence(
     scene: &mut SceneState,
     key: &DaemonInstanceKey,
@@ -242,8 +243,10 @@ pub fn apply_presence(
     // A `PidExited` must NEVER materialize a daemon: a fresh entry has
     // `current_pid == None`, so the arm's `current_pid == Some(pid)` guard fails
     // and the entry is left UP — a phantom live mascot for a dead gateway (the
-    // exit watch races the removal sweep). Every OTHER delta (re)creates UP.
-    let p = if matches!(update, PidExited { .. }) {
+    // exit watch races the removal sweep). Nor may the stop of a gateway the
+    // office never showed, or the `PidSeen` that `into_msgs` sends behind it,
+    // which would leave that same phantom.
+    let p = if matches!(update, PidExited { .. } | GatewayDown | PidSeen { .. }) {
         let Some(p) = scene.daemons.get_mut(source, instance) else {
             return;
         };
@@ -785,6 +788,7 @@ mod tests {
         // rides on that sibling, never on PidSeen alone.
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
             assert_eq!(st(&s, src), DaemonState::Down);
             apply(&mut s, src, DaemonPresenceUpdate::PidSeen { pid: 7 }, ms(1));
@@ -793,6 +797,16 @@ mod tests {
                 (DaemonState::Down, None),
                 "a Down daemon has no live pid to adopt"
             );
+        }
+    }
+
+    #[test]
+    fn the_stop_of_a_gateway_the_office_never_showed_shows_none() {
+        for src in SOURCES {
+            let mut s = SceneState::default();
+            apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
+            apply(&mut s, src, DaemonPresenceUpdate::PidSeen { pid: 7 }, ms(0));
+            assert!(p_opt(&s, src).is_none(), "{src}");
         }
     }
 
@@ -1126,6 +1140,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
             sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms - 1), GONE);
             assert!(
@@ -1590,6 +1605,7 @@ mod tests {
         let src = "openclaw";
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
+        apply_at(&mut s, src, A, DaemonPresenceUpdate::SessionStarted, 0);
         apply_at(&mut s, src, A, DaemonPresenceUpdate::GatewayDown, 0);
         assert_eq!(s.daemons().count(), 1);
         sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms), GONE);
