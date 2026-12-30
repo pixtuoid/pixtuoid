@@ -354,10 +354,10 @@ the reply that resolves it, and the reply starts with its state:
   case is reachable. When a test or sweep shows it isn't, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
-- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect, in code
-  this change already touches or `pre-existing`, whose fix pulls in no new
-  must-run item. A breach of a written rule in code this change touches is
-  fixed in place whatever it pulls in (AGENTS.md's org rules: Refactor).
+- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
+  pulls in no new must-run item. A breach of a written rule in code this
+  change touches is fixed in place whatever it pulls in (AGENTS.md's org
+  rules: Refactor).
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
@@ -370,8 +370,9 @@ the reply that resolves it, and the reply starts with its state:
 
 ### Convergence contract
 
-A **fold** is a commit that takes a review round's accepted findings. One takes
-them all, but a `pre-existing` one fixed in place gets its own
+A **fold** is a commit that takes a review round's accepted findings that
+[Dispositions](#dispositions) doesn't send to another PR. One takes them all,
+but a `pre-existing` one fixed in place gets its own
 ([the org rules](../AGENTS.md#org-rules)' Refactor).
 
 - **Churn budget**: split a diff whose added + modified lines exceed ~1500
