@@ -1,11 +1,11 @@
 //! CodeWhale source — HOOK-ONLY. There is no tailable per-session transcript
 //! to watch: a saved session is its `{id}.json`, rewritten whole
-//! (`crates/engine/src/session_manager.rs:2583-2586`, `:4112-4114`), and headless
-//! `codewhale exec` fires no session lifecycle (`docs/HOOKS.md:42-48`). Cites are
-//! `codewhale-hq/Codewhale` at `v0.10.4`.
+//! (`crates/engine/src/session_manager.rs:2947-2950`, `:5228-5230`), and headless
+//! `codewhale exec` fires no session lifecycle (`docs/HOOKS.md:49-57`). Cites are
+//! `codewhale-hq/Codewhale` at `v0.10.6`.
 //!
 //! CodeWhale's hooks DON'T hand the command a CC-shaped JSON payload on stdin —
-//! identity travels as ENV VARS (`docs/HOOKS.md:298-322`). So the shim runs in
+//! identity travels as ENV VARS (`docs/HOOKS.md:308-332`). So the shim runs in
 //! **env-mode** (`pixtuoid-hook --event <name>`): it reads the env vars and
 //! synthesizes this payload, stamped `_pixtuoid_source: "codewhale"`:
 //!
@@ -19,18 +19,18 @@
 //!   share `CODEWHALE_TOOL_CALL_ID` (`:372-375`).
 //!
 //! - **[`AgentEvent::UserActionRequest`].** `waiting_for_user` fires as an approval prompt opens, a
-//!   question is asked or a goal continuation parks (`docs/HOOKS.md:255`); its
-//!   `reason` rides stdin (`:258-259`), which env-mode never reads, so every wait
+//!   question is asked or a goal continuation parks (`docs/HOOKS.md:264`); its
+//!   `reason` rides stdin (`:268-269`), which env-mode never reads, so every wait
 //!   reads alike. An answer the turn goes on after fires `session_busy`, and one
 //!   that leaves nothing to do `session_idle`
 //!   (`crates/tui/src/tui/ui/observer_hooks.rs:178-196`).
 //!
 //! - **Exit profile.** `session_end` fires on a graceful shutdown
-//!   (`docs/HOOKS.md:243`). An ABRUPT exit fires none — the shim resolves
+//!   (`docs/HOOKS.md:252`). An ABRUPT exit fires none — the shim resolves
 //!   CodeWhale's pid by walking past the runner's shell (`sh -c`, or `cmd /C` on
-//!   Windows: `crates/engine/src/hooks/executor.rs:1651-1666`; #528) and
+//!   Windows: `crates/engine/src/hooks/executor.rs:1662-1677`; #528) and
 //!   `hook::HookPidWatch` ends the sprite when that pid dies. A desktop or web
-//!   thread fires only engine events, none at its end (`docs/HOOKS.md:22-30`), and
+//!   thread fires only engine events, none at its end (`docs/HOOKS.md:26-36`), and
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
 //!   outlives it.
 
@@ -50,7 +50,7 @@ use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 /// The CodeWhale CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codewhale";
 
-/// <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>.
+/// `crates/engine/src/tools/registry.rs:978-1081`.
 const TOOLS: Tools = Tools {
     // A question fires `waiting_for_user`.
     asking: &[],
@@ -92,7 +92,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The module doc's exit profile.
             exits_can_go_unseen: true,
             // A TUI's `message_submit` re-emits SessionStart, but a desktop or web
-            // thread fires only engine events (`docs/HOOKS.md:22-30`), so a swept
+            // thread fires only engine events (`docs/HOOKS.md:26-36`), so a swept
             // one returns on its next tool call alone.
             re_registers_each_turn: false,
             // The recorded dispatch (`codewhale/fixtures/child-error-hermetic`)
@@ -115,7 +115,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 
 /// CodeWhale's one sub-agent tool; its `action` picks the verb
 /// (`parse_agent_tool_action`, `codewhale-hq/Codewhale`
-/// `crates/engine/src/tools/subagent/mod.rs:14607`). The CHILD gets its own sprite from the
+/// `crates/engine/src/tools/subagent/mod.rs:14613`). The CHILD gets its own sprite from the
 /// `subagent_spawn`/`subagent_complete` observer hooks.
 pub(crate) const SUBAGENT_TOOL: &str = "agent";
 
@@ -130,8 +130,7 @@ pub(crate) const DELEGATING_ACTIONS: &[&str] =
 /// Whether an [`SUBAGENT_TOOL`] call is one of the [`DELEGATING_ACTIONS`].
 /// Mirrors upstream's resolver: the first non-null, non-blank `action`/`op`,
 /// case-folded, and start when absent
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14607-L14611>,
-/// `#L19218-L19242`).
+/// (`crates/engine/src/tools/subagent/mod.rs:14613-14617`, `:20302-20326`).
 fn agent_call_delegates(args: Option<&Value>) -> bool {
     let action = ["action", "op"]
         .into_iter()
@@ -147,7 +146,7 @@ fn agent_call_delegates(args: Option<&Value>) -> bool {
 }
 
 /// Where env-mode's synthesized payload names its event and session: field
-/// names the raw subagent hooks share too (`docs/HOOKS.md:658-665`).
+/// names the raw subagent hooks share too (`docs/HOOKS.md:672-679`).
 const ENVELOPE: Envelope = Envelope {
     event_field: "event",
     session_field: SessionField {
@@ -188,7 +187,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     };
 
     Ok(Some(match event {
-        // message_submit (every TUI prompt: `docs/HOOKS.md:245`) re-registers a swept TUI
+        // message_submit (every TUI prompt: `docs/HOOKS.md:254`) re-registers a swept TUI
         // session. The focus pid rides an `Identity`, so a session no prompt has
         // reached still names it.
         "session_start" | "message_submit" => vec![
@@ -222,15 +221,15 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             },
         ],
         // Its exit hook is submitted at least one loop pass later, and both drain one FIFO across
-        // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2384`, `observer_hooks.rs:178-196`,
-        // `hooks/executor.rs:1189-1250`), so only a cancel pending as the dialog opens can land
+        // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2467`, `observer_hooks.rs:178-196`,
+        // `hooks/executor.rs:1187-1248`), so only a cancel pending as the dialog opens can land
         // this after its exit; the next `session_busy`, `session_idle` or end clears that
         // RequiresAction.
         "waiting_for_user" => vec![
             identity(),
             AgentEvent::user_action_request(agent_id, None, RequestKeys::default()),
         ],
-        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:256`).
+        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:265`).
         "session_busy" => vec![
             identity(),
             AgentEvent::UserActionResolved {
@@ -250,7 +249,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 /// CodeWhale's `subagent_spawn` / `subagent_complete` observer hooks, forwarded
 /// RAW from stdin so the payload is CodeWhale's own shape: `agent_id` = the
 /// CHILD, `session_id` = its parent's session, `workspace` = the parent's cwd
-/// (`docs/HOOKS.md:658-675`). `Ok(None)` for any other event.
+/// (`docs/HOOKS.md:672-689`). `Ok(None)` for any other event.
 fn decode_cw_subagent(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
     let is_spawn = match event {
