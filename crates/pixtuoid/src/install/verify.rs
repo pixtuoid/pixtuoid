@@ -30,8 +30,8 @@ pub(crate) fn baked_hook_path(content: &str) -> Option<PathBuf> {
 /// [`baked_hook_path`] for an artifact whose declaration starts with `decl`.
 pub(crate) fn baked_hook_path_after(content: &str, decl: &str) -> Option<PathBuf> {
     // Anchor on the DECLARATION, not a mention: a line that merely contains
-    // it would otherwise match first, yield no JSON literal, and downgrade the
-    // moved-shim HARD check to a soft "could not read" note.
+    // it would otherwise match first, yield no JSON literal, and report a sound
+    // plugin as broken.
     let line = content.lines().find(|l| l.trim_start().starts_with(decl))?;
     let literal = line.split_once('=')?.1.trim().trim_end_matches(';').trim();
     let path: String = serde_json::from_str(literal).ok()?;
