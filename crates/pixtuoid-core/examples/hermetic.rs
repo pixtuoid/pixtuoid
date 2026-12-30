@@ -4,7 +4,7 @@
 //! Profiles, scripts and the judgement: `pixtuoid_core::harness::hermetic`.
 //!
 //! `--cli pinned` (the default) installs each CLI at its registry
-//! `verified_version`, the merge queue's end-to-end gate; `--cli latest` installs
+//! `verified_version`, a release's end-to-end gate; `--cli latest` installs
 //! its package's latest release, the nightly drift run; `--cli <release>`
 //! installs that release, a bump's planned one. `--record` writes a source's
 //! fixtures, and off the pin moves its pin up to the release recorded.

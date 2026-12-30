@@ -79,9 +79,9 @@ pub(crate) static DRACULA: Theme = Theme {
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x8be9fd),
         read: Rgb::from_u32(0xff79c6),
-        bash: Rgb::from_u32(0xffb86c),
-        agent: Rgb::from_u32(0xbd93f9),
-        grep: Rgb::from_u32(0x50fa7b),
+        shell: Rgb::from_u32(0xffb86c),
+        task: Rgb::from_u32(0xbd93f9),
+        search: Rgb::from_u32(0x50fa7b),
         // The palette's one unclaimed accent: it must not collide with `edit`,
         // or `ToolKind::Other` and a turn between items glow like an edit.
         default: Rgb::from_u32(0xf1fa8c),

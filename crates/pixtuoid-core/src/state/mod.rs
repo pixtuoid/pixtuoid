@@ -106,6 +106,7 @@ impl FloorDesk {
 /// variant, so adding a kind is a compile error there rather than a silent
 /// fall into a wildcard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(strum::VariantArray))]
 pub enum ToolKind {
     /// Subagent dispatch (the typed `ToolDetail::Task`, displayed "Delegating").
     Task,

@@ -3,8 +3,12 @@ name: ci-builds
 on:
   workflow_call:
     inputs:
+      merge:
+        description: 'Whether `hawk` runs too'
+        type: boolean
+        required: true
       full:
-        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.full` run'
+        description: 'Whether Homebrew builds and tests the tree too'
         type: boolean
         required: true
 
@@ -58,11 +62,11 @@ jobs:
           targets: x86_64-unknown-freebsd
       - run: just check-other-unix
 
-  # Full tier only: a hawk build on every PR push would lengthen every PR's
+  # Merge tier only: a hawk build on every PR push would lengthen every PR's
   # wait for the shared runners (AGENTS.md's open-PR cap).
   hawk:
     name: hawk
-    if: ${{ inputs.full }}
+    if: ${{ inputs.merge }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
