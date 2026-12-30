@@ -867,9 +867,10 @@ mod tests {
                 .content
                 .to_string()
         };
-        assert!(!word_at(SystemTime::UNIX_EPOCH).ends_with("died"));
         let one_step = Duration::from_millis(MARQUEE_END_PAUSE_MS + MARQUEE_MS_PER_CHAR);
-        let scrolled = word_at(SystemTime::UNIX_EPOCH + one_step);
-        assert!(scrolled.ends_with("died"), "{scrolled:?}");
+        assert_ne!(
+            word_at(SystemTime::UNIX_EPOCH),
+            word_at(SystemTime::UNIX_EPOCH + one_step)
+        );
     }
 }

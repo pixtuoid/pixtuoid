@@ -36,8 +36,9 @@ fn theme_help() -> String {
     format!("Color theme: {}.", names.join(", "))
 }
 
-/// `run`'s look flags, which [`crate::config::resolve`] resolves over the `look`
-/// config key.
+/// The look flags, flattened into `run` and `doctor`. [`crate::config::resolve`]
+/// resolves them over the `look` config key. A new one needs doctor's own help
+/// in [`Cmd::Doctor`]'s `mut_arg`s.
 #[derive(Debug, Default, Clone, Copy, clap::Args)]
 pub(crate) struct LookArgs {
     /// Which office to paint: the cutaway or the classic.
