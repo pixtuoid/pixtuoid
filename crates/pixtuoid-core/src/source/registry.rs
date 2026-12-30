@@ -157,22 +157,19 @@ pub(crate) struct SourceCaps {
     pub(crate) asking_calls_run_alone: bool,
 }
 
-/// What a subagent dispatch's end says about its child; where it says the
-/// child returned, the end walks the parent's subtree out (b1). A child's own
-/// end is its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines
-/// it.
+/// What a subagent dispatch's end says about its child. A child's own end is
+/// its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
     /// Nothing: a dispatch can return while its child runs. Its decoder's
     /// `as_child` end is the record, or the end of the call an
     /// [`AgentEvent::Dispatched`] names.
     None,
-    /// A tracked dispatch's end means its child returned: the dispatch blocks
-    /// until then.
-    TaskDrain,
-    /// As `TaskDrain`, and the end may carry no id: no end event names the
-    /// child.
-    AnyTaskEnd,
+    /// Its child returned: the dispatch blocks until then, and neither its end
+    /// nor any other event names its call or the child, so the end walks the
+    /// parent's subtree out (b1). Where the dispatch names its call, the decoder
+    /// ties the child to that call with an [`AgentEvent::Dispatched`] instead.
+    UntrackedTaskEnd,
     /// Nothing, and the child is a session that outlives its turns: only its
     /// deletion ends it.
     Durable,
@@ -185,18 +182,6 @@ pub(crate) enum ChildEndInference {
     /// of that turn after that end
     /// ([`Reducer::authorizes`](crate::state::reducer::Reducer::authorizes)).
     OwnTurnEnd,
-}
-
-impl ChildEndInference {
-    /// Whether a dispatch's end means its child returned (b1); `tracked` when
-    /// the end names its dispatch.
-    pub(crate) fn dispatch_end_ends_child(self, tracked: bool) -> bool {
-        match self {
-            Self::TaskDrain => tracked,
-            Self::AnyTaskEnd => true,
-            Self::None | Self::Durable | Self::OwnTurnEnd => false,
-        }
-    }
 }
 
 impl SourceCaps {

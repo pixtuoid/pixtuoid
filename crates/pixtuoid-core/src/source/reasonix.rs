@@ -93,7 +93,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
             // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
-            child_end_inference: ChildEndInference::AnyTaskEnd,
+            child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

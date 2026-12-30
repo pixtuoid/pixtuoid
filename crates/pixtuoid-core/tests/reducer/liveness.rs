@@ -8,8 +8,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, delegating_pair_on, identity,
-    proof_of_life, sess_end, tool_use_start, turn_end, user_action_request,
+    HOOK_AND_TRANSCRIPT, delegating_pair, delegating_pair_on, identity, proof_of_life, sess_end,
+    tool_use_start, turn_end, user_action_request,
 };
 
 #[test]
@@ -583,14 +583,14 @@ fn proof_of_life_on_delegating_parent_shields_its_running_subtree() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let (parent, child) = delegating_pair(&mut r, &mut scene, "pol-shield", t0);
     let grandchild = AgentId::from_parts(
-        DRAIN_INFERRED,
+        "claude-code",
         "/p/pol-shield/subagents/agent-1/subagents/agent-2.jsonl",
     );
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: grandchild,
-            source: DRAIN_INFERRED.into(),
+            source: "claude-code".into(),
             session_id: "g".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(child),
@@ -732,7 +732,7 @@ fn a_workflow_agents_command_may_run_to_claude_codes_ceiling() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let (_, child) = delegating_pair_on(&mut r, &mut scene, "wf", t0, "claude-code");
+    let (_, child) = delegating_pair(&mut r, &mut scene, "wf", t0);
     let started = t0 + Duration::from_secs(1);
     tool_use_start(
         &mut r,

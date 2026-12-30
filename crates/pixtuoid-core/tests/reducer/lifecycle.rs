@@ -10,8 +10,8 @@ use pixtuoid_core::state::reducer::{
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end,
-    start_at, tool_use_end, tool_use_start, user_action_request,
+    HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end, start_at,
+    tool_use_end, tool_use_start, user_action_request,
 };
 
 fn desk(floor: usize, index: usize) -> Option<FloorDesk> {
@@ -420,7 +420,7 @@ fn session_start_on_exiting_subagent_does_not_resurrect() {
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: child,
-            source: DRAIN_INFERRED.into(),
+            source: "claude-code".into(),
             session_id: "c".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
@@ -654,14 +654,14 @@ fn resurrect_in_place_ends_the_dead_lifes_tasks_so_the_fresh_session_is_not_dele
 fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
-    let parent = AgentId::from_parts(DRAIN_INFERRED, "/p/resurr-b1.jsonl");
+    let parent = AgentId::from_parts("reasonix", "root");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: parent,
-            source: DRAIN_INFERRED.into(),
+            source: "reasonix".into(),
             session_id: "p".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: None,
@@ -673,7 +673,7 @@ fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
         &mut r,
         &mut scene,
         parent,
-        Some("task-old"),
+        None,
         Some("Agent"),
         t0 + Duration::from_secs(1),
         Transport::Hook,
@@ -682,7 +682,7 @@ fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
         &mut r,
         &mut scene,
         parent,
-        Some("task-old"),
+        None,
         t0 + Duration::from_secs(2),
         Transport::Hook,
     );
@@ -698,7 +698,7 @@ fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: parent,
-            source: DRAIN_INFERRED.into(),
+            source: "reasonix".into(),
             session_id: "p".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: None,
@@ -706,18 +706,18 @@ fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
         t0 + Duration::from_millis(2_400),
         Transport::Hook,
     );
-    let child = AgentId::from_parts(DRAIN_INFERRED, "/p/resurr-b1/subagents/agent-1.jsonl");
+    let child = AgentId::from_parts("reasonix", "root:subagent:call_1");
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: child,
-            source: DRAIN_INFERRED.into(),
+            source: "reasonix".into(),
             session_id: "c".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
         },
         t0 + Duration::from_millis(2_600),
-        Transport::Jsonl,
+        Transport::Hook,
     );
 
     r.tick(

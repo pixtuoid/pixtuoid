@@ -347,7 +347,7 @@ fn a_late_transcript_restart_of_an_ended_child_is_gated_by_the_child_end_gate() 
     );
 }
 
-/// A reasonix child its parent's Task drain walked out (b1) and the sweep
+/// A reasonix child its parent's dispatch return walked out (b1) and the sweep
 /// removed, so its end is only inferred. Returns the parent, the child
 /// and the time it was gone.
 fn walked_out_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentId, SystemTime) {
@@ -368,7 +368,7 @@ fn walked_out_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentI
         r,
         scene,
         parent,
-        Some("call_1"),
+        None,
         Some("Agent"),
         at(1),
         Transport::Hook,
@@ -379,20 +379,20 @@ fn walked_out_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentI
         at(2),
         Transport::Hook,
     );
-    tool_use_end(r, scene, parent, Some("call_1"), at(3), Transport::Hook);
+    tool_use_end(r, scene, parent, None, at(3), Transport::Hook);
     let gone = at(3) + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
     r.tick(scene, at(3) + B1_CASCADE_GRACE);
     r.tick(scene, gone);
     assert!(
         !scene.agents.contains_key(&child),
-        "the drain walked it out"
+        "the return walked it out"
     );
     (parent, child, gone)
 }
 
 /// An end pixtuoid only inferred (its slot swept after its parent's cascade)
-/// is a guess a later hook from the child disproves: a background child a
-/// sibling's drain walked out. A transcript first-sight can be a replay, and a
+/// is a guess a later hook from the child disproves: a child a sibling
+/// dispatch's return walked out. A transcript first-sight can be a replay, and a
 /// parent that is gone re-admits nothing.
 #[test]
 fn a_hook_start_re_admits_a_child_whose_end_was_only_inferred() {
@@ -527,20 +527,13 @@ fn a_readmitted_childs_next_end_gates_from_that_end() {
         &mut r,
         &mut scene,
         parent,
-        Some("call_2"),
+        None,
         Some("Agent"),
         dispatch,
         Transport::Hook,
     );
     let drain = dispatch + Duration::from_secs(1);
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("call_2"),
-        drain,
-        Transport::Hook,
-    );
+    tool_use_end(&mut r, &mut scene, parent, None, drain, Transport::Hook);
     r.tick(&mut scene, drain + B1_CASCADE_GRACE);
     let swept = drain + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
     r.tick(&mut scene, swept);
