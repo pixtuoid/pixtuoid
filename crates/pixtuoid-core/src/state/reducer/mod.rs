@@ -948,8 +948,8 @@ impl Reducer {
     }
 
     /// Settle the slot when the last of its requests was answered or the call it
-    /// shows ended; a dispatch naming no call, which the call ledger never
-    /// tracked, ends its subtree with it.
+    /// shows ended. A dispatch naming no call, which the call ledger never
+    /// tracked, arms its subtree's exit (b1) where its source infers one.
     fn end_item(
         &mut self,
         scene: &mut SceneState,
