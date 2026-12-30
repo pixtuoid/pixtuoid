@@ -194,10 +194,21 @@ fn the_walk_sees_every_provenance_on_disk() {
 #[test]
 fn what_the_recorder_writes_is_what_is_marked_generated() {
     let root = pixtuoid_core::harness::hermetic::bump::repo_root();
+    let no_marks = tempfile::tempdir().expect("a temp dir");
+    let init = std::process::Command::new("git")
+        .args(["init", "--quiet", "--bare", "--template="])
+        .arg(no_marks.path())
+        .status()
+        .expect("git init");
+    assert!(init.success(), "git init failed: {init}");
     let tracked = |pathspec: &[&str]| -> BTreeSet<PathBuf> {
         let out = std::process::Command::new("git")
             .current_dir(&root)
-            // Without the developer's global marks.
+            // The tracked marks alone: git reads `info/attributes` from here,
+            // not from the clone (git-scm.com/docs/gitrepository-layout), and
+            // neither the developer's nor the machine's file.
+            .env("GIT_COMMON_DIR", no_marks.path())
+            .env("GIT_ATTR_NOSYSTEM", "1")
             .args(["-c", "core.attributesFile=/dev/null", "ls-files", "-z"])
             .args(pathspec)
             .output()
