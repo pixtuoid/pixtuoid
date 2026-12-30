@@ -215,7 +215,7 @@ fn subagent_is_removed_promptly_when_its_parent_task_completes() {
     );
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "a completed subagent must leave promptly (within the b1 grace) when its parent's Task drains, not linger to the 30-min idle sweep"
+        "a completed subagent must leave promptly (within the b1 grace) when its parent's Task drains, not linger to the idle sweep"
     );
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_none(),
