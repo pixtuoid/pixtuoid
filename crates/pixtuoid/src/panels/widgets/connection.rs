@@ -13,6 +13,7 @@ use crate::panels::connection::{
     ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -103,7 +104,8 @@ pub(crate) fn paint_connection_panel(
     let detail = if let Some(ci) = confirm {
         let name = rows.get(ci).map_or("", |(r, _)| r.display_name);
         scroll(&format!(
-            "\u{26a0} disconnect {name}? ({}/{})",
+            "{} disconnect {name}? ({}/{})",
+            Icon::Warning.terminal(),
             keys::CONFIRM,
             keys::DECLINE
         ))
@@ -203,7 +205,7 @@ fn connection_line(
 
     let (l_glyph, l_text, l_color) = if live.dead {
         (
-            '\u{26a0}',
+            Icon::Warning.terminal(),
             "transport died".to_string(),
             theme.ui.label_warn,
         )
@@ -212,7 +214,7 @@ fn connection_line(
             LiveFacet::Agents {
                 agents: 0,
                 last_event_age: _,
-            } => ('\u{25cc}', "idle".to_string(), theme.ui.label_idle),
+            } => ("\u{25cc}", "idle".to_string(), theme.ui.label_idle),
             LiveFacet::Agents {
                 agents,
                 last_event_age,
@@ -220,7 +222,7 @@ fn connection_line(
                 let age = last_event_age.map(fmt_age).unwrap_or_default();
                 let plural = if *agents == 1 { "" } else { "s" };
                 (
-                    '\u{25cf}',
+                    "\u{25cf}",
                     format!("{agents} agent{plural} \u{00b7} {age} ago"),
                     theme.ui.label_ok,
                 )
@@ -230,7 +232,7 @@ fn connection_line(
             // started is alive and merely unheard. A diagnosis surface must not
             // assert a fact it cannot observe.
             LiveFacet::Daemon(None) => (
-                '\u{25cc}',
+                "\u{25cc}",
                 "no gateway seen".to_string(),
                 theme.ui.label_idle,
             ),
@@ -242,7 +244,7 @@ fn connection_line(
                 // describe the same gateway differently from the chip below it.
                 let rolled = rollup.state;
                 (
-                    '\u{25cf}',
+                    "\u{25cf}",
                     format!(
                         "{instances} gateway{plural} \u{00b7} {}",
                         pixtuoid_scene::neon_sign::gateway_label(rolled)
@@ -265,10 +267,10 @@ fn connection_line(
     // aligned. SEPARATE from the Connection column on purpose: ConnState is the
     // lifecycle, health is the sub-state it annotates.
     let (flag, flag_color) = if row.health.is_some() {
-        ("\u{26a0} ", theme.ui.label_warn)
+        (Icon::Warning.terminal(), theme.ui.label_warn)
     } else {
         // Reversed, a blank shows its ink as a block, so it takes its neighbor's.
-        ("  ", c_color)
+        (" ", c_color)
     };
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
@@ -279,7 +281,7 @@ fn connection_line(
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
-        Span::styled(flag, base.fg(to_color(flag_color))),
+        Span::styled(format!("{flag:<SIGN_W$}"), base.fg(to_color(flag_color))),
         Span::styled(format!("{l_glyph} {l_text}"), base.fg(to_color(l_color))),
     ])
 }

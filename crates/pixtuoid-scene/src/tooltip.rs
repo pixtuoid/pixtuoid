@@ -11,7 +11,7 @@ use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, clusters, fitting, one_line, truncate};
-use crate::display::{BADGE_MARKER, GatewayCard};
+use crate::display::{BADGE_MARKER, GatewayCard, Icon};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
@@ -301,25 +301,28 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
     }
     if let Some(parent) = agent.parent_id.and_then(|p| office.agents.get(&p)) {
         let lead = FloorNamesakes::of(office).nameplate(parent);
-        rows.push(dim(format!("\u{21b3} under {lead}")));
+        rows.push(dim(format!("{} under {lead}", Icon::Child.terminal())));
     }
     // Not `unknown_cwd`, which is false for a subagent whose start names no
     // folder.
     if !agent.cwd.as_os_str().is_empty() {
-        rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
+        let folder = Icon::Folder.terminal();
+        rows.push(dim(format!("{folder} {}", short_cwd(&agent.cwd))));
     }
     let star: Vec<&str> = (agent.model.as_deref().into_iter())
         .chain(shown_effort(agent, now))
         .collect();
     if !star.is_empty() {
-        rows.push(dim(format!("\u{2605} {}", star.join(" \u{b7} "))));
+        let sign = Icon::Star.terminal();
+        rows.push(dim(format!("{sign} {}", star.join(" \u{b7} "))));
     }
     let session_secs = now
         .duration_since(agent.created_at)
         .unwrap_or_default()
         .as_secs();
     let mut stats = format!(
-        "\u{25f7} {} \u{b7} {} call{}",
+        "{} {} \u{b7} {} call{}",
+        Icon::Clock.terminal(),
         crate::neon_sign::compact_hms(session_secs),
         agent.tool_call_count,
         if agent.tool_call_count == 1 { "" } else { "s" }
@@ -337,7 +340,8 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         let running_ms = agent.running_ms + crate::anim::elapsed_ms(now, agent.state_started_at);
         let pct = ((running_ms / 1000) * 100 / session_secs).min(100);
         let filled = (pct as usize * 5).div_ceil(100).min(5);
-        let meter: String = "\u{25ae}".repeat(filled) + &"\u{25af}".repeat(5 - filled);
+        let meter =
+            Icon::MeterOn.terminal().repeat(filled) + &Icon::MeterOff.terminal().repeat(5 - filled);
         stats.push_str(&format!(" \u{b7} {meter} {pct}%"));
     }
     rows.push(dim(stats));
@@ -396,7 +400,7 @@ fn short_cwd(cwd: &std::path::Path) -> String {
 
 /// The coffee machine's label.
 pub fn coffee() -> Tooltip {
-    Tooltip::label(" \u{2615} Buy Ivan a coffee ")
+    Tooltip::label(&format!(" {} Buy Ivan a coffee ", Icon::Coffee.terminal()))
 }
 
 /// A pet's label: its reaction while a petting plays, else what it is doing,
