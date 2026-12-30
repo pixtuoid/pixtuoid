@@ -53,7 +53,7 @@ const TOOLS: Tools = Tools {
     // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
     // `tool_calls.rs#L2191` beside it).
     asking: &[],
-    // A file edit's hook names either (`10-hooks.md:376`).
+    // A file edit's hook names either (`10-hooks.md:385` at 2.0.31).
     edit: &["search_replace", "write"],
     read: &["read_file"],
     search: &["grep"],
