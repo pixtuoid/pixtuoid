@@ -804,7 +804,7 @@ impl Drive {
                 fields.cwd.unwrap_or_else(|| PathBuf::from(SEED_CWD)),
                 fields.parent,
             ),
-            folder_may_be_left: stands_in,
+            folder_unconfirmed: stands_in,
             label: None,
             meta_read: false,
         })
@@ -1052,7 +1052,7 @@ impl Fold {
             _ if !registers => None,
             Some(Sighted { head, .. }) => {
                 drive.first_sight(&read, head).map(|claim| Registration {
-                    folder_may_be_left: true,
+                    folder_unconfirmed: true,
                     ..claim
                 })
             }

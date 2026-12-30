@@ -59,7 +59,7 @@ pub(crate) struct Registration {
     /// or the claim was made after the session's own end, and no `Cwd` has been
     /// decoded since. It still names a desk with no folder, and moves no
     /// other.
-    pub(crate) folder_may_be_left: bool,
+    pub(crate) folder_unconfirmed: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
@@ -107,7 +107,7 @@ impl Registration {
                 AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
                 AgentEvent::Cwd { cwd, .. } => {
                     self.start.cwd.clone_from(cwd);
-                    self.folder_may_be_left = false;
+                    self.folder_unconfirmed = false;
                 }
                 _ => {}
             }
@@ -121,7 +121,7 @@ impl Registration {
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
         let SessionStart { agent_id, cwd, .. } = &self.start;
-        let holds = !cwd.as_os_str().is_empty() && !self.folder_may_be_left;
+        let holds = !cwd.as_os_str().is_empty() && !self.folder_unconfirmed;
         let folder = holds.then(|| AgentEvent::Cwd {
             agent_id: *agent_id,
             cwd: cwd.clone(),

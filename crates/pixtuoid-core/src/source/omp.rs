@@ -753,9 +753,9 @@ fn omp_intent(block: &Value) -> Option<&str> {
 }
 
 /// `prefix·<text>` at the label cap — the ONE place omp assembles a
-/// content-derived label, shared by the subagent-stem deriver and the session
-/// title, so neither can bypass the bound that keeps an untrusted string out of
-/// the painter and the headless summary. The prefix is read from the registry,
+/// content-derived label, shared by [`omp_path_label`] and the session title,
+/// so neither can bypass the bound that keeps an untrusted string out of the
+/// painter and the headless summary. The prefix is read from the registry,
 /// never hardcoded (invariant #3).
 fn omp_label(source: &str, text: &str) -> String {
     let prefix = crate::source::decoder::label_prefix_for(source);

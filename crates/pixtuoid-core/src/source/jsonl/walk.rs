@@ -461,7 +461,7 @@ pub(super) async fn walk_jsonl(
         // after it, or alone: a hook can have made the desk already.
         let buried = rescan_skipped_tail(path, decoders, ctx).await;
         if let Some(Sight::Claimed(claim)) = seen.lock().await.get_mut(path) {
-            claim.folder_may_be_left = true;
+            claim.folder_unconfirmed = true;
         }
         emit_registration(path, decoders, ctx, head, &buried).await;
         resend(buried, path, tx).await;
@@ -668,7 +668,7 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_may_be_left: head.skipped || ended,
+            folder_unconfirmed: head.skipped || ended,
             label: head.label,
             meta_read: false,
         };
