@@ -56,11 +56,10 @@ export function apply(ctx) {
     }
   }
 
-  // `parentSession` alone is upstream's seed-lineage field — an ordinary
-  // user branch (`ctx.sessions.fork()`) stamps it too; only `origin:
-  // "subagent"` marks real delegation (`SessionHeader`; deepseek-harness
-  // `docs/subsystems/subagent.md:405` at `dsh-v0.2.2-rc.5`), so a branched
-  // conversation must not render as a child.
+  // A side conversation and a rewind child name their source in `parentSession`
+  // too; only `origin: "subagent"` marks real delegation (`SessionHeader`;
+  // deepseek-harness `packages/core/session/src/types.ts:114-134` at
+  // `dsh-v0.4.0-rc.2`), so neither may render as a child.
   const base = (/** @type {SessionHeader} */ header) => ({
     sessionId: String(header.id),
     ...(header.cwd ? { cwd: header.cwd } : {}),

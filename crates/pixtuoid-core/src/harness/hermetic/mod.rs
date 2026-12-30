@@ -1745,7 +1745,10 @@ mod tests {
                 let errors: Vec<&str> = replies
                     .iter()
                     .filter(|f| {
-                        f["match"]["userMessage"].is_string()
+                        // A script tells the child by its task or by its system prompt.
+                        ["userMessage", "systemMessage"]
+                            .iter()
+                            .any(|k| f["match"][k].is_string())
                             && f["response"]["status"]
                                 .as_u64()
                                 .is_some_and(|status| status >= 400)

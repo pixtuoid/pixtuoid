@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "grok",
-  "version": "grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]",
-  "captured": "2026-12-25",
+  "version": "grok 2.0.31 (6601fc1d2a9d, public 1.0.122) [unified]",
+  "captured": "2026-12-30",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 63
   },
-  "aimock": "1.59.2",
+  "aimock": "1.61.0",
   "script": "tests/sources/grok/hermetic/model-error.json",
   "dropped": {
     "at": {}

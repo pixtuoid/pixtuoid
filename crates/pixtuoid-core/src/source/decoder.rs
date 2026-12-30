@@ -1901,6 +1901,7 @@ mod tests {
             ("claude-code", "PowerShell", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
+            ("grok", "write", ToolKind::Edit),
             ("omp", "ast_edit", ToolKind::Edit),
             ("omp", "find", ToolKind::Search),
             ("reasonix", "delete_range", ToolKind::Edit),

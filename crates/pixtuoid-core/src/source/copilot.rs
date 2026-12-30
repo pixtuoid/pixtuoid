@@ -60,7 +60,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Copilot CLI",
     label_prefix: "cp",
-    verified_version: "1.0.117",
+    verified_version: "1.0.129",
     version_probe: Some(&["copilot", "--version"]),
     home_env: Some("COPILOT_HOME"),
     kind: SourceKind::Agent {

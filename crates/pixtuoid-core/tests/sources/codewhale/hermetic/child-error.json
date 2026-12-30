@@ -1,11 +1,11 @@
 {
   "fixtures": [
     {
-      "match": {"userMessage": "CHILD-TASK", "toolResultContains": "{note}"},
+      "match": {"systemMessage": "You are a trusted Fleet scout", "toolResultContains": "{note}"},
       "response": {"error": {"message": "hermetic model error", "type": "invalid_request_error"}, "status": 400}
     },
     {
-      "match": {"userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0},
+      "match": {"systemMessage": "You are a trusted Fleet scout", "hasToolResult": false, "sequenceIndex": 0},
       "response": {"toolCalls": [{"name": "read", "arguments": {"path": "NOTE.txt"}}]},
       "latency": 1500
     },

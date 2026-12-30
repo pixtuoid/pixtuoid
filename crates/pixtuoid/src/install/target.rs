@@ -708,8 +708,8 @@ pub(crate) const OMP: Target = Target {
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
     own_step: None,
-    // A session loads the extensions it discovers once, as it starts
-    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
+    // A running session finds a new extension once restarted, or on a `/reload`
+    // (`packages/coding-agent/src/sdk.ts:6908-6918` @ v19.9.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || pixtuoid_core::source::omp::DECODED_HOOK_EVENTS.to_vec(),

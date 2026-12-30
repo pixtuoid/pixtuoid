@@ -3,44 +3,44 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     source: hermes
-    session_id: local-2f6584f50526017eb696140dcabe6a4128abd0329877d4989d03d787b80321f0
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-af98997a47b9b80bf7029e4dce10bfa16188ac661babc89d0cd70961a595ddf4
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     source: hermes
-    session_id: local-2f6584f50526017eb696140dcabe6a4128abd0329877d4989d03d787b80321f0
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-af98997a47b9b80bf7029e4dce10bfa16188ac661babc89d0cd70961a595ddf4
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 13852738513272266045
-    tool_use_id: call_v6VrOHZsz_ME0IPv
+    agent_id: 8863402909059745873
+    tool_use_id: call_FFTM7QYNAIYmErYx
     detail:
       Generic:
         tool: read_file
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     source: hermes
-    session_id: local-2f6584f50526017eb696140dcabe6a4128abd0329877d4989d03d787b80321f0
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-af98997a47b9b80bf7029e4dce10bfa16188ac661babc89d0cd70961a595ddf4
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 13852738513272266045
-    tool_use_id: call_v6VrOHZsz_ME0IPv
+    agent_id: 8863402909059745873
+    tool_use_id: call_FFTM7QYNAIYmErYx
 - Identity:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     source: hermes
-    session_id: local-2f6584f50526017eb696140dcabe6a4128abd0329877d4989d03d787b80321f0
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: local-af98997a47b9b80bf7029e4dce10bfa16188ac661babc89d0cd70961a595ddf4
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
 - ModelInfo:
-    agent_id: 13852738513272266045
+    agent_id: 8863402909059745873
     model: hermetic
     effort: ~
