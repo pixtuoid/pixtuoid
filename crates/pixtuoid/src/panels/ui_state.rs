@@ -9,7 +9,7 @@
 use std::time::{Instant, SystemTime};
 
 use pixtuoid_core::source::manager::SourceDeath;
-use pixtuoid_core::state::SceneState;
+use pixtuoid_core::state::{SceneState, SlotLabel};
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::theme;
 
@@ -651,7 +651,7 @@ pub fn footer_warning(
     }
     let prefixes = drifted
         .iter()
-        .map(|p| format!("{p}·"))
+        .map(|p| SlotLabel::join(p, ""))
         .collect::<Vec<_>>()
         .join(" ");
     // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the
