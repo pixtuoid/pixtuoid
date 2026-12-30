@@ -201,7 +201,7 @@ pub(crate) enum Shape {
     /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
-    /// A turn whose tool call waits on an approval: the slot waits on it, then
+    /// A turn whose tool call waits on an approval or an answer: the slot waits on it, then
     /// the gated call ends, or its turn where the call never started or, in the
     /// CLI's own transcript, the turn ended before the answer came (an Esc's
     /// refusal).
@@ -1286,7 +1286,7 @@ mod tests {
     }
 
     /// Lexical, on both arms, so a Unix host catches a misspelled Windows row:
-    /// a misspelled placeholder or hive is checked as a place that never exists.
+    /// one is checked as a place that never exists.
     #[test]
     fn config_outside_the_sandbox_is_spelled_as_its_reader_expands_it() {
         use crate::harness::host::KnownFolder;
@@ -1319,7 +1319,11 @@ mod tests {
                             p.source
                         );
                     }
-                    HostConfig::Registry { .. } => {}
+                    HostConfig::Registry { sub, .. } => assert!(
+                        !sub.starts_with('\\') && !sub.contains(['{', '}', '/']),
+                        "{}: {sub}",
+                        p.source
+                    ),
                 }
             }
             for name in p.ancestor_config {
@@ -1401,20 +1405,26 @@ mod tests {
                     .iter()
                     .any(|f| f["match"]["toolResultContains"] == Placeholder::Note.as_str());
                 if p.result_unseen {
-                    assert!(!waits, "{}: a wait on a result aimock never sees", p.source);
+                    assert!(
+                        !waits,
+                        "{}/{}: a wait on a result aimock never sees",
+                        p.source, s.name
+                    );
                 } else if s.name == "tool-run" {
                     // Only the note-reading scenario has a note to wait on.
                     assert!(
                         waits,
-                        "{}: no reply waits for {}",
+                        "{}/{}: no reply waits for {}",
                         p.source,
+                        s.name,
                         Placeholder::Note.as_str()
                     );
                 }
                 assert!(
                     !replies.iter().any(|f| f["match"]["hasToolResult"] == true),
-                    "{}: a reply takes any tool result",
-                    p.source
+                    "{}/{}: a reply takes any tool result",
+                    p.source,
+                    s.name
                 );
             }
         }
@@ -1432,8 +1442,9 @@ mod tests {
                 for reply in script["fixtures"].as_array().expect("fixtures") {
                     assert!(
                         !(waits_on_a_result(&reply["match"]) && calls_a_tool(reply)),
-                        "{}: a reply to the gated call calls a tool again",
-                        p.source
+                        "{}/{}: a reply to the gated call calls a tool again",
+                        p.source,
+                        s.name
                     );
                 }
             }
@@ -1757,8 +1768,9 @@ mod tests {
                     .collect();
                 assert!(
                     !errors.is_empty(),
-                    "{}: the child's request never errs",
-                    p.source
+                    "{}/{}: the child's request never errs",
+                    p.source,
+                    s.name
                 );
                 // codewhale hands its parent a child's failure in a user-role
                 // message (`crates/tui/src/runtime_handoff.rs:3-4`, `:556-567` at v0.10.2).
@@ -1771,13 +1783,15 @@ mod tests {
                 };
                 assert!(
                     replies.iter().any(waits),
-                    "{}: no reply waits for the child's error",
-                    p.source
+                    "{}/{}: no reply waits for the child's error",
+                    p.source,
+                    s.name
                 );
                 assert!(
                     !replies.iter().any(|f| f["match"]["hasToolResult"] == true),
-                    "{}: a reply takes any tool result",
-                    p.source
+                    "{}/{}: a reply takes any tool result",
+                    p.source,
+                    s.name
                 );
             }
         }
@@ -1786,17 +1800,16 @@ mod tests {
     /// Every event a committed capture in `dir` of `source` decodes to.
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
-        for file in crate::harness::jsonl_files_under(dir) {
-            let body =
-                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
-            let driven = if crate::harness::reads::is_hook_payloads(&file) {
-                crate::harness::Drive::hooks().body(&body)
-            } else if let Some(drive) = crate::harness::Drive::transcript_at(source, &file) {
-                drive.seeded().body(&body)
-            } else {
+        for file in crate::harness::capture_files_under(source, dir) {
+            // A seeded transcript's drive reads its meta file itself.
+            let Some(drive) = crate::harness::Drive::for_file(source, &file)
+                .filter(|d| d.kind() != crate::harness::FileKind::MetaFile)
+            else {
                 continue;
             };
-            events.extend(driven.events);
+            let body =
+                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
+            events.extend(drive.seeded().body(&body).events);
         }
         events
     }

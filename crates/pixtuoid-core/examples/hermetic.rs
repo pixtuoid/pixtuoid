@@ -906,6 +906,16 @@ mod run {
         c
     }
 
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     /// How many times curl retries a transient failure.
     const CURL_RETRIES: &str = "3";
 
@@ -2127,12 +2137,7 @@ mod run {
         let capture: CaptureRecord = match std::fs::read_to_string(dir.join(CAPTURE_RECORD)) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(_) => {
-                let log = std::fs::read_to_string(dir.join(RECORDER_LOG)).unwrap_or_default();
-                let last = log
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or_default();
+                let last = last_line(&std::fs::read(dir.join(RECORDER_LOG)).unwrap_or_default());
                 return Err(std::io::Error::other(format!(
                     "the recorder exited {recorder} with no {CAPTURE_RECORD}: {last}"
                 )));
@@ -3871,6 +3876,12 @@ mod run {
             // Windows one is the exit code itself.
             let exit_1 = if cfg!(unix) { 1 << 8 } else { 1 };
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))
+        }
+
+        #[test]
+        fn a_recorder_logs_last_line_survives_bytes_that_are_not_utf8() {
+            assert_eq!(last_line(b"\xff\nwhy it failed\n\n"), "why it failed");
+            assert_eq!(last_line(b""), "");
         }
 
         #[test]
