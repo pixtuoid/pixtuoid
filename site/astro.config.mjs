@@ -43,9 +43,14 @@ if (scDefaults.length !== 1 || scDefaults[0].status !== 'live') {
 }
 const scIds = new Set();
 /** @type {{ file: string, owner: string }[]} */
-const requiredDemos = ['proof', 'proof-tall'].flatMap((clip) =>
-  clipFiles(clip).map((file) => ({ file, owner: 'ProofSplit.astro' }))
-);
+const requiredDemos = [
+  { file: 'hero-poster.png', owner: 'Base.astro' },
+  { file: 'hero-wide.png', owner: 'OfficeBackdrop.astro' },
+  { file: 'empty.png', owner: '404.astro' },
+  ...['proof', 'proof-tall'].flatMap((clip) =>
+    clipFiles(clip).map((file) => ({ file, owner: 'ProofSplit.astro' }))
+  ),
+];
 for (const c of showcase) {
   if (scIds.has(c.id)) throw new Error(`astro.config: showcase.json duplicate id "${c.id}"`);
   scIds.add(c.id);
