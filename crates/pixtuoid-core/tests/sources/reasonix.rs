@@ -5,7 +5,7 @@
 //! rule.
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::Drive;
+use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS};
 use serde_json::Value;
 
 /// Each recorded delegating scenario, by fixture dir, and its dispatch tool.
@@ -20,10 +20,7 @@ const DELEGATIONS: &[(&str, &str)] = &[
 fn a_dispatchs_child_registers_under_it_and_its_return_walks_the_child_out() {
     for (scenario, tool) in DELEGATIONS {
         let mut lines = super::captures::fixture_lines(
-            &super::captures::sources_root()
-                .join("reasonix/fixtures")
-                .join(scenario)
-                .join("hook-payloads.jsonl"),
+            &super::captures::scenario_dir("reasonix", scenario).join(HOOK_PAYLOADS),
         );
         let payloads: Vec<Value> = lines
             .iter()
