@@ -2735,6 +2735,44 @@ async fn an_oversized_backlog_keeps_its_last_move() {
     assert_eq!(folders(&again), [new; 2], "{again:?}");
 }
 
+/// The lines a skip passes over can hold a move, so the folder the head names
+/// may be one the session left: it makes a desk there, and moves none.
+#[tokio::test]
+async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc-big.jsonl");
+    let rest = oversized_body(&[]).split_off(HEAD_LINE.len());
+    let mut body = format!("{HEAD_LINE}{}{rest}", moved("/work/b"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let decoders = cc_decoders();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let kinds = |events: &[(Transport, AgentEvent)]| -> (usize, usize) {
+        let count = |f: fn(&AgentEvent) -> bool| events.iter().filter(|(_, e)| f(e)).count();
+        (
+            count(|e| matches!(e, AgentEvent::SessionStart { .. })),
+            count(|e| matches!(e, AgentEvent::Cwd { .. })),
+        )
+    };
+    let first = walk().await;
+    assert_eq!(kinds(&first), (1, 0), "{first:?}");
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    body.push_str(&format!("{call}\n"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let again = walk().await;
+    assert_eq!(kinds(&again), (1, 0), "{again:?}");
+
+    body.push_str(&format!("{}{call}\n", moved("/work/c")));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let last = walk().await;
+    let to = Path::new("/work/c");
+    assert_eq!(folders(&last), [to; 2], "{last:?}");
+}
+
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
 /// skipped, the turn's approvals would each ask for the user, those of a cell
 /// that outlives it too.
@@ -3878,6 +3916,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let claimed = Sight::Claimed(Registration {
         start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
+        folder_may_be_left: false,
         label: None,
         meta_read: false,
     });
@@ -5390,7 +5429,7 @@ mod backlog {
                  set with every transcript on disk, and opens at its first later read",
                 &[
                     (History, Boot, &[]),
-                    (Append(TOOL), Walk, &[Start, Cwd, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
                 ],
             ),
             (
@@ -5429,7 +5468,7 @@ mod backlog {
                 &[
                     (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (Append(END), Walk, &[Opens, End]),
-                    (Append(TOOL), Walk, &[Start, Cwd, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
                 ],
             ),
             (
@@ -5439,7 +5478,7 @@ mod backlog {
                     (
                         Append(END_THEN_TOOL),
                         Walk,
-                        &[Opens, End, Start, Cwd, Rename, Opens, Tool],
+                        &[Opens, End, Start, Rename, Opens, Tool],
                     ),
                 ],
             ),

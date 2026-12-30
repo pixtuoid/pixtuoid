@@ -446,14 +446,15 @@ pub(super) async fn walk_jsonl(
         // The decoder never reaches a head-borne title once the backlog is
         // skipped, so this bounded read is its only carrier.
         let head = (registers && !metadata_only).then_some(async {
-            match read_head(path).await {
-                Some(head) => extract_head_fields(
+            let head = read_head(path).await.unwrap_or_default();
+            HeadFields {
+                skipped: true,
+                ..extract_head_fields(
                     &head,
                     cwd_extractor_for(source),
                     decoders.head_label,
                     parent_extractor_for(source),
-                ),
-                None => HeadFields::default(),
+                )
             }
         });
         // #222: read before the registration, which takes its folder, and sent
@@ -554,7 +555,10 @@ pub(super) async fn walk_jsonl(
             if read.lack_the_head(parent)
                 && let Some(head) = read_head(path).await
             {
-                return extract_head_fields(&head, extract, decoders.head_label, parent);
+                return HeadFields {
+                    skipped: cursor_now > 0,
+                    ..extract_head_fields(&head, extract, decoders.head_label, parent)
+                };
             }
             read
         });
@@ -657,6 +661,7 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
+            folder_may_be_left: head.skipped,
             label: head.label,
             meta_read: false,
         };

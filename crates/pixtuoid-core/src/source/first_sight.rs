@@ -53,6 +53,10 @@ pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder a read
     /// last named.
     pub(crate) start: SessionStart,
+    /// Whether the session can have left `start`'s folder unseen: its head named
+    /// it, the read that registered it left out lines after that
+    /// ([`HeadFields::skipped`]), and none read since named another.
+    pub(crate) folder_may_be_left: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
@@ -98,19 +102,24 @@ impl Registration {
         for ev in said.iter().filter(|ev| ev.agent_id() == own) {
             match ev {
                 AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
-                AgentEvent::Cwd { cwd, .. } => self.start.cwd.clone_from(cwd),
+                AgentEvent::Cwd { cwd, .. } => {
+                    self.start.cwd.clone_from(cwd);
+                    self.folder_may_be_left = false;
+                }
                 _ => {}
             }
         }
     }
 
-    /// Its start, then that start's folder again, when known: a hook can have made
-    /// the slot first, in the folder a `cd` took Claude Code to
+    /// Its start, then that start's folder again, when the session is known to
+    /// be there still: a hook can have made the slot first, in the folder a `cd`
+    /// took Claude Code to
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
         let SessionStart { agent_id, cwd, .. } = &self.start;
-        let folder = (!cwd.as_os_str().is_empty()).then(|| AgentEvent::Cwd {
+        let holds = !cwd.as_os_str().is_empty() && !self.folder_may_be_left;
+        let folder = holds.then(|| AgentEvent::Cwd {
             agent_id: *agent_id,
             cwd: cwd.clone(),
         });
@@ -273,6 +282,8 @@ pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) label: Option<String>,
     pub(crate) parent: Option<String>,
+    /// Whether the read left out lines between this head and the ones it decoded.
+    pub(crate) skipped: bool,
 }
 
 impl HeadFields {

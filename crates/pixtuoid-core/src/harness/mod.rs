@@ -1035,6 +1035,7 @@ impl Fold {
         let first = |head: &[u8]| {
             Some(Registration {
                 start: drive.seed(&read, head)?,
+                folder_may_be_left: false,
                 label: None,
                 meta_read: false,
             })
