@@ -185,10 +185,10 @@
   why: >-
     A failing leg's runs artifact holds its verdicts.json too, so a download
     wider than the verdicts artifacts reads that leg twice: triage files it Lost
-    in place of its findings, and plan holds its releases back. Both files spell
-    the stem, and plan reads the moved releases from the files, rather than
-    either from drift's outputs: on a night one leg was never acquired, drift
-    had none, and triage logged `DRIFT: {}` and `pattern: *`
+    in place of its findings, and plan holds its releases back. Both workflows
+    spell the stem, and plan reads the moved releases from those artifacts, so
+    neither comes from drift's outputs: on a night one leg was never acquired,
+    drift had no outputs, and triage logged `DRIFT: {}` and `pattern: *`
     (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
   assert: |
     [.jobs.run.steps[]? | select(.with.path == "target/hermetic/runs/verdicts.json")

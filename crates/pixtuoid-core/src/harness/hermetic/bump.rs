@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use super::issues::{self, JobsPage, Reported, Verdicts};
+use super::issues::{self, JobsPage, Reported, Subject, Verdicts};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
 use crate::harness::sources_root;
 
@@ -54,8 +54,9 @@ impl Proposal {
         );
         if !unacquired.is_empty() {
             body += &format!(
-                "\n\n**Not run on {}**: no runner took a leg there that night. An open `hermetic: {source}` issue holds what an earlier one found. A later nightly runs {source}'s latest release there, {version} until a newer one is out, and files what fails.",
-                unacquired.join(" or ")
+                "\n\n**Not run on {}**: no runner took a leg there that night. If a `{}` issue is open, it holds what an earlier night found there. A later nightly runs {source}'s latest release there, {version} until a newer one is out, and files what fails.",
+                unacquired.join(" or "),
+                Subject::Source(source.to_string()).title()
             );
         }
         Self {
@@ -232,6 +233,11 @@ mod tests {
         super::plan(reported, &[], taken)
     }
 
+    /// What a leg that lost its runs uploads: an empty file.
+    fn lost() -> std::io::Result<Verdicts> {
+        serde_json::from_str("").map_err(std::io::Error::other)
+    }
+
     /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a
     /// runner took it, or on one.
     fn cancelled(os: &str, source: &str, taken: bool) -> Vec<JobsPage> {
@@ -311,8 +317,7 @@ mod tests {
         let up = up.to_string();
         let mut silent = everywhere(&[("codex", &up)]);
         silent.retain(|v| v.as_ref().is_ok_and(|v| v.os != "windows"));
-        // What a leg that lost its runs uploads: an empty file.
-        silent.push(serde_json::from_str("").map_err(std::io::Error::other));
+        silent.push(lost());
         for legs in [
             night(&[
                 ("macos", &[("codex", &up)]),
@@ -369,11 +374,11 @@ mod tests {
         };
         for os in OSES {
             let planned = |taken| super::plan(&without(os), &cancelled(os, "codex", taken), &[]);
-            let unacquired = planned(false).expect("a plan");
+            let proposed = planned(false).expect("a plan");
             assert_eq!(
-                unacquired.is_empty(),
+                proposed.is_empty(),
                 *os == RECORDING_OS,
-                "{os}: {unacquired:?}"
+                "{os}: {proposed:?}"
             );
             assert_eq!(planned(true), Ok(vec![]), "{os}'s leg ran");
             // A re-run no runner took leaves the verdicts of the attempt before it.
@@ -382,7 +387,7 @@ mod tests {
             let planned = super::plan(&rerun, &cancelled(os, "codex", false), &[]);
             assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it");
             let mut unread = without(os);
-            unread.push(Err(std::io::Error::other("empty")));
+            unread.push(lost());
             let planned = super::plan(&unread, &cancelled(os, "codex", false), &[]);
             assert_eq!(planned, Ok(vec![]), "{os}'s leg may have run");
             // A re-run cancelled on its runner takes back no pass.

@@ -225,7 +225,7 @@ pub(crate) fn runs_url_output(leg: Leg) -> String {
 
 /// What one of the plan's issues is about.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Subject {
+pub(super) enum Subject {
     Source(String),
     Leg(Leg),
     /// A job of [`CALLS`]', by its name.
@@ -267,7 +267,7 @@ impl Subject {
         })
     }
 
-    fn title(&self) -> String {
+    pub(super) fn title(&self) -> String {
         match self {
             Self::Source(source) => format!("hermetic: {source}"),
             Self::Leg(leg) => format!("hermetic: {leg} lost its verdicts"),
