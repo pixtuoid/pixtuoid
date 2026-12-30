@@ -52,10 +52,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`crates/jcode-app-core/src/agent.rs:1238-1255`, `:1274-1287`), and no
             // pid channel watches the shared server.
             exits_can_go_unseen: true,
-            // A `jcode run --json` turn fires neither `turn_start` nor `turn_end`:
-            // `run_once_capture` skips both hooks `run_once` fires
-            // (`crates/jcode-app-core/src/agent/turn_execution.rs:71`, `:75`,
-            // `:79-113`; `src/cli/commands.rs:2655-2656`).
+            // A prompt typed into an ambient cycle's window
+            // (`src/cli/commands/ambient.rs:46-56`) runs in the TUI's own loop, which
+            // fires no turn hook, only its calls' (`crates/jcode-tui/src/tui/app/turn.rs:25`,
+            // `:1170`, all at v1.12.0).
             re_registers_each_turn: false,
             // It mints no `Task`, so no slot ever delegates.
             delegations_are_hook_silent: false,
