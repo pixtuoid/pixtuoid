@@ -845,7 +845,7 @@ fn judge(
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
     }
-    let prefix = format!("{}{}", p.descriptor().label_prefix, SlotLabel::SEP);
+    let prefix = SlotLabel::join(p.descriptor().label_prefix, "");
     let (who, owed) = match scenario.shape {
         Shape::Permission => (Some(prefix.as_str()), scenario.waits()),
         // The child waits under its own label.
