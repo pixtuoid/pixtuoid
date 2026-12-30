@@ -3498,7 +3498,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_run_of_any_name_whose_tool_has_no_name_fails() {
+    fn every_tool_run_scenario_fails_when_its_tool_has_no_name() {
         let agent_id = AgentId::from_parts("grok", "session");
         for (tool, named) in [("hermetic__probe", true), ("", false)] {
             let detail = generic_tool_detail("grok", tool, None);

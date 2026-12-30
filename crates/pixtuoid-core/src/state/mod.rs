@@ -111,7 +111,7 @@ pub enum ToolKind {
     Task,
     /// Writes a file.
     Edit,
-    /// Reads one.
+    /// Reads a file.
     Read,
     /// Runs a command.
     Bash,

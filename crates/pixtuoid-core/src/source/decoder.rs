@@ -366,7 +366,7 @@ pub(crate) struct Tools {
     pub(crate) asking: &'static [&'static str],
     /// The tools that write or edit a text file.
     pub(crate) edit: &'static [&'static str],
-    /// The tools that read one.
+    /// The tools that read a text file.
     pub(crate) read: &'static [&'static str],
     /// The tools that search files, by name or by content.
     pub(crate) search: &'static [&'static str],
@@ -374,7 +374,7 @@ pub(crate) struct Tools {
     pub(crate) shell: &'static [&'static str],
     /// The arguments a call's target is read from, in priority order: what
     /// tells two calls of a tool apart comes first, as a search's pattern does
-    /// before its path. Empty where no argument reaches the decoder.
+    /// before its path. Empty where the decoder reads no argument.
     pub(crate) targets: &'static [TargetKey],
 }
 

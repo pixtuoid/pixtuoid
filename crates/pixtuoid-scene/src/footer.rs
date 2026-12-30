@@ -17,7 +17,7 @@ use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolKind, Too
 use pixtuoid_core::{AgentSlot, SceneState};
 
 use crate::display::Icon;
-use crate::display::text::{cells, clusters, fitting};
+use crate::display::text::{cells, clusters, fitting, truncate};
 use crate::neon_sign::gateway_label;
 use crate::tally::StateCounts;
 use crate::theme::Theme;
@@ -375,13 +375,9 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
             let text = if cols(&full) <= avail {
                 full
             } else if body_budget >= 1 {
-                let mut body = clip_cols(warn, body_budget - 1);
-                body.push('\u{2026}');
-                format!("{prefix}{body}{alarm}{suffix}")
-            } else if avail == 0 {
-                String::new()
+                format!("{prefix}{}{alarm}{suffix}", truncate(warn, body_budget))
             } else {
-                format!("{}\u{2026}", clip_cols(&full, avail - 1))
+                truncate(&full, avail)
             };
             let pad = w.saturating_sub(cols(&text) + cols(&quit));
             let mut out = Vec::new();
@@ -658,7 +654,7 @@ mod tests {
     #[test]
     fn the_tool_tally_leaves_out_an_agent_walking_out() {
         let mut scene = SceneState::uniform(16);
-        let mut slot = running_slot("/p/out.jsonl", "Bash ls", ToolKind::Bash);
+        let mut slot = running_slot("/p/out.jsonl", "Bash: ls", ToolKind::Bash);
         slot.exiting_at = Some(SystemTime::UNIX_EPOCH);
         scene.agents.insert(slot.agent_id, slot);
         assert!(footer_tool_tally(&scene).is_empty());
