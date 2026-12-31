@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use super::health::FailureLatch;
 use super::liveness::{ProbeLadder, ProbeSnapshot, emit_session_exit, revouch_gated_files};
-use super::walk::{SKIP_RESCAN_BYTES, park_if_truncated_below_cursor, scan_root, walk_jsonl};
+use super::walk::{LOOK_BACK_BYTES, park_if_truncated_below_cursor, scan_root, walk_jsonl};
 use super::*;
 use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
@@ -1831,7 +1831,7 @@ async fn walk_jsonl_gates_a_first_sight_ended_file() {
         let (events, cursor) = first_sight_walk(&path, Duration::from_secs(3600)).await;
         assert!(
             events.is_empty(),
-            "a never-seeded ENDED file must not emit SessionStart, got {events:?}"
+            "a never-registered ENDED file must not emit SessionStart, got {events:?}"
         );
         assert_eq!(
             cursor,
@@ -1854,7 +1854,7 @@ async fn walk_jsonl_gates_a_first_sight_stale_file() {
     let (events, cursor) = first_sight_walk(&path, Duration::from_secs(60)).await;
     assert!(
         events.is_empty(),
-        "a never-seeded STALE file must not emit SessionStart, got {events:?}"
+        "a never-registered STALE file must not emit SessionStart, got {events:?}"
     );
     assert_eq!(cursor, Some(len), "stale file must be seeded at EOF");
 }
@@ -2271,7 +2271,7 @@ async fn an_oversized_skips_verdicts_leave_drift_to_the_rescan() {
 
     let (logs, _guard) = crate::test_capture::capture_warns();
     walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    let window = &full.as_bytes()[full.len() - SKIP_RESCAN_BYTES as usize..];
+    let window = &full.as_bytes()[full.len() - LOOK_BACK_BYTES as usize..];
     let from_first_whole = &window[crate::source::admit::first_whole_line(window, false)..];
     let rescanned = crate::source::admit::lines(from_first_whole).count();
     let logs = logs.contents();
@@ -2946,6 +2946,85 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
     }
 }
 
+/// A session gated at first sight, ended or idle past the window, comes back in
+/// the last folder its transcript names, not the one it opens with, however much
+/// its next read holds, unless it was named past the look-back.
+#[tokio::test]
+async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
+    let decoders = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let line = |kind: &str, data: serde_json::Value| {
+        // `cwd` for the test source's extractor, on the start alone.
+        let head = (kind == "session.start").then_some("/work/a");
+        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
+    };
+    let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
+    let start = line(
+        "session.start",
+        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
+    );
+    let moved = changed("/work/b");
+    let shutdown = line("session.shutdown", serde_json::json!({}));
+    let call = line(
+        "tool.execution_start",
+        serde_json::json!({"toolCallId": "t", "toolName": "view"}),
+    );
+    let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
+    let skipped = "\n".repeat(MAX_PENDING);
+    let window = Duration::from_secs(60);
+    let [a, b, c] = ["/work/a", "/work/b", "/work/c"].map(Path::new);
+    let again = changed("/work/c");
+    // How much can follow the move for the look-back to still hold its line, and the
+    // line break ahead of it, without which the line reads as cut.
+    let reach = padding.len() - moved.len() - "\n".len();
+    let idle = String::new();
+    for (case, then, next, want) in [
+        ("ended", &shutdown, call.clone(), vec![b]),
+        ("idle", &idle, call.clone(), vec![b]),
+        ("a long read", &idle, format!("{padding}{call}"), vec![b]),
+        ("a skipped read", &idle, format!("{skipped}{call}"), vec![b]),
+        (
+            "a move a skip buried",
+            &idle,
+            format!("{skipped}{again}{call}"),
+            vec![c; 3],
+        ),
+        (
+            "a move the look-back just reaches",
+            &"\n".repeat(reach),
+            call.clone(),
+            vec![b],
+        ),
+        (
+            "a move one byte past the look-back",
+            &"\n".repeat(reach + 1),
+            call.clone(),
+            vec![a],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sid").join("events.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("{start}{moved}{then}")).unwrap();
+        if *then != shutdown {
+            backdate_one_hour(&path);
+        }
+        let (cursors, seen) = Default::default();
+        let gated = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+        assert!(gated.is_empty(), "premise, {case}: {gated:?}");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(next.as_bytes()).unwrap();
+        let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+        assert_eq!(folders(&events), want, "{case}: {events:?}");
+    }
+}
+
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
 /// skipped, the turn's approvals would each ask for the user, those of a cell
 /// that outlives it too.
@@ -3453,16 +3532,16 @@ async fn oversized_attach_re_emits_a_turns_start_before_its_dispatch() {
     let (mut r, mut scene) = (crate::Reducer::new(), crate::SceneState::uniform(4));
     let t0 = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let id = events[start].1.agent_id();
-    // The walk seeds its slot by its `test` deriver, while codex's decoder keys
+    // The walk registers its slot by its `test` deriver, while codex's decoder keys
     // these events by the rollout's own id.
-    let seed = AgentEvent::SessionStart {
+    let registration = AgentEvent::SessionStart {
         agent_id: id,
         source: "test".into(),
         session_id: "s".into(),
         cwd: "/repo".into(),
         parent_id: None,
     };
-    r.apply(&mut scene, seed, t0, Transport::Jsonl);
+    r.apply(&mut scene, registration, t0, Transport::Jsonl);
     for (from, ev) in events {
         r.apply(&mut scene, ev, t0, from);
     }
@@ -3665,7 +3744,7 @@ async fn oversized_attach_dispatch_outside_window_is_missed() {
         full.push_str(FILLER_LINE);
     }
     assert!(
-        (full.len() - dispatch_end) as u64 > SKIP_RESCAN_BYTES,
+        (full.len() - dispatch_end) as u64 > LOOK_BACK_BYTES,
         "the dispatch must sit deeper than the scan window"
     );
     tokio::fs::write(&path, &full).await.unwrap();
@@ -3701,14 +3780,14 @@ async fn task_scan_handles_partial_first_line() {
     full.push_str(&task_a);
     full.push_str(&task_b);
     let delta = task_a.len() / 2;
-    let target_len = offset_a + delta + SKIP_RESCAN_BYTES as usize;
+    let target_len = offset_a + delta + LOOK_BACK_BYTES as usize;
     let pad = target_len - full.len();
     assert!(pad > FILLER_LINE.len(), "padding must fit one JSON line");
     full.push_str("{\"type\":\"assistant\"}");
     full.push_str(&" ".repeat(pad - FILLER_LINE.len()));
     full.push('\n');
     assert_eq!(full.len(), target_len);
-    let boundary = full.len() - SKIP_RESCAN_BYTES as usize;
+    let boundary = full.len() - LOOK_BACK_BYTES as usize;
     assert!(
         boundary > offset_a && boundary < offset_a + task_a.len(),
         "the window boundary must split the straddled dispatch mid-line"
