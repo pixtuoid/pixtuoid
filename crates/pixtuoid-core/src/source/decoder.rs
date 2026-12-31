@@ -427,6 +427,13 @@ pub enum TailActivity {
     Unknown,
 }
 
+/// Every line of a tail-scan window that parses as JSON, an unterminated last
+/// one included; empty, torn and non-JSON lines are dropped.
+#[cfg(any(feature = "native", test))]
+pub(crate) fn parsed_tail_lines(tail: &[u8]) -> impl Iterator<Item = Value> + '_ {
+    crate::source::admit::lines(tail).filter_map(|line| serde_json::from_str(line.ok()?).ok())
+}
+
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
 #[cfg(any(feature = "native", test))]

@@ -709,13 +709,6 @@ fn classifies_as_turn(v: &Value) -> Option<bool> {
     Some(ACTIVITY_TYPES.contains(&ty) || is_turn_record(obj))
 }
 
-/// Every line of a tail-scan window that parses as JSON, an unterminated last
-/// one included; empty, torn and non-JSON lines are dropped.
-#[cfg(any(feature = "native", test))]
-fn parsed_tail_lines(tail: &[u8]) -> impl Iterator<Item = Value> + '_ {
-    crate::source::admit::lines(tail).filter_map(|line| serde_json::from_str(line.ok()?).ok())
-}
-
 /// When this transcript's SESSION last wrote, read from its tail — the honest
 /// TIGHTENING of the file's mtime in the first-sight recency gate (`ACTIVITY_TYPES`
 /// documents the write that made mtime lie). Widening the tail window is NOT an
@@ -729,7 +722,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     let mut saw_turn = false;
     let mut saw_classified = false;
     let mut saw_unclassifiable = false;
-    for v in parsed_tail_lines(tail) {
+    for v in crate::source::decoder::parsed_tail_lines(tail) {
         let Some(is_turn) = classifies_as_turn(&v) else {
             saw_unclassifiable = true;
             continue;
@@ -802,6 +795,7 @@ mod tests {
 
     #[test]
     fn parsed_tail_lines_yields_only_parseable_lines() {
+        use crate::source::decoder::parsed_tail_lines;
         // Any bytes: a torn leading line, CRLF terminators, and empty or torn
         // segments.
         let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";

@@ -26,6 +26,8 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
+#[cfg(any(feature = "native", test))]
+use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
     HeadVerdict, Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, approved, asked,
     ellipsize, extract_top_level_cwd, first_target, generic_tool_detail, non_empty, required,
@@ -707,6 +709,19 @@ const TITLE_CHANGE: &str = "title_change";
 /// upstream rename cannot silently rewrite both surfaces.
 const TITLE_FIELD: &str = "title";
 
+/// A read of renames alone is no write of its session's: omp's session picker
+/// appends one to a session no process runs
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L4698-L4727>).
+#[cfg(any(feature = "native", test))]
+pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
+    let mut lines = crate::source::decoder::parsed_tail_lines(tail).peekable();
+    if lines.peek().is_some() && lines.all(|line| line["type"] == TITLE_CHANGE) {
+        TailActivity::SidecarOnly
+    } else {
+        TailActivity::Unknown
+    }
+}
+
 /// The `customType` marking a clean teardown — the ONLY structural end omp writes.
 /// The guard falls through to `_ => vec![]`: rename it upstream and no omp
 /// TRANSCRIPT ever ends cleanly, with no breadcrumb. Its reason/kind is ignored,
@@ -1288,6 +1303,20 @@ mod tests {
             assert!(drive(ty), "{ty} must reach a real arm");
         }
         assert!(!drive("checkpoint"), "an unread entry type reaches neither");
+    }
+
+    #[test]
+    fn a_read_of_renames_alone_is_no_write_of_its_session() {
+        let line = |ty: &str| format!("{}\n", json!({"type": ty}));
+        let (turn, rename) = (line(MESSAGE), line(TITLE_CHANGE));
+        for (lines, says) in [
+            (format!("{rename}{rename}"), TailActivity::SidecarOnly),
+            (format!("{turn}{rename}"), TailActivity::Unknown),
+            (format!("{rename}{turn}"), TailActivity::Unknown),
+            (String::new(), TailActivity::Unknown),
+        ] {
+            assert_eq!(omp_activity_recency(lines.as_bytes()), says, "{lines}");
+        }
     }
 
     /// A side call's spend reads as a turn's, named by its own entry, so a
