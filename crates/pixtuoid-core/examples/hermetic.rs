@@ -267,7 +267,8 @@ mod run {
             Ok(a) => a,
             Err(e) => {
                 eprintln!(
-                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]"
+                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--shard <n> | <source> [<scenario>]]\n       \
+                     hermetic --record [[--cli latest|<release>] <source>]"
                 );
                 std::process::exit(2);
             }
