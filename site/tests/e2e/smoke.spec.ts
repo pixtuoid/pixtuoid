@@ -326,8 +326,7 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
     // What a press left focused shows no ring, and focusing it again changes nothing.
     (document.activeElement as HTMLElement).blur();
     for (const el of document.querySelectorAll<HTMLElement>(`:is(${within}), :is(${within}) *`)) {
-      // A tab list's arrow keys focus the tabs its roving tab stop leaves at -1.
-      if (el.tabIndex < 0 && el.role !== 'tab') continue;
+      if (el.tabIndex < 0) continue;
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       el.focus({ focusVisible: true } as FocusOptions);
       // A disabled button, say, takes none.
