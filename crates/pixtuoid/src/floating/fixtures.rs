@@ -20,7 +20,7 @@ pub(super) fn window_1x(w: u32, h: u32) -> ScaledWindow {
 
 /// The smallest window a user can drag to, in px, and where it draws.
 pub(crate) fn smallest_window() -> ((u32, u32), PixelFit) {
-    let window = ScaledWindow::on_screen(min_window(density(), [1.0]), 1.0);
+    let window = ScaledWindow::on_screen(min_window(density()), 1.0);
     let at = window_geometry(window, density(), Zoom::default());
     (window.physical.into(), at)
 }

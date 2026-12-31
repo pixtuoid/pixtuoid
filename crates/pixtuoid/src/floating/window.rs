@@ -631,19 +631,8 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         if self.window.is_some() {
             return; // already created — a re-resume must not spawn a second window
         }
-        let monitors: Vec<Monitor> = (event_loop.available_monitors())
-            .map(|m| Monitor {
-                position: m.position(),
-                size: m.size(),
-                scale: m.scale_factor(),
-            })
-            .collect();
-        let min = super::geometry::min_window(
-            self.pack.max_density_variant(),
-            monitors.iter().map(|m| m.scale),
-        );
-        let cfg = self.cfg.at_least(min.width, min.height);
-        let size = LogicalSize::new(cfg.width, cfg.height);
+        let min = super::geometry::min_window(self.pack.max_density_variant());
+        let size = LogicalSize::new(self.cfg.width, self.cfg.height);
         let mut attrs = Window::default_attributes()
             .with_title("pixtuoid")
             .with_decorations(false)
@@ -651,8 +640,13 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             .with_window_level(WindowLevel::AlwaysOnTop)
             .with_inner_size(size)
             .with_min_inner_size(min);
+        let monitors = event_loop.available_monitors().map(|m| Monitor {
+            position: m.position(),
+            size: m.size(),
+            scale: m.scale_factor(),
+        });
         // A spot on a since-disconnected monitor would open the frameless window unreachably.
-        if let Some(spot) = cfg.position
+        if let Some(spot) = self.cfg.position
             && DESKTOP_UNIT.on_a_monitor(spot, size, monitors)
         {
             attrs = attrs.with_position(DESKTOP_UNIT.place(spot));
