@@ -271,11 +271,15 @@ pub(crate) fn footer_band(fit: PixelFit) -> u16 {
     chrome_cell(fit).h + 2 * FOOTER_MARGIN_PX
 }
 
-/// The smallest window, in logical px, whose office lays out:
-/// [`min_layout_size`](pixtuoid_scene::layout::min_layout_size) at the pack's
-/// `density`, which [`window_geometry`] never draws below, and its
-/// `footer_band`, on a display that gives a logical px one physical px.
-pub(crate) fn min_window(density: Density) -> LogicalSize<u32> {
+/// The smallest window, in logical px, whose office lays out on every screen of
+/// `scale_factors`: [`min_layout_size`](pixtuoid_scene::layout::min_layout_size)
+/// at the pack's `density`, which [`window_geometry`] never draws below, and its
+/// `footer_band`, on a display that gives a logical px one physical px or fewer.
+pub(crate) fn min_window(
+    density: Density,
+    scale_factors: impl IntoIterator<Item = f64>,
+) -> LogicalSize<u32> {
+    let coarsest = scale_factors.into_iter().fold(1.0, f64::min);
     let min = pixtuoid_scene::layout::min_layout_size();
     let px = |units: u16| units.saturating_mul(density.get());
     let office = Size {
@@ -283,7 +287,11 @@ pub(crate) fn min_window(density: Density) -> LogicalSize<u32> {
         h: px(min.h),
     };
     let band = footer_band(PixelFit::at_least_density(density.get(), density, office));
-    LogicalSize::new(u32::from(office.w), u32::from(office.h) + u32::from(band))
+    let logical = |physical: u32| (f64::from(physical) / coarsest).ceil() as u32;
+    LogicalSize::new(
+        logical(u32::from(office.w)),
+        logical(u32::from(office.h) + u32::from(band)),
+    )
 }
 
 /// Per-floor desk capacities for an office buffer of `buf_w`×`buf_h`. THE one
@@ -542,7 +550,7 @@ mod tests {
     /// minimum: an office that seats every floor.
     #[test]
     fn a_saved_size_below_the_minimum_opens_where_every_floor_seats() {
-        let min = min_window(density());
+        let min = min_window(density(), [1.0]);
         let cfg: crate::config::AppConfig =
             toml::from_str("[floating]\nwidth = 1\nheight = 1\n").expect("parses");
         let f = crate::config::resolve_floating(&cfg).at_least(min.width, min.height);
@@ -569,9 +577,10 @@ mod tests {
 
     #[test]
     fn the_smallest_window_seats_every_floor_at_any_scale_factor() {
-        let min = min_window(density());
-        for factor in scale_factors() {
-            let window = ScaledWindow::on_screen(min, factor);
+        // X11's `Xft.dpi: 72` gives 0.75 (winit-0.30.13 `x11/util/randr.rs:146`).
+        let under_1x = (50..100).map(|percent| f64::from(percent) / 100.0);
+        for factor in under_1x.chain(scale_factors()) {
+            let window = ScaledWindow::on_screen(min_window(density(), [factor]), factor);
             let caps = boot_capacities_for_window(window, density(), Zoom::default());
             assert!(caps.iter().all(|&c| c > 0), "{factor}x: {caps:?}");
         }
@@ -828,7 +837,7 @@ mod tests {
     #[test]
     fn a_window_nothing_lays_out_in_keeps_its_natural_scale() {
         let d = density();
-        let window = window_1x(min_window(d).width - 1, 1200);
+        let window = window_1x(min_window(d, [1.0]).width - 1, 1200);
         let natural = PixelFit::at_least_density(natural_scale(window, d), d, Size { w: 1, h: 1 });
         assert!(natural.scale().get() > d.get(), "a step down was possible");
         assert_eq!(
@@ -844,8 +853,9 @@ mod tests {
     fn a_window_that_can_lay_out_does_with_no_zoom() {
         let min = pixtuoid_scene::layout::min_layout_size();
         let d = density();
-        let narrowest = min_window(d).width;
-        for h in (min_window(d).height..4000).step_by(37) {
+        let smallest = min_window(d, [1.0]);
+        let narrowest = smallest.width;
+        for h in (smallest.height..4000).step_by(37) {
             let office = window_geometry(window_1x(narrowest, h), d, Zoom::default()).logical();
             assert!(
                 office.w >= min.w && office.h >= min.h,

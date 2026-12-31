@@ -59,8 +59,6 @@ pub(crate) fn run(
     } = cfg;
     let pack = pixtuoid_scene::pack::load_bundled_pack()
         .context("loading the bundled sprite pack for the floating window")?;
-    let min = geometry::min_window(pack.max_density_variant());
-    let floating_cfg = floating.at_least(min.width, min.height);
     let connected = ConnectedSources::new(connected);
     let socket_path = socket.unwrap_or_else(ClaudeCodeSource::default_socket_path);
 
@@ -94,7 +92,7 @@ pub(crate) fn run(
         // After every fallible `?` boot step: `app` owns the audio device thread (see
         // `crate::audio::AudioController::new`).
         let mut app = FloatingApp::new(
-            floating_cfg,
+            floating,
             window::Appearance {
                 theme,
                 motion: motion.or(pixtuoid_scene::anim::Motion::Full),
