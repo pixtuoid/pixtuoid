@@ -126,7 +126,7 @@ pub(crate) fn resolve_pid(
     table: &impl ProcessTable,
 ) -> Option<i32> {
     if slot.exiting_at.is_some() {
-        tracing::debug!(agent = ?&*slot.label, "focus: refused — agent is exiting");
+        tracing::debug!(agent_id = ?slot.agent_id, agent = ?&*slot.label, "focus: refused — agent is exiting");
         return None;
     }
     if let Some(cached) = slot.pid {
@@ -134,7 +134,7 @@ pub(crate) fn resolve_pid(
             && table.start_time(cached.pid) != Some(stamped)
         {
             tracing::debug!(
-                agent = ?&*slot.label,
+                agent_id = ?slot.agent_id, agent = ?&*slot.label,
                 pid = cached.pid,
                 "focus: refused — cached pid gone or recycled (start marker mismatch)"
             );
@@ -178,15 +178,15 @@ pub(crate) fn focus_agent(
     // reducer refuses a parent that would close a cycle.
     let mut lineage = std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?));
     let Some(pid) = lineage.find_map(|s| resolve_pid(s, paths, table)) else {
-        tracing::debug!(agent = ?&*slot.label, "focus: no pid resolved");
+        tracing::debug!(agent_id = ?slot.agent_id, agent = ?&*slot.label, "focus: no pid resolved");
         return;
     };
     let Some(app_pid) = ancestor_walk(table, pid) else {
-        tracing::debug!(agent = ?&*slot.label, pid, "focus: no focusable ancestor");
+        tracing::debug!(agent_id = ?slot.agent_id, agent = ?&*slot.label, pid, "focus: no focusable ancestor");
         return;
     };
     if !activate(app_pid) {
-        tracing::debug!(agent = ?&*slot.label, app_pid, "focus: activation declined");
+        tracing::debug!(agent_id = ?slot.agent_id, agent = ?&*slot.label, app_pid, "focus: activation declined");
     }
 }
 
@@ -429,6 +429,39 @@ mod tests {
         let mut s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
         s.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
         assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), None);
+    }
+
+    /// Two agents can wear one label, so each refusal names its agent's id too.
+    #[test]
+    fn each_refusal_names_its_agents_id() {
+        let live = slot("kimi", "ses_a", Some(pid_id(4242, None)));
+        let mut exiting = slot("kimi", "ses_b", Some(pid_id(4242, None)));
+        exiting.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
+        let recycled = slot("kimi", "ses_c", Some(pid_id(4242, Some(7))));
+        let pidless = slot("kimi", "ses_d", None);
+        let walked = MockTable {
+            focusable: vec![4242],
+            ..empty_table()
+        };
+        let mut scene = SceneState::uniform(4);
+        for (refusal, slot, table) in [
+            ("agent is exiting", &exiting, empty_table()),
+            ("start marker mismatch", &recycled, empty_table()),
+            ("no pid resolved", &pidless, empty_table()),
+            ("no focusable ancestor", &live, empty_table()),
+            ("activation declined", &live, walked),
+        ] {
+            scene.agents.insert(slot.agent_id, slot.clone());
+            let logged = crate::test_capture::capture(|| {
+                focus_agent(&scene, slot, &no_paths(), &table, |_| false);
+            });
+            let named = format!("agent_id={:?}", slot.agent_id);
+            let line = logged.lines().find(|line| line.contains(refusal));
+            assert!(
+                line.is_some_and(|l| l.contains(&named)),
+                "{refusal}: {logged}"
+            );
+        }
     }
 
     #[test]
