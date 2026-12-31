@@ -1144,8 +1144,8 @@ impl Reducer {
         }
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
             Self::backfill_cwd(slot, ctx.cwd);
-            // A pid-less Identity must never DOWNGRADE a stamped Some (e.g. an
-            // opencode plugin event following a shim-stamped one).
+            // A pid-less Identity must never DOWNGRADE a stamped Some (e.g. a
+            // payload whose `_pid` the shim could not resolve in time).
             if pid.is_some() {
                 slot.pid = pid;
             }
