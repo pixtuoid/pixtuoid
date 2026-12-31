@@ -2006,8 +2006,13 @@ mod run {
             let health = match step {
                 Step::Disconnect => None,
                 Step::Connect => match pixtuoid(&["sources", "--json"])? {
-                    (Some(r), _) if r["connected"] == true => field(&Some(r), "health"),
-                    (Some(_), _) => Some("sources --json shows it disconnected".into()),
+                    (Some(r), _) if r["connected"] != true => {
+                        Some("sources --json shows it disconnected".into())
+                    }
+                    (Some(r), _) if r["cli_present"] != true => {
+                        Some("sources --json doesn't find its CLI".into())
+                    }
+                    (Some(r), _) => field(&Some(r), "health"),
                     (None, e) => Some(format!("sources --json has no row for it: {e}")),
                 },
             };

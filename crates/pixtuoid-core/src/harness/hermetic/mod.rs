@@ -643,7 +643,8 @@ pub struct StepRecord {
     /// Its row's `message`, else its stderr.
     pub message: Option<String>,
     /// After a connect, what `sources --json` finds wrong with the install:
-    /// its `health`, or no connected row; `None` for a sound one.
+    /// its `health`, or no row with it connected and its CLI present; `None` for
+    /// a sound one.
     pub health: Option<String>,
 }
 
