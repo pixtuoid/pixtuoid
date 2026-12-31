@@ -1,9 +1,8 @@
 //! What the office calls each agent: its label, and its own [`Suffix`] where
 //! another agent's badge would read the same (`cc·api·3f2a`). A badge shows it
-//! [fit](Nameplate::fit) to its cells; a device listing agents beside the
-//! office, whole.
+//! cut to its cells; a list's row [marks the cut](Nameplate::truncate), and a
+//! device listing agents beside the office shows it whole.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -66,24 +65,25 @@ impl Nameplate {
     /// It in `cells` terminal cells, and as many chars. A suffix is kept by
     /// cutting the label, as a suffix cut short tells nothing
     /// (`TikTok-Android·a`); a name with none is cut from its end.
-    pub(crate) fn fit(&self, cells: u16) -> Cow<'_, str> {
+    pub(crate) fn fit(&self, cells: u16) -> String {
         let Some(suffix) = self.suffix else {
-            return Cow::Borrowed(bare(&self.label, cells));
+            return bare(&self.label, cells).to_owned();
         };
         let whole = self.to_string();
         if span(&whole) <= cells {
-            return Cow::Owned(whole);
+            return whole;
         }
         let tail = suffix.tail();
         let tail_span = span(&tail);
         if tail_span < cells {
             let base = take_span(&self.label, cells - tail_span);
-            return Cow::Owned(format!("{base}{tail}"));
+            return format!("{base}{tail}");
         }
-        Cow::Owned(take_span(&whole, cells).to_owned())
+        take_span(&whole, cells).to_owned()
     }
 
-    /// [`fit`](Self::fit) for a list's row, which a `…` marks where it is cut.
+    /// It in at most `max` cells, for a list's row: a `…` marks where it is cut,
+    /// and a suffix is kept by cutting the label before it.
     pub fn truncate(&self, max: usize) -> String {
         let tail = self.suffix.map(Suffix::tail).unwrap_or_default();
         let tail_cells = usize::from(text::cells(&tail));
@@ -334,12 +334,14 @@ mod tests {
         assert_eq!(name.fit(cells), start);
     }
 
-    /// A list's row cut the same way still shows that it is cut.
+    /// A list's row cut the same way still shows that it is cut, down from the
+    /// tail's own width, which leaves the label no cell.
     #[test]
     fn a_truncate_too_narrow_for_the_tail_marks_the_whole_names_cut() {
         let name = plate("x", true);
-        let start: String = name.to_string().chars().take(3).collect();
-        assert_eq!(name.truncate(4), start + "\u{2026}");
+        let room = name.suffix().expect("suffixed").tail().chars().count();
+        let start: String = name.to_string().chars().take(room - 1).collect();
+        assert_eq!(name.truncate(room), start + "\u{2026}");
     }
 
     /// The budget is in cells, which a CJK character takes two of: a wide name

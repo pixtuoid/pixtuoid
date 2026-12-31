@@ -63,7 +63,7 @@ pub(crate) fn name_cells() -> u16 {
 /// `name` as a badge shows it, with no marker: [fit](Nameplate::fit) to its
 /// [`name_cells`].
 pub(crate) fn badge_text(name: &Nameplate) -> String {
-    name.fit(name_cells()).into_owned()
+    name.fit(name_cells())
 }
 
 /// The plate a badge drawn in pixels sits on, so its text keeps one contrast
