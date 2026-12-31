@@ -2820,6 +2820,36 @@ for (const theme of VALID_THEMES) {
   });
 }
 
+test('each TOC link lights its own entry once its scroll ends, down the page and back up', async ({
+  page,
+}) => {
+  // Tall enough that a landed heading sits well above the viewport's reading area, and the last can't land.
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./how-we-build/');
+  const links = page.locator('[data-toc-link]');
+  const down = [...Array(await links.count()).keys()];
+  expect(down.length).toBeGreaterThan(2);
+  for (const i of [...down, ...down.toReversed()]) {
+    const slug = (await links.nth(i).getAttribute('data-toc-link'))!;
+    // Still for this many frames, the click's smooth scroll is over, or it needed none.
+    await links.nth(i).evaluate(async (a: HTMLAnchorElement, stillFrames) => {
+      a.click();
+      for (let y = NaN, still = 0; still < stillFrames; still = scrollY === y ? still + 1 : 0) {
+        y = scrollY;
+        await new Promise(requestAnimationFrame);
+      }
+    }, 10);
+    const lit = page.locator('.wing__toc [aria-current]');
+    await expect(lit, `entry ${i} of ${down.length}`).toHaveAttribute('data-toc-link', slug);
+  }
+  await links.last().click();
+  await expect
+    .poll(() => page.evaluate(() => scrollY + innerHeight - document.documentElement.scrollHeight))
+    .toBeGreaterThan(-1);
+  const last = page.locator(`[id="${await links.last().getAttribute('data-toc-link')}"]`);
+  expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
+});
+
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);
   await page.goto('./config/#themes'); // arrival-by-hash: the rail lights unscrolled
