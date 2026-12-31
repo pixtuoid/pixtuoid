@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use pixtuoid_scene::pet::PetKind;
-use pixtuoid_scene::sky::WeatherPolicy;
+use pixtuoid_scene::sky::{Weather, WeatherPolicy};
 
 /// `--now-sec`'s exclusive bound: from it on, a second is the next hour's.
 const HOUR_SECS: u64 = Duration::from_hours(1).as_secs();
@@ -98,14 +98,10 @@ pub fn pet_parser() -> impl clap::builder::TypedValueParser<Value = PetKind> {
     named_parser(PetKind::ALL, PetKind::config_name)
 }
 
-/// `--weather`, by the names [`WeatherPolicy::from_name`] gives when asked for
-/// one there is none of.
+/// `--weather`, by its [`Weather::name`].
 pub fn weather_parser() -> impl clap::builder::TypedValueParser<Value = WeatherPolicy> {
     use clap::builder::TypedValueParser as _;
-    let names = WeatherPolicy::from_name(Some("")).err().unwrap_or_default();
-    clap::builder::PossibleValuesParser::new(names).try_map(|name| {
-        WeatherPolicy::from_name(Some(&name)).map_err(|_| "each possible value is one of them")
-    })
+    named_parser(&Weather::ALL, Weather::name).map(WeatherPolicy::Forced)
 }
 
 #[cfg(test)]

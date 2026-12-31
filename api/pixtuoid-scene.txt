@@ -2087,6 +2087,9 @@ pub pixtuoid_scene::sky::Weather::Smog
 pub pixtuoid_scene::sky::Weather::Snow
 pub pixtuoid_scene::sky::Weather::Storm
 pub pixtuoid_scene::sky::Weather::Windy
+impl pixtuoid_scene::sky::Weather
+pub const pixtuoid_scene::sky::Weather::ALL: [pixtuoid_scene::sky::Weather; 8]
+pub const fn pixtuoid_scene::sky::Weather::name(self) -> &'static str
 impl core::clone::Clone for pixtuoid_scene::sky::Weather
 pub fn pixtuoid_scene::sky::Weather::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::Weather

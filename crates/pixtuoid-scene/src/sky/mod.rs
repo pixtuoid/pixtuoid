@@ -38,7 +38,7 @@ impl Weather {
     /// All variants, in canonical order. The site's gallery manifest
     /// (site/src/weather.json) mirrors it; `weather_gallery_manifest_matches_the_weather_enum`
     /// fails on any add/rename here until the manifest follows.
-    pub(crate) const ALL: [Weather; 8] = [
+    pub const ALL: [Weather; 8] = [
         Weather::Clear,
         Weather::Rain,
         Weather::Storm,
@@ -50,7 +50,7 @@ impl Weather {
     ];
 
     /// Lowercase CLI name (`Weather::Rain` → `"rain"`).
-    pub(crate) const fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Weather::Clear => "clear",
             Weather::Rain => "rain",
