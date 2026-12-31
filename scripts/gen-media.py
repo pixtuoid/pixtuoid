@@ -112,7 +112,13 @@ def snap(
 
 
 def ffmpeg(*args):
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True)
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", *args],
+        check=True,
+        # SVT-AV1 logs through its own logger, which `-loglevel` doesn't reach: 1 is errors only
+        # (https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/v4.3.0/Source/Lib/Codec/svt_log.c).
+        env={**os.environ, "SVT_LOG": "1"},
+    )
 
 
 def run_render(job, out_dirs, work, intermediates):
