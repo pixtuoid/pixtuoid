@@ -20,7 +20,6 @@ mod recorder {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
-    use pixtuoid_core::harness::merge::write_days;
     use pixtuoid_core::harness::provenance::{
         Deidentified, Dropped, NonEmpty, Provenance, Recorded,
     };
@@ -270,6 +269,7 @@ mod recorder {
                 &run,
                 &sources_root(),
                 |d| identity_needles(git_config, true, Some(d)),
+                today(),
                 &mut std::io::stderr(),
             ) {
                 Ok(promoted) => promoted,
@@ -504,9 +504,10 @@ mod recorder {
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
+        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
-        promote_unless_refused(CORPUS_REFUSAL, run, root, needles, notices)
+        promote_unless_refused(CORPUS_REFUSAL, run, root, needles, captured, notices)
     }
 
     /// [`promote`], unless `refusal` says this host may not write the corpus; the
@@ -516,11 +517,12 @@ mod recorder {
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
+        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
         match refusal {
             Some(why) => Err(why),
-            None => Ok(promote(run, root, needles, notices)),
+            None => Ok(promote(run, root, needles, captured, notices)),
         }
     }
 
@@ -531,6 +533,7 @@ mod recorder {
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
+        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> std::io::Result<()> {
         let manifest: Manifest =
@@ -575,15 +578,6 @@ mod recorder {
             let kept = dest.join(slashed_under(staged.path(), file)?);
             let _ = writeln!(notices, "{}", not_json_notice(&kept, error));
         }
-        // By its bytes, as the corpus gate reads it: a promotion can run a day
-        // after its run.
-        let days = write_days(&manifest.source, &fresh)?;
-        let Some(captured) = days.first() else {
-            return Err(std::io::Error::other(format!(
-                "{named}: no stamp in its bytes dates it: a transcript keeps its write stamp \
-                 only by a `harness::reads::WRITE_STAMPS` row"
-            )));
-        };
         let script = slashed_under(
             Path::new(env!("CARGO_MANIFEST_DIR")),
             &scenario.script(&manifest.source),
@@ -599,7 +593,7 @@ mod recorder {
         let fresh_record = Recorded {
             cli: filled("cli", &manifest.capture.cli)?,
             version: filled("version", &manifest.capture.version)?,
-            captured: filled("captured", captured)?,
+            captured: filled("captured", &captured.to_string())?,
             command: filled("command", &command)?,
             note: None,
             deidentified,
@@ -1094,6 +1088,12 @@ mod recorder {
         Ok(at)
     }
 
+    fn today() -> jiff::civil::Date {
+        jiff::tz::TimeZone::UTC
+            .to_datetime(jiff::Timestamp::now())
+            .date()
+    }
+
     /// Strings this machine would leak into a capture, the git identity included:
     /// a CLI that renders `git status` embeds the committer's real name, which no
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
@@ -1254,6 +1254,14 @@ mod recorder {
         /// An operator nobody's bytes carry, so no test reads the machine's.
         const OPERATOR: &str = "Ada Lovelace";
 
+        /// The day a promotion is handed, so no test reads the clock: past, so a
+        /// stamp read off the clock never matches it.
+        const CAPTURED: &str = "2026-06-01";
+
+        fn captured() -> jiff::civil::Date {
+            CAPTURED.parse().expect("an ISO date")
+        }
+
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
             let raw = std::fs::read_to_string(run.join(MANIFEST))?;
             let manifest: Manifest = serde_json::from_str(&raw)?;
@@ -1261,7 +1269,7 @@ mod recorder {
                 assert_eq!(d.name, manifest.source, "the run's own source");
                 needles()
             };
-            promote(run, root, needles, &mut std::io::sink())
+            promote(run, root, needles, captured(), &mut std::io::sink())
         }
 
         #[test]
@@ -1389,12 +1397,7 @@ mod recorder {
         fn a_promoted_run_replaces_its_fixture_stripped_and_says_what_played_the_model() {
             let p = promotable(
                 serde_json::json!({"origin": "recorded", "note": "the old record"}),
-                |lines| {
-                    for line in lines {
-                        // 2026-06-01T12:00:00Z.
-                        line["_shim_ts_ms"] = 1_780_315_200_000_u64.into();
-                    }
-                },
+                |_| {},
             );
             promoted(&p.run, &p.root).expect("promote");
             assert!(
@@ -1413,25 +1416,10 @@ mod recorder {
                 "tests/sources/dsh/hermetic/tool-run.json"
             );
             assert_eq!(record.version.as_str(), "0.2.0-rc.2");
-            assert_eq!(record.captured.as_str(), "2026-06-01", "the bytes' own day");
             assert_eq!(
                 record.note, None,
                 "the record is the run's, not the old one"
             );
-        }
-
-        #[test]
-        fn a_run_no_stamp_dates_is_refused() {
-            let p = promotable(serde_json::json!({"origin": "recorded"}), |lines| {
-                for line in lines {
-                    line.as_object_mut()
-                        .expect("a payload")
-                        .remove("_shim_ts_ms");
-                }
-            });
-            let refused = promoted(&p.run, &p.root).expect_err("nothing dates it");
-            assert!(refused.to_string().contains("no stamp"), "{refused}");
-            assert!(p.dest.join("old").exists(), "the fixture stays whole");
         }
 
         /// The baseline is taken before the strip: after it, a type the decoder
@@ -1506,7 +1494,7 @@ mod recorder {
             text.push_str("not json\n");
             std::fs::write(&raw, text).expect("write");
             let mut notices = Vec::new();
-            promote(&p.run, &p.root, |_| needles(), &mut notices).expect("promote");
+            promote(&p.run, &p.root, |_| needles(), captured(), &mut notices).expect("promote");
             let notices = String::from_utf8(notices).expect("text");
             let named = format!("not stripping {}:", p.dest.join(HOOK_PAYLOADS).display());
             assert!(
@@ -1707,16 +1695,16 @@ mod recorder {
 
         /// Promotes `p`, and says whether the fixture came through untouched.
         fn kept(p: &Promotable) -> bool {
-            let captured = || {
-                let record = Provenance::read(&p.dest.join(PROVENANCE)).expect("record");
-                record.recorded().captured.as_str().to_owned()
-            };
-            let (before, was) = (snapshot(&p.dest), captured());
+            let before = snapshot(&p.dest);
             promoted(&p.run, &p.root).expect("promote");
             let after = snapshot(&p.dest);
             if after != before {
-                // `renamed` moves the run's clock.
-                assert_ne!(captured(), was, "a rewrite is the run's own record");
+                let record = Provenance::read(&p.dest.join(PROVENANCE)).expect("record");
+                assert_eq!(
+                    record.recorded().captured.as_str(),
+                    CAPTURED,
+                    "a rewrite is the run's own record"
+                );
             }
             after == before
         }
@@ -2028,6 +2016,7 @@ mod recorder {
                 &p.run,
                 &p.root,
                 |_| needles(),
+                captured(),
                 &mut std::io::sink(),
             );
             assert_eq!(refused.err(), Some("not this host"));
@@ -2041,7 +2030,13 @@ mod recorder {
         #[test]
         fn a_promotion_on_this_host_is_refused_only_where_the_corpus_is_not_its_to_write() {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |_| {});
-            let here = promote_here(&p.run, &p.root, |_| needles(), &mut std::io::sink());
+            let here = promote_here(
+                &p.run,
+                &p.root,
+                |_| needles(),
+                captured(),
+                &mut std::io::sink(),
+            );
             assert_eq!(here.is_err(), !cfg!(unix), "{here:?}");
             assert_eq!(p.dest.join(HOOK_PAYLOADS).exists(), cfg!(unix));
         }

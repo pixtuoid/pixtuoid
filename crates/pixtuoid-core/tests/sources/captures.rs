@@ -7,8 +7,9 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use pixtuoid_core::harness::merge::write_days;
+use pixtuoid_core::harness::merge::write_windows;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 use pixtuoid_core::harness::repo_root;
 pub(crate) use pixtuoid_core::harness::sources_root;
@@ -629,7 +630,13 @@ fn failed_claims(c: &Capture) -> Vec<String> {
     }
     // By the stamps each unit carries, never a filename: codex names a rollout
     // by the local clock (`a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename`).
-    let dates = write_days(&c.source, &c.claimed()).unwrap_or_else(|e| panic!("{at}: {e}"));
+    let dates: BTreeSet<String> = (c.claimed().iter())
+        .flat_map(|f| {
+            write_windows(&c.source, f).unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+        })
+        .flat_map(|w| [*w.start(), *w.end()])
+        .map(utc_date)
+        .collect();
 
     if stamps.len() > 1 {
         bad.push(format!(
@@ -745,9 +752,26 @@ fn is_iso_date(s: &str) -> bool {
         && s.parse::<jiff::civil::Date>().is_ok()
 }
 
+/// The UTC calendar date of `at`, as `captured` is dated.
+fn utc_date(at: SystemTime) -> String {
+    jiff::Timestamp::try_from(at)
+        .map(|t| {
+            t.to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .date()
+                .to_string()
+        })
+        .unwrap_or_else(|_| format!("{at:?}"))
+}
+
 #[test]
-fn an_iso_date_is_a_calendar_day_in_one_shape() {
+fn the_date_helpers_handle_the_cases_that_break_naive_ones() {
+    let ms = |ms| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
+    assert_eq!(utc_date(ms(0)), "1970-01-01");
     assert!(!is_iso_date("+026-08-15"), "a signed year is not ISO");
+    assert_eq!(utc_date(ms(1_786_854_010_213)), "2026-08-16");
+    // 2024-02-29T00:00:00Z — a real leap day, and the day after it.
+    assert_eq!(utc_date(ms(1_709_164_800_000)), "2024-02-29");
+    assert_eq!(utc_date(ms(1_709_251_200_000)), "2024-03-01");
     assert!(is_iso_date("2024-02-29"), "a real leap day");
     assert!(!is_iso_date("2026-02-29"), "2026 is not a leap year");
     assert!(!is_iso_date("2026-13-01") && !is_iso_date("2026-00-10"));
