@@ -8,7 +8,7 @@
 const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { exeName, packageName } = require("./names");
+const { packageName } = require("./names");
 
 /**
  * @param {string} why
@@ -23,7 +23,7 @@ function nativeBinary() {
   const { platform, arch } = process;
   const name = packageName(platform, arch);
   try {
-    return require.resolve(name + "/" + exeName("pixtuoid", platform));
+    return require.resolve(name + "/pixtuoid" + (platform === "win32" ? ".exe" : ""));
   } catch (_e) {
     // generate.mjs stamps the launcher's optionalDependencies from TARGETS, so a
     // platform they don't name has no prebuilt package, and one they name but

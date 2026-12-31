@@ -3,7 +3,9 @@
 //! in `cli.rs`) — that the SHELL arg reaches clap_complete and that stdout stays
 //! the clean artifact channel homebrew-core captures — the fatal-error exit, the
 //! clean exit when a printing command's reader leaves, the DLLs neither binary
-//! may import, and the two binaries talking over a real endpoint.
+//! may import, and the two binaries talking over a real endpoint. Two tests use
+//! neither binary: they check this crate's license, which only its own tests get
+//! as `CARGO_PKG_LICENSE`.
 
 use clap::ValueEnum;
 use pixtuoid_core::source::hook::{self, HookRouter};
@@ -351,6 +353,42 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
         assert!(stderr.contains("log unreadable"), "{env:?}: {stderr:?}");
         assert_eq!(stderr.contains('\u{1b}'), colored, "{env:?}: {stderr:?}");
     }
+}
+
+/// The binary holds what that crate embeds.
+#[test]
+fn this_crates_license_covers_pixtuoid_scenes() {
+    let manifest = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join("crates/pixtuoid-scene/Cargo.toml"),
+    )
+    .expect("pixtuoid-scene's manifest");
+    let manifest: toml::Table = manifest.parse().expect("TOML");
+    let scene = manifest["package"]["license"].as_str().expect("a license");
+    let ours: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
+    for id in scene.split(" AND ") {
+        assert!(
+            ours.contains(&id),
+            "crates/pixtuoid/Cargo.toml must list {id}, as crates/pixtuoid-scene/Cargo.toml does"
+        );
+    }
+}
+
+/// The formula builds this crate, and `all_of` is Homebrew's `AND`
+/// (<https://docs.brew.sh/Formula-Cookbook>).
+#[test]
+fn the_homebrew_formula_states_this_crates_license() {
+    let formula = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join(".github/actions/packaging-build/pixtuoid.rb"),
+    )
+    .expect("the formula");
+    let ids: Vec<String> = (env!("CARGO_PKG_LICENSE").split(" AND "))
+        .map(|id| format!("{id:?}"))
+        .collect();
+    let license = format!("license all_of: [{}]", ids.join(", "));
+    assert!(
+        formula.lines().any(|line| line.trim() == license),
+        "pixtuoid.rb must say `{license}`, as crates/pixtuoid/Cargo.toml does"
+    );
 }
 
 /// Start Floating spawns the contract's `args`, reads an exit with `usage_exit`

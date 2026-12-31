@@ -14,8 +14,6 @@
     "pixtuoid": "bin/pixtuoid.js"
   },
   "files": [
-    "bin/",
-    "LICENSE",
-    "licenses/"
+    "bin/"
   ]
 }

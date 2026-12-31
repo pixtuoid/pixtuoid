@@ -1,7 +1,7 @@
 "use strict";
 
-// The names generate.mjs publishes the platform packages and their binaries
-// under, which the launcher looks up.
+// The names generate.mjs publishes the platform packages under, which the
+// launcher looks up.
 
 // npm matches `os`/`cpu` against `process.platform`/`process.arch`
 // (https://docs.npmjs.com/cli/v11/configuring-npm/package-json#os), so this
@@ -14,12 +14,4 @@ function packageName(platform, arch) {
   return "@pixtuoid/cli-" + platform + "-" + arch;
 }
 
-/**
- * @param {string} bin
- * @param {string} platform
- */
-function exeName(bin, platform) {
-  return bin + (platform === "win32" ? ".exe" : "");
-}
-
-module.exports = { exeName, packageName };
+module.exports = { packageName };
