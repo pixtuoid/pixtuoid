@@ -101,8 +101,9 @@ fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
     assert!(child.exiting_at.is_some());
 }
 
-/// An office opened while a subagent works hears of it on a tool call, which
-/// starts no session.
+/// An office opened while a subagent works first hears of it on a tool call,
+/// which decodes to no `SessionStart` to carry its parent. Only the decoder's
+/// `ParentLink` joins it to its root.
 #[test]
 fn a_subagent_first_heard_mid_turn_joins_its_root() {
     let run = Run::recorded("subagent-hermetic");
