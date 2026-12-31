@@ -22,6 +22,7 @@ use anyhow::{Context as _, Result};
 use clap::Parser;
 use pixtuoid::dev::DrawCtx;
 use pixtuoid_core::SceneState;
+use pixtuoid_scene::layout::Facing;
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::pack::load_bundled_pack;
 use ratatui::Terminal;
@@ -256,8 +257,8 @@ struct SnapshotArgs {
     /// facing: `north` (back-view, `back_couch` sprite — sofa occludes the lower
     /// body) or `south` (front-view, `seated` sprite). Also picks WHICH home desk
     /// `--anim desk` stages, so the back-turned seat is reachable at all.
-    #[arg(long)]
-    anim_facing: Option<String>,
+    #[arg(long, value_name = "FACING", requires = "anim", value_parser = facing_parser())]
+    anim_facing: Option<Facing>,
 
     /// Crop the generated PNG (and text preview) to the fixed crop window
     /// centered on the agent with this session id, or the one agent with this
@@ -333,6 +334,16 @@ fn piece_parser() -> impl clap::builder::TypedValueParser<Value = Piece> {
     pixtuoid::dev::named_parser(PIECES, |(name, _)| name)
 }
 
+fn facing_parser() -> impl clap::builder::TypedValueParser<Value = Facing> {
+    const ALL: &[Facing] = &[Facing::North, Facing::South, Facing::East, Facing::West];
+    pixtuoid::dev::named_parser(ALL, |facing| match facing {
+        Facing::North => "north",
+        Facing::South => "south",
+        Facing::East => "east",
+        Facing::West => "west",
+    })
+}
+
 fn parse_navigations(specs: &[String]) -> Result<Vec<(u64, usize)>> {
     specs
         .iter()
@@ -389,7 +400,7 @@ fn main() -> Result<()> {
     let rows = args.rows.unwrap_or(ROWS);
     let mut skip_ms = 0u64;
     let scene = if let Some(piece) = args.anim {
-        let (s, skip) = anim_scene(now, piece, cols, rows, args.anim_facing.as_deref());
+        let (s, skip) = anim_scene(now, piece, cols, rows, args.anim_facing);
         skip_ms = args.anim_skip_ms.unwrap_or(skip);
         eprintln!("ANIM pre-roll skip = {skip_ms}ms (default {skip}ms)");
         s
@@ -931,13 +942,18 @@ mod tests {
     /// A typo that fell back to the full frame would defeat the flag.
     #[test]
     fn a_mistyped_name_is_refused_with_the_names_there_are() {
-        for (flag, name) in [
-            ("--crop-furniture", "pantry"),
-            ("--anim", "pantry"),
-            ("--weather", "storm"),
+        for (flag, name, with) in [
+            ("--crop-furniture", "pantry", &[][..]),
+            ("--anim", "pantry", &[]),
+            ("--anim-facing", "north", &["--anim", "desk"]),
+            ("--weather", "storm", &[]),
         ] {
-            assert!(SnapshotArgs::try_parse_from(["snapshot", flag, name]).is_ok());
-            let Err(refused) = SnapshotArgs::try_parse_from(["snapshot", flag, "fridge"]) else {
+            let parse = |name| {
+                let args = ["snapshot", flag, name].into_iter();
+                SnapshotArgs::try_parse_from(args.chain(with.iter().copied()))
+            };
+            assert!(parse(name).is_ok());
+            let Err(refused) = parse("fridge") else {
                 panic!("{flag} took a name there is none of");
             };
             assert!(refused.to_string().contains(name), "{refused}");

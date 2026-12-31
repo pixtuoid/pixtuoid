@@ -6,6 +6,7 @@ use anyhow::Result;
 use pixtuoid_core::source::{AgentEvent, claude_code};
 use pixtuoid_core::state::{ActivityState, SlotLabel, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, Reducer, SceneState, Transport};
+use pixtuoid_scene::layout::Facing;
 use tokio::sync::{RwLock, mpsc};
 
 pub(crate) async fn capture_live_scene(
@@ -711,9 +712,9 @@ pub(crate) fn anim_scene(
     (target, target_kind): Piece,
     cols: u16,
     rows: u16,
-    facing: Option<&str>,
+    want_facing: Option<Facing>,
 ) -> (SceneState, u64) {
-    use pixtuoid_scene::layout::{CLASSIC_OFFICE_DESKS, Facing, SceneLayout};
+    use pixtuoid_scene::layout::{CLASSIC_OFFICE_DESKS, SceneLayout};
     use pixtuoid_scene::pose::{
         is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
     };
@@ -730,13 +731,6 @@ pub(crate) fn anim_scene(
     .expect("anim layout computes");
     let n = l.waypoints.len();
 
-    let want_facing = match facing {
-        Some("north") => Some(Facing::North),
-        Some("south") => Some(Facing::South),
-        Some("east") => Some(Facing::East),
-        Some("west") => Some(Facing::West),
-        _ => None,
-    };
     let target_idxs: Vec<usize> = l
         .waypoints
         .iter()
@@ -1004,14 +998,14 @@ mod vocabulary_tests {
             .find(|(_, kind)| kind.is_none())
             .expect("a desk");
         for (piece, facing) in (PIECES.iter().map(|&piece| (piece, None)))
-            .chain([(desk, Some("north")), (desk, Some("south"))])
+            .chain([(desk, Some(Facing::North)), (desk, Some(Facing::South))])
         {
             let (scene, _) = anim_scene(now, piece, 192, 80, facing);
             assert!(
                 !scene.agents.is_empty(),
                 "--anim {}{} staged no agent",
                 piece.0,
-                facing.map_or(String::new(), |f| format!(" --anim-facing {f}"))
+                facing.map_or(String::new(), |f| format!(" --anim-facing {f:?}"))
             );
         }
     }
