@@ -6,34 +6,27 @@
 //! `exclude`.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::harness::z_fields;
 use serde_json::Value;
 
 const PLUGIN_DIR: &str = "crates/pixtuoid/src/install";
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 fn read(path: &str) -> String {
-    std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+    std::fs::read_to_string(repo_root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
 /// Every tracked path, as git spells it.
 fn tracked() -> Vec<String> {
     let out = Command::new("git")
-        .current_dir(root())
+        .current_dir(repo_root())
         .args(["ls-files", "-z"])
         .output()
         .expect("git ls-files");
     assert!(out.status.success(), "git ls-files failed");
-    out.stdout
-        .split(|&b| b == 0)
-        .filter(|name| !name.is_empty())
-        .map(|name| String::from_utf8_lossy(name).into_owned())
-        .collect()
+    z_fields(&out.stdout)
 }
 
 #[test]

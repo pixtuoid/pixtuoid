@@ -2,6 +2,8 @@ mod attach;
 mod first_sight;
 mod liveness;
 mod reregister;
+#[cfg(unix)]
+mod sealed;
 mod sources;
 mod tailing;
 mod today;

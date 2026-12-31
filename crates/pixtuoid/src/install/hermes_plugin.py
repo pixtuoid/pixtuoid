@@ -4,8 +4,8 @@
 # read (`ctx.session_cwd()`; why: `source/hermes.rs`'s module doc). It pipes an
 # allowlisted copy of each event into the `pixtuoid-hook` shim on stdin.
 # A raise or a hang in `pre_tool_call` blocks the user's tool
-# (https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins_dispatch.py#L59-L60,
-# https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins_dispatch.py#L311-L323),
+# (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/plugins_dispatch.py#L65-L66,
+# https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/plugins_dispatch.py#L423-L440),
 # so every error is swallowed and the one wait is the shim's exit, which its
 # write-timeout watchdog bounds (`transport::WRITE_TIMEOUT`, invariant #5).
 #
@@ -38,7 +38,7 @@ FORWARD = (
     "subagent_stop",
 )
 # `ctx.session_cwd()` names the cwd of the session whose turn runs
-# (plugins.md:1160 at v0.23.3), and these fire once the turn of the session
+# (apps/docs/content/en/user-guide/features/plugins.md:1301 at v1.1.2), and these fire once the turn of the session
 # they key on is over.
 OUTSIDE_A_TURN = ("on_session_finalize", "subagent_stop")
 # Copied by name, so no prompt, tool output or other argument leaves hermes.
