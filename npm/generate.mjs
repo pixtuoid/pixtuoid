@@ -5,24 +5,13 @@
 // Writes into the npm/ tree in place; --npm-dir points it at a temp copy so the
 // test doesn't mutate the tracked launcher.
 
-import {
-  mkdirSync,
-  copyFileSync,
-  cpSync,
-  chmodSync,
-  readFileSync,
-  readdirSync,
-  writeFileSync,
-  rmSync,
-} from "node:fs";
+import { copyFileSync, cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 // The launcher's own naming, so each package lands where it looks.
-import { exeName, packageName } from "./pixtuoid/bin/resolve.js";
+import { packageName } from "./pixtuoid/bin/resolve.js";
 import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
-
-const BINS = ["pixtuoid", "pixtuoid-hook"];
 
 // Must stay equal to release.yml's build matrix; npm/generate.test.mjs pins that,
 // so a missing target fails `just npm-check` instead of silently shipping nowhere.
@@ -78,9 +67,6 @@ for (const t of TARGETS) {
 
   // The release archive whole: the licenses beside the binaries travel with each copy.
   cpSync(join(artifacts, t.rust), pkgDir, { recursive: true });
-  const files = readdirSync(pkgDir);
-  // the upload/download-artifact round-trip strips the exec bit — restore it.
-  for (const bin of BINS) chmodSync(join(pkgDir, exeName(bin, t.os)), 0o755);
 
   const pkg = {
     name: pkgName,
@@ -91,11 +77,10 @@ for (const t of TARGETS) {
     homepage: launcher.homepage,
     os: [t.os],
     cpu: [t.cpu],
-    files,
   };
   writeFileSync(join(pkgDir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
   launcher.optionalDependencies[pkgName] = version;
-  console.log(`generated ${pkgName}@${version} (${files.join(", ")})`);
+  console.log(`generated ${pkgName}@${version}`);
 }
 
 // MIT asks every copy to carry its notice, and npm shows a package's own README on its

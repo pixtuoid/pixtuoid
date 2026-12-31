@@ -3,7 +3,9 @@
 //! in `cli.rs`) — that the SHELL arg reaches clap_complete and that stdout stays
 //! the clean artifact channel homebrew-core captures — the fatal-error exit, the
 //! clean exit when a printing command's reader leaves, the DLLs neither binary
-//! may import, and the two binaries talking over a real endpoint.
+//! may import, and the two binaries talking over a real endpoint. One test runs
+//! neither: Homebrew's formula must state the license of this crate, which only its
+//! own tests can read.
 
 use clap::ValueEnum;
 use pixtuoid_core::source::hook::{self, HookRouter};

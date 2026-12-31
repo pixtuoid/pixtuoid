@@ -164,11 +164,6 @@ test("stamps launcher + every platform package", (t) => {
       [...archive, "package.json"].sort(),
       `${name} holds its archive whole`,
     );
-    assert.deepEqual(
-      pkg.files.sort(),
-      readdirSync(join(artifacts, tg.rust)).sort(),
-      `${name} publishes all of it`,
-    );
   }
   assert.deepEqual(
     readdirSync(join(npmDir, "pixtuoid")).sort(),
@@ -194,14 +189,6 @@ test("rejects a non-semver version without writing", (t) => {
   assert.match(r.stderr, /non-semver/);
   const launcher = JSON.parse(readFileSync(join(npmDir, "pixtuoid", "package.json"), "utf8"));
   assert.equal(launcher.version, "0.0.0");
-});
-
-test("throws when a target's prebuilt binary is missing", (t) => {
-  const { npmDir, artifacts } = scaffold(t);
-  rmSync(join(artifacts, "x86_64-pc-windows-msvc", "pixtuoid-hook.exe"));
-  const r = run(npmDir, artifacts, "1.2.3");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /ENOENT.*cli-win32-x64.pixtuoid-hook\.exe/);
 });
 
 test("release.yml build matrix targets == npm TARGETS (npm ships every built platform)", () => {

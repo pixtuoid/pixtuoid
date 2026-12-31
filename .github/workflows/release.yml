@@ -269,7 +269,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           TAG="${GITHUB_REF_NAME}"
-          # npm/generate.mjs fails on a target whose binary is absent.
+          # npm/generate.mjs fails on a target whose archive is absent.
           for tgz in artifacts/pixtuoid-"${TAG}"-*.tar.gz; do
             target="${tgz#artifacts/pixtuoid-"${TAG}"-}"
             dest="npm/dist/${target%.tar.gz}"
