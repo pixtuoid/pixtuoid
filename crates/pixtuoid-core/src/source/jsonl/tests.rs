@@ -2946,6 +2946,72 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
     }
 }
 
+/// A path no claim holds, gated at first sight or un-claimed by its process's
+/// exit, comes back in the last folder its transcript names, not the one it
+/// opens with.
+#[tokio::test]
+async fn an_unclaimed_path_comes_back_in_the_last_folder_its_transcript_names() {
+    let decoders = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let line = |kind: &str, data: serde_json::Value| {
+        // `cwd` for the test source's extractor, on the start alone.
+        let head = (kind == "session.start").then_some("/work/a");
+        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
+    };
+    let moved = line(
+        "session.start",
+        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
+    ) + &line(
+        "session.context_changed",
+        serde_json::json!({"cwd": "/work/b"}),
+    );
+    let ended = format!("{moved}{}", line("session.shutdown", serde_json::json!({})));
+    let resumed = line(
+        "tool.execution_start",
+        serde_json::json!({"toolCallId": "t", "toolName": "view"}),
+    );
+    for (case, before, exits) in [("gated", ended, false), ("un-claimed", moved, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sid").join("events.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, before).unwrap();
+        let (cursors, seen) = Default::default();
+        let window = Duration::from_secs(3600);
+        let first = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+        assert_eq!(first.is_empty(), !exits, "premise, {case}: {first:?}");
+        if exits {
+            collected(async |tx: &TaggedSender| {
+                let ctx = WatchCtx {
+                    source: &Arc::from("test"),
+                    cursors: &cursors,
+                    seen: &seen,
+                    tx,
+                    window,
+                    live: &Arc::default(),
+                    follower: None,
+                };
+                emit_session_exit(&decoders.id_derive.id_for(&path), decoders, &ctx).await;
+            })
+            .await;
+        }
+        assert!(seen.lock().await.is_empty(), "premise, {case}: no claim");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(resumed.as_bytes()).unwrap();
+        let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+        assert_eq!(
+            folders(&events),
+            [Path::new("/work/b")],
+            "{case}: {events:?}"
+        );
+    }
+}
+
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
 /// skipped, the turn's approvals would each ask for the user, those of a cell
 /// that outlives it too.

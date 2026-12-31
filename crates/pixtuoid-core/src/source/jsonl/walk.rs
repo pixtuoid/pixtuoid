@@ -90,26 +90,35 @@ fn within(t: std::time::SystemTime, window: Duration) -> bool {
 /// transcript be "ended" and "active" over different bytes.
 pub(super) const TAIL_BYTES: u64 = 8192;
 
-/// [`last_life`] of a tail `window`'s lines, an unterminated last one included,
-/// decoded by the source's own decoder, the one authority on its end.
+/// [`last_life`] of a tail `window`, as [`decode_window`] reads it.
 fn window_life(
     window: &[u8],
     path: &Path,
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<Life> {
+    let decoded = decode_window(window, path, source, decoders);
+    last_life(&decoded, own_agent(path, source, decoders))
+}
+
+/// A tail `window`'s lines, an unterminated last one included, decoded by the
+/// source's own decoder, the one authority on what they say of its session.
+fn decode_window(
+    window: &[u8],
+    path: &Path,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Vec<AgentEvent> {
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     // A verdict, not a read: the read that sends these lines' events
     // breadcrumbs their drift, and a line no read sends costs no events
     // (`source::drift`: "Breadcrumb the condition that costs events").
-    let decoded: Vec<AgentEvent> =
-        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-            crate::source::admit::lines(window)
-                .filter_map(|line| serde_json::from_str(line.ok()?).ok())
-                .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
-                .collect()
-        });
-    last_life(&decoded, own_agent(path, source, decoders))
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        crate::source::admit::lines(window)
+            .filter_map(|line| serde_json::from_str(line.ok()?).ok())
+            .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
+            .collect()
+    })
 }
 
 /// [`window_life`] of `path`'s last `bytes`; `None` when they can't be read.
@@ -559,9 +568,20 @@ pub(super) async fn walk_jsonl(
             if read.lack_the_head(parent)
                 && let Some(head) = read_head(path).await
             {
+                let head = extract_head_fields(&head, extract, decoders.head_label, parent);
+                let skipped = cursor_now > 0;
+                // The lines between can have moved it.
+                let tail = match skipped {
+                    true => read_tail(path, SKIP_RESCAN_BYTES).await,
+                    false => None,
+                };
+                let moved = tail.and_then(|tail| {
+                    last_folder(&decode_window(&tail, path, source, decoders), own)
+                });
                 return HeadFields {
-                    skipped: cursor_now > 0,
-                    ..extract_head_fields(&head, extract, decoders.head_label, parent)
+                    skipped,
+                    cwd: moved.or(head.cwd),
+                    ..head
                 };
             }
             read
