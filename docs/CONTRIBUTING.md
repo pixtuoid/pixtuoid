@@ -355,21 +355,21 @@ the reply that resolves it, and the reply starts with its state:
 | FIXED | Fixed in this PR. | `FIXED: …` |
 | REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted, with no mechanism added, on a ground that [the review's verifier](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) drops one on. | `REFUTED: … — <mechanism or cite>` |
 | RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
-| FOLLOW-UP → #N | `pre-existing`, as the review contract defines it, and not fixed in place: fixed at #N's head. | `FOLLOW-UP → #N: …` |
+| FOLLOW-UP → #N | `pre-existing`, as [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) defines it, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
 
 - **Shown first.** Before a finding's fix adds a mechanism, establish that its
-  case is met, or that it is one of the exceptions the review contract names.
-  When a test or sweep shows the case can't be met, that test is the mechanism,
-  and no defensive code lands.
+  case is met, or that it is one of the exceptions
+  [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
+  names. When a test or sweep shows the case can't be met, that test is the
+  mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
 - **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
   pulls in no new must-run item. A defect in an item this change touches is
-  fixed in place whatever it pulls in, unless it is RE-SCOPED: the review clears
-  only a `pre-existing` one on a link to #N.
+  fixed in place whatever it pulls in, unless it is RE-SCOPED.
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
-  [the open-PR cap](../AGENTS.md#workflow) with the fix on its branch.
+  [the open-PR cap](../AGENTS.md#workflow), with the fix at its head.
 - **A re-flag** by the CI review means that the answer didn't hold, so it gets a
   new one. Another bot's gets the original's disposition, linked.
 - "Acknowledged" and "surfaced" are not states.
