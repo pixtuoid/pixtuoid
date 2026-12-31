@@ -169,7 +169,9 @@ async function officeGrounds(
     { timeout: 20_000 }
   );
   await page.locator(selector).nth(nth).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(SCROLL_SETTLE_MS);
+  // Under reduced motion no scroll moves the dimmer.
+  if (await page.evaluate(() => !matchMedia('(prefers-reduced-motion: reduce)').matches))
+    await page.waitForTimeout(SCROLL_SETTLE_MS);
   const sampled = await page.evaluate(
     ([sel, i]) => {
       const live = document.getElementById('office-live') as HTMLCanvasElement;
@@ -3277,6 +3279,7 @@ const BARE_OVER_OFFICE = [
   '.dial__live',
   '#how .eyebrow',
   '#how .statement',
+  '.how__n',
   '.how__detail p',
   '.how__more a',
   '#tools .statement',
@@ -3291,16 +3294,73 @@ const BARE_OVER_OFFICE = [
   '.pantry__cite a',
 ];
 
-async function gradeBareText(page: Page, label: string): Promise<void> {
-  for (const selector of BARE_OVER_OFFICE) {
-    const floor = / \.(statement|hl)$/.test(selector) ? AA_LARGE_TEXT : AA_TEXT;
-    const ratio = await paintedContrast(page, selector);
-    expect(
-      ratio,
-      `${label} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
-    ).toBeGreaterThanOrEqual(floor);
-  }
+/**
+ * Every shown text of the page with no plate under it, each marked so that it has a selector, and its WCAG floor: large
+ * is 18pt, or 14pt bold (https://www.w3.org/TR/WCAG22/#dfn-large-scale).
+ */
+async function bareTexts(page: Page): Promise<{ selector: string; name: string; floor: number }[]> {
+  return page.evaluate(
+    ([large, text]) => {
+      const bare = [...document.body.querySelectorAll<HTMLElement>('*')].filter((el) => {
+        const box = el.getBoundingClientRect();
+        if (
+          ![...el.childNodes].some((n) => n instanceof Text && n.data.trim() !== '') ||
+          !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+          box.width <= 1
+        )
+          return false;
+        for (let n: Element | null = el; n && n !== document.body; n = n.parentElement) {
+          const { backgroundColor, backgroundImage, backgroundClip } = getComputedStyle(n);
+          const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(backgroundColor);
+          if (!alpha || parseFloat(alpha[1]) === 1) return false;
+          if (backgroundImage !== 'none' && backgroundClip !== 'text') return false;
+        }
+        return true;
+      });
+      return bare.map((el, i) => {
+        el.dataset.bare = `${i}`;
+        const { fontSize, fontWeight } = getComputedStyle(el);
+        const pt = parseFloat(fontSize) * 0.75;
+        return {
+          selector: `[data-bare='${i}']`,
+          name: `${el.tagName.toLowerCase()}.${el.className} "${el.textContent!.trim().slice(0, 30)}"`,
+          floor: pt >= 18 || (pt >= 14 && parseInt(fontWeight) >= 700) ? large : text,
+        };
+      });
+    },
+    [AA_LARGE_TEXT, AA_TEXT] as const
+  );
 }
+
+for (const path of ['./', './404.html'])
+  // https://www.w3.org/TR/WCAG22/#pause-stop-hide
+  test(`motion that starts itself stops within five seconds, and reduced motion starts none: ${path}`, async ({
+    page,
+  }) => {
+    const running = (over: number) =>
+      page.evaluate(
+        (over) =>
+          document
+            .getAnimations()
+            .filter(
+              (a): a is CSSAnimation =>
+                a instanceof CSSAnimation &&
+                Number(a.effect!.getComputedTiming().endTime) > over &&
+                // hover alone shows it
+                !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name')
+            )
+            .map((a) => a.animationName),
+        over
+      );
+    await page.goto(path);
+    const headline = page.locator('.hl');
+    await expect(headline).toHaveCSS('animation-name', 'shimmer');
+    expect(await running(5000)).toEqual([]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    expect(await running(0)).toEqual([]);
+    await expect(headline).toHaveCSS('animation-name', 'none');
+  });
 
 for (const theme of VALID_THEMES) {
   test(`bare text over the still poster clears WCAG AA: ${theme}`, async ({ page }) => {
@@ -3310,7 +3370,14 @@ for (const theme of VALID_THEMES) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await settleReveals(page);
     await settleAnimations(page);
-    await gradeBareText(page, `${theme} over the still poster`);
+    const texts = await bareTexts(page);
+    expect(texts.length, 'the page has no bare text').toBeGreaterThan(0);
+    const under: string[] = [];
+    for (const { selector, name, floor } of texts) {
+      const ratio = await paintedContrast(page, selector);
+      if (ratio < floor) under.push(`${name}: ${ratio.toFixed(2)}:1, under ${floor}:1`);
+    }
+    expect(under, `${theme}: bare text under its WCAG AA floor`).toEqual([]);
   });
 }
 
@@ -3325,7 +3392,14 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
-    await gradeBareText(page, `${theme} ${moment}`);
+    for (const selector of BARE_OVER_OFFICE) {
+      const floor = / \.(statement|hl|how__n)$/.test(` ${selector}`) ? AA_LARGE_TEXT : AA_TEXT;
+      const ratio = await paintedContrast(page, selector);
+      expect(
+        ratio,
+        `${theme} ${moment} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(floor);
+    }
     for (const selector of NAV_OVER_OFFICE) {
       const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
       const atRest = await ink();

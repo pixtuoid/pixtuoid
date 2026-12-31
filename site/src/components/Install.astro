@@ -206,6 +206,8 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
   }
   .install__tab.is-active {
     color: var(--office-ink-accent);
+    text-decoration: underline 2px;
+    text-underline-offset: 0.35em;
   }
   .install__panel {
     display: none;

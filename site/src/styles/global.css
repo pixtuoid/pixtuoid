@@ -344,12 +344,26 @@ h3 {
   max-width: 42ch;
   text-wrap: pretty;
 }
-/* coral→amber gradient headline word */
+/* The coral→amber gradient headline word, which shimmers once. Like the caret below,
+   it stops within five seconds, so it needs no pause control
+   (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide). */
 .hl {
   background: var(--grad);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: shimmer 4.5s ease-in-out;
+}
+@keyframes shimmer {
+  0%,
+  100% {
+    background-size: 100% 100%;
+    background-position: 0% 50%;
+  }
+  50% {
+    background-size: 220% 100%;
+    background-position: 100% 50%;
+  }
 }
 
 /* blinking block cursor */
@@ -366,10 +380,12 @@ h3 {
   margin-left: 0.08em;
   transform: translateY(0.08em);
   background: var(--coral);
-  animation: blink 1.05s steps(1) infinite;
+  animation: blink 1.05s steps(1) 4;
 }
+/* Shown only while its badge is hovered, so it blinks for as long as that lasts. */
 .hero__badge-name > span::after {
   content: '';
+  animation-iteration-count: infinite;
 }
 @keyframes blink {
   50% {
@@ -721,21 +737,6 @@ code {
 /* ============================================================
    FX layer — tasteful flair, all reduced-motion-safe above
    ============================================================ */
-
-/* animated shimmer across the gradient headline word */
-.hl {
-  background-size: 220% 100%;
-  animation: shimmer 7s ease-in-out infinite;
-}
-@keyframes shimmer {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
 
 /* CRT power-on when a terminal scrolls into view */
 .crt.crt-on .terminal__screen {
