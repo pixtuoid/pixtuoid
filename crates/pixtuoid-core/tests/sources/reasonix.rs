@@ -4,8 +4,11 @@
 //! so each run is two sprites and cannot sit under the conformance one-AgentId
 //! rule.
 
+use std::time::{Duration, SystemTime};
+
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS};
+use pixtuoid_core::harness::{Drive, Fold, HOOK_PAYLOADS};
+use pixtuoid_core::state::reducer::STALE_TOOL_TIMEOUT;
 use serde_json::Value;
 
 /// Each recorded delegating scenario, by fixture dir, and its dispatch tool.
@@ -50,6 +53,47 @@ fn a_dispatchs_child_registers_under_it_and_its_return_walks_the_child_out() {
                 .get(&child)
                 .is_none_or(|s| s.exiting_at.is_some()),
             "{scenario}: the call returned and its child stayed"
+        );
+    }
+}
+
+/// A subagent's calls keep its dispatch fresh, so one never heard buys it no
+/// longer than any other call.
+#[test]
+fn only_a_subagents_calls_hold_its_dispatch_past_the_tool_timeout() {
+    let lines = super::captures::fixture_lines(
+        &super::captures::scenario_dir("reasonix", "subagent-hermetic").join(HOOK_PAYLOADS),
+    );
+    let pre_use = |of_child: bool| {
+        lines
+            .iter()
+            .position(|l| {
+                let v: Value = serde_json::from_str(l.as_str()).expect("JSON");
+                let session = v["sessionId"].as_str().expect("a session");
+                v["event"] == "PreToolUse" && session.contains(":subagent:") == of_child
+            })
+            .expect("the recording holds the call")
+    };
+    let (dispatch, childs) = (pre_use(false), pre_use(true));
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let second = Duration::from_secs(1);
+    let stale = t0 + STALE_TOOL_TIMEOUT;
+    for heard in [false, true] {
+        let (hooks, mut fold) = (Drive::hooks(), Fold::default());
+        fold.feed(&hooks, &lines[..=dispatch], t0);
+        let root = fold.driven().root().expect("the session registers");
+        let called = stale - Duration::from_secs(60);
+        fold.sweep_through(t0, called);
+        if heard {
+            fold.feed(&hooks, &lines[childs..=childs], called);
+        }
+        fold.sweep_through(called, stale - second);
+        assert!(fold.driven().scene.agents[&root].exiting_at.is_none());
+        fold.sweep_through(stale - second, stale + second);
+        assert_eq!(
+            fold.driven().scene.agents[&root].exiting_at.is_none(),
+            heard,
+            "the subagent heard: {heard}"
         );
     }
 }

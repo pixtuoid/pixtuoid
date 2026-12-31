@@ -27,8 +27,7 @@ fn codewhale_subagent_outlives_its_dispatch_and_ends_on_its_own_complete() {
         .linked_child()
         .expect("subagent_spawn registers a child");
     assert_ne!(parent, child, "the child is a sprite of its own");
-    // What makes the run tell the inferences apart: the dispatch returned, so
-    // the parent held no Task through the fold's ticks past the b1 grace.
+    // The dispatch returned before the cut, so a child still standing outlived it.
     assert!(
         running.reaches.contains(&(parent, Reach::Delegating))
             && !matches!(

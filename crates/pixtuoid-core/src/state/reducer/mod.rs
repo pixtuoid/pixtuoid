@@ -27,8 +27,8 @@ pub const EXIT_GRACE_WINDOW: Duration = Duration::from_millis(4500);
 // spans, or an exiting slot's end would expire before its slot does.
 const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 
-/// Defers a drained parent's b1 cascade (#151), so a dispatch that soon follows
-/// the return cancels it.
+/// Defers the b1 cascade a dispatch's return arms (#151), so a dispatch that
+/// soon follows the return cancels it.
 #[doc(hidden)]
 pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
 
@@ -62,15 +62,15 @@ fn brackets_turns(slot: &AgentSlot) -> bool {
     caps_of(slot).is_some_and(|c| c.brackets_turns)
 }
 
-/// Which Task end arms b1 for `slot`; an unregistered source keeps the drain.
-fn child_end_inference(slot: &AgentSlot) -> ChildEndInference {
-    caps_of(slot).map_or(ChildEndInference::TaskDrain, |c| c.child_end_inference)
+/// Whether `slot`'s source ends a child by `inference`.
+fn infers_child_ends(slot: &AgentSlot, inference: ChildEndInference) -> bool {
+    caps_of(slot).is_some_and(|c| c.child_end_inference == inference)
 }
 
 /// Whether `slot` is a child its own turn end ends
 /// ([`ChildEndInference::OwnTurnEnd`]).
 fn ends_with_own_turn(slot: &AgentSlot) -> bool {
-    slot.parent_id.is_some() && child_end_inference(slot) == ChildEndInference::OwnTurnEnd
+    slot.parent_id.is_some() && infers_child_ends(slot, ChildEndInference::OwnTurnEnd)
 }
 
 fn shows_untracked_task(slot: &AgentSlot) -> bool {
@@ -273,10 +273,10 @@ struct StartSeen<'a> {
 #[derive(Debug, Default, Clone)]
 pub struct Reducer {
     corr: Correlation,
-    /// Parents whose last Task drained on a source that infers child ends from
-    /// one, or whose id-less Task ended on an [`ChildEndInference::AnyTaskEnd`]
-    /// one, awaiting the deferred b1 cascade ([`B1_CASCADE_GRACE`]), which
-    /// [`Self::fire_pending_b1_cascades`] fires or discards (#151).
+    /// Parents whose id-less Task ended on a source that infers child ends from
+    /// one ([`ChildEndInference::UntrackedTaskEnd`]), awaiting the deferred b1
+    /// cascade ([`B1_CASCADE_GRACE`]), which [`Self::fire_pending_b1_cascades`]
+    /// fires or discards (#151).
     pending_b1_cascades: HashMap<AgentId, SystemTime>,
 
     /// What [`Self::counting`] was given; `None` keeps no count.
@@ -682,10 +682,8 @@ impl Reducer {
 
         let delegated = self.apply_delegation(scene, event, observed, now, from);
 
-        // After delegation, or a cancelling dispatch at the grace boundary evicts
-        // its own live subtree; and a payload's registration lands ahead of its
-        // dispatch start, so firing on it would evict the subtree that start
-        // keeps alive.
+        // A payload's registration lands ahead of its dispatch start, so firing
+        // on it would evict the subtree that start keeps alive.
         if event.is_turn_traffic() {
             self.fire_pending_b1_cascades(scene, starts_untracked_task(event), now);
         }
@@ -942,8 +940,8 @@ impl Reducer {
     }
 
     /// Settle the slot when the last of its requests was answered or the call it
-    /// shows ended; a dispatch naming no call, which the call ledger never
-    /// tracked, ends its subtree with it.
+    /// shows ended. A dispatch naming no call, which the call ledger never
+    /// tracked, arms its subtree's exit (b1) where its source infers one.
     fn end_item(
         &mut self,
         scene: &mut SceneState,
@@ -956,7 +954,7 @@ impl Reducer {
             let ends_item = ends_item && matches!(slot.state, ActivityState::Running { .. });
             if ends_item
                 && shows_untracked_task(slot)
-                && child_end_inference(slot).dispatch_end_ends_child(false)
+                && infers_child_ends(slot, ChildEndInference::UntrackedTaskEnd)
             {
                 self.pending_b1_cascades.insert(agent_id, now);
             }
@@ -1529,11 +1527,8 @@ impl Reducer {
     /// Delegation over the Tasks the call ledger holds in flight: marks the
     /// parent Running("Delegating") when its Task start shows
     /// ([`Self::start_shows`]) so it doesn't look asleep while subagents work.
-    /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
-    /// a drained parent Task means the subtree returned — cascade EXIT to the
-    /// DESCENDANTS, not the parent, so they leave before
-    /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
-    /// dispatch Start that names its call, and the End that drained one.
+    /// Returns whether it applied `event`: every Task dispatch Start that names
+    /// its call, and the End that drained one.
     fn apply_delegation(
         &mut self,
         scene: &mut SceneState,
@@ -1569,9 +1564,6 @@ impl Reducer {
                 let none_left = !self.corr.calls.any_task_in_flight(agent_id);
                 if let Some(slot) = scene.agents.get_mut(agent_id) {
                     slot.last_event_at = now;
-                    if none_left && child_end_inference(slot).dispatch_end_ends_child(true) {
-                        self.pending_b1_cascades.insert(*agent_id, now);
-                    }
                     // A parent showing its own call keeps it for that
                     // call's own end.
                     let shown_drained = matches!(
@@ -1600,10 +1592,11 @@ impl Reducer {
         }
     }
 
-    /// Fire deferred b1 cascades whose [`B1_CASCADE_GRACE`] elapsed (#151). The
-    /// fire-time check IS the cancel mechanism: a due entry is discarded, not fired,
-    /// while its parent has a Task in flight, shows an untracked Task or is
-    /// `dispatching` one — no cancel-on-insert bookkeeping to drift from the ledger.
+    /// Fire deferred b1 cascades whose [`B1_CASCADE_GRACE`] elapsed (#151): EXIT to
+    /// the DESCENDANTS, not the parent, so they leave before
+    /// [`STALE_IDLE_TIMEOUT`]. The fire-time check IS the cancel mechanism: a due
+    /// entry is discarded, not fired, while its parent shows an untracked Task or is
+    /// `dispatching` one.
     fn fire_pending_b1_cascades(
         &mut self,
         scene: &mut SceneState,
@@ -1619,10 +1612,7 @@ impl Reducer {
         let mut fired = Vec::with_capacity(due.len());
         for id in due {
             self.pending_b1_cascades.remove(&id);
-            if self.corr.calls.any_task_in_flight(&id)
-                || scene.agents.get(&id).is_some_and(shows_untracked_task)
-                || dispatching == Some(id)
-            {
+            if scene.agents.get(&id).is_some_and(shows_untracked_task) || dispatching == Some(id) {
                 continue;
             }
             tracing::debug!(agent_id = ?id, "b1 grace elapsed — cascading completed subtree");

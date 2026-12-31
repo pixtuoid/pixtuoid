@@ -46,9 +46,10 @@ const ANNOTATION_MAX_HOLD_MS: u64 = 4200;
 const CODA_LINE_H: u32 = 18;
 const CODA_PAD: u32 = 10;
 // The "captured"/"happened in a terminal" framing (here + the panel title below)
-// is DELIBERATE: the timeline is authored — the statusline-ticker disjointness pin
-// REQUIRES authored strings — and the load-bearing half of the claim is engine
-// truth (the right pane replays through the real decode_cc_line → Reducer).
+// is DELIBERATE: the timeline is authored, so that
+// `the_panel_shares_no_phrase_with_the_statusline_ticker` holds, and the
+// load-bearing half of the claim is engine truth (the right pane replays through
+// the real decode_cc_line → Reducer).
 const CODA_TEXT: &str = "the left pane happened in a terminal. the right pane is the same \
 event stream, drawn by the same engine -- nothing is mocked.";
 
@@ -624,11 +625,16 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_core::harness::repo_root;
     use std::path::PathBuf;
 
+    /// The session the proof clip types, as `gen-media.py`'s manifest names it.
     fn session_path() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples/snapshot/proof-session/01000000-0000-7000-8000-0000000000f4.jsonl")
+        let manifest = fs::read_to_string(repo_root().join("scripts/media.json")).unwrap();
+        let jobs: Vec<serde_json::Value> = serde_json::from_str(&manifest).unwrap();
+        let job = jobs.iter().find(|job| job["kind"] == "proof");
+        let job = job.expect("media.json renders the proof clip");
+        repo_root().join(job["session"].as_str().unwrap())
     }
 
     #[test]
@@ -654,6 +660,40 @@ mod tests {
         assert!(s.lines[6].text.contains("done"));
         assert_eq!(s.lines[2].at_ms, PREAMBLE_MS);
         assert_eq!(s.capture_date, "2026-06-30");
+    }
+
+    /// The panel and the statusline's ticker narrate agents in one viewport of the
+    /// amenities floor, so a phrase they share reads as one event told twice.
+    #[test]
+    fn the_panel_shares_no_phrase_with_the_statusline_ticker() {
+        // Read at run time: a published crate has no `site/` for `include_str!`.
+        let ticker = repo_root().join("site/src/components/Statusline.astro");
+        let ticker = fs::read_to_string(ticker).unwrap();
+        let fallback = ticker
+            .split_once("const FALLBACK = [")
+            .and_then(|(_, rest)| rest.split_once("];"))
+            .expect("Statusline.astro's FALLBACK array")
+            .0;
+        let phrases: Vec<&str> = fallback
+            .split("what: '")
+            .skip(1)
+            .filter_map(|rest| Some(rest.split_once('\'')?.0))
+            .collect();
+        assert_eq!(phrases.len(), fallback.matches("what:").count());
+        assert!(!phrases.is_empty());
+        for line in build_script(&session_path()).unwrap().lines {
+            // A row is a one-word lead and what it says; a call with no target is its
+            // lead alone.
+            let Some((_, said)) = line.text.split_once(' ') else {
+                continue;
+            };
+            for phrase in &phrases {
+                assert!(
+                    !said.contains(phrase) && !phrase.contains(said),
+                    "the panel says {said:?}, the ticker {phrase:?}"
+                );
+            }
+        }
     }
 
     #[test]

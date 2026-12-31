@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::issues::Subject;
 use super::night::{self, JobsPage, LegFiles, Reported};
 use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
-use crate::harness::sources_root;
+use crate::harness::{repo_root, sources_root};
 
 /// The OS of `nightly.yml`'s `bump` job. Its leg must have run and passed: the
 /// job judges and records the release there again, so a release it hasn't passed
@@ -130,16 +130,6 @@ pub fn plan(
         }
     }
     Ok(proposals)
-}
-
-/// The repository root, which a patch's paths are relative to.
-pub fn repo_root() -> PathBuf {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .to_path_buf()
 }
 
 fn relative(abs: &Path) -> PathBuf {
