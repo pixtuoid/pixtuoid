@@ -1132,10 +1132,9 @@ mod tests {
             .iter()
             .filter(|d| d.focus_channel().stamps_focus_pid())
             .map(|d| d.name)
-            // Its start names no pid, and its slot has none until the first tool call or
-            // turn end. It fires as its first prompt is sent
+            // Its start decodes to no `Identity`. It fires as the first prompt is sent
             // (`kimi/fixtures/ask-hermetic`), so only a click during that first reply
-            // misses.
+            // can miss.
             .filter(|source| *source != crate::source::kimi::SOURCE_NAME);
         for source in stamped {
             let recording = fixtures_dir(&sources_root(), source)

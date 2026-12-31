@@ -183,7 +183,7 @@ const ENVELOPE: Envelope = Envelope {
 /// Decode one CodeWhale hook payload (already identified by
 /// `_pixtuoid_source == "codewhale"`), keyed on `session_id`.
 ///
-/// Every activity arm but a tool's end prepends an [`AgentEvent::Identity`]:
+/// Every arm but a tool's end and a session's carries an [`AgentEvent::Identity`]:
 /// CodeWhale is HOOK-ONLY, so the identity is the one claim that registers a
 /// session first seen mid-turn.
 ///
@@ -327,8 +327,8 @@ mod tests {
         test_decode(SOURCE_NAME, &v).expect("decodes")
     }
 
-    /// The payload's MAIN event: the LAST decoded one, since activity arms
-    /// prepend an `Identity`.
+    /// The payload's MAIN event: the LAST decoded one, but for a start or a
+    /// prompt, whose last is its `Identity`.
     fn decode(v: Value) -> AgentEvent {
         decode_all(v).pop().expect("at least one event")
     }
