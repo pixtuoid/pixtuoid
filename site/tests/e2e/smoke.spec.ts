@@ -329,8 +329,18 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
   ).toBeGreaterThanOrEqual(AA_NON_TEXT);
 }
 
-/** A canvas's shot once two in a row agree: the frame the office host was drawing has landed. */
-async function settledShot(shot: () => Promise<string>): Promise<string> {
+/**
+ * A stopped office's canvas shot once its last frame has landed. The frame the page had asked for when it stopped
+ * still draws, however late a busy machine gets to it; the host answers in order (office-host.js), so its reply to
+ * one more request follows that draw, and two shots that agree follow the canvas showing it.
+ */
+async function settledShot(page: Page, shot: () => Promise<string>): Promise<string> {
+  await page.evaluate(async () => {
+    const host = (await window.__pixOfficeHost) as {
+      open(_seed: number, _canvas: HTMLCanvasElement): Promise<unknown>;
+    };
+    await host.open(0, document.createElement('canvas'));
+  });
   let last = await shot();
   await expect
     .poll(async () => {
@@ -934,7 +944,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
     page.evaluate(() => (document.getElementById('office-live') as HTMLCanvasElement).width);
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
-  const frozen = await settledShot(shot);
+  const frozen = await settledShot(page, shot);
   await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
   expect(await shot()).toBe(frozen);
   await expect(page.locator('[data-sl-onair]')).toHaveText('❚❚ PAUSED');
@@ -945,7 +955,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   await expect.poll(frameW).not.toBe(frozenW);
   expect(await btn.getAttribute('aria-pressed')).toBe('true');
   expect(await canvasColours(page, '#office-live')).toBeGreaterThan(0);
-  const frozen2 = await shot();
+  const frozen2 = await settledShot(page, shot);
   await page.waitForTimeout(400);
   expect(await shot()).toBe(frozen2);
   await btn.focus();
@@ -1951,12 +1961,12 @@ test('how it works: a hook lands, and the office draws a still of it', async ({ 
   const hooks = await gotoJourney(page);
   const office = page.locator('.fig-journey__office');
   const shot = async () => (await office.screenshot()).toString('base64');
-  const before = await settledShot(shot);
+  const before = await settledShot(page, shot);
   await hooks.first().click();
   await expect(hooks.nth(1)).toBeEnabled();
   await expect(page.locator('[data-stop="office"] .fig-journey__out')).toContainText('"label"');
   // The empty office's still gives way to the still of the session it seated.
-  expect(await settledShot(shot)).not.toBe(before);
+  expect(await settledShot(page, shot)).not.toBe(before);
 });
 
 test('at the narrowest width that lays the nav out as a wide bar, its items sit on one line, in order, inside the bar', async ({
@@ -2806,7 +2816,7 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   const pauseBtn = page.locator('#office-pause');
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'true');
-  const frozen = await settledShot(vibingShot);
+  const frozen = await settledShot(page, vibingShot);
   await page.waitForTimeout(400); // >12 would-be frames at the 33ms cap
   expect(await vibingShot()).toBe(frozen);
   await pauseBtn.click();
