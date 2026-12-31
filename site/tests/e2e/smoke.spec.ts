@@ -2933,6 +2933,21 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
   expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
 });
 
+test('a resize lights the entry the page now shows, with no scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./how-we-build/');
+  const lit = page.locator('.wing__toc [aria-current]');
+  const first = page.locator('[data-toc-link]').first();
+  const { y } = (await page
+    .locator(`[id="${await first.getAttribute('data-toc-link')}"]`)
+    .boundingBox())!;
+  await expect(lit).toHaveCount(1);
+  // As tall as the first section is far, so it is more than half a viewport ahead.
+  await page.setViewportSize({ width: 1280, height: Math.floor(y) });
+  await expect(lit).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);
   await page.goto('./config/#themes'); // arrival-by-hash: the rail lights unscrolled
