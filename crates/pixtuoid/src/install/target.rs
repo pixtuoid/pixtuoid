@@ -238,8 +238,8 @@ pub(crate) enum Primary {
         merge_install: fn(content: &str, hook_cmd: &str) -> Result<MergeOutcome>,
         /// Remove only managed entries. Same empty rule.
         merge_uninstall: fn(content: &str) -> Result<MergeOutcome>,
-        /// Verify the installed config is structurally sound — PURE over the config
-        /// content, extracting the shim path for `install::verify_target` to stat.
+        /// Verify the installed config is structurally sound, touching no file:
+        /// `install::verify_target` stats the shim path it extracts.
         /// Per-source format knowledge stays here, like the merge fns.
         verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
         /// Files pixtuoid owns beside the config, where [`RenderBeside`] says they
@@ -498,9 +498,16 @@ pub(crate) const CODEWHALE: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     own_step: None,
-    // Hooks load at launch, and only an action in a session, such as a workspace switch,
-    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
-    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
+    // Neither the CLI nor the desktop app picks up a config change by itself once running.
+    // The CLI's hooks load at launch, and only an action in a session, such as a
+    // workspace switch, rebinds them
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
+    // https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/ui/apply.rs#L3751-L3760).
+    // The desktop app's engine loads the hooks with each thread, from the config it holds in
+    // memory
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_threads/manager.rs#L16341-L16348),
+    // which it re-reads only on a request such as `POST /v1/config/reload`
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/app-server/src/runtime_api.rs#L15033-L15045).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
@@ -625,14 +632,15 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (`docs/HOOKS.md:11` @ v0.99.1)",
+        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md#L11)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     own_step: None,
-    // Each hook lookup reads a config it reloads once the file's mtime or length
-    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
-    // `:416-418` @ v1.0.3).
+    // Each hook lookup (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230)
+    // reads a config it reloads once the file's mtime or length changes
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L245-L256,
+    // #L329-L337).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),

@@ -172,7 +172,7 @@ impl ToolUse {
 /// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Its folder's name, or a placeholder where that names nothing: it follows
+    /// Its folder's name, or the bare prefix where that names nothing: it follows
     /// the session to another folder, and any rename replaces it.
     Derived,
     /// Externally supplied display name (subagent name, a rename).
@@ -209,18 +209,14 @@ impl SlotLabel {
         Self::new(text, LabelProvenance::Derived)
     }
 
-    /// The name the folder `cwd` gives `source`'s agent, or `None` when `cwd` has
-    /// no last part.
-    pub(crate) fn from_cwd(source: &str, cwd: &Path) -> Option<Self> {
-        let prefix = crate::source::decoder::label_prefix_for(source);
-        crate::source::decoder::cwd_basename_label(prefix, cwd).map(Self::derived)
-    }
-
     /// The name the folder `cwd` gives `source`'s agent, or the bare prefix when
     /// `cwd` has no last part.
     pub fn from_cwd_or_prefix(source: &str, cwd: &Path) -> Self {
-        Self::from_cwd(source, cwd)
-            .unwrap_or_else(|| Self::derived(crate::source::decoder::label_prefix_for(source)))
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        Self::derived(
+            crate::source::decoder::cwd_basename_label(prefix, cwd)
+                .unwrap_or_else(|| prefix.to_owned()),
+        )
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {

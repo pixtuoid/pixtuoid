@@ -1814,7 +1814,7 @@ mod tests {
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
         for file in crate::harness::capture_files_under(source, dir) {
-            // A seeded transcript's drive reads its meta file itself.
+            // A registering transcript's drive reads its meta file itself.
             let Some(drive) = crate::harness::Drive::for_file(source, &file)
                 .filter(|d| d.kind() != crate::harness::FileKind::MetaFile)
             else {
@@ -1822,7 +1822,7 @@ mod tests {
             };
             let body =
                 crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
-            events.extend(drive.seeded().body(&body).events);
+            events.extend(drive.registering().body(&body).events);
         }
         events
     }

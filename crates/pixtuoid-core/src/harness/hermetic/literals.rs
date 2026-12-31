@@ -1024,6 +1024,11 @@ mod tests {
         item("hermes.rs", "PROFILES_DIR", PATH_AXIS),
         item("hermes.rs", "HOME_ENV", PATH_AXIS),
         item("hermes.rs", "LOCAL_APP_DATA", PATH_AXIS),
+        item(
+            "kimi.rs",
+            "MAIN_AGENT",
+            "an event naming it decodes as one naming none, so the strip blanks it",
+        ),
         item("omp.rs", "classify_path", PATH_AXIS),
         item("omp.rs", "AGENT_DIR_ENV", PATH_AXIS),
         item("omp.rs", "AGENT_SUBDIR", PATH_AXIS),

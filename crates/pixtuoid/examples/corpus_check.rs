@@ -37,7 +37,7 @@ struct Verdict {
     lines: usize,
     /// Lines the watcher skips: not UTF-8, or not JSON.
     unparseable: usize,
-    /// Events one live read of it sends of the wire's own: no first-sight seed.
+    /// Events one live read of it sends of the wire's own: no registration.
     events: usize,
     /// Slots on the floor, reported only when the wire produced events — the
     /// registration makes one unconditionally, so counting it ungated made this read
@@ -69,11 +69,11 @@ fn epoch(t: SystemTime) -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
-/// Drive one transcript through the production path. Seeded, because the
+/// Drive one transcript through the production path. Registering, because the
 /// WATCHER is what registers a transcript in production and any other JSONL
-/// event for an unknown id is a documented no-op — unseeded, a file that
+/// event for an unknown id is a documented no-op — without it, a file that
 /// decodes to no start would report "parsed but never rendered" for a reason
-/// that has nothing to do with the decoder. Its seeds are then left out of the
+/// that has nothing to do with the decoder. Its registrations are then left out of the
 /// event count, which gates the rest, or the census would report a verdict on
 /// bytes that decoded to nothing.
 fn check_file(
@@ -97,7 +97,7 @@ fn check_file(
 
     let drive = Drive::transcript_at(source, path)
         .expect("main admits only a transcript-bearing source")
-        .seeded();
+        .registering();
     let mut fold = Fold::default();
     fold.feed_body(&drive, &body, now());
     let driven = fold.finish();
@@ -228,7 +228,7 @@ fn main() {
         totals.unparseable
     );
     println!(
-        "  events sent       {} (the wire's own, each file as one live read; first-sight seeds excluded)",
+        "  events sent       {} (the wire's own, each file as one live read; registrations excluded)",
         totals.events
     );
     println!(

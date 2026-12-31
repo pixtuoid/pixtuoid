@@ -4,8 +4,6 @@
     "label": "AGENTS",
     "kind": "clip",
     "asset": "multi-floor",
-    "w": 1664,
-    "h": 1408,
     "caption": "every session claims a desk across floors — typing, wandering, coffee runs. swarms scale too: fleets of 100+ agents working on this repo have passed through this very office.",
     "status": "live"
   },
@@ -14,8 +12,6 @@
     "label": "OPENCLAW",
     "kind": "clip",
     "asset": "openclaw",
-    "w": 1120,
-    "h": 960,
     "caption": "a live OpenClaw gateway walks in as a lobster — its wander is the daemon's pulse: idle ambles, running shuttles, failing flushes red, shutdown heads for the elevator.",
     "status": "live"
   },
@@ -43,8 +39,6 @@
     "label": "MEETINGS",
     "kind": "clip",
     "asset": "meetings",
-    "w": 760,
-    "h": 640,
     "caption": "idle agents drift to the meeting room — “no tests?” “trust me” “ship it!”",
     "status": "live"
   },
@@ -53,16 +47,12 @@
     "label": "PETS",
     "kind": "clip",
     "asset": "pets",
-    "w": 960,
-    "h": 832,
     "status": "live"
   },
   {
     "id": "spaces",
     "label": "SPACES",
     "kind": "variant-set",
-    "w": 800,
-    "h": 620,
     "variants": [
       {
         "id": "cubicles",

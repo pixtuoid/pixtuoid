@@ -37,7 +37,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           shared-key: site
-      # Before the build: astro.config.mjs asserts each demo exists.
+      # Before the build: a page that names a missing demo fails it (site/src/demos.ts).
       - uses: ./.github/actions/gen-demos
       - uses: ./.github/actions/gen-wasm
       # check:docs before the upload: a doc's <Content /> can collapse to an empty

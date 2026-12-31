@@ -1,12 +1,13 @@
-//! kimi's cites are `MoonshotAI/kimi-code` at `@moonshot-ai/kimi-code@2.2.0`
-//! unless a cite names its own ref.
+//! kimi's cites are `MoonshotAI/kimi-code` at `@moonshot-ai/kimi-code@2.12.0`.
 
 use super::{AIMOCK_V1, hook_event_name};
-use crate::harness::hermetic::{Package, PerOs, Profile, Scenario, Shape, Surface, Turn, tui};
+use crate::harness::hermetic::{
+    ConfigFile, Package, PerOs, Profile, Scenario, Shape, Surface, Turn, tui,
+};
 use crate::harness::plan::Placeholder;
 
 /// kimi's TUI. Always Ask, its default mode, asks before a command
-/// (`docs/en/guides/interaction.md:67`); `-p` never asks (`docs/en/reference/kimi-command.md:43`).
+/// (`docs/en/guides/interaction.md:79`); `-p` never asks (`docs/en/reference/kimi-command.md:47`).
 const TUI: tui::Tui = tui::Tui {
     args: &[],
     composer: tui::Composer {
@@ -16,24 +17,35 @@ const TUI: tui::Tui = tui::Tui {
             corners: Some(('╭', '╮')),
         },
     },
-    gates: &[tui::Gate {
-        shows: "Run this command?",
-        // Esc rejects the call outright
-        // (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:262-268`).
-        keys: &[tui::Key::Esc],
-        dwell: std::time::Duration::ZERO,
-    }],
+    gates: &[GATE],
     // Esc cancels a streaming turn
-    // (`apps/kimi-code/src/tui/controllers/editor-keyboard.ts:259-262` at
-    // `@moonshot-ai/kimi-code@2.5.3`).
+    // (`apps/kimi-code/src/tui/controllers/editor-keyboard.ts:272-275`).
     cancel: &[tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
 };
 
+/// The dialog a shell call raises. Esc rejects the call outright
+/// (`apps/kimi-code/src/tui/components/dialogs/approval-panel.ts:970-978`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Run this command?",
+    keys: &[tui::Key::Esc],
+    dwell: std::time::Duration::ZERO,
+};
+
+/// [`TUI`] approving the call once, the choice its dialog opens on
+/// (`kimi/screens/gate.txt`).
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
+};
+
 /// The second Enter submits the review that follows the answer
-/// (`apps/kimi-code/src/tui/components/dialogs/question-dialog.ts:479-483`,
-/// `:526-534` at `@moonshot-ai/kimi-code@2.10.1`).
+/// (`apps/kimi-code/src/tui/components/dialogs/question-dialog.ts:1024-1028`,
+/// `:935-944`).
 const TUI_ASK: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         shows: "↵ choose",
@@ -50,15 +62,15 @@ pub(crate) const PROFILE: Profile = Profile {
     invocation: &["kimi", "-p", Placeholder::Prompt.as_str()],
     second_turn: None,
     // `KIMI_MODEL_NAME` builds a provider from the environment
-    // (`docs/en/configuration/env-vars.md:106-124`); the telemetry and
-    // update-check switches (`:27`, `:185`).
+    // (`docs/en/configuration/env-vars.md:117-135`); the telemetry and
+    // update-check switches (`:27`, `:209`).
     env: &[
         ("KIMI_MODEL_NAME", "kimi-k2"),
         ("KIMI_MODEL_BASE_URL", AIMOCK_V1),
         ("KIMI_MODEL_API_KEY", "{key}"),
         ("KIMI_DISABLE_TELEMETRY", "1"),
         ("KIMI_CODE_NO_AUTO_UPDATE", "1"),
-        // The TUI otherwise asks to trust the folder at boot (`:168`).
+        // The TUI otherwise asks to trust the folder at boot (`:189`).
         ("KIMI_CODE_TRUST_WORKSPACE", "1"),
     ],
     homes: &[],
@@ -67,27 +79,81 @@ pub(crate) const PROFILE: Profile = Profile {
         windows: &[],
     },
     // AGENTS.md and project skills stop at the git work tree
-    // (`packages/agent-core-v2/src/agent/profile/context.ts:173`,
-    // `packages/agent-core-v2/src/features/skill/catalog/skillRoots.ts:73`),
+    // (`packages/agent-core-v2/src/agent/profile/context.ts:209`,
+    // `packages/agent-core-v2/src/features/skill/catalog/skillRoots.ts:122`),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    config: &[],
-    // A reply waits `latency`: a turn's end kills a still-running
-    // fire-and-forget `PostToolUse`/`PostToolUseFailure` hook
-    // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:318-333`,
-    // `human/agent/machine.ts:757-760`, `features/externalHooks/internal/runHook.ts:120-123`).
+    // Kimi reads hooks from the user's config and local plugins, never a project's
+    // (`docs/en/customization/hooks.md:55`), so this Stop hook runs the script a
+    // scenario seeds, and allows the stop where none is.
+    config: &[ConfigFile {
+        home: "HOME",
+        path: ".kimi-code/config.toml",
+        template: r#"[[hooks]]
+event = "Stop"
+command = '''node -e "const s='./.kimi-code/stop-once.js';require('fs').existsSync(s)&&require(s)"'''
+"#,
+    }],
     scenarios: &[
         Scenario {
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
             // No Stop: the Stop hook runs off the ended turn
-            // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:429-433`),
+            // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:715-725`),
             // and `-p` disposes the agent once its loop settles, which can abort it
-            // first (`:93-99`, `apps/kimi-code/src/cli/v2/run-v2-print.ts:177-189`),
-            // at `@moonshot-ai/kimi-code@2.7.2`.
-            expects: &["SessionStart", "PreToolUse", "PostToolUse"],
+            // first (`:141-151`, `apps/kimi-code/src/cli/v2/run-v2-print.ts:192-208`).
+            expects: &["SessionStart", "TurnStarted", "PreToolUse", "PostToolUse"],
             turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "subagent",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // `-p` outlives its turn while a background task runs
+        // (`docs/en/configuration/config-files.md:471`), and the child's
+        // reply is held past its parent's.
+        Scenario {
+            name: "background-subagent",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // The seed's script makes the Stop hook above block the child's first stop,
+        // which starts a further turn (`docs/en/customization/hooks.md:135`). Its
+        // dispatch returned with the first, so the parent's reply is held past the
+        // second.
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+            ],
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
+                ..Turn::PROFILE
+            },
         },
         Scenario {
             name: "permission",
@@ -95,9 +161,27 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Tui { row: &TUI },
             expects: &[
                 "SessionStart",
+                "TurnStarted",
                 "PreToolUse",
                 "PermissionRequest",
+                "PermissionResult",
                 "PostToolUseFailure",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "approve",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "TurnStarted",
+                "PreToolUse",
+                "PermissionRequest",
+                "PermissionResult",
+                "PostToolUse",
                 "Stop",
                 "SessionEnd",
             ],
@@ -109,6 +193,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Tui { row: &TUI_ASK },
             expects: &[
                 "SessionStart",
+                "TurnStarted",
                 "PreToolUse",
                 "PostToolUse",
                 "Stop",
@@ -120,14 +205,14 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "cancel",
             shape: Shape::Cancel,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "Interrupt", "SessionEnd"],
+            expects: &["SessionStart", "TurnStarted", "Interrupt", "SessionEnd"],
             turn: Turn::PROFILE,
         },
         Scenario {
             name: "model-error",
             shape: Shape::ModelError,
             surface: Surface::Headless,
-            expects: &["SessionStart", "StopFailure"],
+            expects: &["SessionStart", "TurnStarted", "StopFailure"],
             turn: Turn::PROFILE,
         },
     ],

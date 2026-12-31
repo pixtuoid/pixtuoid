@@ -1,4 +1,4 @@
-use super::label_prefix_for;
+use crate::source::decoder::label_prefix_for;
 use crate::source::registry;
 
 #[test]
@@ -45,7 +45,6 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -118,7 +117,6 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -1547,7 +1545,6 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         re_registers_each_turn: true,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: true,
         asking_calls_run_alone: false,
     };
@@ -1998,16 +1995,11 @@ fn reducers_that_differ_in_one_field_do_not_fold_alike() {
     use crate::AgentId;
     use std::time::SystemTime;
     let id = AgentId::from_parts("claude-code", "s");
-    let (mut recalls, mut armed, mut numbered) = (Reducer::new(), Reducer::new(), Reducer::new());
+    let (mut recalls, mut armed) = (Reducer::new(), Reducer::new());
     recalls.corr.caught_up.insert(id);
     armed.pending_b1_cascades.insert(id, SystemTime::UNIX_EPOCH);
-    numbered.next_label_n += 1;
     assert!(Reducer::new().folds_alike(&Reducer::new()));
-    for (field, other) in [
-        ("corr", recalls),
-        ("pending_b1_cascades", armed),
-        ("next_label_n", numbered),
-    ] {
+    for (field, other) in [("corr", recalls), ("pending_b1_cascades", armed)] {
         assert!(!Reducer::new().folds_alike(&other), "{field}");
     }
 }

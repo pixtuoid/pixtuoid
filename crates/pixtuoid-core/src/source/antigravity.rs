@@ -76,7 +76,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             child_end_inference: ChildEndInference::TaskDrain,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

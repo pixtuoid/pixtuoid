@@ -283,7 +283,7 @@ pub(super) struct Correlation {
     /// [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched) call's end
     /// then doesn't end it, and the one its registration links under. Kept by
     /// id, since that word can land before the child's first hook.
-    pub(super) background: HashMap<AgentId, AgentId>,
+    pub(super) parent_links: HashMap<AgentId, AgentId>,
     /// Each open call an [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched)
     /// named, by its agent and id, with the child it runs: that call's end
     /// ends the child. Kept by id, since the call's start, and its end, can
@@ -312,7 +312,7 @@ impl Correlation {
             reading_holders,
             caught_up,
             model_set_by_info,
-            background,
+            parent_links,
             dispatched,
             last_gc_at: _,
             woke_at: _,
@@ -328,7 +328,7 @@ impl Correlation {
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
             ("model_set_by_info", model_set_by_info.len()),
-            ("background", background.len()),
+            ("parent_links", parent_links.len()),
             ("dispatched", dispatched.len()),
         ]
     }

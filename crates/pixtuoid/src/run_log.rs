@@ -152,8 +152,10 @@ fn open_private_append_vetted(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        // `O_NONBLOCK` as in `read_log`: a FIFO with no reader refuses the open,
-        // which would otherwise hold a run's start, or a crash's terminal restore.
+        // `O_NONBLOCK`: a write-only open of a FIFO with no reader fails rather than
+        // waits (POSIX `open`,
+        // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03),
+        // and a wait would hold a run's start, or a crash's terminal restore.
         opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts.open(path)?;

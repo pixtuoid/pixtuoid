@@ -26,9 +26,6 @@ pub(crate) enum Seen<'a> {
     Drained(&'a str),
     /// An answer that ends no item.
     Resolved(&'a Resolution),
-    /// An unnamed child's event, dropped while its parent's Tasks are in
-    /// flight: the child resumed.
-    ChildResumed(&'a CallLedger),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -96,14 +93,6 @@ struct ActionRequest {
 }
 
 impl ActionRequest {
-    fn members(&self) -> &[Arc<str>] {
-        match &self.binding {
-            Binding::Id { id, .. } => std::slice::from_ref(id),
-            Binding::Tool { calls, .. } => calls,
-            Binding::Deduced { call, .. } => call.as_slice(),
-        }
-    }
-
     fn has_id(&self) -> bool {
         matches!(self.binding, Binding::Id { .. })
     }
@@ -133,9 +122,8 @@ impl ActionRequest {
         }
     }
 
-    /// Whether `seen` answers it, one of `id`'s. It lets go of a call that
-    /// ended either way.
-    fn answered_by(&mut self, id: &AgentId, seen: Seen<'_>) -> bool {
+    /// Whether `seen` answers it. It lets go of a call that ended either way.
+    fn answered_by(&mut self, seen: Seen<'_>) -> bool {
         let is_own = |k: &TurnKey| self.turns.as_ref().is_some_and(|t| t.own == *k);
         match seen {
             // Where it holds on no call and none can join, a start on the
@@ -166,10 +154,6 @@ impl ActionRequest {
             // The reducer turns it into its dispatch's `Approved`.
             Seen::Resolved(Resolution::SubagentStarted) => false,
             Seen::Resolved(Resolution::Elicitation) => self.elicitation,
-            // The child resumed, unless it holds on the parent's own call.
-            Seen::ChildResumed(calls) => {
-                (self.members().iter()).all(|c| calls.is_task_in_flight(id, c))
-            }
         }
     }
 }
@@ -266,11 +250,11 @@ impl ActionRequests {
             return false;
         };
         if matches!(seen, Seen::Resolved(Resolution::Elicitation)) {
-            if let Some(oldest) = open.iter_mut().position(|req| req.answered_by(&id, seen)) {
+            if let Some(oldest) = open.iter_mut().position(|req| req.answered_by(seen)) {
                 open.remove(oldest);
             }
         } else {
-            open.retain_mut(|req| !req.answered_by(&id, seen));
+            open.retain_mut(|req| !req.answered_by(seen));
         }
         let none_left = open.is_empty();
         if none_left {
@@ -284,11 +268,6 @@ impl ActionRequests {
     /// counts.
     pub(crate) fn start(&mut self, id: AgentId, on: Transport) -> bool {
         !self.contains(&id) || self.answer(id, Seen::Start(on))
-    }
-
-    pub(crate) fn is_member(&self, id: &AgentId, call: &str) -> bool {
-        let open = self.open.get(id).into_iter().flatten();
-        open.flat_map(ActionRequest::members).any(|c| **c == *call)
     }
 
     /// The slot's life ended, by its removal or a resurrect in place: its
@@ -382,6 +361,16 @@ mod tests {
             reviewer_may_decide: false,
             elicitation: false,
             reason: None,
+        }
+    }
+
+    impl ActionRequest {
+        fn members(&self) -> &[Arc<str>] {
+            match &self.binding {
+                Binding::Id { id, .. } => std::slice::from_ref(id),
+                Binding::Tool { calls, .. } => calls,
+                Binding::Deduced { call, .. } => call.as_slice(),
+            }
         }
     }
 
@@ -597,8 +586,6 @@ mod tests {
 
     #[test]
     fn answered_by_holds_each_rule() {
-        let none = CallLedger::default();
-        let tasks = raised_over_a_task(raise(None, None, HOOK)).calls;
         let (t1, t2) = (turn("t1"), turn("t2"));
         let named = || raised(vec![], raise(Some("x"), None, HOOK));
         let bound = || raised(vec![("x", None, HOOK)], raise(None, None, HOOK));
@@ -789,24 +776,6 @@ mod tests {
                 Seen::Drained("y"),
                 false,
             ),
-            (
-                "a child under its Task's prompt",
-                raised_over_a_task(raise(None, None, HOOK)),
-                Seen::ChildResumed(&tasks),
-                true,
-            ),
-            (
-                "a child past its parent's own call",
-                bound(),
-                Seen::ChildResumed(&tasks),
-                false,
-            ),
-            (
-                "a child under a keyless prompt",
-                keyless(),
-                Seen::ChildResumed(&none),
-                true,
-            ),
         ] {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
@@ -880,14 +849,5 @@ mod tests {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
         agent.reqs.answer(id(), Seen::Drained("task"));
         assert!(agent.reqs.start(id(), HOOK));
-    }
-
-    #[test]
-    fn a_resumed_child_closes_its_parents_request_only_while_it_waits() {
-        let mut agent = raised_over_a_task(raise(None, None, HOOK));
-        let resumed = Seen::ChildResumed(&agent.calls);
-        assert!(agent.reqs.answer(id(), resumed));
-        assert!(!agent.reqs.contains(&id()));
-        assert!(!agent.reqs.answer(id(), resumed));
     }
 }

@@ -138,17 +138,11 @@ pub(crate) struct SourceCaps {
     /// (`first_sight::Life::Lives`)? A surface where only a tool call brings it
     /// back makes it false.
     pub(crate) re_registers_each_turn: bool,
-    /// Are subagent delegations invisible on this source's event stream (a
-    /// window in which the PARENT's own stream goes quiet)? When true, a Delegating slot's
-    /// `last_event_at` freezes for the whole delegation, so the reducer gives it
-    /// the `STALE_BLOCKED_TIMEOUT` window instead of sweeping mid-delegation.
+    /// Does a delegating PARENT's own stream go quiet, with no child's events
+    /// counted on to keep it fresh (`scope::refresh_lineage`)?
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does a subagent's hook arrive under its parent's key, naming no child?
-    /// Then while the parent has a Task in flight its hook activity is the
-    /// child's, and the reducer drops it.
-    pub(crate) child_hooks_unnamed: bool,
     /// Does ONE ordered stream carry each turn's start and its end, the end
     /// written on every in-process exit? Then an open turn shows the agent
     /// running between its items; on any other source a start with no sure
@@ -210,7 +204,6 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -669,7 +662,7 @@ pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
 
 /// How this source keys a transcript path onto a session id. THE single
 /// derivation: [`crate::source::jsonl::JsonlWatcher::new`] reads the same row
-/// and the offline `harness::Drive` seeds with it, so a driven transcript lands
+/// and the offline `harness::Drive` registers with it, so a driven transcript lands
 /// on the SAME `AgentId` the watcher would have registered — key it any other
 /// way and every JSONL event but a start is a silent no-op against an unknown
 /// id. Falls back to the path-keyed default for an unregistered source name.
@@ -1166,10 +1159,13 @@ mod tests {
         }
     }
 
-    /// Asserts `run` finds no failure among the rows' names and declared
-    /// [`SourceDescriptor::home_env`]s, where nothing set outranks that variable.
+    /// Runs `check` on each row's name and declared [`SourceDescriptor::home_env`],
+    /// with the home pinned and the profile vars unset so nothing outranks an
+    /// override, and asserts it returns no failure.
     #[cfg(feature = "native")]
-    fn over_declared_home_envs(run: impl FnOnce(Vec<(&'static str, &'static str)>) -> Vec<String>) {
+    fn check_declared_home_envs(
+        check: impl FnOnce(Vec<(&'static str, &'static str)>) -> Vec<String>,
+    ) {
         let declared: Vec<_> = REGISTRY
             .iter()
             .filter_map(|d| d.home_env.map(|v| (d.name, v)))
@@ -1189,7 +1185,7 @@ mod tests {
             ("HOME", Some(home.path().as_os_str())),
             ("USERPROFILE", Some(home.path().as_os_str())),
         ];
-        let failures = temp_env::with_vars(vars, || run(declared));
+        let failures = temp_env::with_vars(vars, || check(declared));
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
@@ -1198,7 +1194,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn every_declared_home_env_actually_moves_that_sources_root() {
-        over_declared_home_envs(|declared| {
+        check_declared_home_envs(|declared| {
             // Collect rather than assert in-loop, so one run names every source
             // that fails.
             let mut failures: Vec<String> = Vec::new();
@@ -1233,7 +1229,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn every_declared_home_env_warns_when_relative() {
-        over_declared_home_envs(|declared| {
+        check_declared_home_envs(|declared| {
             let warns = |(name, var): &(&str, &str)| {
                 let logs = crate::test_capture::capture_logs(|| {
                     temp_env::with_var(var, Some("rel/home"), || {

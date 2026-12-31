@@ -412,6 +412,9 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
+    ("kimi", "background-subagent-hermetic"),
+    ("kimi", "subagent-hermetic"),
+    ("kimi", "subagent-stop-hook-hermetic"),
     ("omp", "approve-hermetic"),
     ("omp", "ask-hermetic"),
     ("omp", "nested-approve-hermetic"),
@@ -431,7 +434,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
 
 /// The sources whose transcript lines decode to no event, so a transcript of
 /// theirs counts only for the watcher's first sight of it. The merge, replay and
-/// seeded-drive tests have no stream of its own to check, so each skips one
+/// registering-drive tests have no stream of its own to check, so each skips one
 /// ([`assert_skipped_eventless`]).
 pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
 

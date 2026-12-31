@@ -547,11 +547,11 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 }
 
 /// In no recorded run does a child call a tool once the reducer has ended it.
-/// A decoder's end is a record its CLI writes once every hook has decided
-/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop a hook can veto, read as
-/// an end, fails here on the recording whose seed blocks it, as the
-/// continuation calls on; and a row's `child_end_inference` that ends a child
-/// its CLI runs on fails on the recording of that child.
+/// A decoder's end is a record its CLI writes once the child's turn is over
+/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop whose hook can keep that
+/// turn going, read as an end, fails here on the recording whose seed blocks
+/// it, as that turn calls on; and a row's `child_end_inference` that ends a
+/// child its CLI runs on fails on the recording of that child.
 #[test]
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
