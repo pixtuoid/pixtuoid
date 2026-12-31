@@ -404,8 +404,10 @@ fn qr(link: &str) -> Result<String> {
 /// (<https://github.com/apple-oss-distributions/configd/blob/configd-1405.120.5/scutil.tproj/scutil.8#L196>).
 #[cfg(target_os = "macos")]
 fn local_host() -> Result<String> {
-    let out = crate::install::io::child_output("/usr/sbin/scutil", &["--get", "LocalHostName"])
-        .context("scutil did not say this Mac's name")?;
+    let out = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "LocalHostName"])
+        .output()
+        .context("could not ask scutil for this Mac's name")?;
     anyhow::ensure!(out.status.success(), "this Mac has no local name");
     Ok(format!(
         "{}.local",
