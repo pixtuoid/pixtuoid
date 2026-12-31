@@ -273,13 +273,16 @@ a {
 /* The one keyboard focus ring (WCAG 2.4.7, https://www.w3.org/TR/WCAG22/#focus-visible).
    A light band and a dark one at least 9:1 apart, so on any solid ground one of the two clears
    1.4.11's 3:1, where no single colour does over both the dark plates and day's office
-   (https://www.w3.org/WAI/WCAG22/Techniques/css/C40). Neither band stands alone: forced colors
-   drop the shadow. */
+   (https://www.w3.org/WAI/WCAG22/Techniques/css/C40). The light band is an outline, not a
+   second shadow, since forced colors drop shadows. */
 :focus-visible {
   outline: 2px solid var(--chip-bright);
   outline-offset: 0;
   /* !important: a control's own shadow would replace the dark band. */
   box-shadow: 0 0 0 4px var(--screen) !important;
+  /* A link that wraps would leave the dark band open at the line break. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   border-radius: 3px;
 }
 
@@ -562,6 +565,8 @@ section {
    radial wash so a stalled scroll never shows low-contrast text. */
 [data-lit] {
   position: relative;
+}
+section[data-lit] {
   /* A full-width lit block's wash (::before, inset -8% horizontal) pokes 8% past
      the viewport and widens the page (masked only by body's overflow-x:hidden).
      Clip the horizontal bleed — it's off-screen on a full-bleed section, so zero

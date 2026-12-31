@@ -358,10 +358,15 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
   // The focus itself starts transitions: `.btn`'s shadow, `.office-ctl`'s opacity.
   await settleAnimations(page);
   const cutBy = await focused.evaluate((el, band) => {
-    const { outlineOffset, outlineWidth } = getComputedStyle(el);
-    const reach = parseFloat(outlineOffset) + parseFloat(outlineWidth) + band;
+    const style = getComputedStyle(el);
+    const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) + band;
     const box = el.getBoundingClientRect();
     const cuts: string[] = [];
+    if (
+      el.getClientRects().length > 1 &&
+      style.getPropertyValue('box-decoration-break') !== 'clone'
+    )
+      cuts.push('its line break');
     for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
       const { overflowX, overflowY } = getComputedStyle(n);
       const clip = n.getBoundingClientRect();
@@ -374,9 +379,7 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
     }
     return cuts;
   }, RING_BAND_PX);
-  expect
-    .soft(cutBy, `${label} ${selector}: an ancestor's overflow cuts its focus ring`)
-    .toEqual([]);
+  expect.soft(cutBy, `${label} ${selector}: its focus ring is cut`).toEqual([]);
   const ring = await paintedContrast(page, selector, 0, 'ring');
   expect
     .soft(
@@ -1869,6 +1872,8 @@ test('how it works: every recorded hook fills each stop through the real decoder
             `${theme} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
           ).toBeGreaterThanOrEqual(AA_TEXT);
         }
+        // Its hooks and outputs show only once the office wasm opens and a hook is sent, past the ring sweep's reach.
+        await sweepRings(page, '.fig--journey', theme);
       }
     }
   }
@@ -3440,11 +3445,11 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
 const OPENED_PLATES = [
   { open: '#docs-btn', plate: '#docs-menu', width: 1280 },
   { open: '[data-floor-toggle]', plate: '.sl__floors', width: 1280 },
-  { open: '#nav-burger', plate: '.nav', width: 480 },
+  { open: '#nav-burger', plate: '.nav', width: 360 },
 ];
 
 for (const theme of VALID_THEMES) {
-  for (const path of ['./', './how-it-works/', `./${BLOG_ROUTE}`, './404.html']) {
+  for (const path of ['./', ...readingRoutes().map((route) => `./${route}`), './404.html']) {
     test(`every focus ring clears WCAG 1.4.11's 3:1 on what it lies on: ${theme} ${path}`, async ({
       page,
     }) => {
@@ -3462,6 +3467,8 @@ for (const theme of VALID_THEMES) {
         await sweepRings(page, plate, `${theme} ${path}`);
         await page.keyboard.press('Escape');
       }
+      // The last width, a phone's, wraps links.
+      await sweepRings(page, 'body', `${theme} ${path} at a phone's width`);
     });
   }
 }
