@@ -22,7 +22,7 @@ use std::process::Command;
 use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
 use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
-use pixtuoid_core::harness::{read_json, z_fields};
+use pixtuoid_core::harness::{read_json, repo_root, z_fields};
 use semver::Version;
 use serde::Deserialize;
 
@@ -86,7 +86,7 @@ fn profile(source: &str) -> Result<&'static Profile, String> {
 /// `git` at the repository root; its stdout.
 fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
-        .current_dir(bump::repo_root())
+        .current_dir(repo_root())
         .args(args)
         .output()
         .map_err(|e| format!("git {args:?}: {e}"))?;
