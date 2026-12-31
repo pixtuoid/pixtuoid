@@ -103,18 +103,23 @@ pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 /// [`super::resolve_hook_binary`] absolutizes it first, since a relative value embedded
 /// into a CLI's config would silently never fire from another cwd.
 pub(crate) fn default_hook_binary() -> Result<PathBuf> {
-    default_hook_binary_from(which::which(HOOK_BIN).ok(), &running_exe_dir()?)
+    let on_path = which::which_all(HOOK_BIN).into_iter().flatten();
+    default_hook_binary_from(on_path, &running_exe_dir()?)
 }
 
-/// This install's shim, else any on PATH: with one of its own, what PATH finds can be
-/// another install's, of another version or no longer able to start. Its own goes by its
-/// link on PATH where it has one:
+/// This install's shim, else the first on PATH. That one can be another install's, of
+/// another version, or a version manager's
+/// [stub](https://github.com/nodenv/nodenv/blob/v1.6.2/libexec/nodenv-which#L61-L73) that
+/// starts none. Its own goes by its link on PATH where it has one:
 /// [Homebrew's](https://docs.brew.sh/Formula-Cookbook#homebrew-terminology) outlives the
 /// versioned folder the exe runs from.
-fn default_hook_binary_from(on_path: Option<PathBuf>, exe_dir: &Path) -> Result<PathBuf> {
+fn default_hook_binary_from(
+    mut on_path: impl Iterator<Item = PathBuf>,
+    exe_dir: &Path,
+) -> Result<PathBuf> {
     let sibling = exe_dir.join(hook_sibling_name());
     let Ok(own) = sibling.canonicalize() else {
-        return on_path.ok_or_else(|| {
+        return on_path.next().ok_or_else(|| {
             anyhow!(
                 "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
                  binary at {}); {SHIM_LOCATE_REMEDY}",
@@ -123,7 +128,7 @@ fn default_hook_binary_from(on_path: Option<PathBuf>, exe_dir: &Path) -> Result<
         });
     };
     Ok(on_path
-        .filter(|hit| hit.canonicalize().is_ok_and(|hit| hit == own))
+        .find(|hit| hit.canonicalize().is_ok_and(|hit| hit == own))
         .unwrap_or(sibling))
 }
 
@@ -796,7 +801,8 @@ mod tests {
     #[test]
     fn this_installs_shim_comes_before_another_one_on_path() {
         let dir = TempDir::new().unwrap();
-        let find = |on_path| default_hook_binary_from(on_path, dir.path());
+        let find =
+            |on_path: Option<PathBuf>| default_hook_binary_from(on_path.into_iter(), dir.path());
         let e = find(None).unwrap_err().to_string();
         assert!(
             e.contains(HOOK_OVERRIDE_ENV) && e.contains(&dir.path().display().to_string()),
@@ -821,8 +827,11 @@ mod tests {
         std::fs::write(&sibling, "").unwrap();
         let link = cellar.path().join("link");
         std::os::unix::fs::symlink(&sibling, &link).unwrap();
+        let other = cellar.path().join("another-install");
+        std::fs::write(&other, "").unwrap();
+        let on_path = [other, link.clone()].into_iter();
         assert_eq!(
-            default_hook_binary_from(Some(link.clone()), cellar.path()).unwrap(),
+            default_hook_binary_from(on_path, cellar.path()).unwrap(),
             link
         );
     }

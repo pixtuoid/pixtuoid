@@ -123,7 +123,7 @@ impl SandboxEnv {
     pub fn new<'a>(
         dir: &Path,
         home_vars: impl IntoIterator<Item = &'a str>,
-        path_first: &[&Path],
+        path_first: Option<&Path>,
     ) -> std::io::Result<Self> {
         let at = |rel: &str| -> std::io::Result<OsString> {
             let d = dir.join(rel);
@@ -137,8 +137,8 @@ impl SandboxEnv {
         let host_path = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(
             path_first
-                .iter()
-                .map(|p| p.to_path_buf())
+                .map(Path::to_path_buf)
+                .into_iter()
                 .chain(std::env::split_paths(&host_path)),
         )
         .map_err(std::io::Error::other)?;
@@ -893,7 +893,7 @@ mod tests {
                 ("ANTHROPIC_API_KEY", Some("sk-host")),
             ],
             || {
-                let env = SandboxEnv::new(d.path(), ["CODEX_HOME"], &[&first]).expect("env");
+                let env = SandboxEnv::new(d.path(), ["CODEX_HOME"], Some(&first)).expect("env");
                 for var in SANDBOX_HOMES
                     .iter()
                     .map(|(var, _)| *var)
@@ -922,7 +922,7 @@ mod tests {
     fn a_sandboxs_day_turns_at_utc_midnight_whatever_the_hosts_zone() {
         let d = tempfile::tempdir().expect("tempdir");
         temp_env::with_var("TZ", Some("America/Los_Angeles"), || {
-            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
+            let env = SandboxEnv::new(d.path(), [], None).expect("env");
             assert_eq!(env.var_os("TZ").and_then(|tz| tz.to_str()), Some("UTC"));
         });
     }

@@ -16,9 +16,9 @@ function packageName(platform, arch) {
 
 /**
  * @param {string} bin
- * @param {string} [platform]
+ * @param {string} platform
  */
-function exeName(bin, platform = process.platform) {
+function exeName(bin, platform) {
   return bin + (platform === "win32" ? ".exe" : "");
 }
 

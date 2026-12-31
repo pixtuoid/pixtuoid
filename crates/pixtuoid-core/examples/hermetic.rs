@@ -1828,7 +1828,7 @@ mod run {
             ports: Ports,
             workspace: &Path,
         ) -> std::io::Result<Self> {
-            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), &[cli_bin])?;
+            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), Some(cli_bin))?;
             let expand = |t: &str| expanded(t, ports);
             // Every child gets the profile's env, `connect`'s spawned CLI included;
             // the CLI under test also gets it in the plan's `cli_env` (`Sandbox::cli_env`).

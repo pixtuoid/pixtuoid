@@ -23,7 +23,7 @@ function nativeBinary() {
   const { platform, arch } = process;
   const name = packageName(platform, arch);
   try {
-    return require.resolve(name + "/" + exeName("pixtuoid"));
+    return require.resolve(name + "/" + exeName("pixtuoid", platform));
   } catch (_e) {
     // generate.mjs stamps the launcher's optionalDependencies from TARGETS, so a
     // platform they don't name has no prebuilt package, and one they name but
