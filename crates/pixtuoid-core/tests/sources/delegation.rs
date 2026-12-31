@@ -1,5 +1,4 @@
-//! The sources whose subagent dispatch is a tool literally called `task` —
-//! `subagent` for dsh and opencode.
+//! A recorded delegation's dispatch call and child, for copilot, omp, dsh and opencode.
 
 use std::path::PathBuf;
 
@@ -67,36 +66,6 @@ fn opencode_events() -> Vec<AgentEvent> {
     d.events
 }
 
-fn tasks(evs: &[AgentEvent]) -> usize {
-    evs.iter()
-        .filter(|e| {
-            matches!(
-                e,
-                AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Task),
-                    ..
-                }
-            )
-        })
-        .count()
-}
-
-#[test]
-fn each_source_mints_exactly_one_task_from_its_capture() {
-    for (cli, evs) in [
-        ("copilot", copilot_events()),
-        ("omp", omp_events()),
-        ("dsh", dsh_events()),
-        ("opencode", opencode_events()),
-    ] {
-        assert_eq!(
-            tasks(&evs),
-            1,
-            "{cli}: the one `task` call in the capture must be the one Task detail"
-        );
-    }
-}
-
 #[test]
 fn the_child_is_in_band_for_some_of_them_and_a_separate_file_for_others() {
     // Not cosmetic: where the child is ANNOUNCED in the parent's own stream, the
@@ -152,7 +121,7 @@ fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet
 }
 
 #[test]
-fn the_task_detail_lands_on_the_call_actually_named_task() {
+fn the_task_detail_lands_on_the_call_that_names_the_dispatch() {
     // It has to BIND: counting one Task and one ordinary tool passes just as
     // well when the decoder tags the bash call and leaves the dispatch bare.
     for (cli, evs, raw, name) in [
@@ -188,7 +157,7 @@ fn the_task_detail_lands_on_the_call_actually_named_task() {
             })
             .collect();
         assert!(
-            starts.len() > tasks(&evs),
+            starts.iter().any(|(_, is_task)| !is_task),
             "{cli}: the capture must also hold ordinary tools, else the rule is untested"
         );
         for (id, is_task) in &starts {
