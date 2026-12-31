@@ -26,7 +26,8 @@ const POPUP_W: u16 = 76;
 /// The floor cell, as wide as the top floor's: `F` and [`MAX_FLOORS`]'s digits.
 const FLOOR_W: usize = "F".len() + MAX_FLOORS.ilog10() as usize + 1;
 /// A row's cells beside its two texts, which halve the rest: the source's tag
-/// with its gap, the floor cell between two, and the state's sign with its gap.
+/// with its gap, the floor cell with a blank each side, and the state's sign
+/// with its gap.
 const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " ".len() + FLOOR_W + " ".len() + "x ".len();
 
 pub(crate) fn paint_dashboard(

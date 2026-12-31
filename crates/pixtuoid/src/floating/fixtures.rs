@@ -1,4 +1,5 @@
-//! Test fixtures the floating modules' tests share.
+//! Test fixtures the floating modules' tests share; the Sources panel's reads
+//! [`smallest_window`] too.
 
 use pixtuoid_core::state::SceneState;
 use pixtuoid_scene::layout::Size;
