@@ -134,10 +134,6 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, CODEX_EVENTS)
 }
 
-pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
-    verify_schema(content).shim
-}
-
 fn marketplace_manifest(root: &Path) -> PathBuf {
     MARKETPLACE_MANIFEST
         .split('/')

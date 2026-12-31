@@ -13,7 +13,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, assemble, shell_shim_ref};
+use crate::install::verify::{SchemaParse, assemble, shell_shim};
 use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
@@ -89,10 +89,6 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     Ok(serde_json::to_string_pretty(
         &json!({ NAME: hook_set(hook_cmd) }),
     )?)
-}
-
-pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
-    verify_schema(content).shim
 }
 
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
@@ -183,7 +179,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let mut shim = None;
     for &(event, grouped) in AG_EVENTS {
         match installed_command(set, event, grouped) {
-            Some(cmd) if shim.is_none() => shim = shell_shim_ref(cmd),
+            Some(cmd) if shim.is_none() => shim = shell_shim(cmd),
             Some(_) => {}
             None => missing.push(event),
         }

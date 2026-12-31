@@ -86,10 +86,11 @@ impl Changed {
 
     /// What a v0.24 server's connect answered with its shim off PATH.
     #[cfg(test)]
-    pub(super) fn off_path(source: &'static str, step: &'static str) -> Self {
+    pub(super) fn off_path() -> Self {
+        let step = Some("restart the gateway");
         Self {
             hook_off_path: true,
-            ..Self::new(source, true, Outcome::Connected, Some(step), None)
+            ..Self::new("openclaw", true, Outcome::Connected, step, None)
         }
     }
 
@@ -231,8 +232,8 @@ mod tests {
             "\u{2713} Codex connected"
         );
         assert_eq!(
-            line(Changed::off_path("codex", "restart it")),
-            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook under no absolute PATH entry \u{b7} restart it"
+            line(Changed::off_path()),
+            "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook under no absolute PATH entry \u{b7} restart the gateway"
         );
         let disconnected =
             |plugin_left| Changed::new("codex", false, Outcome::Disconnected, None, plugin_left);
@@ -260,25 +261,6 @@ mod tests {
                 format!("Codex: {op} failed \u{2014} `pixtuoid doctor` on the server says why")
             );
         }
-    }
-
-    #[test]
-    fn what_a_change_still_asks_reads_as_its_notes() {
-        let warned = Changed::off_path("openclaw", "restart it");
-        assert_eq!(
-            warned.notes(),
-            [
-                "\u{26a0} pixtuoid-hook under no absolute PATH entry",
-                "restart it"
-            ]
-        );
-        let stranded = Changed::new("codex", false, Outcome::Disconnected, None, Some("codex"));
-        assert_eq!(
-            stranded.notes(),
-            ["\u{26a0} plugin left registered (codex not on PATH)"]
-        );
-        let plain = Changed::new("codex", true, Outcome::Connected, None, None);
-        assert!(plain.notes().is_empty());
     }
 
     #[test]

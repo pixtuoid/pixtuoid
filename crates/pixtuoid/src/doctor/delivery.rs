@@ -116,7 +116,7 @@ fn shims_of(rows: &[DoctorSourceRow]) -> BTreeMap<PathBuf, BTreeSet<&'static str
         let Some(install) = &row.diag.install else {
             continue;
         };
-        for shim in &install.shims {
+        if let Some(shim) = &install.shim {
             named.entry(shim.clone()).or_default().insert(row.desc.name);
         }
     }
@@ -176,7 +176,7 @@ fn named_as_the_shim(path: &Path) -> bool {
 async fn probe(shim: &Path, endpoint: &Path, exit_deadline: Duration) -> ShimProbe {
     if !shim.is_absolute() {
         return ShimProbe::NotTested(
-            "its path is relative, so what runs depends on where the CLI runs it".into(),
+            "its path is not absolute, so what runs depends on the CLI's PATH or folder".into(),
         );
     }
     if !named_as_the_shim(shim) {
@@ -691,7 +691,7 @@ mod tests {
         let naming = |source| {
             let mut row = row(source, true);
             row.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-                shims: vec!["/a/pixtuoid-hook".into(), "/a/pixtuoid-hook".into()],
+                shim: Some("/a/pixtuoid-hook".into()),
                 ..Default::default()
             });
             row
@@ -725,7 +725,7 @@ mod tests {
         let relative = Path::new("bin").join(crate::install::io::hook_sibling_name());
         assert!(matches!(
             probe(&relative, &beside(Path::new("bin")), EVENT_WAIT).await,
-            ShimProbe::NotTested(why) if why.contains("relative")
+            ShimProbe::NotTested(why) if why.contains("not absolute")
         ));
     }
 

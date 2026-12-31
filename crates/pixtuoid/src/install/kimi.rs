@@ -381,7 +381,6 @@ command = "terminal-notifier -message done"
         let full = merge_install("", CMD).unwrap().content;
         let sound = verify_schema(&full);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_ne!(sound.shim, None);
         assert_eq!(sound.shim, Some(PathBuf::from("/opt/bin/pixtuoid-hook")));
 
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";

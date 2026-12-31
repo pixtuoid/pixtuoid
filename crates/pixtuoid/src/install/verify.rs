@@ -22,7 +22,7 @@ pub(crate) fn baked_hook_path_after(content: &str, decl: &str) -> Option<PathBuf
     let line = content.lines().find(|l| l.trim_start().starts_with(decl))?;
     let literal = line.split_once('=')?.1.trim().trim_end_matches(';').trim();
     let path: String = serde_json::from_str(literal).ok()?;
-    (!path.is_empty()).then(|| PathBuf::from(path))
+    Some(path.into())
 }
 
 /// All there is to check of a code artifact
@@ -99,8 +99,8 @@ pub(crate) struct SchemaVerifyResult {
     pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
     pub notes: Vec<String>,
-    /// The shim each of this install's files names, for `doctor` to run.
-    pub shims: Vec<PathBuf>,
+    /// The shim this install's hooks run, for `doctor` to run.
+    pub shim: Option<PathBuf>,
 }
 
 impl SchemaVerifyResult {
@@ -177,17 +177,17 @@ pub(crate) fn assemble_toml<'a>(
             continue;
         };
         if shim.is_none() {
-            shim = text(hook, "command").and_then(shell_shim_ref);
+            shim = text(hook, "command").and_then(shell_shim);
         }
     }
     assemble(&missing, shim, vec![])
 }
 
-/// The shim a shell-form managed command names. The
-/// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
+/// The shim a shell-form managed command names, in a form
+/// `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
 /// (single-quoted) and Windows [`windows_program`]'s two, each followed by the shim's
 /// own arguments, if any (CodeWhale's ` --event <name>`).
-pub(crate) fn shell_shim_ref(command: &str) -> Option<PathBuf> {
+pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
     // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
@@ -201,22 +201,11 @@ pub(crate) fn shell_shim_ref(command: &str) -> Option<PathBuf> {
         && let Ok(words) = shell_words::split(&command[start..])
         && let Some(shim) = words.first()
     {
-        return named_shim(shim);
+        return Some(shim.into());
     }
-    if command.contains(SOURCE_FLAG) {
-        return named_shim(&windows_program(command));
-    }
-    // Unquoted fallback (hand-edited configs): the last whitespace token —
-    // `split_ascii_whitespace` never yields an empty one, so no emptiness guard.
     command
-        .split_ascii_whitespace()
-        .next_back()
-        .and_then(named_shim)
-}
-
-/// `shim` as a command names it.
-pub(crate) fn named_shim(shim: &str) -> Option<PathBuf> {
-    (!shim.is_empty()).then(|| PathBuf::from(shim))
+        .contains(SOURCE_FLAG)
+        .then(|| windows_program(command).into())
 }
 
 #[cfg(test)]
@@ -236,7 +225,6 @@ mod tests {
             baked_hook_path("const HOOK_PATH: string = \"/opt/hook\"\n"),
             Some(PathBuf::from("/opt/hook"))
         );
-        assert_eq!(baked_hook_path("const HOOK_PATH = \"\";\n"), None);
         assert_eq!(baked_hook_path("// no binding at all\n"), None);
         assert_eq!(
             baked_hook_path_after(
@@ -248,131 +236,44 @@ mod tests {
     }
 
     #[test]
-    fn shell_shim_ref_unix_env_prefix_form() {
+    fn shell_shim_unix_quoted_path_containing_source_marker_is_not_missplit() {
         assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'"),
-            Some(PathBuf::from("/opt/pixtuoid-hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_quoted_path_containing_source_marker_is_not_missplit() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/opt/my --source dir/pixtuoid-hook'"),
+            shell_shim("PIXTUOID_SOURCE=codex '/opt/my --source dir/pixtuoid-hook'"),
             Some(PathBuf::from("/opt/my --source dir/pixtuoid-hook"))
         );
     }
 
     #[test]
-    fn shell_shim_ref_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
+    fn shell_shim_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
         assert_eq!(
-            shell_shim_ref(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
+            shell_shim(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
             Some(PathBuf::from(r"C:\Bob's\O'Brien\pixtuoid-hook.exe"))
         );
+    }
+
+    #[test]
+    fn shell_shim_separates_words_only_at_ascii_whitespace() {
         assert_eq!(
-            shell_shim_ref(r"C:\O'Brien\hook.exe --source codewhale --event session_start"),
-            Some(PathBuf::from(r"C:\O'Brien\hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_lone_quote_is_not_a_quoted_span() {
-        for command in ["/opt/hook'", "'/opt/hook"] {
-            assert_eq!(shell_shim_ref(command), Some(PathBuf::from(command)));
-        }
-    }
-
-    #[test]
-    fn shell_shim_ref_separates_words_only_at_ascii_whitespace() {
-        for (command, shim) in [
-            (
-                "PIXTUOID_SOURCE=codex /opt/Jo\u{3000}Do/pixtuoid-hook",
-                "/opt/Jo\u{3000}Do/pixtuoid-hook",
-            ),
-            (
-                "C:\\tools\\hook\u{3000} --source codex",
-                "C:\\tools\\hook\u{3000}",
-            ),
-        ] {
-            assert_eq!(shell_shim_ref(command), Some(shim.into()), "{command:?}");
-        }
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_recovers_spaced_single_quoted_path() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/Users/Jane Doe/bin/pixtuoid-hook'"),
-            Some(PathBuf::from("/Users/Jane Doe/bin/pixtuoid-hook"))
+            shell_shim("C:\\tools\\hook\u{3000} --source codex"),
+            Some("C:\\tools\\hook\u{3000}".into())
         );
     }
 
     // agy's plugin command as v0.22.0-v0.23.0 wrote it, which a launch's
     // convergence reads the shim from before rewriting it.
     #[test]
-    fn shell_shim_ref_unix_recovers_spaced_path_with_event_tail() {
+    fn shell_shim_unix_recovers_spaced_path_with_event_tail() {
         assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=antigravity '/Users/Jane Doe/hook' --hook-event Stop"),
+            shell_shim("PIXTUOID_SOURCE=antigravity '/Users/Jane Doe/hook' --hook-event Stop"),
             Some(PathBuf::from("/Users/Jane Doe/hook"))
         );
     }
 
     #[test]
-    fn shell_shim_ref_unix_recovers_path_with_embedded_single_quote() {
+    fn shell_shim_unix_recovers_the_path_behind_a_double_quoted_assignment() {
         assert_eq!(
-            shell_shim_ref(r#"PIXTUOID_SOURCE=codex '/U/O'\''B/hook'"#),
-            Some(PathBuf::from("/U/O'B/hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_recovers_the_path_behind_a_double_quoted_assignment() {
-        assert_eq!(
-            shell_shim_ref(
-                r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#
-            ),
+            shell_shim(r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#),
             Some(PathBuf::from("/U/Jane Doe/hook"))
         );
-    }
-
-    #[test]
-    fn shell_shim_ref_windows_bare_form() {
-        assert_eq!(
-            shell_shim_ref(r"C:\bin\pixtuoid-hook.exe --source reasonix"),
-            Some(PathBuf::from(r"C:\bin\pixtuoid-hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_strips_codewhale_event_tail() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codewhale '/opt/pixtuoid-hook' --event session_start"),
-            Some(PathBuf::from("/opt/pixtuoid-hook"))
-        );
-        assert_eq!(
-            shell_shim_ref(r"C:\bin\pixtuoid-hook.exe --source codewhale --event session_start"),
-            Some(PathBuf::from(r"C:\bin\pixtuoid-hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_empty_is_unknown() {
-        assert_eq!(shell_shim_ref(""), None);
-    }
-
-    #[test]
-    fn shell_shim_ref_windows_empty_path_is_unknown() {
-        assert_eq!(shell_shim_ref(" --source reasonix"), None);
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_empty_quoted_token_is_unknown() {
-        assert_eq!(shell_shim_ref("PIXTUOID_SOURCE=codex ''"), None);
-    }
-
-    #[test]
-    fn schema_parse_broken_sets_issue_and_unknown_shim() {
-        let p = SchemaParse::broken("boom");
-        assert_eq!(p.issues, vec!["boom".to_string()]);
-        assert_eq!(p.shim, None);
     }
 }

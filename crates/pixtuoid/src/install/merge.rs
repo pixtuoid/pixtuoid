@@ -64,6 +64,12 @@ pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
         .ok_or_else(|| anyhow!("pixtuoid-hook path is non-UTF-8: {}", p.display()))
 }
 
+/// The hook command of a target whose CLI or plugin spawns the shim with no shell: its
+/// path.
+pub(crate) fn path_command(p: &std::path::Path) -> anyhow::Result<String> {
+    hook_path_str(p).map(str::to_owned)
+}
+
 /// A TOML parse error as its first line, the place. The rest quotes the faulty line,
 /// and its reason can quote a value; in another CLI's config, either can be an API key.
 fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {

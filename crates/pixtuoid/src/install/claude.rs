@@ -209,61 +209,29 @@ fn marketplace_listed(json_out: &str) -> Result<bool> {
         .any(|r| r.get("name").and_then(Value::as_str) == Some(NAME)))
 }
 
-/// Unix: [`shell_hook_command`](crate::install::hook_cmd::shell_hook_command)'s form,
-/// since CC runs an entry with no `args` key through a shell.
-///
-/// Windows: exec form with the absolute PE path. Exec form's `command` must resolve
-/// to a real executable, and shell form goes through Git Bash, or PowerShell without
-/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>).
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let path = merge::hook_path_str(resolved)?;
-    Ok(if cfg!(windows) {
-        path.to_owned()
-    } else {
-        crate::install::hook_cmd::shell_hook_command(
-            path,
-            pixtuoid_core::source::claude_code::SOURCE_NAME,
-        )
-    })
-}
-
-/// The inner hook object of a hooks.json entry; `matcher` lives on the OUTER entry,
-/// not here. `exec_form` adds `args`, with which "`command` is resolved as an
-/// executable and spawned directly with `args` as the argument vector, with no shell
-/// involved" (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so the source
-/// rides the shim's `--source` flag where no env prefix can.
-pub(crate) fn hook_entry(cmd: &str, exec_form: bool) -> Value {
-    if exec_form {
-        json!({
-            "type": "command",
-            "command": cmd,
-            "args": [
-                crate::install::hook_cmd::SOURCE_FLAG.trim(),
-                pixtuoid_core::source::claude_code::SOURCE_NAME,
-            ],
-        })
-    } else {
-        json!({ "type": "command", "command": cmd })
-    }
-}
-
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, EVENTS)
-}
-
-pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
-    verify_schema(content).shim
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     host_plugin::render_hooks(EVENTS, &managed_entry(hook_cmd))
 }
 
-/// The one place Claude's nested per-event shape lives.
-fn managed_entry(hook_command: &str) -> Value {
+/// The one place Claude's nested per-event shape lives. `args` makes the hook exec form:
+/// "`command` is resolved as an executable and spawned directly with `args` as the
+/// argument vector, with no shell involved"
+/// (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so no path needs quoting.
+fn managed_entry(shim: &str) -> Value {
     json!({
         "matcher": ".*",
-        "hooks": [ hook_entry(hook_command, cfg!(windows)) ]
+        "hooks": [{
+            "type": "command",
+            "command": shim,
+            "args": [
+                crate::install::hook_cmd::SOURCE_FLAG.trim(),
+                pixtuoid_core::source::claude_code::SOURCE_NAME,
+            ],
+        }]
     })
 }
 
@@ -371,51 +339,12 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn hook_command_embeds_and_stamps_the_path_on_unix() {
-        let cmd = hook_command(Path::new("/opt/custom/pixtuoid-hook")).unwrap();
+    fn each_hook_runs_the_shim_with_no_shell() {
+        let shim = "/Users/Jane Doe/bin/pixtuoid-hook";
         assert_eq!(
-            cmd,
-            "PIXTUOID_SOURCE=claude-code '/opt/custom/pixtuoid-hook'"
-        );
-        let spaced = hook_command(Path::new("/Users/Jane Doe/bin/pixtuoid-hook")).unwrap();
-        assert_eq!(
-            spaced,
-            "PIXTUOID_SOURCE=claude-code '/Users/Jane Doe/bin/pixtuoid-hook'"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn hook_command_is_the_absolute_path_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe");
-    }
-
-    #[test]
-    fn windows_entry_is_exec_form_and_gives_back_its_whole_path() {
-        let shim = r"C:\Program Files\pixtuoid\pixtuoid-hook.exe";
-        let entry = hook_entry(shim, true);
-        assert_eq!(entry["type"], json!("command"));
-        assert_eq!(entry["command"], json!(shim));
-        assert_eq!(
-            entry["args"],
-            json!(["--source", "claude-code"]),
-            "exec form spawns shell-free, so the source rides args"
-        );
-        let hooks = host_plugin::render_hooks(EVENTS, &json!({ "hooks": [entry] })).unwrap();
-        assert_eq!(installed_shim(&hooks), Some(PathBuf::from(shim)));
-    }
-
-    #[test]
-    fn unix_entry_stays_bare_shell_form() {
-        let entry = hook_entry("pixtuoid-hook", false);
-        assert_eq!(entry["type"], json!("command"));
-        assert_eq!(entry["command"], json!("pixtuoid-hook"));
-        assert!(
-            entry.get("args").is_none(),
-            "unix shell-form must NOT carry an args key (was: {entry})"
+            managed_entry(shim)["hooks"],
+            json!([{ "type": "command", "command": shim, "args": ["--source", "claude-code"] }])
         );
     }
 

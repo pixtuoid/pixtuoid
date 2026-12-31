@@ -10,16 +10,13 @@ pub(crate) type RenderBeside = fn(hook_cmd: &str) -> Result<Vec<(PathBuf, String
 
 pub(crate) type HookCommand = fn(resolved: &Path) -> Result<String>;
 
-/// Where the shim a rendered plugin file bakes lives, read back from its content.
-pub(crate) type InstalledShim = fn(content: &str) -> Option<PathBuf>;
-
 /// A target's owned files, whichever kind of primary keys them: all `install::converge_files`
 /// is handed, so it cannot reach a config merge or a host registration.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum OwnedFiles {
     Primary {
         render: fn(hook_cmd: &str) -> Result<String>,
-        installed_shim: InstalledShim,
+        verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
     },
     /// Its first file bakes the shim the way [`crate::install::verify::baked_hook_path`]
     /// reads it, the reader doctor's `check_beside_shim` shares.
@@ -40,7 +37,7 @@ impl OwnedFiles {
 
     pub(crate) fn installed_shim(self, content: &str) -> Option<PathBuf> {
         match self {
-            OwnedFiles::Primary { installed_shim, .. } => installed_shim(content),
+            OwnedFiles::Primary { verify_schema, .. } => verify_schema(content).shim,
             OwnedFiles::Beside(_) => crate::install::verify::baked_hook_path(content),
         }
     }
@@ -241,7 +238,6 @@ pub(crate) enum Primary {
     Owned {
         /// The primary's whole content, `hook_cmd` baked in.
         render: fn(hook_cmd: &str) -> Result<String>,
-        installed_shim: InstalledShim,
         /// Whether `content` holds hooks a disconnect removes; errs on content its
         /// format can't read.
         holds_hooks: fn(content: &str) -> Result<bool>,
@@ -296,11 +292,11 @@ impl Primary {
             Primary::Config { beside, .. } => beside.map(OwnedFiles::Beside),
             Primary::Owned {
                 render,
-                installed_shim,
+                verify_schema,
                 ..
             } => Some(OwnedFiles::Primary {
                 render,
-                installed_shim,
+                verify_schema,
             }),
         }
     }
@@ -396,10 +392,9 @@ pub(crate) const CLAUDE: Target = Target {
     name: "claude",
     core_source: pixtuoid_core::source::claude_code::SOURCE_NAME,
     default_config_path: crate::install::claude::default_config_path,
-    hook_command: crate::install::claude::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Owned {
         render: crate::install::claude::render_hooks,
-        installed_shim: crate::install::claude::installed_shim,
         holds_hooks: |c| {
             crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
         },
@@ -421,7 +416,6 @@ pub(crate) const CODEX: Target = Target {
     hook_command: crate::install::codex::hook_command,
     primary: Primary::Owned {
         render: crate::install::codex::render_hooks,
-        installed_shim: crate::install::codex::installed_shim,
         holds_hooks: |c| {
             crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
         },
@@ -448,7 +442,6 @@ pub(crate) const REASONIX: Target = Target {
     hook_command: crate::install::reasonix::hook_command,
     primary: Primary::Owned {
         render: crate::install::reasonix::render_manifest,
-        installed_shim: crate::install::reasonix::installed_shim,
         holds_hooks: crate::install::reasonix::holds_hooks,
         removed: crate::install::reasonix::removed_manifest,
         verify_schema: crate::install::reasonix::verify_schema,
@@ -502,10 +495,9 @@ pub(crate) const OPENCODE: Target = Target {
     name: "opencode",
     core_source: pixtuoid_core::source::opencode::SOURCE_NAME,
     default_config_path: crate::install::opencode::default_config_path,
-    hook_command: crate::install::opencode::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Owned {
         render: crate::install::opencode::render_plugin,
-        installed_shim: crate::install::verify::baked_hook_path,
         holds_hooks: crate::install::opencode::holds_hooks,
         removed: || Ok(crate::install::opencode::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::opencode::verify_schema,
@@ -533,7 +525,6 @@ pub(crate) const GROK: Target = Target {
     hook_command: crate::install::grok::hook_command,
     primary: Primary::Owned {
         render: crate::install::grok::render_hooks,
-        installed_shim: crate::install::grok::installed_shim,
         holds_hooks: crate::install::grok::holds_hooks,
         removed: || Ok(crate::install::grok::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::grok::verify_schema,
@@ -552,10 +543,9 @@ pub(crate) const HERMES: Target = Target {
     name: "hermes",
     core_source: pixtuoid_core::source::hermes::SOURCE_NAME,
     default_config_path: crate::install::hermes::default_config_path,
-    hook_command: crate::install::hermes::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Owned {
         render: crate::install::hermes::render_plugin,
-        installed_shim: crate::install::hermes::installed_shim,
         holds_hooks: crate::install::hermes::holds_hooks,
         removed: || Ok(crate::install::hermes::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::hermes::verify_schema,
@@ -573,7 +563,7 @@ pub(crate) const OPENCLAW: Target = Target {
     name: "openclaw",
     core_source: pixtuoid_core::source::openclaw::SOURCE_NAME,
     default_config_path: crate::install::openclaw::default_config_path,
-    hook_command: crate::install::openclaw::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Config {
         merge_install: crate::install::openclaw::merge_install,
         merge_uninstall: crate::install::openclaw::merge_uninstall,
@@ -650,7 +640,7 @@ pub(crate) const DSH: Target = Target {
     name: "dsh",
     core_source: pixtuoid_core::source::dsh::SOURCE_NAME,
     default_config_path: crate::install::dsh::default_config_path,
-    hook_command: crate::install::dsh::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Config {
         merge_install: crate::install::dsh::merge_install,
         merge_uninstall: crate::install::dsh::merge_uninstall,
@@ -659,7 +649,6 @@ pub(crate) const DSH: Target = Target {
         #[cfg(test)]
         no_owned_route: "a plugin reaches every profile only by a row in the one home patch file (`apps/cli/src/profile-boot.ts:68-73` @ dsh-v0.2.1-rc.5)",
     },
-    // The plugin spawns the shim under Node by embedded path — no PATH.
     presence_probe: crate::install::dsh::detect_installed,
     // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
     // to the home patch file, one of those it watches, and compares only modules under the
@@ -677,10 +666,9 @@ pub(crate) const OMP: Target = Target {
     name: "omp",
     core_source: pixtuoid_core::source::omp::SOURCE_NAME,
     default_config_path: crate::install::omp::default_config_path,
-    hook_command: crate::install::omp::hook_command,
+    hook_command: crate::install::merge::path_command,
     primary: Primary::Owned {
         render: crate::install::omp::render_extension,
-        installed_shim: crate::install::verify::baked_hook_path,
         holds_hooks: crate::install::omp::holds_hooks,
         removed: || Ok(crate::install::omp::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::omp::verify_schema,
@@ -704,7 +692,6 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     hook_command: crate::install::antigravity::hook_command,
     primary: Primary::Owned {
         render: crate::install::antigravity::render_hooks,
-        installed_shim: crate::install::antigravity::installed_shim,
         holds_hooks: crate::install::antigravity::holds_hooks,
         removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::antigravity::verify_schema,

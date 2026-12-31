@@ -189,10 +189,10 @@ and the full error is in the log file.
 ### `pixtuoid connect` says it can't locate `pixtuoid-hook`
 
 Connecting a source installs a hook that runs the small `pixtuoid-hook` shim,
-so `connect` has to find it: first on `$PATH`, then next to the `pixtuoid`
-binary. Every packaged install (Homebrew, npm, the release archives) ships
-both, but `cargo install pixtuoid` installs only the main binary, and moving
-an install by hand can separate them.
+so `connect` has to find its native binary: first on `$PATH`, then next to
+the `pixtuoid` binary. Every packaged install (Homebrew, npm, the release
+archives) ships both, but `cargo install pixtuoid` installs only the main
+binary, and moving an install by hand can separate them.
 
 Either install the shim (`cargo install pixtuoid-hook`), or set
 **`$PIXTUOID_HOOK`** to its absolute path. That wins over both places, and it

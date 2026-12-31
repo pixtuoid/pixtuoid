@@ -255,10 +255,6 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS)
 }
 
-pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
-    verify_schema(content).shim
-}
-
 /// The manifest as a disconnect leaves it: still one Reasonix loads, should the
 /// plugin stay registered, and still naming us so `unregister` may delete it.
 pub(crate) fn removed_manifest() -> Result<String> {
@@ -586,7 +582,10 @@ mod tests {
         let entry = json!({ "command": shim, "args": ["--source", "reasonix"], "timeout": 1000 });
         let mut doc = manifest();
         doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
-        assert_eq!(installed_shim(&doc.to_string()), Some(PathBuf::from(shim)));
+        assert_eq!(
+            verify_schema(&doc.to_string()).shim,
+            Some(PathBuf::from(shim))
+        );
     }
 
     #[test]

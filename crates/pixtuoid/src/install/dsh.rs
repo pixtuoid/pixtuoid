@@ -83,11 +83,6 @@ pub(crate) fn detect_installed() -> bool {
     dsh_home().is_ok_and(|h| h.is_absolute() && h.exists())
 }
 
-/// dsh runs plugins under Node, and the plugin spawns the shim by its embedded path.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
     let rendered = merge::bake_hook_path(PLUGIN_TEMPLATE, hook_path, "dsh")?;
     Ok(vec![(plugin_path()?, rendered)])
@@ -310,7 +305,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 }
 
 /// The patch file carries the MOUNT, not the shim (that is baked inside the
-/// plugin file) — so `shim` stays `Unknown` here. The schema's own, stat-free half
+/// plugin file) — so `shim` stays `None` here. The schema's own, stat-free half
 /// is the row-vs-home path match below.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let rows = match patch_file(content).and_then(|file| rows(&file)) {
@@ -319,10 +314,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         Err(e) => return SchemaParse::broken(e.to_string()),
     };
     let ours = our_entries(&rows);
-    let mut parse = SchemaParse {
-        shim: None,
-        ..Default::default()
-    };
+    let mut parse = SchemaParse::default();
     // The one early return in an accumulate-into-issues fn: ours.len() is
     // not trustworthy here — a mapping-shaped row can HOLD our entry, so
     // falling through would report "no mount entry" about an entry that is

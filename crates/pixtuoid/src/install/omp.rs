@@ -14,7 +14,7 @@
 //! — the orchestrator's `write_atomic` can't delete, and the stub is a harmless
 //! empty module.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -52,11 +52,6 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 /// could never be auto-detected until AFTER we'd installed into it).
 pub(crate) fn detect_installed() -> bool {
     pixtuoid_core::source::omp::omp_agent_dir().is_some_and(|dir| dir.exists())
-}
-
-/// omp runs extensions under Bun, and the bridge spawns the shim by its embedded path.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
 }
 
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
@@ -209,13 +204,5 @@ mod tests {
         let p = temp_env::with_vars(vars, default_config_path).expect("a home resolves");
         let agent = home.path().join(".omp").join("agent");
         assert_eq!(p, agent.join("extensions").join("pixtuoid.ts"));
-    }
-
-    #[test]
-    fn hook_command_returns_the_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
     }
 }

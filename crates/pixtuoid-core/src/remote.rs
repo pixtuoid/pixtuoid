@@ -1812,10 +1812,7 @@ mod tests {
                 },
             ),
             answer("answer-unsupported", Answer::Unsupported),
-            changed(
-                "changed",
-                Changed::off_path("openclaw", "restart the gateway"),
-            ),
+            changed("changed", Changed::off_path()),
             changed(
                 "changed-disconnected",
                 Changed::new("codex", false, Outcome::Disconnected, None, Some("codex")),

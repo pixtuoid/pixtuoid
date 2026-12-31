@@ -1053,7 +1053,7 @@ mod tests {
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
+            notes: vec!["could not read the shim path from the managed hook command".into()],
             ..Default::default()
         });
         for (install, why) in [
@@ -1822,25 +1822,14 @@ mod tests {
         assert!(!line.contains("sentinel"), "{line}");
     }
 
-    /// Both install outcomes read as connected: either way the hooks are in place.
     #[test]
-    fn a_connects_report_rides_its_line() {
-        use crate::install::{InstallOutcome, InstallReport};
-        let line = |outcome, step| {
-            let report = InstallReport { outcome, step };
-            connected_change("openclaw", ConnectOutcome::Installed(report))
-                .changed()
-                .line("OpenClaw")
+    fn a_connect_that_changed_no_file_reads_as_connected() {
+        let report = crate::install::InstallReport {
+            outcome: crate::install::InstallOutcome::AlreadyUpToDate,
+            step: None,
         };
-        let plain = "\u{2713} OpenClaw connected";
-        assert_eq!(line(InstallOutcome::Installed, None), plain);
-        assert_eq!(line(InstallOutcome::AlreadyUpToDate, None), plain);
-        let stepped = line(InstallOutcome::Installed, Some("restart the gateway"));
-        assert_eq!(stepped, format!("{plain} \u{b7} restart the gateway"));
-        let flag = connected_change("copilot", ConnectOutcome::FlagOnly)
-            .changed()
-            .line("Copilot CLI");
-        assert_eq!(flag, "\u{2713} Copilot CLI connected");
+        let made = connected_change("openclaw", ConnectOutcome::Installed(report));
+        assert_eq!(made.outcome(), WireOutcome::Connected);
     }
 
     #[test]

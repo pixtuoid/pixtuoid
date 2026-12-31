@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::install::hook_cmd::is_exec_form;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, assemble, named_shim, shell_shim_ref};
+use crate::install::verify::{SchemaParse, assemble, shell_shim};
 
 /// The marketplace and the plugin share one name, so the plugin id is
 /// `pixtuoid@pixtuoid`.
@@ -165,8 +165,8 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
 
 fn hook_shim(hook: &Value) -> Option<PathBuf> {
     match hook["command"].as_str() {
-        Some(program) if is_exec_form(hook) => named_shim(program),
-        Some(command) => shell_shim_ref(command),
+        Some(program) if is_exec_form(hook) => Some(program.into()),
+        Some(command) => shell_shim(command),
         None => None,
     }
 }

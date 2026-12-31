@@ -140,10 +140,6 @@ pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     }
 }
 
-pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
-    verify_schema(content).shim
-}
-
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
     Ok(serde_json::from_str::<Value>(content)?
         .get(SENTINEL_KEY)
@@ -250,7 +246,7 @@ fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
     } else {
         cmd.to_string()
     };
-    (!inner.is_empty()).then(|| PathBuf::from(inner))
+    Some(inner.into())
 }
 
 #[cfg(test)]

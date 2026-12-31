@@ -21,9 +21,9 @@ package via `require.resolve` and exec the native binary:
 - **`bin/pixtuoid.js`** — the TUI launcher. May print an error + exit non-zero if no
   prebuilt binary matches the host.
 - **`bin/pixtuoid-hook.js`** — the hook shim. **ALWAYS exits 0, never writes stderr,
-  never throws** (invariant #5: never block the agent). On macOS a Node hop adds
-  ~tens of ms; on Windows `pixtuoid connect` writes the native exe's path into the
-  hook, so no Node runs.
+  never throws** (invariant #5: never block the agent). `pixtuoid connect`
+  writes the native binary's path into the hook, so this one runs only for a hook that a
+  release through 0.24.0 wrote on macOS.
 - **`bin/resolve.js`** — the platform→package naming generate.mjs also uses + the `PIXTUOID_BINARY`
   dev/CI override + `become`, which takes the launcher out from in front of the binary.
 

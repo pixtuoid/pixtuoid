@@ -178,12 +178,6 @@ pub(crate) fn detect_installed() -> bool {
     openclaw_state_dir().is_ok_and(|d| d.exists())
 }
 
-/// The shim's absolute path, baked into the plugin — the gateway runs it under
-/// Node, so there is no PATH to rely on.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
     let dir = plugin_dir()?;
     let manifest = json!({
@@ -505,8 +499,8 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
-/// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
-/// `Unknown` and `verify_target` reads it from that file instead. A HARD
+/// in the SEPARATE plugin `index.js`, NOT this config, so `shim` is `None`
+/// and `verify_target` reads it from that file instead. A HARD
 /// check is a config fact only this plugin's loading needs: ONE enabled
 /// entry, under any key [`is_plugin_id`] accepts, its `load.paths` dir
 /// registration, and no `allow` or `deny` list that shuts it out. The user's own
@@ -1717,13 +1711,5 @@ mod tests {
             assert!(out.changed);
             assert!(serde_json::from_str::<Value>(&out.content).is_ok());
         });
-    }
-
-    #[test]
-    fn hook_command_returns_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
     }
 }

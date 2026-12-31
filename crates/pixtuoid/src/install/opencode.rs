@@ -98,11 +98,6 @@ fn data_dir_from(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
         .map(|d| d.join("opencode"))
 }
 
-/// The plugin spawns the shim by its embedded path.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
     Ok(PLUGIN.holds_hooks(content))
 }
@@ -325,21 +320,5 @@ mod tests {
                 .join("pixtuoid.ts"),
             PathBuf::from("/xdg/opencode/plugins/pixtuoid.ts")
         );
-    }
-
-    #[test]
-    fn hook_command_returns_the_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad).is_err());
     }
 }

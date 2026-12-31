@@ -709,8 +709,8 @@ command = "echo hi"
             .filter(|ev| *ev != "session_start")
             .collect();
         for cfg in [
-            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n",
-            "hooks = { hooks = [{ event = \"session_start\", command = \"x\", _pixtuoid = true }] }\n",
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"PIXTUOID_SOURCE=codewhale '/x/hook'\"\n_pixtuoid = true\n",
+            "hooks = { hooks = [{ event = \"session_start\", command = \"PIXTUOID_SOURCE=codewhale '/x/hook'\", _pixtuoid = true }] }\n",
         ] {
             let res = verify_schema(cfg);
             assert_eq!(
@@ -737,7 +737,7 @@ command = "echo hi"
         );
         assert_ne!(
             sound.shim, None,
-            "a full install must resolve a shim ref from its managed commands"
+            "a full install must give its shim back from its managed commands"
         );
 
         let disabled = full.replacen("enabled = true", "enabled = false", 1);

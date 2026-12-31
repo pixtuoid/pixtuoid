@@ -212,12 +212,12 @@ mod tests {
         assert_eq!(shell_single_quote("a'b"), r#"'a'\''b'"#);
     }
 
-    // `verify::shell_shim_ref` must recover this byte-for-byte, or the on-disk shim
+    // `verify::shell_shim` must recover this byte-for-byte, or the on-disk shim
     // path can't be recovered → a false "shim binary missing" in `doctor` / the
     // Sources panel.
     #[test]
     fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::shell_shim_ref;
+        use crate::install::verify::shell_shim;
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -227,9 +227,9 @@ mod tests {
             r"/opt/a\b/pixtuoid-hook",
         ] {
             assert_eq!(
-                shell_shim_ref(&shell_single_quote(p)),
+                shell_shim(&shell_single_quote(p)),
                 Some(p.into()),
-                "shell_single_quote → shell_shim_ref drifted for {p:?}"
+                "shell_single_quote → shell_shim drifted for {p:?}"
             );
         }
     }
@@ -240,10 +240,6 @@ mod tests {
         assert_eq!(
             shell_hook_command("/opt/bin/pixtuoid-hook", "codex"),
             "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'"
-        );
-        assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "claude-code"),
-            "PIXTUOID_SOURCE=claude-code '/opt/bin/pixtuoid-hook'"
         );
     }
 }
