@@ -790,7 +790,7 @@ test('scrolled to the true page bottom, the statusline clamps to the last floor'
   page,
 }) => {
   await gotoLive(page);
-  // An instant jump sweeps no floor through the observer's band, so only the clamp can name 1F.
+  // Retried, since a page still growing under the jump leaves it short of the bottom.
   await expect(async () => {
     await page.evaluate(() =>
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
@@ -2850,14 +2850,20 @@ for (const theme of VALID_THEMES) {
 test('each TOC link lights its own entry once its scroll ends, down the page and back up', async ({
   page,
 }) => {
-  // Tall enough that a landed heading sits well above the viewport's reading area, and the last can't land.
+  // Tall enough that a landed heading leaves the next ones in view, and the last can't land.
   await page.setViewportSize({ width: 1280, height: 1440 });
   await page.goto('./how-we-build/');
   const links = page.locator('[data-toc-link]');
   const down = [...Array(await links.count()).keys()];
   expect(down.length).toBeGreaterThan(2);
+  const lit = page.locator('.wing__toc [aria-current]');
+  const slugOf = async (link: Locator) => (await link.getAttribute('data-toc-link'))!;
+  // Scrolled to the page's end, with no link yet to name an entry.
+  await page.evaluate(() =>
+    scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  );
+  await expect(lit).toHaveAttribute('data-toc-link', await slugOf(links.last()));
   for (const i of [...down, ...down.toReversed()]) {
-    const slug = (await links.nth(i).getAttribute('data-toc-link'))!;
     // Still for this many frames, the click's smooth scroll is over, or it needed none.
     await links.nth(i).evaluate(async (a: HTMLAnchorElement, stillFrames) => {
       a.click();
@@ -2866,14 +2872,16 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
         await new Promise(requestAnimationFrame);
       }
     }, 10);
-    const lit = page.locator('.wing__toc [aria-current]');
-    await expect(lit, `entry ${i} of ${down.length}`).toHaveAttribute('data-toc-link', slug);
+    await expect(lit, `entry ${i} of ${down.length}`).toHaveAttribute(
+      'data-toc-link',
+      await slugOf(links.nth(i))
+    );
   }
   await links.last().click();
   await expect
     .poll(() => page.evaluate(() => scrollY + innerHeight - document.documentElement.scrollHeight))
     .toBeGreaterThan(-1);
-  const last = page.locator(`[id="${await links.last().getAttribute('data-toc-link')}"]`);
+  const last = page.locator(`[id="${await slugOf(links.last())}"]`);
   expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
 });
 
@@ -2897,8 +2905,7 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
     'aria-current',
     'location'
   );
-  // The click returns before its smooth anchor scroll moves; until it lands, Themes can still
-  // sit in the reading band, and parking it there crosses no observer threshold.
+  // The click returns before its smooth anchor scroll ends; the nav check below needs it landed.
   const anchored = page.locator('#logging--troubleshooting');
   await expect
     .poll(() =>
@@ -2913,7 +2920,8 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
     .toBeLessThan(1);
   const nav = (await page.locator('.nav').boundingBox())!;
   expect((await anchored.boundingBox())!.y).toBeGreaterThan(nav.y + nav.height);
-  // Park a heading at 20% viewport, inside the scrollspy's reading band (Wing.astro's rootMargin).
+  // Park Themes 20% down the viewport, short of where its link lands: it lights only because
+  // the heading before it is over half a viewport gone (Base.astro's `__pixScrollspy`).
   await page.evaluate(() => {
     const h = document.getElementById('themes')!;
     window.scrollTo({
@@ -3236,6 +3244,12 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
+    // Its colours measure under the floor by day and in dracula, so this reds once they pass.
+    const hl = await paintedContrast(page, '.hero .hl');
+    expect(
+      hl >= AA_LARGE_TEXT,
+      `${theme} ${moment} .hero .hl: WCAG AA floor is ${AA_LARGE_TEXT}:1, cleared only at night; measured ${hl.toFixed(2)}:1`
+    ).toBe(theme === 'night');
     // In the page's order: the hero's copy fades out once scrolled past.
     for (const selector of [
       '.nav__logo',
@@ -3324,23 +3338,6 @@ atOfficeMoments(
     await page.keyboard.press('Escape');
     for (const selector of ['#nav-burger', '#theme-toggle'])
       await ringClears(page, selector, `${theme} ${moment} over the office at 480px`);
-  }
-);
-
-atOfficeMoments(
-  "the hero headline's gradient words clear WCAG AA for large text",
-  VALID_THEMES,
-  async (page, theme, moment) => {
-    await page.goto('./');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await settleReveals(page);
-    await settleAnimations(page);
-    const ratio = await paintedContrast(page, '.hero .hl');
-    test.fail(theme !== 'night', 'its colours measure under the floor by day and in dracula');
-    expect(
-      ratio,
-      `${theme} ${moment} .hero .hl: WCAG AA floor is ${AA_LARGE_TEXT}:1; measured ${ratio.toFixed(2)}:1`
-    ).toBeGreaterThanOrEqual(AA_LARGE_TEXT);
   }
 );
 

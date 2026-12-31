@@ -462,8 +462,9 @@ prune() { # the listing gh answers with: the step's status
     : >"$test_dir/prune.log"
     PATH="$prune_bin:$PATH" GH_LOG="$test_dir/prune.log" FAKE_CACHES="$1" bash -eo pipefail -c "$prune_script" >"$test_dir/prune.out" 2>&1
 }
-# The newest generation listed first, last and between; 20 and 21 differ from the
-# 1x family in the env hash alone, and 40 and 41 end in no hash.
+# The newest is listed first in one family and last in another, so listing order
+# isn't what keeps it. 20 and 21 differ from the 1x family in the env hash alone,
+# and 40 and 41 end in no hash.
 caches='[
 {"id":10,"key":"v1-rust-test-Linux-x64-aaaa1111-00000001","createdAt":"2026-10-03T00:00:00Z"},
 {"id":11,"key":"v1-rust-test-Linux-x64-aaaa1111-00000002","createdAt":"2026-10-01T00:00:00Z"},
