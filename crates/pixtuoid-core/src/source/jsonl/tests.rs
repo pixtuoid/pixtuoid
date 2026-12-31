@@ -366,9 +366,20 @@ async fn walk_decoded(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
+    walk_vouched(path, window, decoders, &[], cursors, seen).await
+}
+
+async fn walk_vouched(
+    path: &Path,
+    window: Duration,
+    decoders: SourceDecoders,
+    live_ids: &[&str],
+    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
+    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
+) -> Vec<(Transport, AgentEvent)> {
     collected(async |tx: &TaggedSender| {
         let source: Arc<str> = Arc::from("test");
-        let live = Arc::new(Mutex::new(HashSet::new()));
+        let live = Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
         let ctx = WatchCtx {
             source: &source,
             cursors,
@@ -415,27 +426,13 @@ async fn first_sight_cwd_falls_back_to_the_path_deriver_when_content_has_none() 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("updates.jsonl");
         std::fs::write(&path, format!("{line}\n")).unwrap();
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-        let source: Arc<str> = Arc::from("test");
         let decoders = SourceDecoders {
             cwd_derive: derived_cwd,
             ..t_decoders()
         };
-        let cursors = Arc::new(Mutex::new(HashMap::new()));
-        let seen = Arc::new(Mutex::new(HashMap::new()));
-        let live = Arc::new(Mutex::new(HashSet::new()));
-        let ctx = WatchCtx {
-            source: &source,
-            cursors: &cursors,
-            seen: &seen,
-            tx: &tx,
-            window: Duration::from_secs(3600),
-            live: &live,
-            follower: None,
-        };
-        walk_jsonl(&path, decoders, &ctx, false).await;
-        drop(tx);
-        while let Ok((_, ev)) = rx.try_recv() {
+        let window = Duration::from_secs(3600);
+        for (_, ev) in walk_decoded(&path, window, decoders, &Arc::default(), &Arc::default()).await
+        {
             if let AgentEvent::SessionStart { cwd, .. } = ev {
                 return cwd;
             }
@@ -460,27 +457,12 @@ async fn walk_once_live(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
-    let live: Arc<Mutex<HashSet<String>>> =
-        Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
     let decoders = SourceDecoders {
         decode_line: t_decode_stem_keyed,
         id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
         ..t_decoders()
     };
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window,
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    drain_events(&mut rx)
+    walk_vouched(path, window, decoders, live_ids, cursors, seen).await
 }
 
 fn backdate_one_hour(path: &Path) {
