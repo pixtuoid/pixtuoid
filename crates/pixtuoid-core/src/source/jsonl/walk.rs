@@ -448,7 +448,7 @@ pub(super) async fn walk_jsonl(
         );
         // Judged on the window `rescan_skipped_tail` reads, wide enough to hold
         // a tool result's whole line.
-        let lives = tail_life(path, SKIP_RESCAN_BYTES, source, decoders).await == Some(Life::Lives);
+        let lives = tail_life(path, LOOK_BACK_BYTES, source, decoders).await == Some(Life::Lives);
         // #204: register even on an oversized first sight, or a >1 MB transcript
         // stays invisible until its next small append; the backlog is not replayed.
         // Keys on `seen`, NOT `!known` — a first-sight-GATED file is already `known`,
@@ -457,15 +457,10 @@ pub(super) async fn walk_jsonl(
         // The decoder never reaches a head-borne title once the backlog is
         // skipped, so this bounded read is its only carrier.
         let head = (registers && !metadata_only).then_some(async {
-            let head = read_head(path).await.unwrap_or_default();
+            let head = head_before(path, cursor_now, source, decoders).await;
             HeadFields {
                 skipped: true,
-                ..extract_head_fields(
-                    &head,
-                    cwd_extractor_for(source),
-                    decoders.head_label,
-                    parent_extractor_for(source),
-                )
+                ..head.unwrap_or_default()
             }
         });
         // #222: read before the registration, which takes its folder, and sent
@@ -567,24 +562,9 @@ pub(super) async fn walk_jsonl(
             let parent = parent_extractor_for(source);
             let read = extract_head_fields(new_bytes, extract, None, parent);
             if read.lack_the_head(parent)
-                && let Some(head) = read_head(path).await
+                && let Some(head) = head_before(path, cursor_now, source, decoders).await
             {
-                let head = extract_head_fields(&head, extract, decoders.head_label, parent);
-                let skipped = cursor_now > 0;
-                // The lines between can have moved it; `life` says what this
-                // read's own did.
-                let tail = match skipped {
-                    true => read_before(path, cursor_now, SKIP_RESCAN_BYTES).await,
-                    false => None,
-                };
-                let moved = tail.and_then(|tail| {
-                    last_folder(&decode_window(&tail, path, source, decoders), own)
-                });
-                return HeadFields {
-                    skipped,
-                    cwd: moved.or(head.cwd),
-                    ..head
-                };
+                return head;
             }
             read
         });
@@ -742,6 +722,32 @@ async fn read_head(path: &Path) -> Option<Vec<u8>> {
     read_prefix(path, HEAD_BYTES).await
 }
 
+/// The [`HeadFields`] of `path` for a read that starts at `from`; `None` when
+/// its head can't be read.
+async fn head_before(
+    path: &Path,
+    from: u64,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Option<HeadFields> {
+    let head = extract_head_fields(
+        &read_head(path).await?,
+        cwd_extractor_for(source),
+        decoders.head_label,
+        parent_extractor_for(source),
+    );
+    // The lines between can have moved it. The read's own folder still wins:
+    // `emit_registration` takes it in after.
+    let between = read_before(path, from, LOOK_BACK_BYTES).await;
+    let between = decode_window(&between.unwrap_or_default(), path, source, decoders);
+    let moved = last_folder(&between, own_agent(path, source, decoders));
+    Some(HeadFields {
+        skipped: from > 0,
+        cwd: moved.or(head.cwd),
+        ..head
+    })
+}
+
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
     let path = path.to_path_buf();
     let read = move || crate::source::read_bounded_bytes(&path, cap as u64);
@@ -790,7 +796,7 @@ async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
 
 /// How far back a walk looks: from EOF, for what an oversized skip buried; from
 /// its cursor, for the last folder of a session no claim holds.
-pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
+pub(super) const LOOK_BACK_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span for what the skip buried: its IN-FLIGHT
 /// Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a start or a
@@ -807,7 +813,7 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in
 /// the window. A dispatch or a folder whose every line is buried deeper than
-/// [`SKIP_RESCAN_BYTES`] stays skipped — bounded, documented residual.
+/// [`LOOK_BACK_BYTES`] stays skipped — bounded, documented residual.
 ///
 /// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
 /// not a replay — replaying the window's activity would animate a burst of
@@ -817,7 +823,7 @@ async fn rescan_skipped_tail(
     decoders: SourceDecoders,
     ctx: &WatchCtx<'_>,
 ) -> Vec<AgentEvent> {
-    let Some(buf) = read_tail(path, SKIP_RESCAN_BYTES).await else {
+    let Some(buf) = read_tail(path, LOOK_BACK_BYTES).await else {
         return Vec::new();
     };
     let transcript_path_str = crate::id::normalize_path_key(&path.to_string_lossy());

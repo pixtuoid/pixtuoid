@@ -318,8 +318,7 @@ pub(crate) fn extract_head_fields(
 }
 
 /// What a first sight reads off a transcript's head, or off a revived file's
-/// new bytes. Where a read starts past the head, the last folder the lines
-/// between name replaces the head's.
+/// new bytes.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,

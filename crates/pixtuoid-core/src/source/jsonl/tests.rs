@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use super::health::FailureLatch;
 use super::liveness::{ProbeLadder, ProbeSnapshot, emit_session_exit, revouch_gated_files};
-use super::walk::{SKIP_RESCAN_BYTES, park_if_truncated_below_cursor, scan_root, walk_jsonl};
+use super::walk::{LOOK_BACK_BYTES, park_if_truncated_below_cursor, scan_root, walk_jsonl};
 use super::*;
 use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
@@ -2271,7 +2271,7 @@ async fn an_oversized_skips_verdicts_leave_drift_to_the_rescan() {
 
     let (logs, _guard) = crate::test_capture::capture_warns();
     walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    let window = &full.as_bytes()[full.len() - SKIP_RESCAN_BYTES as usize..];
+    let window = &full.as_bytes()[full.len() - LOOK_BACK_BYTES as usize..];
     let from_first_whole = &window[crate::source::admit::first_whole_line(window, false)..];
     let rescanned = crate::source::admit::lines(from_first_whole).count();
     let logs = logs.contents();
@@ -2961,35 +2961,39 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         let head = (kind == "session.start").then_some("/work/a");
         serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
     };
+    let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
     let moved = line(
         "session.start",
         serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    ) + &line(
-        "session.context_changed",
-        serde_json::json!({"cwd": "/work/b"}),
-    );
+    ) + &changed("/work/b");
     let shutdown = line("session.shutdown", serde_json::json!({}));
     let call = line(
         "tool.execution_start",
         serde_json::json!({"toolCallId": "t", "toolName": "view"}),
     );
-    let past_the_window = "\n".repeat(super::walk::SKIP_RESCAN_BYTES as usize);
+    let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
+    let skipped = "\n".repeat(MAX_PENDING);
     let window = Duration::from_secs(60);
-    for (case, before, idle, next) in [
-        ("ended", format!("{moved}{shutdown}"), false, call.clone()),
-        ("idle", moved.clone(), true, call.clone()),
+    let (b, c) = (Path::new("/work/b"), Path::new("/work/c"));
+    let again = changed("/work/c");
+    for (case, ended, next, want) in [
+        ("ended", true, call.clone(), vec![b]),
+        ("idle", false, call.clone(), vec![b]),
+        ("a long read", false, format!("{padding}{call}"), vec![b]),
+        ("a skipped read", false, format!("{skipped}{call}"), vec![b]),
         (
-            "a long read",
-            moved,
-            true,
-            format!("{past_the_window}{call}"),
+            "a move a skip buried",
+            false,
+            format!("{skipped}{again}{call}"),
+            vec![c; 3],
         ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sid").join("events.jsonl");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, before).unwrap();
-        if idle {
+        let end = if ended { &shutdown } else { "" };
+        std::fs::write(&path, format!("{moved}{end}")).unwrap();
+        if !ended {
             backdate_one_hour(&path);
         }
         let (cursors, seen) = Default::default();
@@ -3001,11 +3005,7 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
             .unwrap();
         file.write_all(next.as_bytes()).unwrap();
         let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert_eq!(
-            folders(&events),
-            [Path::new("/work/b")],
-            "{case}: {events:?}"
-        );
+        assert_eq!(folders(&events), want, "{case}: {events:?}");
     }
 }
 
@@ -3728,7 +3728,7 @@ async fn oversized_attach_dispatch_outside_window_is_missed() {
         full.push_str(FILLER_LINE);
     }
     assert!(
-        (full.len() - dispatch_end) as u64 > SKIP_RESCAN_BYTES,
+        (full.len() - dispatch_end) as u64 > LOOK_BACK_BYTES,
         "the dispatch must sit deeper than the scan window"
     );
     tokio::fs::write(&path, &full).await.unwrap();
@@ -3764,14 +3764,14 @@ async fn task_scan_handles_partial_first_line() {
     full.push_str(&task_a);
     full.push_str(&task_b);
     let delta = task_a.len() / 2;
-    let target_len = offset_a + delta + SKIP_RESCAN_BYTES as usize;
+    let target_len = offset_a + delta + LOOK_BACK_BYTES as usize;
     let pad = target_len - full.len();
     assert!(pad > FILLER_LINE.len(), "padding must fit one JSON line");
     full.push_str("{\"type\":\"assistant\"}");
     full.push_str(&" ".repeat(pad - FILLER_LINE.len()));
     full.push('\n');
     assert_eq!(full.len(), target_len);
-    let boundary = full.len() - SKIP_RESCAN_BYTES as usize;
+    let boundary = full.len() - LOOK_BACK_BYTES as usize;
     assert!(
         boundary > offset_a && boundary < offset_a + task_a.len(),
         "the window boundary must split the straddled dispatch mid-line"
