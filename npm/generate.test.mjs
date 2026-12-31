@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tests for generate.mjs — the per-platform package generator — and the
-// launcher that runs what it packages; ci-lint.yml runs them via `just npm-check`.
+// launcher that runs what it packages.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,9 @@ import {
   readFileSync,
   existsSync,
   rmSync,
+  copyFileSync,
   cpSync,
+  renameSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -40,10 +42,19 @@ const COMPILED_NOTICES = [
 ].map(([, name]) => join("licenses", name));
 const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
 
-// A stand-in binary: it records its parent's pid and name, argv and stdin where
-// $RECORD names, and fails, which the hook shim must not pass on.
+const POSIX = process.platform !== "win32";
+
+// A packaged binary's stand-in is a copy of Node, the one executable every host
+// has, handed this script as its first argument: it records its parent's pid and
+// name, its other arguments and its stdin where $RECORD names, and fails, which
+// the hook shim must not pass on. Windows has no `ps`.
 const FAKE_STATUS = 3;
-const FAKE_BINARY = `#!/bin/sh\nprintf '%s\\n' "$PPID" "$(ps -o comm= -p "$PPID")" "$*" > "$RECORD"\ncat >> "$RECORD"\nexit ${FAKE_STATUS}\n`;
+const RECORDER = `
+const parent = ${POSIX} ? require("child_process").execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8" }).trim() : "";
+const stdin = require("fs").readFileSync(0, "utf8");
+require("fs").writeFileSync(process.env.RECORD, JSON.stringify({ pid: process.ppid, parent, args: process.argv.slice(2), stdin }));
+process.exit(${FAKE_STATUS});
+`;
 
 /**
  * @param {import("node:test").TestContext} t
@@ -75,8 +86,8 @@ function scaffold(t, { skip, skipNotices } = {}) {
     const tdir = join(artifacts, tg.rust);
     mkdirSync(tdir, { recursive: true });
     const ext = tg.win ? ".exe" : "";
-    writeFileSync(join(tdir, "pixtuoid" + ext), FAKE_BINARY);
-    writeFileSync(join(tdir, "pixtuoid-hook" + ext), FAKE_BINARY);
+    writeFileSync(join(tdir, "pixtuoid" + ext), "");
+    writeFileSync(join(tdir, "pixtuoid-hook" + ext), "");
     if (tg.rust === skipNotices) continue;
     for (const f of NOTICE_FILES) {
       mkdirSync(dirname(join(tdir, f)), { recursive: true });
@@ -240,62 +251,63 @@ test("release.yml build matrix targets == npm TARGETS (npm ships every built pla
   );
 });
 
-// A unix target: the stand-in binary is a shell script.
-const shipped = TARGETS.find((tg) => !tg.win);
+test("the launcher runs the binaries generate.mjs packages for a shipped target", (t) => {
+  const shipped = TARGETS.find((tg) => tg.win === !POSIX);
+  assert.ok(shipped, "the release ships no target of this host's kind");
+  const { dir, npmDir, artifacts } = scaffold(t);
+  for (const shim of ["pixtuoid", "pixtuoid-hook"]) {
+    copyFileSync(process.execPath, join(artifacts, shipped.rust, shim + (shipped.win ? ".exe" : "")));
+  }
+  assert.equal(run(npmDir, artifacts, "1.2.3").status, 0);
+  // What `npm i -g pixtuoid` leaves on that target's host: the launcher
+  // beside the one package whose os/cpu match.
+  const modules = join(dir, "node_modules");
+  const pkg = join("@pixtuoid", `cli-${shipped.pkg}`);
+  cpSync(join(dirname(SCRIPT), "pixtuoid", "bin"), join(modules, "pixtuoid", "bin"), { recursive: true });
+  mkdirSync(join(modules, "@pixtuoid"));
+  renameSync(join(npmDir, pkg), join(modules, pkg));
+  const recorder = join(dir, "recorder.cjs");
+  writeFileSync(recorder, RECORDER);
+  // The launcher runs as on that host, whichever this one is: a `--require`
+  // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
+  // platform and arch it names its package by, and hides `process.execve` as
+  // a Node without it does.
+  const host = join(dir, "host.cjs");
+  const target =
+    `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
+    `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
 
-test(
-  "the launcher runs the binaries generate.mjs packages for a shipped target",
-  { skip: process.platform === "win32" && "the stand-in binary is a shell script" },
-  (t) => {
-    assert.ok(shipped, "the release ships a unix target");
-    const { dir, npmDir, artifacts } = scaffold(t);
-    assert.equal(run(npmDir, artifacts, "1.2.3").status, 0);
-    // What `npm i -g pixtuoid` leaves on that target's host: the launcher
-    // beside the one package whose os/cpu match.
-    const modules = join(dir, "node_modules");
-    const pkg = join("@pixtuoid", `cli-${shipped.pkg}`);
-    cpSync(join(dirname(SCRIPT), "pixtuoid", "bin"), join(modules, "pixtuoid", "bin"), { recursive: true });
-    cpSync(join(npmDir, pkg), join(modules, pkg), { recursive: true });
-    // The launcher runs as on that host, whichever this one is: a `--require`
-    // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
-    // platform and arch it names its package by, and hides `process.execve` as
-    // a Node without it does.
-    const host = join(dir, "host.cjs");
-    const target =
-      `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
-      `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
-
-    // With execve the hook launcher leaves a shell, which the native shim's
-    // `cli_pid` looks past.
-    for (const [shim, execve, status, parent] of /** @type {const} */ ([
-      ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
-      ["pixtuoid-hook", true, 0, "a shell"],
-      ["pixtuoid", false, FAKE_STATUS, "the launcher"],
-      ["pixtuoid-hook", false, 0, "the launcher"],
-    ])) {
-      writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
-      const record = join(dir, `${shim}.record`);
-      const r = spawnSync(
-        process.execPath,
-        ["--require", host, join(modules, "pixtuoid", "bin", `${shim}.js`), "--source", "x"],
-        {
-          input: "payload",
-          env: { PATH: process.env.PATH, HOME: dir, RECORD: record },
-          encoding: "utf8",
-        },
-      );
-      const which = `${shim} ${execve ? "with" : "without"} execve`;
-      assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
-      assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
-      const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
-      // A shell in the launcher's place has its pid; one it started doesn't.
-      const found =
-        Number(pid) === process.pid ? "whoever ran the launcher"
-        : Number(pid) !== r.pid ? "a child of the launcher"
-        : /sh$/.test(name) ? "a shell"
-        : "the launcher";
-      assert.equal(found, parent, `${which}: the binary's parent, ${name}`);
-      assert.deepEqual(rest, ["--source x", "payload"], `${which} forwards argv and stdin`);
-    }
-  },
-);
+  // With execve the hook launcher leaves a shell, which the native shim's
+  // `cli_pid` looks past. Windows has no execve
+  // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
+  for (const [shim, execve, status, parent] of /** @type {const} */ ([
+    ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
+    ["pixtuoid-hook", true, 0, "a shell"],
+    ["pixtuoid", false, FAKE_STATUS, "the launcher"],
+    ["pixtuoid-hook", false, 0, "the launcher"],
+  ])) {
+    writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
+    const record = join(dir, `${shim}.record`);
+    const r = spawnSync(
+      process.execPath,
+      ["--require", host, join(modules, "pixtuoid", "bin", `${shim}.js`), recorder, "--source", "x"],
+      {
+        input: "payload",
+        env: { PATH: process.env.PATH, HOME: dir, RECORD: record },
+        encoding: "utf8",
+      },
+    );
+    const which = `${shim} ${execve ? "with" : "without"} execve`;
+    assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
+    assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
+    const { pid, parent: name, args, stdin } = JSON.parse(readFileSync(record, "utf8"));
+    // A shell in the launcher's place has its pid; one it started doesn't.
+    const found =
+      pid === process.pid ? "whoever ran the launcher"
+      : pid !== r.pid ? "a child of the launcher"
+      : /sh$/.test(name) ? "a shell"
+      : "the launcher";
+    assert.equal(found, POSIX ? parent : "the launcher", `${which}: the binary's parent, ${name}`);
+    assert.deepEqual({ args, stdin }, { args: ["--source", "x"], stdin: "payload" }, `${which} forwards argv and stdin`);
+  }
+});
