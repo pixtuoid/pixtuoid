@@ -1926,6 +1926,24 @@ mod tests {
     }
 
     #[test]
+    fn a_detail_is_a_task_exactly_where_its_kind_is() {
+        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
+            let built = ToolDetail::Generic {
+                tool: "t".into(),
+                target: None,
+                kind,
+            };
+            for detail in [built, ToolDetail::of(kind, "t", None)] {
+                assert_eq!(
+                    detail.is_task(),
+                    detail.kind() == ToolKind::Task,
+                    "{detail:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_tool_s_name_and_target_are_each_capped() {
         let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
         let detail = generic_keyed_detail("copilot", &long, Some(&json!({ "path": long })));

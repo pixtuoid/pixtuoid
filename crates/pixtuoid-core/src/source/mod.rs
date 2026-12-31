@@ -116,7 +116,7 @@ impl ToolDetail {
     }
     /// Whether this is the `Task` delegation category.
     pub fn is_task(&self) -> bool {
-        matches!(self, ToolDetail::Task)
+        self.kind() == ToolKind::Task
     }
 }
 
