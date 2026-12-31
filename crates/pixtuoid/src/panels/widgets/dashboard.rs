@@ -23,8 +23,10 @@ use pixtuoid_scene::theme::Theme;
 /// The floor cell of an unseated agent, on no floor yet.
 const UNSEATED: &str = "—";
 const POPUP_W: u16 = 76;
-/// The floor cell, as wide as the top floor's: `F` and [`MAX_FLOORS`]'s digits.
-const FLOOR_W: usize = "F".len() + MAX_FLOORS.ilog10() as usize + 1;
+/// What leads a floor's number in its cell.
+const FLOOR_MARK: &str = "F";
+/// The floor cell, as wide as the top floor's: [`FLOOR_MARK`] and [`MAX_FLOORS`]'s digits.
+const FLOOR_W: usize = FLOOR_MARK.len() + MAX_FLOORS.ilog10() as usize + 1;
 /// A row's cells beside its two texts, which halve the rest: the source's tag
 /// with its gap, the floor cell with a blank each side, and the state's sign
 /// with its gap.
@@ -155,7 +157,7 @@ fn dashboard_line(
 
     let floor = row
         .floor
-        .map_or_else(|| UNSEATED.to_owned(), |f| format!("F{}", f + 1));
+        .map_or_else(|| UNSEATED.to_owned(), |f| format!("{FLOOR_MARK}{}", f + 1));
     let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
     let [marker, letters] = source_tag(label_prefix, theme);
