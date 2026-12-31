@@ -75,6 +75,12 @@ pub fn sources_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources")
 }
 
+/// The fields of git's `-z` output.
+pub fn z_fields(out: &[u8]) -> Vec<String> {
+    let out = String::from_utf8_lossy(out);
+    out.split_terminator('\0').map(str::to_owned).collect()
+}
+
 /// The root a test's socket directory goes under. A unix socket's path must
 /// fit `sun_path`, and TMPDIR may sit too deep for that (a nested sandbox),
 /// so unix takes `/tmp`; a Windows pipe fits under any root.
@@ -786,7 +792,7 @@ impl Drive {
     fn first_sight(&self, read: &[u8]) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
-        // The title deriver is in the native-only `NativeTranscript` column.
+        // `head_label` is in the native-only `NativeTranscript` column.
         let fields = extract_head_fields(read, registry::cwd_extractor_for(source), None, parent);
         // The stand-in is no folder its head named, so it moves no desk that has
         // one.

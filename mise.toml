@@ -46,7 +46,6 @@ pre-packages = [
 just = "latest"
 shfmt = "latest"
 shellcheck = "latest"
-yq = "latest"
 jq = "latest"
 gitleaks = "latest"
 lychee = "latest"
@@ -66,7 +65,8 @@ cargo-insta = "latest"
 "aqua:taiki-e/cargo-llvm-cov" = "latest"
 "github:taiki-e/cargo-hack" = "latest"
 "github:bnjbvr/cargo-machete" = "latest"
-# The version `just crate-licenses` checks by sha256.
+# The versions `just crate-licenses` checks by sha256.
+yq = "4.55.1"
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 "cargo:cargo-semver-checks" = "latest"
 # v27.1.0 ships no aarch64-apple-darwin asset, so `github:` fails on Apple

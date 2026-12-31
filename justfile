@@ -142,8 +142,8 @@ shfmt-fix:
 shellcheck:
     shellcheck -x {{ SHELL_SOURCES }}
 
-# action_behavior_test.sh runs the workflows' own shell against stubs, which no
-# static contract can do.
+# action_behavior_test.sh runs what no static contract can: the workflows' own
+# shell against stubs, this justfile in a fresh checkout, and api-leaks.jq.
 [doc('Check the CI contracts actionlint and zizmor cannot see')]
 [group('rust')]
 ci-observability:
@@ -756,7 +756,7 @@ hermetic-build:
 hermetic *args: hermetic-build
     cargo run --release -q -p pixtuoid-core --example hermetic -- "$@"
 
-# The nightly's bump leg: snapshots rewritten for the re-recorded fixtures.
+# The nightly's bump job: snapshots rewritten for the re-recorded fixtures.
 [doc('Re-record a source at a release, moving its pin, and write the bump as a patch')]
 [group('rust')]
 hermetic-bump source release out: (hermetic "--cli" release "--record" source)
@@ -1055,7 +1055,10 @@ crate-licenses dir:
     # its version
     # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
     if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
-        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
+        {
+            echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)"
+            echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  $(command -v yq)"
+        } | sha256sum -c -
     fi
     mkdir -p "$1"
     targets=$(yq -e '.jobs.build.strategy.matrix.include[].target' .github/workflows/release.yml)
