@@ -2201,20 +2201,26 @@ fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
 }
 
 #[test]
-fn a_cc_answer_to_a_form_ends_its_wait() {
+fn a_cc_forms_wait_ends_with_its_answer_or_its_turn() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-    for (kind, waits) in [
-        ("elicitation_dialog", true),
-        ("elicitation_response", false),
+    let notice = |kind: &str| {
+        let extra = json!({"notification_type": kind, "message": "m"});
+        cc_hook("Notification", extra)
+    };
+    for end in [
+        notice("elicitation_response"),
+        cc_hook("Interrupt", json!({})),
     ] {
-        let notice = json!({"notification_type": kind, "message": "m"});
-        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        apply_hook_payload(&mut r, &mut scene, notice("elicitation_dialog"), t0);
+        assert!(requires_action(&scene, id));
+        let case = end.to_string();
+        apply_hook_payload(&mut r, &mut scene, end, t0);
+        assert!(!requires_action(&scene, id), "{case}");
     }
 }
 
