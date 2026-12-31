@@ -6,12 +6,13 @@ directory the diff touches. These rules add to generic defect hunting.
 ## Scope
 
 The org's [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
-runs three reviewers over this file, each with its contract's lenses:
+runs its reviewers over this file, each with its contract's lenses:
 
 - the correctness reviewer applies all of it but [Design](#design);
 - the design reviewer applies all of it but [Correctness](#correctness) and
   what the upkeep reviewer applies;
-- the upkeep reviewer applies what it says of Proportion and One source.
+- the upkeep reviewer, and the skeptic that tries to refute what its review
+  lets stand, apply what it says of Proportion and One source.
 
 The workflow finds those sections by their headings, so keep them.
 
