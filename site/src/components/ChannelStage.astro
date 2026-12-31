@@ -288,7 +288,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     appearance: none;
     width: var(--thumb-d);
     height: var(--thumb-d);
-    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2);
+    /* The last 1px is the track's border, which the thumb starts inside. */
+    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2 - 1px);
     border-radius: 50%;
     border: 1px solid var(--thumb-ring);
     background: var(--thumb-fill);
@@ -296,6 +297,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     transition: box-shadow 0.2s ease;
   }
   .vibing__time input[type='range']::-moz-range-thumb {
+    box-sizing: border-box;
     width: var(--thumb-d);
     height: var(--thumb-d);
     border-radius: 50%;
