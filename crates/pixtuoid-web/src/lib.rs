@@ -1621,7 +1621,7 @@ mod tests {
             );
         }
         assert_eq!(
-            state(&landed[1])["Running"]["item"]["kind"],
+            state(&landed[1])["Running"]["item"]["tool"]["Detail"]["Generic"]["kind"],
             serde_json::json!("Read")
         );
         assert!(
@@ -1664,7 +1664,7 @@ mod tests {
             "it walks in again"
         );
         assert_eq!(
-            state(&again[1])["Running"]["item"]["kind"],
+            state(&again[1])["Running"]["item"]["tool"]["Detail"]["Generic"]["kind"],
             serde_json::json!("Read"),
             "and reads again"
         );

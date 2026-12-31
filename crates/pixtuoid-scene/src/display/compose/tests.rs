@@ -326,7 +326,7 @@ pub(crate) fn sit_down_on(
     floor: usize,
 ) -> (SceneLayout, OfficeArt, Vec<SimFrame>, crate::layout::Point) {
     use crate::floor::{PerFloor, PerOffice};
-    use pixtuoid_core::state::{ActivityState, FloorLocalDeskIndex, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, FloorLocalDeskIndex, ToolKind, ToolUse};
     use std::time::{Duration, SystemTime};
     const LOGICAL: (u16, u16) = (160, 96);
     let mut scene = pixtuoid_core::SceneState::uniform(16);
@@ -356,8 +356,7 @@ pub(crate) fn sit_down_on(
                 ActivityState::Running {
                     item: Some(ToolUse {
                         tool_use_id: None,
-                        detail: None,
-                        kind: ToolKind::Edit,
+                        tool: CalledTool::Kind(ToolKind::Edit),
                     }),
                 },
             )

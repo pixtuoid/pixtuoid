@@ -391,7 +391,7 @@ pub(crate) fn cap_ink(lead: pixtuoid_core::AgentId) -> Rgb {
 mod tests {
     use super::*;
     use crate::character::test_support::{color_of, make_slot, make_slot_cwd, override_of};
-    use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
 
     /// The closest any cap ink comes to any hair, in OKLab: measured off
     /// [`CAP_INKS`] as picked, not a perceptual threshold. A ratchet: an ink
@@ -488,8 +488,7 @@ mod tests {
         ] {
             let item = Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind,
+                tool: CalledTool::Kind(kind),
             });
             let slot = make_slot(id, ActivityState::Running { item });
             assert_eq!(work_glow_tint(&slot, glow), Some(hue), "{kind:?}");
@@ -505,8 +504,7 @@ mod tests {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: None,
-                    detail: None,
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Kind(ToolKind::Edit),
                 }),
             },
         );

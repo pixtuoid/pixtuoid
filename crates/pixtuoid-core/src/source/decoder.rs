@@ -364,6 +364,11 @@ pub(crate) struct Tools {
     /// The tools whose call holds until a person answers, where no event the
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
+    /// The tools whose every call dispatches a subagent, of kind
+    /// [`ToolKind::Task`]. Only [`make_tool_detail`] also reads a `subagent_type`
+    /// argument: a model writes the arguments, and can invent one on any call. A
+    /// tool that dispatches on some calls alone is the decoder's to tell.
+    pub(crate) dispatch: &'static [&'static str],
     /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
     /// The tools of kind [`ToolKind::Read`].
@@ -381,6 +386,7 @@ pub(crate) struct Tools {
 impl Tools {
     fn kind(&self, tool: &str) -> ToolKind {
         [
+            (self.dispatch, ToolKind::Task),
             (self.edit, ToolKind::Edit),
             (self.read, ToolKind::Read),
             (self.search, ToolKind::Search),
@@ -991,34 +997,21 @@ pub(crate) fn subagent_start(
     }])
 }
 
-/// The dispatch tool's current NAME, renamed from `Task` in CC v2.1.63 with no
-/// announcement. `Workflow` (CC's fleet dispatcher) is DELIBERATELY not a second
-/// entry: its children fire no per-agent tool_use, so one months-long Task in
-/// flight would sweep-EXEMPT every FINISHED fleet subagent until the workflow ends —
-/// worse desk starvation than the gap. A fleet agent registers on its `SubagentStart`
-/// and ends on its run's journal record
-/// ([`classify_path`](crate::source::claude_code::classify_path)).
-pub(crate) const DISPATCH_TOOL: &str = "Agent";
-
 /// The name of a tool its line doesn't name.
 pub(crate) const UNNAMED_TOOL: &str = "?";
 
-/// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
-/// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
-/// tool emitting `subagent_type: null` is still caught AND still breadcrumbs the
-/// drift. The reducer keys Delegating on `is_task()`, so a missed dispatch
-/// silently disables it.
+/// [`generic_keyed_detail`] of a CC-shaped call, whose dispatch is also detected
+/// SEMANTICALLY, by the PRESENCE of a `subagent_type` input field: presence, not
+/// value, so a renamed tool emitting `subagent_type: null` is still caught AND
+/// still breadcrumbs the drift. The reducer keys Delegating on `is_task()`, so a
+/// missed dispatch silently disables it.
 pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
-    let has_subagent_type = input.and_then(|v| v.get("subagent_type")).is_some();
-    let known_name = tool_name == DISPATCH_TOOL;
-    if has_subagent_type || known_name {
-        if has_subagent_type && !known_name {
-            super::drift::unknown_dispatch(source, tool_name);
-        }
-        ToolDetail::Task
-    } else {
-        generic_keyed_detail(source, tool_name, input)
+    let detail = generic_keyed_detail(source, tool_name, input);
+    if detail.is_task() || input.and_then(|v| v.get("subagent_type")).is_none() {
+        return detail;
     }
+    super::drift::unknown_dispatch(source, tool_name);
+    ToolDetail::Task
 }
 
 /// The wait a call of `tool` opens, where the source's row lists the tool. The
@@ -1057,20 +1050,21 @@ pub(crate) fn approved(
     })
 }
 
-/// The format-agnostic Generic-tool detail, shared by every source's
-/// `*_tool_detail` so the cap policy can't drift between them: `tool` is capped
-/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
+/// The format-agnostic detail of a call, shared by every source so the cap
+/// policy can't drift between them: `tool` is capped at
+/// [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
 /// blank `tool`, what a decoder passes for a missing one, reads [`UNNAMED_TOOL`].
-/// Its kind is `source`'s row's to say ([`Tools`]).
+/// Its kind, a dispatch's included, is `source`'s row's to say ([`Tools`]).
 pub(crate) fn generic_tool_detail(source: &str, tool: &str, target: Option<&str>) -> ToolDetail {
     let tool = non_blank(tool).unwrap_or(UNNAMED_TOOL);
-    ToolDetail::Generic {
-        kind: tool_kind(source, tool),
-        tool: ellipsize(tool, MAX_DECODED_FIELD_CHARS).into(),
-        target: target
+    ToolDetail::of(
+        tool_kind(source, tool),
+        &ellipsize(tool, MAX_DECODED_FIELD_CHARS),
+        target
             .and_then(non_blank)
-            .map(|t| ellipsize(t, MAX_TOOL_TARGET_CHARS).into()),
-    }
+            .map(|t| ellipsize(t, MAX_TOOL_TARGET_CHARS))
+            .as_deref(),
+    )
 }
 
 /// [`generic_tool_detail`] on the target `args` holds under one of the keys
@@ -1451,13 +1445,12 @@ mod tests {
     }
     use serde_json::json;
 
-    /// The dispatch name is only a FALLBACK: `subagent_type` presence detects the
-    /// dispatch on its own, so a tool outside the name still becomes a Task when
-    /// it carries the field.
+    /// A tool its row doesn't list is still a Task when its call carries a
+    /// `subagent_type`, whatever that holds.
     #[test]
-    fn the_dispatch_name_is_a_fallback_to_subagent_type_presence() {
+    fn a_subagent_type_tells_a_dispatch_its_row_does_not_list() {
         assert!(matches!(
-            make_tool_detail("claude-code", DISPATCH_TOOL, None),
+            make_tool_detail("claude-code", "Agent", None),
             ToolDetail::Task
         ));
         assert!(!matches!(
@@ -1484,19 +1477,19 @@ mod tests {
             "TaskOutput",
         ] {
             assert!(
-                !make_tool_detail("test", name, Some(&json!({"id": "t-1"}))).is_task(),
+                !make_tool_detail("claude-code", name, Some(&json!({"id": "t-1"}))).is_task(),
                 "{name} (no subagent_type) must be a Generic tool, not the subagent dispatch"
             );
         }
-        assert!(!make_tool_detail("test", "Task", None).is_task());
-        assert!(make_tool_detail("test", "Agent", None).is_task());
+        assert!(!make_tool_detail("claude-code", "Task", None).is_task());
+        assert!(make_tool_detail("claude-code", "Agent", None).is_task());
         assert!(
-            make_tool_detail("test", "Task", Some(&json!({"subagent_type": "x"}))).is_task(),
+            make_tool_detail("claude-code", "Task", Some(&json!({"subagent_type": "x"}))).is_task(),
             "a legacy-named dispatch is still caught by the subagent_type field"
         );
         assert!(
             make_tool_detail(
-                "test",
+                "claude-code",
                 "WhateverUpstreamRenamesItTo",
                 Some(&json!({"subagent_type": "x"}))
             )
@@ -1936,6 +1929,11 @@ mod tests {
             ("claude-code", "PowerShell", ToolKind::Shell),
             ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
+            ("claude-code", "Agent", ToolKind::Task),
+            ("codex", "spawn_agent", ToolKind::Task),
+            ("kimi", "AgentSwarm", ToolKind::Task),
+            ("codex", "Agent", ToolKind::Other),
+            ("codewhale", "agent", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
             ("grok", "write", ToolKind::Edit),
             ("omp", "ast_edit", ToolKind::Edit),
@@ -1957,6 +1955,29 @@ mod tests {
         ] {
             let detail = generic_tool_detail(source, tool, None);
             assert_eq!(detail.kind(), kind, "{source}: {tool}");
+            assert_eq!(
+                ToolDetail::from_display(source, tool),
+                detail,
+                "{source}: {tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_detail_is_a_task_exactly_where_its_kind_is() {
+        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
+            let built = ToolDetail::Generic {
+                tool: "t".into(),
+                target: None,
+                kind,
+            };
+            for detail in [built, ToolDetail::of(kind, "t", None)] {
+                assert_eq!(
+                    detail.is_task(),
+                    detail.kind() == ToolKind::Task,
+                    "{detail:?}"
+                );
+            }
         }
     }
 
