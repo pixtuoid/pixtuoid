@@ -46,9 +46,10 @@ const ANNOTATION_MAX_HOLD_MS: u64 = 4200;
 const CODA_LINE_H: u32 = 18;
 const CODA_PAD: u32 = 10;
 // The "captured"/"happened in a terminal" framing (here + the panel title below)
-// is DELIBERATE: the timeline is authored — the statusline-ticker disjointness pin
-// REQUIRES authored strings — and the load-bearing half of the claim is engine
-// truth (the right pane replays through the real decode_cc_line → Reducer).
+// is DELIBERATE: the timeline is authored, so that
+// `the_panel_shares_no_phrase_with_the_statusline_ticker` holds, and the
+// load-bearing half of the claim is engine truth (the right pane replays through
+// the real decode_cc_line → Reducer).
 const CODA_TEXT: &str = "the left pane happened in a terminal. the right pane is the same \
 event stream, drawn by the same engine -- nothing is mocked.";
 
@@ -682,10 +683,7 @@ mod tests {
         assert!(!phrases.is_empty());
         for line in build_script(&session_path()).unwrap().lines {
             // Every row is a one-word lead and what it says.
-            let said = line
-                .text
-                .split_once(' ')
-                .map_or(&*line.text, |(_, said)| said);
+            let (_, said) = line.text.split_once(' ').expect("a lead and its words");
             for phrase in &phrases {
                 assert!(
                     !said.contains(phrase) && !phrase.contains(said),
