@@ -567,7 +567,6 @@ fn main() -> Result<()> {
     // machines.
     let (connection_rows, connection_socket_path) = if args.connection {
         use pixtuoid::dev::{ConnState, ConnectionRow, DaemonRollup, LiveFacet, LiveInfo};
-        use std::path::PathBuf;
         use std::time::Duration;
         let mk = |id: &str, state, cfg: Option<&str>| {
             let d = registered(id);

@@ -61,15 +61,16 @@ fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
 /// The popup's title, sized to the panel's real inner width. The dismiss hint
 /// outranks the prose: the title is the ONLY place the modal says how to close
 /// itself, so a narrow panel drops the leading name ("Updated to" or
-/// "pixtuoid") first rather than cutting mid-word and leaving a key-swallowing
-/// overlay with no exit instruction.
+/// "pixtuoid"), then the version, rather than cutting mid-word and leaving a
+/// key-swallowing overlay with no exit instruction.
 fn version_title(version: &str, upgraded: bool, inner_w: u16) -> String {
     let named = if upgraded { "Updated to" } else { "pixtuoid" };
-    let full = format!("{named} v{version} \u{2014} Enter to close");
-    if cells(&full) <= inner_w {
-        return full;
-    }
-    format!("v{version} \u{2014} Enter to close")
+    let close = "Enter to close";
+    let version = format!("v{version} \u{2014} {close}");
+    [format!("{named} {version}"), version]
+        .into_iter()
+        .find(|title| cells(title) <= inner_w)
+        .unwrap_or_else(|| close.to_owned())
 }
 
 /// The popup for `version`.
@@ -227,8 +228,8 @@ mod tests {
 
     #[test]
     fn a_narrow_title_keeps_the_dismiss_hint() {
-        let inner_w = inner_width(Rect::new(0, 0, 32, 31));
-        for upgraded in [true, false] {
+        for (cols, upgraded) in [(32, true), (32, false), (24, true), (24, false)] {
+            let inner_w = inner_width(Rect::new(0, 0, cols, 31));
             let title = version_title("0.16.0", upgraded, inner_w);
             assert!(
                 cells(&title) <= inner_w,
