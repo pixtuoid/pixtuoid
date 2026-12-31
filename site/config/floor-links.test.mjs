@@ -1,6 +1,6 @@
-// The READMEs, ARCHITECTURE.md and the Raycast extension link the site's floors
-// and pages, and no build reads across that boundary, so renaming a floor or
-// a route would strand a link silently.
+// The READMEs, ARCHITECTURE.md, the Raycast extension and `pixtuoid --help` link
+// the site's floors and pages, and no build reads across that boundary, so
+// renaming a floor or a route would strand a link silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +26,11 @@ for (const rel of [
 }
 
 // A page's link names its route, slash and all: any other spelling redirects.
-for (const rel of ['../../README.md', '../../docs/ARCHITECTURE.md']) {
+for (const rel of [
+  '../../README.md',
+  '../../docs/ARCHITECTURE.md',
+  '../../crates/pixtuoid/src/cli.rs',
+]) {
   test(`${rel} links a reading page by the route the site builds`, () => {
     const pages = [...read(rel).matchAll(/pixtuoid\.dev\/([\w-]+(?:\/[\w-]+)*\/?)/g)].map(
       (m) => m[1]

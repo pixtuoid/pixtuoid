@@ -60,7 +60,7 @@ const HORIZON_FRAC: f32 = 0.55;
 const ARC_RISE_FRAC: f32 = 0.80;
 /// Below this visibility (cloud transmission, the moon's nightfall and the
 /// horizon fade combined), the disc is not drawn at all.
-pub(crate) const MIN_DISC_VIS: f32 = 0.08;
+const MIN_DISC_VIS: f32 = 0.08;
 
 /// The column a body `along` its arc stands at over the windows' columns `bays`,
 /// 0 their west end .. 1 their east.

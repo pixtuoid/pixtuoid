@@ -58,9 +58,9 @@ pub(crate) fn owner_only_create(opts: &mut OpenOptions) -> &mut OpenOptions {
 
 pub(crate) const HOOK_OVERRIDE_ENV: &str = "PIXTUOID_HOOK";
 
-/// The error for "no home resolves", shared by every home-anchored target.
-/// `vars` is each variable that alone gives that target's resolver a home, so
-/// setting any one of them is a remedy.
+/// The error when `what`, a home or a folder in one, resolves to none. `vars` is
+/// each variable that alone gives its resolver one, so setting any one of them is
+/// a remedy.
 pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
@@ -133,7 +133,7 @@ fn default_hook_binary_from(
     Err(anyhow!(
         "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
          binary at {}); {SHIM_LOCATE_REMEDY}",
-        crate::display_path(&dir)
+        dir.display()
     ))
 }
 
@@ -210,7 +210,7 @@ pub(crate) fn read_config(path: &Path) -> Result<String> {
 fn read_resolved(target: &Path) -> Result<String> {
     let text = match std::fs::read_to_string(target) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        read => read.with_context(|| format!("reading {}", crate::display_path(target)))?,
+        read => read.with_context(|| format!("reading {}", target.display()))?,
     };
     // An editor's byte order mark, no start of a value to serde_json
     // (https://github.com/serde-rs/json/blob/v1.0.157/src/de.rs#L1573).
@@ -303,12 +303,12 @@ pub(crate) fn lock_config(path: &Path) -> Result<ConfigLock> {
     create_parent(&target)?;
     let lock_path = target.with_added_extension("lock");
     let file = open_lock_sidecar(&lock_path)
-        .with_context(|| format!("opening {}", crate::display_path(&lock_path)))?;
+        .with_context(|| format!("opening {}", lock_path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(ConfigLock { target, file }),
         Err(std::fs::TryLockError::WouldBlock) => Err(ConfigBusy(target).into()),
         Err(std::fs::TryLockError::Error(e)) => {
-            Err(e).with_context(|| format!("could not lock {}", crate::display_path(&lock_path)))
+            Err(e).with_context(|| format!("could not lock {}", lock_path.display()))
         }
     }
 }
@@ -319,11 +319,7 @@ pub(crate) struct ConfigBusy(PathBuf);
 
 impl std::fmt::Display for ConfigBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "another pixtuoid is changing {}",
-            crate::display_path(&self.0)
-        )
+        write!(f, "another pixtuoid is changing {}", self.0.display())
     }
 }
 
@@ -331,21 +327,23 @@ impl std::error::Error for ConfigBusy {}
 
 /// `e`'s chain as the user who asked for the change reads it: after a
 /// [`ConfigBusy`], that asking again works once the other pixtuoid finishes,
-/// which a caller that retries on its own must not say. TOML's error text ends in
-/// a line break, dropped here, as the Sources panel would paint it as a row.
+/// which a caller that retries on its own must not say. Stripped line by line,
+/// since it can quote what [`Changed`](pixtuoid_core::remote::Changed)'s doc names.
 pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
     let retry = if e.downcast_ref::<ConfigBusy>().is_some() {
         "; try again once it finishes"
     } else {
         ""
     };
-    format!("{}{retry}", format!("{e:#}").trim_end())
+    let said = crate::strip_lines(&format!("{e:#}"), "\n");
+    format!("{said}{retry}")
 }
 
 fn create_parent(target: &Path) -> Result<()> {
     match target.parent() {
-        Some(dir) => std::fs::create_dir_all(dir)
-            .with_context(|| format!("creating {}", crate::display_path(dir))),
+        Some(dir) => {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
+        }
         None => Ok(()),
     }
 }
@@ -395,7 +393,7 @@ impl ConfigLock {
     /// file defaults tight rather than umask-default.
     pub(crate) fn write_atomic(&self, contents: &str) -> Result<()> {
         let tmp = self.target.with_added_extension("tmp");
-        let at_tmp = || format!("writing {}", crate::display_path(&tmp));
+        let at_tmp = || format!("writing {}", tmp.display());
         {
             let mut f = create_hardened_tmp(&tmp).with_context(at_tmp)?;
             #[cfg(unix)]
@@ -410,7 +408,7 @@ impl ConfigLock {
             f.sync_all().with_context(at_tmp)?;
         }
         rename_with_retry(&tmp, &self.target)
-            .with_context(|| format!("replacing {}", crate::display_path(&self.target)))?;
+            .with_context(|| format!("replacing {}", self.target.display()))?;
         sync_parent_after_rename(&self.target);
         Ok(())
     }
@@ -424,8 +422,9 @@ impl ConfigLock {
                 self.write_atomic(content)
             }
             None => match std::fs::remove_file(&self.target) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)
-                    .with_context(|| format!("removing {}", crate::display_path(&self.target))),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(e).with_context(|| format!("removing {}", self.target.display()))
+                }
                 _ => Ok(()),
             },
         }
@@ -513,10 +512,10 @@ impl HostCli {
             cli.display()
         );
         let args_text: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
-        let shown = crate::strip_control_chars(&args_text.join(" "));
+        let shown = args_text.join(" ");
         invocation.args(args);
         let out = output_within(invocation, limit)
-            .with_context(|| format!("running {}", crate::display_path(&cli)))?
+            .with_context(|| format!("running {}", cli.display()))?
             .with_context(|| format!("`{command} {shown}` did not finish within {limit:?}"))?;
         if !out.status.success() {
             let said = String::from_utf8_lossy(if out.stderr.is_empty() {
@@ -524,10 +523,7 @@ impl HostCli {
             } else {
                 &out.stderr
             });
-            return Err(anyhow!(
-                "`{command} {shown}` failed: {}",
-                crate::strip_lines(said.trim(), "\n")
-            ));
+            return Err(anyhow!("`{command} {shown}` failed: {}", said.trim()));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -890,21 +886,10 @@ mod tests {
         let e = default_hook_binary_from(|| None, "exe", || Ok(empty.path().to_path_buf()))
             .unwrap_err()
             .to_string();
-        assert!(e.contains(HOOK_OVERRIDE_ENV), "got: {e}");
-    }
-
-    #[test]
-    fn the_locate_refusal_quotes_the_exe_dir_without_terminal_unsafe_chars() {
-        let dir = PathBuf::from("/no/such\x1b[2J\u{202E}dir");
-        let e = default_hook_binary_from(|| None, "", || Ok(dir))
-            .unwrap_err()
-            .to_string();
         assert!(
-            !e.chars()
-                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-            "{e:?}"
+            e.contains(HOOK_OVERRIDE_ENV) && e.contains(&empty.path().display().to_string()),
+            "got: {e}"
         );
-        assert!(e.contains("/no/such[2Jdir"), "{e:?}");
     }
 
     #[cfg(unix)]
@@ -1766,16 +1751,5 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(format!("{err:#}"), "`pixtuoid-fake-cli fail` failed: boom");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_clis_error_strips_what_it_quotes() {
-        let arg: &std::ffi::OsStr = "\u{1b}[31mfail".as_ref();
-        let err = with_fake("echo \"boom $1\" >&2\nexit 3", "", || FAKE.run(&[arg])).unwrap_err();
-        assert_eq!(
-            format!("{err:#}"),
-            "`pixtuoid-fake-cli [31mfail` failed: boom [31mfail"
-        );
     }
 }

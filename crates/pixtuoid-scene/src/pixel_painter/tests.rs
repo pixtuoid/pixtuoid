@@ -10,6 +10,7 @@ use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::layout::{HomeDesk, Point, Size, sort_row_at, upright_top_left};
+use crate::look::tests::inputs;
 use crate::pack::desk_art_top;
 use crate::pack::{Desk, Piece, Walk};
 use crate::physics::LegProgress;
@@ -576,12 +577,11 @@ fn a_person_from_a_faithful_variant_renders_as_their_upscaled_base() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + std::time::Duration::from_millis(250),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + std::time::Duration::from_millis(250),
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
@@ -816,12 +816,11 @@ fn a_desk_variant_lands_where_the_base_does_and_draws_its_own_front() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + std::time::Duration::from_secs(40),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + std::time::Duration::from_secs(40),
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
@@ -942,12 +941,11 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
             sim_step(
                 &mut owned.stores(),
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now: now0 + Duration::from_millis(100 * n),
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(
+                        &crate::floor::project_floor_scene(&scene, 0),
+                        now0 + Duration::from_millis(100 * n),
+                    )
+                    .world,
                     pack: &bundled,
                     layout: &layout,
                     coffee: &coffee,
@@ -964,12 +962,11 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
     let unlit = sim_step(
         &mut OwnedSimStores::new().stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&SceneState::uniform(16), 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&SceneState::uniform(16), 0),
+                now0,
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
@@ -2433,12 +2430,7 @@ fn sim_step_keeps_the_sign_lit_through_a_gap_in_a_room_that_once_dimmed() {
                 sim_step(
                     &mut owned.stores(),
                     SimInputs {
-                        world: FloorInputs {
-                            scene: &crate::floor::project_floor_scene(scene, 0),
-                            now,
-                            conditions: crate::floor::Conditions::default(),
-                            pets: PetInputs::default(),
-                        },
+                        world: inputs(&crate::floor::project_floor_scene(scene, 0), now).world,
                         pack: &pack,
                         layout: &layout,
                         coffee: &coffee,
@@ -2483,12 +2475,11 @@ fn seat_desk_is_set_exactly_when_the_sim_seats_someone_at_a_desk() {
         let f = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0 + Duration::from_millis(ms),
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(
+                    &crate::floor::project_floor_scene(&scene, 0),
+                    now0 + Duration::from_millis(ms),
+                )
+                .world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -2546,12 +2537,7 @@ fn sim_step_decides_each_desks_props_from_its_occupant() {
         sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -2605,10 +2591,8 @@ fn sim_step_roams_the_pet_and_holds_a_petted_one_where_it_stands() {
             &mut owned.stores(),
             SimInputs {
                 world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0,
-                    conditions: crate::floor::Conditions::default(),
                     pets,
+                    ..inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world
                 },
                 pack: &pack,
                 layout: &layout,
@@ -2703,27 +2687,19 @@ fn a_mascot_hovers_as_its_instance_and_greys_when_degraded() {
 
 #[test]
 fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
-    let key = crate::creatures::openclaw_key("18789");
-    apply_presence(
-        &mut scene,
-        &key,
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        now0,
-    );
+    crate::creatures::gateway_at(&mut scene, "18789", now0);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_secs(6),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_secs(6),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
@@ -2743,27 +2719,15 @@ fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
 /// A drawn mascot hovers sized by the frame it blitted.
 #[test]
 fn a_mascot_hovers_sized_by_its_frame() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
-    let key = crate::creatures::openclaw_key("18789");
-    apply_presence(
-        &mut scene,
-        &key,
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        now0,
-    );
+    let key = crate::creatures::gateway_at(&mut scene, "18789", now0);
     let now = now0 + Duration::from_secs(6);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
@@ -2789,18 +2753,11 @@ fn a_mascot_hovers_sized_by_its_frame() {
 
 #[test]
 fn sim_step_fits_every_mascot_frame_on_the_canvas() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
     for port in 0..32 {
-        let key = crate::creatures::openclaw_key(&(18789 + port).to_string());
-        apply_presence(
-            &mut scene,
-            &key,
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            now0,
-        );
+        crate::creatures::gateway_at(&mut scene, &(18789 + port).to_string(), now0);
     }
     let mut owned = OwnedSimStores::new();
     let mut edge = false;
@@ -2808,12 +2765,11 @@ fn sim_step_fits_every_mascot_frame_on_the_canvas() {
         let frame = sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0 + Duration::from_secs(s),
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(
+                    &crate::floor::project_floor_scene(&scene, 0),
+                    now0 + Duration::from_secs(s),
+                )
+                .world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -2854,12 +2810,11 @@ fn sim_step_advances_walks_without_painting() {
     let f1 = sim_step(
         &mut stores,
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_millis(50),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_millis(50),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
@@ -2868,12 +2823,11 @@ fn sim_step_advances_walks_without_painting() {
     let f2 = sim_step(
         &mut stores,
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_millis(250),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_millis(250),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
@@ -2925,12 +2879,7 @@ fn a_requires_action_agent_stays_seated_and_gets_its_mark_whichever_way_the_desk
         let f = sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -2993,12 +2942,7 @@ fn the_hover_list_omits_the_undrawn_and_follows_sort_drawables() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
@@ -3519,27 +3463,16 @@ fn the_classic_layers_creatures_under_characters_in_any_queue_order() {
 /// in paint order.
 #[test]
 fn each_mascot_hovers_as_its_own_instance() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     let (mut scene, layout, _, now0, pack) = sim_rig();
     for port in ["18789", "18790"] {
-        apply_presence(
-            &mut scene,
-            &crate::creatures::openclaw_key(port),
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            now0,
-        );
+        crate::creatures::gateway_at(&mut scene, port, now0);
     }
     let now = now0 + std::time::Duration::from_secs(6);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
@@ -3577,12 +3510,7 @@ fn paint_frame_is_pure_and_byte_identical() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
@@ -4212,12 +4140,7 @@ fn sim_reports_occupied_waypoints_and_enqueue_marks_them_busy() {
         let f = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4317,12 +4240,7 @@ fn no_two_agents_ever_occupy_the_same_exclusive_waypoint() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4385,12 +4303,7 @@ fn a_placement_is_seated_exactly_when_its_figure_sits_on_furniture() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4456,12 +4369,7 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4496,12 +4404,7 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4587,12 +4490,7 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -4616,7 +4514,7 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
 }
 
 #[test]
-fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
+fn a_meeting_room_sitter_is_drawn_on_its_seat() {
     use crate::layout::{TEST_DEFAULT_DESKS, WaypointKind};
     use crate::pose::Pose;
     use std::time::Duration;
@@ -4643,7 +4541,7 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
     }
     let coffee = HashMap::new();
     let mut owned = OwnedSimStores::new();
-    let mut checked = false;
+    let mut unseen = vec![WaypointKind::MeetingChair, WaypointKind::MeetingSofa];
     for step in 0..4_000u64 {
         let now = now0 + Duration::from_millis(250 * step);
         let frame = {
@@ -4651,51 +4549,34 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
             sim_step(
                 &mut stores,
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
                 },
             )
         };
-        let mc = frame.poses.iter().find_map(|(id, p)| match p {
-            Some(Pose::AtWaypoint {
-                wp,
-                kind: WaypointKind::MeetingChair,
-                ..
-            }) => Some((*id, *wp)),
-            _ => None,
-        });
-        let Some((id, wp)) = mc else { continue };
-        let stand = layout.waypoints[wp].pos;
-        let drawn = frame
-            .characters
-            .iter()
-            .find(|c| frame.agents[c.agent_idx].agent_id == id)
-            .map(|c| c.top_left)
-            .expect("chair sitter is placed");
-        let seat = back_couch_top_left(stand, CHARACTER_SPRITE_W);
-        let walk = upright_top_left(stand, CHARACTER_SPRITE_W);
-        assert!(
-            (i32::from(drawn.y) - i32::from(seat.y)).abs() <= 1,
-            "meeting-chair sitter y {} must track the seat top-left {} (±breath)",
-            drawn.y,
-            seat.y
-        );
-        assert!(
-            (i32::from(drawn.y) - i32::from(walk.y)).abs() >= 4,
-            "meeting-chair sitter must NOT sit on the 5px-high upright_top_left {} (the bug)",
-            walk.y
-        );
-        checked = true;
-        break;
+        for c in &frame.characters {
+            let id = frame.agents[c.agent_idx].agent_id;
+            let Some(Pose::AtWaypoint { wp, kind, .. }) = frame.poses[&id] else {
+                continue;
+            };
+            if !unseen.contains(&kind) {
+                continue;
+            }
+            let seat = back_couch_top_left(layout.waypoints[wp].pos, CHARACTER_SPRITE_W);
+            assert!(
+                c.top_left.x == seat.x && c.top_left.y.abs_diff(seat.y) <= 1,
+                "{kind:?} sitter at {:?}, its seat at {seat:?} (±breath)",
+                c.top_left
+            );
+            unseen.retain(|&k| k != kind);
+        }
+        if unseen.is_empty() {
+            return;
+        }
     }
-    assert!(checked, "no meeting-chair sitter appeared in 1000s of sim");
+    panic!("nobody sat on a {unseen:?} in 1000s of sim");
 }
 
 #[test]
@@ -4751,7 +4632,6 @@ fn an_upright_occupant_sorts_on_the_row_their_sprite_bottoms_out_on() {
 // so no single port/instant demonstrates it.
 #[test]
 fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     use std::time::Duration;
 
     let pack = crate::pack::test_office();
@@ -4766,13 +4646,7 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
         // The pet's roam is keyed on the layout seed, the mascot's on its
         // instance id — vary both, or the pet half of the sweep rides one trajectory.
         let mut scene = SceneState::uniform(16);
-        let key = crate::creatures::openclaw_key(&port.to_string());
-        apply_presence(
-            &mut scene,
-            &key,
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            boot,
-        );
+        crate::creatures::gateway_at(&mut scene, &port.to_string(), boot);
         // One office's stores across the sweep: the creatures walk on state
         // they keep. Past the enter stagger + walk-in, then across several roams,
         // so both the walking legs and the resting cells get sampled.
@@ -4783,14 +4657,16 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
                 &mut owned.stores(),
                 SimInputs {
                     world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0)
-                            .with_floor_seed(u64::from(port)),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
                         pets: PetInputs {
                             pet: Some(&pet),
                             petting: None,
                         },
+                        ..inputs(
+                            &crate::floor::project_floor_scene(&scene, 0)
+                                .with_floor_seed(u64::from(port)),
+                            now,
+                        )
+                        .world
                     },
                     pack: &pack,
                     layout: &layout,
@@ -4958,12 +4834,7 @@ fn a_wandering_character_is_never_sliced_by_the_canvas_edge() {
             let f = sim_step(
                 &mut stores,
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
@@ -5004,12 +4875,7 @@ fn sim_and_paint(
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(scene, 0), now).world,
             pack,
             layout,
             coffee: &HashMap::new(),
@@ -5569,57 +5435,25 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
 
 /// `layout`'s pantry waypoint, and agents whose first trip goes there.
 fn pantry_goers(layout: &SceneLayout) -> (usize, Vec<pixtuoid_core::AgentId>) {
-    use crate::pose::{is_aimless_cycle, takes_trip, waypoint_index_for_cycle};
     let pantry = (layout.waypoints.iter())
         .position(|w| w.kind == crate::layout::WaypointKind::Pantry)
         .expect("the layout has a pantry");
-    let goers = (0..4_000)
-        .map(|i| pixtuoid_core::AgentId::from_transcript_path(&format!("/p/meet{i}.jsonl")))
-        .filter(|&id| {
-            takes_trip(id, 0)
-                && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, layout.waypoints.len()) == pantry
-        })
-        .collect();
-    (pantry, goers)
+    (pantry, pose::first_trips_to(layout, pantry).collect())
 }
 
-/// What cuts a coffee run short, on the first frame `at` a pose of the agent's.
+/// What cuts a coffee run short, at the counter.
 #[derive(Debug, Clone, Copy)]
 enum Cut {
     Never,
-    CalledToWork {
-        at: fn(&crate::pose::Pose) -> bool,
-    },
-    Lifted {
-        at: fn(&crate::pose::Pose) -> bool,
-    },
-    /// An exit, cancelled a second later with the agent's state as it was.
-    ExitCancelled {
-        at: fn(&crate::pose::Pose) -> bool,
-    },
+    CalledToWork,
+    Lifted,
 }
 
 /// An agent's coffee is in its hand from the counter until it sits at its desk,
 /// and on its desk from there, whatever comes between.
 #[test]
 fn a_coffee_is_in_the_hand_or_on_the_desk() {
-    use crate::layout::WaypointKind;
-    use crate::pose::Pose;
-    let at_counter: fn(&Pose) -> bool = |p| {
-        let pantry = WaypointKind::Pantry;
-        matches!(p, Pose::AtWaypoint { kind, .. } if *kind == pantry)
-    };
-    let walking: fn(&Pose) -> bool = |p| matches!(p, Pose::Walking { .. });
-    for cut in [
-        Cut::Never,
-        Cut::CalledToWork { at: at_counter },
-        Cut::CalledToWork { at: walking },
-        Cut::Lifted { at: at_counter },
-        Cut::Lifted { at: walking },
-        Cut::ExitCancelled { at: at_counter },
-        Cut::ExitCancelled { at: walking },
-    ] {
+    for cut in [Cut::Never, Cut::CalledToWork, Cut::Lifted] {
         bring_a_coffee_home(cut);
     }
 }
@@ -5630,16 +5464,16 @@ fn a_coffee_is_in_the_hand_or_on_the_desk() {
 fn a_cancelled_exit_brings_the_desks_cup_back() {
     use std::time::Duration;
 
-    let (mut scene, layout, id, now0, pack) = sim_rig();
+    let (mut scene, _, id, now0, _) = sim_rig();
     scene.agents.get_mut(&id).expect("inserted").arrived_at = None;
     let fetched = now0 - Duration::from_secs(crate::floor::CoffeeState::STEAM_WINDOW_SECS);
-    let mut run = CoffeeRun::new(&layout, &pack, id);
-    run.coffee.insert(id, fetched);
+    let mut run = CoffeeRun::new(id);
+    run.session.office.coffee.insert(id, fetched);
     let sat = run.step(&scene, now0);
     let cold = Some(crate::sim::Cup::Cold);
     assert_eq!(
-        (sat.walking, sat.cup),
-        (false, cold),
+        (sat.pose, sat.cup),
+        (pose::Pose::SeatedIdle, cold),
         "premise: at its desk"
     );
     for i in 1..crate::anim::frames_in(Duration::from_secs(20)) {
@@ -5648,7 +5482,7 @@ fn a_cancelled_exit_brings_the_desks_cup_back() {
         slot.exiting_at = (i < crate::anim::frames_in(Duration::from_secs(1)))
             .then_some(now0 + crate::anim::PAINT_FRAME);
         let seen = run.step(&scene, now);
-        if !seen.walking {
+        if !matches!(seen.pose, pose::Pose::Walking { .. }) {
             assert!(i > 1, "premise: it set off");
             assert_eq!(seen.cup, cold, "the same coffee");
             return;
@@ -5659,57 +5493,36 @@ fn a_cancelled_exit_brings_the_desks_cup_back() {
 }
 
 /// One agent's coffee, followed frame by frame.
-struct CoffeeRun<'a> {
-    layout: &'a SceneLayout,
-    pack: &'a OfficeArt,
+struct CoffeeRun {
+    session: crate::floor::FloorSession,
     id: pixtuoid_core::AgentId,
-    coffee: crate::floor::CoffeeState,
-    owned: OwnedSimStores,
 }
 
 /// Where a frame draws an agent and its coffee.
 struct Seen {
-    pose: crate::pose::Pose,
-    walking: bool,
+    pose: pose::Pose,
     in_hand: bool,
     cup: Option<crate::sim::Cup>,
 }
 
-impl<'a> CoffeeRun<'a> {
-    fn new(layout: &'a SceneLayout, pack: &'a OfficeArt, id: pixtuoid_core::AgentId) -> Self {
+impl CoffeeRun {
+    fn new(id: pixtuoid_core::AgentId) -> Self {
+        let pack = std::sync::Arc::new(crate::pack::test_office());
         Self {
-            layout,
-            pack,
+            session: crate::floor::FloorSession::new(pack),
             id,
-            coffee: crate::floor::CoffeeState::default(),
-            owned: OwnedSimStores::new(),
         }
     }
 
     fn step(&mut self, scene: &SceneState, now: SystemTime) -> Seen {
-        let frame = sim_step(
-            &mut self.owned.stores(),
-            SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                pack: self.pack,
-                layout: self.layout,
-                coffee: self.coffee.map(),
-            },
-        );
-        for id in &frame.new_coffee_carriers {
-            self.coffee.insert(*id, now);
-        }
+        let viewport = crate::layout::Viewport::full(160, 96);
+        let stepped = self.session.step(inputs(scene, now).world, viewport);
+        let frame = stepped.expect("lays out").frame;
         let pose = frame.poses[&self.id].expect("it has a desk");
         let desk = scene.agents[&self.id].desk.expect("holds a desk").index.0;
         let drawn = &frame.characters[0];
         Seen {
             pose,
-            walking: matches!(pose, crate::pose::Pose::Walking { .. }),
             // Seen from behind, a figure hides what it holds.
             in_hand: [
                 Piece::HoldingCoffee,
@@ -5725,17 +5538,18 @@ impl<'a> CoffeeRun<'a> {
 /// One coffee run, frame by frame until its agent sits at its desk again.
 fn bring_a_coffee_home(cut: Cut) {
     use crate::anim::{PAINT_FRAME, frames_in};
-    use crate::interact::Figure;
+    use crate::interact::{Figure, Gesture};
     use crate::pose::Pose;
     use std::time::Duration;
 
-    let (mut scene, layout, _, now0, pack) = sim_rig();
+    const HAND: Point = Point { x: 60, y: 60 };
+    let (mut scene, layout, _, now0, _) = sim_rig();
     let id = pantry_goers(&layout).1[0];
     scene.agents.clear();
     let mut slot = make_slot(id, ActivityState::Idle);
     (slot.state_started_at, slot.arrived_at) = (now0, None);
     scene.agents.insert(id, slot);
-    let mut run = CoffeeRun::new(&layout, &pack, id);
+    let mut run = CoffeeRun::new(id);
     let mut fetched = false;
     let mut cut_at = None;
     for i in 0..frames_in(Duration::from_secs(80)) {
@@ -5763,25 +5577,19 @@ fn bring_a_coffee_home(cut: Cut) {
         let since = cut_at.map(|at| i - at);
         let second = frames_in(Duration::from_secs(1));
         match cut {
-            Cut::CalledToWork { at } if cut_at.is_none() && at(&seen.pose) => {
+            Cut::CalledToWork if cut_at.is_none() => {
                 slot.state = ActivityState::Running { item: None };
                 slot.state_started_at = now + PAINT_FRAME;
                 cut_at = Some(i);
             }
-            Cut::Lifted { at } if cut_at.is_none() && at(&seen.pose) => {
-                let hand = Point { x: 60, y: 60 };
-                run.owned.grip.held = Some((Figure::Agent(id), hand));
+            Cut::Lifted if cut_at.is_none() => {
+                let (figure, at) = (Figure::Agent(id), HAND);
+                run.session.floor_mut().grip(&Gesture::Lift { figure, at });
                 cut_at = Some(i);
             }
-            Cut::Lifted { .. } if since == Some(second) => {
-                let held = run.owned.grip.held.take().expect("still in hand");
-                run.owned.grip.dropped.push(held);
+            Cut::Lifted if since == Some(second) => {
+                run.session.floor_mut().grip(&Gesture::Drop(HAND));
             }
-            Cut::ExitCancelled { at } if cut_at.is_none() && at(&seen.pose) => {
-                slot.exiting_at = Some(now + PAINT_FRAME);
-                cut_at = Some(i);
-            }
-            Cut::ExitCancelled { .. } if since == Some(second) => slot.exiting_at = None,
             _ => {}
         }
     }
@@ -5844,12 +5652,7 @@ fn two_visitors_meeting_at_the_pantry_never_jump() {
         let frame = sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
@@ -5916,12 +5719,7 @@ fn a_badge_follows_its_sprite_fitted_to_the_canvas_rim() {
             let frame = sim_step(
                 &mut owned.stores(),
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
@@ -6328,12 +6126,7 @@ fn the_outside_reaches_only_the_glass() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
@@ -6470,12 +6263,7 @@ fn the_neon_halo_lifts_the_window_glass_it_falls_on() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),

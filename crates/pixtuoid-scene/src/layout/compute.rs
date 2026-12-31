@@ -334,22 +334,16 @@ impl FloorPlan {
             height: cubicle_aisle_h,
         };
 
-        let pod_w = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X;
-        let pod_h = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y;
-        let pod_stride_x = pod_w + INTER_POD_AISLE_X;
-        let pod_stride_y = pod_h + INTER_POD_AISLE_Y;
         let couch_to_desk_extra = couch_to_desk_extra(inner.bottom());
-        let pod_cols = ((right_w.saturating_sub(INTER_POD_AISLE_X / 2)) / pod_stride_x).max(1);
+        let pod_cols = ((right_w.saturating_sub(INTER_POD_AISLE_X / 2)) / POD_STRIDE_X).max(1);
         // Every pod row whose first desk row fits, `seats_a_desk` vouching for one.
         let pod_rows = cubicle_h
             .checked_sub(couch_to_desk_extra + DESK_BAND_MIN_H)
-            .map_or(0, |below_the_first| below_the_first / pod_stride_y + 1);
+            .map_or(0, |below_the_first| below_the_first / POD_STRIDE_Y + 1);
         let pod_grid = PodGrid {
             band: cubicle_band,
             cols: pod_cols,
             rows: pod_rows,
-            stride_x: pod_stride_x,
-            stride_y: pod_stride_y,
             couch_to_desk_extra,
         };
 
@@ -657,16 +651,16 @@ pub(super) fn compute(
     };
     let home_desks: Vec<HomeDesk> = pod_desks
         .iter()
-        .map(|&HomeDesk { at, facing }| {
-            let chair = desk_walk_anchor_facing(at, facing, inner);
-            let mut ways_in = approach_cells(footing, Furniture::Desk, chair, facing);
+        .map(|&desk| {
+            let (kind, chair, facing) = desk.approached(inner);
+            let mut ways_in = approach_cells(footing, kind, chair, facing);
             // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
             let facing = if facing == Facing::North && ways_in.next().is_none() {
                 Facing::South
             } else {
                 facing
             };
-            HomeDesk { at, facing }
+            HomeDesk { facing, ..desk }
         })
         .collect();
 
@@ -1152,8 +1146,6 @@ pub(super) struct PodGrid {
     band: Bounds,
     cols: u16,
     rows: u16,
-    stride_x: u16,
-    stride_y: u16,
     couch_to_desk_extra: u16,
 }
 
@@ -1161,9 +1153,9 @@ impl PodGrid {
     /// NW origin (top-left of the first desk) of pod `(pod_c, pod_r)` within the
     /// cubicle band.
     fn pod_origin(self, pod_c: u16, pod_r: u16) -> (u16, u16) {
-        let x = self.band.x + INTER_POD_AISLE_X / 2 + pod_c * self.stride_x;
+        let x = self.band.x + INTER_POD_AISLE_X / 2 + pod_c * POD_STRIDE_X;
         let y =
-            self.band.y + INTER_POD_AISLE_Y / 2 + self.couch_to_desk_extra + pod_r * self.stride_y;
+            self.band.y + INTER_POD_AISLE_Y / 2 + self.couch_to_desk_extra + pod_r * POD_STRIDE_Y;
         (x, y)
     }
 
@@ -1171,27 +1163,25 @@ impl PodGrid {
     /// floor a free-standing piece may stand on. NOT "every pod-free strip": the north
     /// margin and south remainder hold the lounge and the door's approach.
     fn inter_pod_y_bands(self) -> Vec<(u16, u16)> {
-        // NOT `stride_y - INTER_POD_AISLE_Y`: that prices the SLOT, and a desk's blocked
+        // NOT `POD_STRIDE_Y - INTER_POD_AISLE_Y`: that prices the SLOT, and a desk's blocked
         // ground runs to `DESK_GROUND_H` below its corner, so the overhang rows look free.
         let pod_h = (POD_SIDE - 1) * (DESK_H + INTRA_POD_GAP_Y) + DESK_GROUND_H;
         (0..self.rows.saturating_sub(1))
             .map(|pod_r| {
                 let (_, top) = self.pod_origin(0, pod_r);
-                (top + pod_h, top + self.stride_y)
+                (top + pod_h, top + POD_STRIDE_Y)
             })
-            .filter(|&(start, end)| end > start)
             .collect()
     }
 
     /// Top row for a ground strip `h` px tall, centred in the inter-pod aisle nearest
-    /// `desired` — `None` when no aisle can hold it. Centred, not flush: flush against a
+    /// `desired` — `None` with fewer than two pod rows. Centred, not flush: flush against a
     /// pod the strip piles all its clearance on one side and can seal the lane.
     fn snap_inter_pod_ground_y(self, desired: u16, h: u16) -> Option<u16> {
         let distance_to = |(start, end): (u16, u16)| (start + (end - start) / 2).abs_diff(desired);
         let (start, end) = self
             .inter_pod_y_bands()
             .into_iter()
-            .filter(|&(start, end)| end - start >= h)
             .min_by_key(|&band| distance_to(band))?;
         Some(start + (end - start - h) / 2)
     }
@@ -1450,12 +1440,10 @@ pub(super) fn compute_pod_decor(
     let PodGrid {
         cols: pod_cols,
         rows: pod_rows,
-        stride_x: pod_stride_x,
-        stride_y: pod_stride_y,
         ..
     } = grid;
-    let pod_w = pod_stride_x - INTER_POD_AISLE_X;
-    let pod_h = pod_stride_y - INTER_POD_AISLE_Y;
+    let pod_w = POD_STRIDE_X - INTER_POD_AISLE_X;
+    let pod_h = POD_STRIDE_Y - INTER_POD_AISLE_Y;
     let mut pod_decor: Vec<PodDecorItem> = Vec::new();
     let mut slot_idx: usize = 0;
     // Mirror of push_desk's x clamp: a slot centre past the band edge would promote a
@@ -1563,19 +1551,13 @@ fn corridor_art(kind: Furniture, pos: Point) -> Bounds {
 }
 
 /// Where the corridor's vending machine stands: slid east from the band's
-/// `west` edge, a pod's `stride` at most, off a workstation standing over it;
+/// `west` edge, a pod's stride at most, off a workstation standing over it;
 /// `None` in an aisle too small for it, so nothing keeps off a machine that
 /// isn't there.
-fn vending_spot(
-    aisle: &Bounds,
-    west: u16,
-    stride: u16,
-    home_desks: &[Point],
-    inner: Bounds,
-) -> Option<Point> {
+fn vending_spot(aisle: &Bounds, west: u16, home_desks: &[Point], inner: Bounds) -> Option<Point> {
     let fits = aisle.height >= VENDING_MIN_AISLE_H && aisle.width > VENDING_MIN_AISLE_W;
     let art = furniture_def(Furniture::VendingMachine).visual;
-    (0..=stride)
+    (0..=POD_STRIDE_X)
         .filter(|_| fits)
         .map(|dx| Point {
             x: west + VENDING_WEST_GAP + art.w / 2 + dx,
@@ -1653,13 +1635,7 @@ fn compute_waypoints(
         }
     }
 
-    let vending = vending_spot(
-        cubicle_aisle,
-        right_x,
-        pod_grid.stride_x,
-        home_desks,
-        plan.inner,
-    );
+    let vending = vending_spot(cubicle_aisle, right_x, home_desks, plan.inner);
     if let Some(vending) = vending {
         waypoints.push(Waypoint {
             pos: vending,
@@ -1672,7 +1648,7 @@ fn compute_waypoints(
     // Slid west from its corner, a pod's stride at most, into the gap between
     // two pods' seats when a south-row sitter stands over it, and off the
     // vending machine's columns.
-    let printer = (0..=pod_grid.stride_x)
+    let printer = (0..=POD_STRIDE_X)
         .map(|dx| Point {
             x: (right_x + right_w).saturating_sub(PRINTER_CORNER_INSET + dx),
             y: corridor_centre_y(cubicle_aisle, furniture_def(Furniture::Printer).visual.h),
@@ -1881,7 +1857,7 @@ mod tests {
             height,
         };
         let wide = VENDING_MIN_AISLE_W + 1;
-        let spot = |a| vending_spot(&a, 0, 0, &[], crate::layout::BARE_OFFICE);
+        let spot = |a| vending_spot(&a, 0, &[], crate::layout::BARE_OFFICE);
         assert!(spot(aisle(VENDING_MIN_AISLE_H, wide)).is_some());
         assert_eq!(spot(aisle(VENDING_MIN_AISLE_H - 1, wide)), None);
         assert_eq!(spot(aisle(VENDING_MIN_AISLE_H, VENDING_MIN_AISLE_W)), None);
@@ -2112,8 +2088,6 @@ mod tests {
     /// would advertise a minimum the placer disagrees with.
     #[test]
     fn min_band_w_is_the_placers_own_first_desk_boundary() {
-        let pod_h =
-            super::POD_SIDE * super::DESK_H + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_Y;
         let grid = super::PodGrid {
             band: super::Bounds {
                 x: 0,
@@ -2124,10 +2098,6 @@ mod tests {
             // The forced single pod of a narrow band (`pod_cols` floors at 1).
             cols: 1,
             rows: 1,
-            stride_x: super::POD_SIDE * super::DESK_W
-                + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_X
-                + super::INTER_POD_AISLE_X,
-            stride_y: pod_h + super::INTER_POD_AISLE_Y,
             couch_to_desk_extra: 0,
         };
         for (width, seats) in [
@@ -2179,16 +2149,10 @@ mod tests {
             width: 400,
             height: 400,
         };
-        let pod_h =
-            super::POD_SIDE * super::DESK_H + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_Y;
         let grid = super::PodGrid {
             band,
             cols: 2,
             rows: 3,
-            stride_x: super::POD_SIDE * super::DESK_W
-                + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_X
-                + super::INTER_POD_AISLE_X,
-            stride_y: pod_h + super::INTER_POD_AISLE_Y,
             couch_to_desk_extra: 0,
         };
         let desks = super::compute_pod_desks(None, grid);
@@ -2232,22 +2196,18 @@ mod tests {
     #[test]
     fn a_pod_slot_slides_clear_of_the_desk_art_or_drops() {
         use super::{
-            Bounds, DESK_H, DESK_W, INTER_POD_AISLE_X, INTER_POD_AISLE_Y, INTRA_POD_GAP_X,
-            INTRA_POD_GAP_Y, POD_SIDE, PodGrid, Point, Size, compute_pod_decor, furniture_def,
+            Bounds, INTER_POD_AISLE_X, POD_STRIDE_X, POD_STRIDE_Y, PodGrid, Point, Size,
+            compute_pod_decor, furniture_def,
         };
-        let stride_x = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
-        let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
         let grid = |cols: u16| PodGrid {
             band: Bounds {
                 x: 0,
                 y: 0,
-                width: cols * stride_x,
-                height: stride_y,
+                width: cols * POD_STRIDE_X,
+                height: POD_STRIDE_Y,
             },
             cols,
             rows: 1,
-            stride_x,
-            stride_y,
             couch_to_desk_extra: 0,
         };
         let wall = |x: u16, east: u16| {
@@ -2255,7 +2215,7 @@ mod tests {
                 Point { x, y: 0 },
                 Size {
                     w: east - x,
-                    h: stride_y,
+                    h: POD_STRIDE_Y,
                 },
             )
         };

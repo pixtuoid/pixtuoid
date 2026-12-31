@@ -346,12 +346,7 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
     let dir = plugin_dir()?;
     let dir_str = dir
         .to_str()
-        .ok_or_else(|| {
-            anyhow!(
-                "plugin dir path is non-UTF-8: {}",
-                crate::display_path(&dir)
-            )
-        })?
+        .ok_or_else(|| anyhow!("plugin dir path is non-UTF-8: {}", dir.display()))?
         .to_string();
     let mut root = parse_for_merge(content)?;
     let before = root.clone();
@@ -512,7 +507,7 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
 /// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
 /// `Unknown` and `verify_target` reads it from that file instead. A HARD
-/// check is a config fact that keeps this plugin alone from loading: ONE enabled
+/// check is a config fact only this plugin's loading needs: ONE enabled
 /// entry, under any key [`is_plugin_id`] accepts, its `load.paths` dir
 /// registration, and no `allow` or `deny` list that shuts it out. The user's own
 /// `plugins.enabled = false` is a NOTE.

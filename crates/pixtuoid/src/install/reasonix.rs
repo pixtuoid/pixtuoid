@@ -331,8 +331,8 @@ fn plugin_entry() -> Result<Option<Value>> {
     if content.trim().is_empty() {
         return Ok(None);
     }
-    let state: Value = serde_json::from_str(&content)
-        .with_context(|| format!("parsing {}", crate::display_path(&path)))?;
+    let state: Value =
+        serde_json::from_str(&content).with_context(|| format!("parsing {}", path.display()))?;
     Ok(state["plugins"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["name"].as_str() == Some(NAME)))

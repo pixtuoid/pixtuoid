@@ -330,11 +330,8 @@ impl UiState {
         self.unsaved[outcome.setting] = !outcome.written;
     }
 
-    pub(crate) fn toggle_dashboard(&mut self, scene: &SceneState) {
+    pub(crate) fn toggle_dashboard(&mut self) {
         self.dashboard.open = !self.dashboard.open;
-        if self.dashboard.open {
-            self.dashboard_rows(scene);
-        }
     }
 
     /// The list's rows, its selection put on one of them: a fold or an exit can
@@ -786,8 +783,7 @@ mod tests {
         assert_eq!(ui.modal().appearance, None);
         assert_eq!(ui.saved.theme, 2);
 
-        let scene = SceneState::new([4, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(ui.modal().dashboard_open);
         ui.close_dashboard();
         assert!(!ui.modal().dashboard_open);
@@ -840,10 +836,9 @@ mod tests {
     #[test]
     fn the_dashboard_moves_while_open() {
         let mut ui = ui();
-        let scene = SceneState::new([0; 10]);
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(ui.overlay_moves(), "open");
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(!ui.overlay_moves(), "closed");
     }
 

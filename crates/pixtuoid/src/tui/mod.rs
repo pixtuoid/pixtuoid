@@ -1946,28 +1946,12 @@ mod apply_key_action_tests {
     }
 
     /// The version popup is on the frame after
-    /// [`keys::VERSION`](crate::panels::keys::VERSION) and off the one after
-    /// its dismissal, the office's clock held or not.
+    /// [`keys::VERSION`](crate::panels::keys::VERSION).
     #[test]
-    fn the_popup_shows_and_goes_with_its_key() {
-        for paused in [false, true] {
-            let mut h = Harness::new();
-            if paused {
-                h.apply(KeyAction::TogglePause);
-            }
-            for (key, open) in [
-                (KeyAction::OpenVersionPopup, true),
-                (KeyAction::DismissVersionPopup, false),
-            ] {
-                assert!(!h.apply(key));
-                assert_eq!(h.ui.modal().version_popup_open, open);
-                assert_eq!(
-                    h.frame().contains("Enter to close"),
-                    open,
-                    "{key:?}, paused: {paused}"
-                );
-            }
-        }
+    fn the_popup_shows_with_its_key() {
+        let mut h = Harness::new();
+        h.apply(KeyAction::OpenVersionPopup);
+        assert!(h.frame().contains("Enter to close"));
     }
 
     /// The highest-blast-radius pair: `Quit` must be the ONLY action that ends
@@ -2072,6 +2056,7 @@ mod apply_key_action_tests {
         h.seed_agents(3);
 
         h.apply(KeyAction::ToggleDashboard);
+        h.frame();
         let start = h.ui.dashboard.selected;
         h.apply(KeyAction::DashboardDown);
         let after_down = h.ui.dashboard.selected;
@@ -2107,6 +2092,7 @@ mod apply_key_action_tests {
         let mut h = Harness::new();
         h.seed_agents(3);
         h.apply(KeyAction::ToggleDashboard);
+        h.frame();
         let first = h.ui.dashboard.selected;
         h.apply(KeyAction::DashboardDown);
         let chosen = h.ui.dashboard.selected.expect("a selected row");

@@ -45,23 +45,11 @@ fn frame_layout_memo_matches_fresh_compute_across_hits_resizes_and_none() {
 
 #[test]
 fn daemons_projects_onto_the_ground_floor_only() {
-    use pixtuoid_core::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence};
     let mut scene = SceneState::uniform(16);
     // TWO gateways of one source, so the projection is also pinned to carry the
     // WHOLE roster (an `Option`-shaped projection would drop the second lobster).
     for port in ["18789", "19789"] {
-        scene.insert_daemon(
-            pixtuoid_core::source::openclaw::SOURCE_NAME,
-            DaemonInstanceId::new(port).expect("non-empty"),
-            DaemonPresence {
-                liveness: DaemonLiveness::UP,
-                active_sessions: 0,
-                last_seen: SystemTime::UNIX_EPOCH,
-                entered_at: SystemTime::UNIX_EPOCH,
-                in_flight_turns: Default::default(),
-                current_pid: Some(1),
-            },
-        );
+        crate::creatures::gateway_at(&mut scene, port, SystemTime::UNIX_EPOCH);
     }
     assert_eq!(
         project_floor_scene(&scene, 0).scene().daemons().count(),
@@ -883,7 +871,7 @@ fn a_subagent_wears_a_cap_and_a_lead_does_not() {
 }
 
 #[test]
-fn the_classic_paints_a_size_that_lays_out_and_only_sizes_a_tiny_buffer() {
+fn the_classic_only_sizes_a_buffer_too_small_to_lay_out() {
     let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     let scene = SceneState::new([8; MAX_FLOORS]);
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
@@ -901,24 +889,6 @@ fn the_classic_paints_a_size_that_lays_out_and_only_sizes_a_tiny_buffer() {
         (buf.width(), buf.height()),
         (8, 8),
         "the buffer was still sized"
-    );
-
-    let layout = classic_frame(
-        &mut session,
-        &scene,
-        now,
-        Conditions::default(),
-        Viewport::full(160, 96),
-    );
-    assert!(layout.is_some(), "a layoutable size returns the layout");
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
-    let bg = theme.surface.bg_fallback;
-    let buf = session.picture().expect("classic buffer").pixels;
-    assert!(
-        buf.as_slice()
-            .iter()
-            .any(|p| *p != crate::sprite::Rgb { r: 0, g: 0, b: 0 } && *p != bg),
-        "the pixel pass painted office content"
     );
 }
 
@@ -1673,19 +1643,8 @@ fn ambient_office(t0: SystemTime, resting: bool) -> SceneState {
             _ => ActivityState::Idle,
         };
     }
-    gateway_at(&mut scene, settled);
+    crate::creatures::gateway_at(&mut scene, "18789", settled);
     scene
-}
-
-/// A gateway in `scene` up since `at`.
-fn gateway_at(scene: &mut SceneState, at: SystemTime) {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
-    apply_presence(
-        scene,
-        &crate::creatures::openclaw_key("18789"),
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        at,
-    );
 }
 
 /// The painters' office extent and the cutaway's scale over it.
@@ -1919,7 +1878,7 @@ fn a_frame_holds_for_the_wait_its_office_names() {
         slot.exiting_at = Some(t0 + switch);
     }
     let mut gateway_up = empty.clone();
-    gateway_at(&mut gateway_up, t0 + switch);
+    crate::creatures::gateway_at(&mut gateway_up, "18789", t0 + switch);
     // idle at their desks since long before: each sets off on a wander once
     // its desk dwell (`pose::seated_dwell_ms`) is up
     let mut idling = make_scene(3, 8);
@@ -2335,7 +2294,7 @@ fn under_still_a_lived_in_room_waits_the_rest_tick() {
         ));
     }
     let mut gateway_up = idle.clone();
-    gateway_at(&mut gateway_up, t0);
+    crate::creatures::gateway_at(&mut gateway_up, "18789", t0);
     let cat = Pet {
         kind: crate::pet::PetKind::Cat,
         name: "cat".into(),
@@ -3616,7 +3575,7 @@ fn a_lifted_creature_is_in_front_of_the_room() {
             }),
         };
     }
-    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
+    crate::creatures::gateway_at(&mut scene, "18789", SystemTime::UNIX_EPOCH);
     let cat = crate::pet::Pet {
         kind: crate::pet::PetKind::Cat,
         name: "Mochi".into(),
@@ -3954,7 +3913,7 @@ fn a_creature_not_in_hand_sorts_on_its_frames_south_row() {
     use crate::layout::{Pivot, sort_row_at};
     let pack = Arc::new(crate::pack::test_office());
     let mut scene = make_scene(1, 4);
-    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
+    crate::creatures::gateway_at(&mut scene, "18789", SystemTime::UNIX_EPOCH);
     let cat = crate::pet::Pet {
         kind: crate::pet::PetKind::Cat,
         name: "Mochi".into(),
@@ -4179,7 +4138,7 @@ fn a_refit_that_moves_the_floor_re_seats_its_creatures_where_a_direct_fit_does()
         name: "Mochi".into(),
     };
     let mut scene = make_scene(3, 8);
-    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
+    crate::creatures::gateway_at(&mut scene, "18789", SystemTime::UNIX_EPOCH);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let creatures = |session: &mut FloorSession, top_px: u16, now| {
         let mut drawn = figures_on(

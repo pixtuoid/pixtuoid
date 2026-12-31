@@ -80,7 +80,7 @@ fn remedy(unresolved: CodexHomeUnresolved) -> anyhow::Error {
     match unresolved {
         CodexHomeUnresolved::NotADirectory(set) => anyhow!(
             "{HOME_ENV} is {}, which is no directory, so codex itself won't start; create it or unset {HOME_ENV}",
-            crate::display_path(&set)
+            set.display()
         ),
         CodexHomeUnresolved::NoHome => io::home_unset(
             "Codex's home",
@@ -286,7 +286,7 @@ fn plugin_entry(doc: &toml::Table) -> Option<&toml::Value> {
 fn read_codex_config() -> Result<toml::Table> {
     let path = config_toml()?;
     let content = io::read_config(&path)?;
-    merge::parse_toml(&content).with_context(|| format!("parsing {}", crate::display_path(&path)))
+    merge::parse_toml(&content).with_context(|| format!("parsing {}", path.display()))
 }
 
 #[cfg(test)]

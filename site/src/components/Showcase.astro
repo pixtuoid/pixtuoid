@@ -143,7 +143,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       root.style.setProperty('--amber', accent2 || accent);
     }
 
-    // Promote data-src media on first pick/hover — zero offscreen video bytes.
+    // Promote data-src stills and data-poster posters on first pick/hover.
     function hydrate(stage) {
       stage.querySelectorAll('img[data-src]').forEach(function (img) {
         img.src = img.dataset.src;
@@ -155,13 +155,6 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           v.poster = v.dataset.poster;
           v.removeAttribute('data-poster');
         }
-        const sources = v.querySelectorAll('source[data-src]');
-        if (!sources.length) return;
-        sources.forEach(function (s) {
-          s.src = s.dataset.src;
-          s.removeAttribute('data-src');
-        });
-        v.load();
       });
     }
 
@@ -372,7 +365,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     const markPicked = window.__pixTabs(monitors, function (m) {
       tune(m.dataset.ch);
     });
-    function tune(id, silent) {
+    function tune(id) {
       if (id === picked) return;
       picked = id;
       const next = studio.querySelector('[data-stage="' + id + '"]');
@@ -383,7 +376,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           s.hidden = s !== next;
         });
         markPicked(monitor);
-        dialDesc.textContent = monitor.dataset.desc || '';
+        dialDesc.textContent = monitor.dataset.desc;
         dialDesc.classList.remove('dial__desc--pulse');
         void dialDesc.offsetWidth;
         dialDesc.classList.add('dial__desc--pulse');
@@ -391,7 +384,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         syncCanvas();
       }
       window.__pixTransition(swap);
-      if (!silent) history.replaceState(null, '', '#showcase-' + id);
+      history.replaceState(null, '', '#showcase-' + id);
     }
     monitors.forEach(function (m) {
       function warm() {
@@ -407,21 +400,18 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     // digit → demo map is read from the rendered dial's own labels, so it can't
     // desync.
     const scope = document.querySelector('[data-keys-scope="channels"]');
-    if (scope) {
-      const dialButtons = Array.prototype.slice.call(scope.querySelectorAll('button.dial__ch'));
-      scope.addEventListener('keydown', function (e) {
-        if (!/^[1-9]$/.test(e.key) || !window.__pixKeys.charShortcut(e)) return;
-        const num = e.key.padStart(2, '0');
-        const btn = dialButtons.find(function (b) {
-          const n = b.querySelector('.dial__num');
-          return n && n.textContent.trim() === num;
-        });
-        if (!btn) return; // a soon/absent demo — inert (Base already yielded)
-        e.preventDefault();
-        tune(btn.dataset.ch);
-        btn.focus();
+    const dialButtons = Array.prototype.slice.call(scope.querySelectorAll('button.dial__ch'));
+    scope.addEventListener('keydown', function (e) {
+      if (!/^[1-9]$/.test(e.key) || !window.__pixKeys.charShortcut(e)) return;
+      const num = e.key.padStart(2, '0');
+      const btn = dialButtons.find(function (b) {
+        return b.querySelector('.dial__num').textContent.trim() === num;
       });
-    }
+      if (!btn) return; // a soon/absent demo — inert (Base already yielded)
+      e.preventDefault();
+      tune(btn.dataset.ch);
+      btn.focus();
+    });
 
     stages.forEach(function (st) {
       const img = st.querySelector('img.terminal__screen');
@@ -467,11 +457,12 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       if (!id || !/^[\w-]+$/.test(id)) return;
       const exists = studio.querySelector('[data-stage="' + id + '"]');
       if (!exists) return;
-      tune(id, true);
+      tune(id);
       // #showcase-<id> matches no element id, so the browser never scrolls on its
       // own — bring the studio into view.
-      const sec = document.getElementById('showcase');
-      if (sec) sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
+      document
+        .getElementById('showcase')
+        .scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
     }
     // wire the listener BEFORE the initial call, so a throw in fromHash can never
     // leave hashchange unbound.

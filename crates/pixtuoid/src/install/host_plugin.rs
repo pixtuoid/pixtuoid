@@ -64,7 +64,7 @@ pub(crate) fn layout<'a>(config: &'a Path, file: &[&str]) -> Result<(&'a Path, &
     plugin.zip(plugin.and_then(Path::parent)).with_context(|| {
         format!(
             "{} is not <root>/<plugin>/{}",
-            crate::display_path(config),
+            config.display(),
             file.join("/")
         )
     })
@@ -97,8 +97,7 @@ pub(crate) fn remove_if_ours(dir: &Path, file: &Path, ours: fn(&str) -> bool) ->
         return Ok(());
     };
     if ours(&text) {
-        std::fs::remove_dir_all(dir)
-            .with_context(|| format!("removing {}", crate::display_path(dir)))?;
+        std::fs::remove_dir_all(dir).with_context(|| format!("removing {}", dir.display()))?;
     }
     Ok(())
 }

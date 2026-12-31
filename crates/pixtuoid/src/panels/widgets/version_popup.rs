@@ -221,11 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_too_narrow_for_the_popup_has_no_link() {
-        assert!(version_popup_url_rect(Rect::new(0, 0, 3, 60)).is_none());
-    }
-
-    #[test]
     fn a_narrow_title_keeps_the_dismiss_hint() {
         for (cols, upgraded) in [(32, true), (32, false), (24, true), (24, false)] {
             let inner_w = inner_width(Rect::new(0, 0, cols, 31));

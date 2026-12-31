@@ -152,21 +152,9 @@ fn open_private_append_vetted(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        // `O_NONBLOCK`: a write-only open of a FIFO with no reader fails rather than
-        // waits (POSIX `open`,
-        // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03),
-        // and a wait would hold a run's start, or a crash's terminal restore.
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        opts.custom_flags(libc::O_NOFOLLOW);
     }
     let file = opts.open(path)?;
-    // Cleared once open: a write to a full FIFO or a paused terminal then waits,
-    // where a nonblocking one fails with `EAGAIN` and loses its line (POSIX `write`,
-    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html#tag_17_699_03).
-    #[cfg(unix)]
-    {
-        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-        fcntl_setfl(&file, fcntl_getfl(&file)? - OFlags::NONBLOCK)?;
-    }
     // `O_CREAT` leaves a file already there as its maker made it (POSIX `open`,
     // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03):
     // another user's, or a hard link to one they read, would hand them the log.
@@ -217,17 +205,7 @@ fn open_rotated(path: &Path) -> std::io::Result<std::fs::File> {
 fn read_log(path: &std::path::Path, max: u64) -> (String, Option<String>) {
     let tail = || -> std::io::Result<String> {
         use std::io::{Read, Seek, SeekFrom};
-        let mut opts = OpenOptions::new();
-        opts.read(true);
-        // `$PIXTUOID_LOG` can name a FIFO or a terminal, where a blocking open or
-        // read waits for a writer (POSIX `open`,
-        // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03).
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.custom_flags(libc::O_NONBLOCK);
-        }
-        let mut file = opts.open(path)?;
+        let mut file = std::fs::File::open(path)?;
         // One byte before the cut, so a cut on a line start keeps that line.
         let skip = file.metadata()?.len().saturating_sub(max).saturating_sub(1);
         file.seek(SeekFrom::Start(skip))?;
@@ -540,35 +518,6 @@ mod tests {
         std::fs::hard_link(&log, &theirs).unwrap();
         let refused = open_private_append(&log, OpenOptions::new()).expect_err("a linked log");
         assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_log_that_is_a_fifo_is_never_waited_on() {
-        let tmp = tempfile::tempdir().unwrap();
-        let fifo = tmp.path().join("log");
-        let at = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
-        // SAFETY: mkfifo only reads the NUL-terminated path.
-        assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "mkfifo");
-        let (sent, done) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            // The write first: a reader still open would let it through.
-            let written = open_private_append(&fifo, OpenOptions::new());
-            sent.send((written, read_log(&fifo, LOG_READ_BYTES)))
-        });
-        let (written, (text, warning)) = (done.recv_timeout(std::time::Duration::from_secs(20)))
-            .expect("neither open waits for the other end");
-        assert!(written.is_err(), "no reader");
-        assert!(text.is_empty() && warning.is_some_and(|w| w.contains("log unreadable")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_opened_log_waits_on_a_slow_reader_rather_than_lose_a_line() {
-        let tmp = tempfile::tempdir().unwrap();
-        let file = open_private_append(&tmp.path().join("log"), OpenOptions::new()).unwrap();
-        let flags = rustix::fs::fcntl_getfl(&file).unwrap();
-        assert!(!flags.contains(rustix::fs::OFlags::NONBLOCK), "{flags:?}");
     }
 
     /// `PIXTUOID_LOG=/dev/null` throws the log away, as it always did.

@@ -10,7 +10,7 @@ use pixtuoid_scene::theme::Theme;
 
 use super::compose::{Change, Layer, LayerId, LayerPixels, PxRect, RgbaLayer};
 use super::geometry::{FOOTER_MARGIN_PX, footer_band};
-use crate::panels::ui_state::RenderFrames;
+use crate::panels::ui_state::{RenderFrames, UiState};
 
 /// Everything a presented frame shows beside the office: the window's size,
 /// its footer, and the tooltip by the pointer.
@@ -74,7 +74,7 @@ pub(crate) fn cell_at((x, y): (f64, f64), cell: CellPx) -> (u16, u16) {
 /// [`crate::panels::mouse_ladder`] for the pointer at window point `cursor`
 /// on a `window`-px window showing `shown`: in its panel cells.
 pub(crate) fn mouse_ladder(
-    ui: &mut crate::panels::ui_state::UiState,
+    ui: &mut UiState,
     event: crate::panels::PointerEvent,
     cursor: (f64, f64),
     window: (u32, u32),
@@ -165,21 +165,21 @@ pub(crate) fn paint_tooltip(
     paint_grid(canvas, &placed.card, (placed.at, cell), pack, ink);
 }
 
-/// What opens one panel over a scene.
-type OpenPanel = fn(&mut crate::panels::ui_state::UiState, &SceneState);
+/// What opens one panel.
+type OpenPanel = fn(&mut UiState);
 
 /// Each panel a snapshot can open by name, and how: the one table both
 /// [`panel_names`] and [`panel_frames`] read.
 const PANELS: [(&str, OpenPanel); 4] = [
-    ("help", |ui, _| ui.toggle_help()),
-    ("dashboard", |ui, scene| ui.toggle_dashboard(scene)),
-    ("sources", |ui, _| {
+    ("help", UiState::toggle_help),
+    ("dashboard", UiState::toggle_dashboard),
+    ("sources", |ui| {
         ui.open_connection(crate::panels::connection::build_rows(
             &crate::runtime::ConnectedSources::default().snapshot(),
             &crate::panels::ui_state::log_text(ui.log()),
         ));
     }),
-    ("theme", |ui, _| ui.open_appearance()),
+    ("theme", UiState::open_appearance),
 ];
 
 /// The names [`panel_frames`] opens a panel for.
@@ -198,14 +198,14 @@ pub fn panel_frames(
     now: std::time::SystemTime,
 ) -> Option<RenderFrames> {
     let &(_, open) = PANELS.iter().find(|&&(panel, _)| panel == name)?;
-    let mut ui = crate::panels::ui_state::UiState::new(
+    let mut ui = UiState::new(
         theme,
         crate::panels::welcome::WelcomeUi::from_detected(&[]),
         std::path::PathBuf::new(),
         None,
         crate::doctor::DriftSeen::default(),
     );
-    open(&mut ui, scene);
+    open(&mut ui);
     Some(ui.build_frames(now, scene, &[], false))
 }
 
@@ -439,18 +439,6 @@ mod tests {
     use pixtuoid_scene::footer::{FooterInputs, build_footer};
     use winit::dpi::LogicalSize;
 
-    /// The panel `name` open over a `window`-px window drawn at `at`.
-    fn panel(
-        name: &str,
-        scene: &SceneState,
-        theme: &'static Theme,
-        over: ((u32, u32), PixelFit),
-    ) -> CellGrid {
-        let now = std::time::UNIX_EPOCH;
-        let frames = panel_frames(name, scene, theme, now).expect("a listed panel");
-        panels_grid(&frames, over, now, theme).expect("it opens")
-    }
-
     #[test]
     fn every_listed_panel_opens_and_no_other_name_does() {
         let theme = pixtuoid_scene::theme::ALL_THEMES[0];
@@ -552,7 +540,7 @@ mod tests {
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let scene = SceneState::new([8; pixtuoid_core::state::MAX_FLOORS]);
         let tmp = tempfile::tempdir().expect("tempdir");
-        let mut ui = crate::panels::ui_state::UiState::new(
+        let mut ui = UiState::new(
             theme,
             crate::panels::welcome::WelcomeUi::from_detected(&[]),
             tmp.path().join("sock"),
@@ -666,6 +654,8 @@ mod tests {
     fn the_help_shows_its_last_rows_in_a_small_or_a_zoomed_window() {
         let theme = pixtuoid_scene::theme::ALL_THEMES[0];
         let scene = SceneState::new([8; pixtuoid_core::state::MAX_FLOORS]);
+        let now = std::time::UNIX_EPOCH;
+        let frames = panel_frames("help", &scene, theme, now).expect("a listed panel");
         let retina = ScaledWindow::on_screen(
             LogicalSize::new(
                 crate::config::FLOATING_DEFAULT_W,
@@ -678,7 +668,8 @@ mod tests {
             (retina, Zoom::new(1)),
         ] {
             let at = window_geometry(window, density(), zoom);
-            let grid = panel("help", &scene, theme, (window.physical.into(), at));
+            let over = (window.physical.into(), at);
+            let grid = panels_grid(&frames, over, now, theme).expect("it opens");
             let row = |y| -> String {
                 (0..grid.width())
                     .filter_map(|x| grid.get(x, y))
@@ -728,7 +719,7 @@ mod tests {
             Zoom::default(),
         ));
         let boot = |popup: bool| {
-            let mut ui = crate::panels::ui_state::UiState::new(
+            let mut ui = UiState::new(
                 pixtuoid_scene::theme::ALL_THEMES[0],
                 crate::panels::welcome::WelcomeUi::from_detected(&[]),
                 std::path::PathBuf::new(),
@@ -741,7 +732,7 @@ mod tests {
             ui
         };
         let mut office = NotedOffice::default();
-        let mut press = |ui: &mut crate::panels::ui_state::UiState| {
+        let mut press = |ui: &mut UiState| {
             mouse_ladder(
                 ui,
                 PointerEvent::Press,

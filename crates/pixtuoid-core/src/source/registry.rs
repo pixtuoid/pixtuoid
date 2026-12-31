@@ -485,13 +485,6 @@ impl SourceDescriptor {
         self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
     }
 
-    /// Whether this source has a root, so that a `None` from
-    /// [`crate::source::resolved_source_root`] means its home didn't resolve.
-    #[cfg(feature = "native")]
-    pub fn has_root(&self) -> bool {
-        self.native.root.is_some()
-    }
-
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only
     /// agent). `decode_hook_payload` already defaults a missing spec.
     pub fn hook(&self) -> Option<&HookDecoding> {

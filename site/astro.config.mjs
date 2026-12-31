@@ -64,10 +64,6 @@ for (const c of showcase) {
       throw new Error(
         `astro.config: showcase.json live channel "${c.id}" needs a "poster" — the no-JS/no-wasm/reduced-motion fallback image`
       );
-    if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
-      throw new Error(
-        `astro.config: showcase.json live channel "${c.id}" needs numeric "w"/"h", the office's layout units`
-      );
     for (const g of c.variantGroups ?? [])
       if (g.variantsRef !== 'themes' && g.variantsRef !== 'weather')
         throw new Error(

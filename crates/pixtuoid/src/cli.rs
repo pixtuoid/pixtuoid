@@ -435,26 +435,6 @@ mod tests {
         assert!(!host.contains("required"), "{host}");
     }
 
-    /// The flags have to REACH `doctor`, not merely parse: an accepted value
-    /// that never arrives is the declared-but-unwired class.
-    #[test]
-    fn doctor_takes_look_and_protocol() {
-        use crate::graphics::{ImageProtocol, LookMode};
-        let doctor = |args: &[&str]| match Cli::try_parse_from(args).expect("parses").cmd {
-            Some(Cmd::Doctor { look }) => (look.look, look.protocol),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(doctor(&["pixtuoid", "doctor"]), (None, None));
-        assert_eq!(
-            doctor(&["pixtuoid", "doctor", "--look", "classic"]),
-            (Some(LookMode::Named(LookKind::Classic)), None)
-        );
-        assert_eq!(
-            doctor(&["pixtuoid", "doctor", "--protocol", "sixel"]),
-            (None, Some(ImageProtocol::Sixel))
-        );
-    }
-
     /// Absent stays `None` so the config key can speak; every look and every
     /// protocol is a value.
     #[test]

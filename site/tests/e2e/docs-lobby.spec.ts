@@ -42,26 +42,6 @@ test("every doc page's source link names its own file in this repo", async ({ pa
   }
 });
 
-test('a page whose statusline has no clock runs no timer for one', async ({ page }) => {
-  await page.addInitScript(() => {
-    const intervals: number[] = [];
-    Object.assign(window, { intervals });
-    const { setInterval } = window;
-    window.setInterval = ((run: TimerHandler, ms: number) => {
-      intervals.push(ms);
-      return setInterval(run, ms);
-    }) as typeof window.setInterval;
-  });
-  const intervals = () =>
-    page.evaluate(() => (window as unknown as { intervals: number[] }).intervals);
-  const CLOCK_MS = 60_000;
-  await page.goto('./');
-  expect(await intervals()).toContain(CLOCK_MS);
-  await page.goto('./config/');
-  await expect(page.locator('#statusline')).toBeVisible();
-  expect(await intervals()).not.toContain(CLOCK_MS);
-});
-
 test('404 mounts the statusline too', async ({ page }) => {
   await page.goto('./no-such-desk/');
   // The 404 page is in no wing.

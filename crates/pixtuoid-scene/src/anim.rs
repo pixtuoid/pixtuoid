@@ -8,31 +8,12 @@
 
 use std::time::{Duration, SystemTime};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Easing {
-    EaseInOutCubic,
-    /// GLSL's `smoothstep` Hermite, `t²(3 − 2t)`
-    /// (<https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml>):
-    /// flat at both ends, so what it moves leaves and lands without a jolt.
-    Smoothstep,
-}
-
-impl Easing {
-    /// Apply the easing curve to a normalized `t ∈ [0.0, 1.0]`.
-    pub(crate) fn apply(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        match self {
-            Easing::EaseInOutCubic => {
-                if t < 0.5 {
-                    4.0 * (t * t * t)
-                } else {
-                    let u = -2.0 * t + 2.0;
-                    1.0 - u * u * u / 2.0
-                }
-            }
-            Easing::Smoothstep => t * t * (3.0 - 2.0 * t),
-        }
-    }
+/// GLSL's `smoothstep` Hermite, `t²(3 − 2t)` over `t` clamped to `0..=1`
+/// (<https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml>):
+/// flat at both ends, so what it moves leaves and lands without a jolt.
+pub(crate) fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Milliseconds elapsed from `since` to `now`, saturating to `0` on a backward
@@ -381,13 +362,13 @@ impl Beat {
 /// Compute the progress of an animation `[0.0, 1.0]`, eased in and out, given
 /// its `started_at` wall-clock time and total `duration_ms`.
 pub(crate) fn eased_progress(started_at: SystemTime, duration_ms: u32, now: SystemTime) -> f32 {
-    let elapsed = elapsed_ms(now, started_at) as f32;
-    let raw = if duration_ms == 0 {
-        1.0
+    let t = (elapsed_ms(now, started_at) as f32 / duration_ms as f32).min(1.0);
+    if t < 0.5 {
+        4.0 * (t * t * t)
     } else {
-        (elapsed / duration_ms as f32).clamp(0.0, 1.0)
-    };
-    Easing::EaseInOutCubic.apply(raw)
+        let u = -2.0 * t + 2.0;
+        1.0 - u * u * u / 2.0
+    }
 }
 
 #[cfg(test)]
@@ -534,37 +515,21 @@ mod tests {
     }
 
     #[test]
-    fn ease_in_out_cubic_endpoints() {
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(0.0), 0.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(1.0), 1.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(0.5), 0.5));
-    }
-
-    #[test]
-    fn smoothstep_is_the_hermite_cubic() {
-        assert_eq!(Easing::Smoothstep.apply(0.0), 0.0);
-        assert_eq!(Easing::Smoothstep.apply(1.0), 1.0);
-        // 3t² − 2t³, exact in f32; a linear curve gives 0.25.
-        assert_eq!(Easing::Smoothstep.apply(0.25), 0.15625);
-    }
-
-    #[test]
-    fn all_curves_are_monotone_non_decreasing() {
-        for curve in [Easing::EaseInOutCubic, Easing::Smoothstep] {
-            let mut prev = -1.0_f32;
-            for i in 0..=100 {
-                let t = i as f32 / 100.0;
-                let v = curve.apply(t);
-                assert!(v >= prev, "{:?} not monotone at t={t}: {v} < {prev}", curve);
-                prev = v;
-            }
+    fn smoothstep_is_the_hermite_cubic_between_its_ends() {
+        for (t, eased) in [(-0.5, 0.0), (0.0, 0.0), (1.0, 1.0), (1.5, 1.0)] {
+            assert_eq!(smoothstep(t), eased, "{t}");
         }
+        // 3t² − 2t³, exact in f32; a linear curve gives 0.25.
+        assert_eq!(smoothstep(0.25), 0.15625);
     }
 
     #[test]
-    fn out_of_range_inputs_clamp() {
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(-0.5), 0.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(1.5), 1.0));
+    fn eased_progress_never_runs_backward() {
+        let start = SystemTime::UNIX_EPOCH;
+        let eased = |ms| eased_progress(start, 100, start + Duration::from_millis(ms));
+        for step in 1..=100 {
+            assert!(eased(step) >= eased(step - 1), "{step}");
+        }
     }
 
     #[test]
@@ -599,12 +564,6 @@ mod tests {
     }
 
     #[test]
-    fn eased_progress_zero_duration_is_complete() {
-        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        assert!(approx_eq(eased_progress(start, 0, start), 1.0));
-    }
-
-    #[test]
     fn elapsed_ms_counts_forward_and_saturates_backward() {
         let since = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         assert_eq!(elapsed_ms(since + Duration::from_millis(250), since), 250);
@@ -615,9 +574,11 @@ mod tests {
     #[test]
     fn eased_progress_applies_curve() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let now = start + Duration::from_millis(50);
-        let eased = eased_progress(start, 200, now);
-        assert_eq!(eased, Easing::EaseInOutCubic.apply(0.25));
+        // 4t³ to the middle and its mirror after; a linear curve gives 0.25.
+        for (ms, eased) in [(50, 0.0625), (100, 0.5), (150, 0.9375)] {
+            let now = start + Duration::from_millis(ms);
+            assert_eq!(eased_progress(start, 200, now), eased, "{ms}");
+        }
     }
 
     /// The site's backdrop runs the wasm office on its own frame gate.

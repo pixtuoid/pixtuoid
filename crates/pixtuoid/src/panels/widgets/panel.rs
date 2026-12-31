@@ -51,8 +51,8 @@ fn inner_rect(outer: Rect, has_title: bool) -> Rect {
 /// THE pure geometry authority for a centered borderless popup: the
 /// bounds-clamped, guarded envelope + inner content rect + a content-cell →
 /// screen-rect mapping. No `Frame`, so the paint/click lockstep is a pure
-/// arithmetic test. Painter and click-target read the SAME value, so they cannot
-/// drift.
+/// arithmetic test: [`Panel::paint`] and a click target each compute one, alike
+/// only for the same width, rows and title.
 pub(crate) struct PanelGeometry {
     outer: Rect,
     inner: Rect,
@@ -99,21 +99,14 @@ impl PanelGeometry {
     /// `inner` — to a clipped screen `Rect`.
     pub(crate) fn cell_rect(&self, row: u16, col: u16, len: u16) -> Option<Rect> {
         let inner = self.inner;
-        let x = inner.x + col;
-        let y = inner.y + row;
-        if x >= inner.right() || y >= inner.bottom() {
-            return None;
-        }
-        let width = len.min(inner.right() - x);
-        if width == 0 {
-            return None;
-        }
-        Some(Rect {
-            x,
-            y,
-            width,
+        let cells = Rect {
+            x: inner.x + col,
+            y: inner.y + row,
+            width: len,
             height: 1,
-        })
+        };
+        let shown = cells.intersection(inner);
+        (!shown.is_empty()).then_some(shown)
     }
 }
 

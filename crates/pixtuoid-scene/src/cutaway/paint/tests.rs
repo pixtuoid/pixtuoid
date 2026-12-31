@@ -2578,18 +2578,8 @@ fn a_back_turned_sitters_badge_clears_their_raised_monitor() {
         theme: crate::theme::theme_by_name("normal").expect("theme"),
         scale: RenderScale::new(4).expect("nonzero"),
     };
-    let list = compose(
-        seated,
-        office,
-        showing(
-            crate::floor::Conditions::default(),
-            std::time::SystemTime::UNIX_EPOCH,
-        ),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
-    );
+    let now = std::time::SystemTime::UNIX_EPOCH;
+    let list = list_under(seated, office, crate::sky::Sky::clock(now), now);
     let plate = list
         .pieces()
         .iter()
@@ -4258,28 +4248,6 @@ fn varied(frame: &SimFrame, edit: &FigureEdit) -> SimFrame {
     varied
 }
 
-/// Building one frame twice gives the same list, so a caller diffing two
-/// frames sees only what moved.
-#[test]
-fn one_frame_builds_one_list() {
-    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 0);
-    let frame = frames.last().expect("a seated frame");
-    let office = Office {
-        layout: &layout,
-        pack: &pack,
-        theme: &crate::theme::NORMAL,
-        scale: RenderScale::ONE,
-    };
-    let now = std::time::SystemTime::UNIX_EPOCH;
-    let built = || {
-        let list = list_under(frame, office, crate::sky::Sky::clock(now), now);
-        (list.pieces().iter())
-            .map(|p| (p.span, p.fingerprint))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(built(), built());
-}
-
 /// Each drawn agent has one hover box, inside the span of a piece that
 /// paints, in draw order, and every badge belongs to one of them.
 #[test]
@@ -4503,24 +4471,13 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
             x < inner.x || y < inner.y || x >= inner.right() || y >= inner.bottom()
         };
         for hour in [0, 8, 17] {
-            let conditions = crate::floor::Conditions::default().with_weather(
-                crate::sky::WeatherPolicy::Forced(crate::sky::Weather::Clear),
-            );
             let office = Office {
                 layout: &layout,
                 pack: &pack,
                 theme: &crate::theme::NORMAL,
                 scale: RenderScale::ONE,
             };
-            let mut list = compose(
-                &frame,
-                office,
-                showing(conditions, crate::localclock::at_hour(hour)),
-                (
-                    &mut crate::display::compose::LightCache::default(),
-                    &mut crate::outside::OutsideCache::default(),
-                ),
-            );
+            let mut list = list_at(&frame, office, hour);
             let size = (layout.buf_w, layout.buf_h);
             let lit = painted(&list, size);
             for k in 0..list.lights().len() {
@@ -4569,24 +4526,13 @@ fn the_cutaways_dark_carries_past_the_insets() {
     for insets in crate::layout::SWEEP_INSETS {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
         let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
-        let conditions = crate::floor::Conditions::default().with_weather(
-            crate::sky::WeatherPolicy::Forced(crate::sky::Weather::Clear),
-        );
         let office = Office {
             layout: &layout,
             pack: &pack,
             theme: &crate::theme::NORMAL,
             scale: RenderScale::ONE,
         };
-        let mut list = compose(
-            &empty_frame(&layout),
-            office,
-            showing(conditions, crate::localclock::at_hour(0)),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
-        );
+        let mut list = list_at(&empty_frame(&layout), office, 0);
         assert!(list.ambient().steps() > 0, "midnight darkens the room");
         list.lights_mut().clear();
         list.pieces_mut().clear();

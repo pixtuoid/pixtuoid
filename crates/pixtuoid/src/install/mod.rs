@@ -187,7 +187,7 @@ pub(crate) fn verify_target(
 /// `path` read failing, as one line.
 fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
     format!(
-        "config unreadable: {} ({}); fix it by hand",
+        "file unreadable: {} ({}); fix it by hand",
         crate::display_path(path),
         crate::strip_control_chars(&e.root_cause().to_string())
     )
@@ -572,7 +572,7 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
         bail!(
             "{origin} {} is drive-relative (a drive prefix with no root, like C:foo.exe) \
              and would resolve against a per-drive cwd at hook time; pass an absolute path",
-            crate::display_path(&p)
+            p.display()
         );
     }
     if cfg!(windows) {
@@ -664,7 +664,7 @@ fn refuse_relative(path: &std::path::Path) -> Result<()> {
         "{} is relative, which the agent CLI refuses or resolves against the \
          directory it starts in, unknown to pixtuoid: set its home override to an \
          absolute path",
-        crate::display_path(path)
+        path.display()
     );
     Ok(())
 }
@@ -704,10 +704,10 @@ fn install_target_from(
         // filesystem — else the owned files land on disk as orphans registered
         // nowhere (partial install).
         Primary::Config { merge_install, .. } => merge_install(&content, &hook_cmd)
-            .with_context(|| format!("processing {}", crate::display_path(&path)))?,
+            .with_context(|| format!("processing {}", path.display()))?,
         Primary::Owned { render, .. } => {
-            let rendered = render(&hook_cmd)
-                .with_context(|| format!("processing {}", crate::display_path(&path)))?;
+            let rendered =
+                render(&hook_cmd).with_context(|| format!("processing {}", path.display()))?;
             target::MergeOutcome {
                 changed: content != rendered,
                 content: rendered,
@@ -814,7 +814,7 @@ fn strip_outcome(
     path: &std::path::Path,
     content: &str,
 ) -> Result<target::MergeOutcome> {
-    uninstall(content).with_context(|| crate::display_path(path))
+    uninstall(content).with_context(|| path.display().to_string())
 }
 
 /// Write each of `files` that differs on disk. Called before the primary's

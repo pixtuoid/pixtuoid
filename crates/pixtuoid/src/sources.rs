@@ -100,7 +100,7 @@ pub(crate) struct OutcomeRow {
 pub(crate) const OPEN_OFFICE_STEP: &str = "an office already open shows this once restarted";
 
 impl OutcomeRow {
-    /// `done`'s row, a failure's reason control-char-stripped.
+    /// `done`'s row, a failure's reason on one line.
     pub(crate) fn new(id: &str, done: &Result<Made>) -> Self {
         let (outcome, message, notes) = match done {
             Ok(made) => {
@@ -112,12 +112,8 @@ impl OutcomeRow {
             }
             Err(e) => (
                 WireOutcome::Failed,
-                // Where the untrusted value enters the row: it can quote what
-                // `Changed`'s doc names, and `sources_cli::text_lines` prints it to a
-                // real terminal (R0615-06).
-                Some(crate::strip_control_chars(
-                    &crate::install::io::failure_reason(e),
-                )),
+                // `sources_cli::text_lines` prints it as one line.
+                Some(crate::install::io::failure_reason(e).replace('\n', " ")),
                 Vec::new(),
             ),
         };
@@ -361,7 +357,7 @@ pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
 /// what that did, which every surface that connects one words.
 ///
 /// **Honors the explicit id — it does NOT gate on CLI presence.** Unlike the
-/// in-TUI panel (which renders an absent CLI as `NoCli` and refuses the toggle),
+/// in-TUI panel (which renders an absent CLI as `NoCli` and refuses its connect),
 /// this installs for any registered id even if that CLI isn't installed yet —
 /// pre-provisioning for automation/onboarding where the caller stated intent. A
 /// plugin-host source is the exception: it registers through its CLI, which must
@@ -1054,13 +1050,13 @@ mod tests {
             "a by-hand fix comes before any connect"
         );
         let by_hand = Some(SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            by_hand: vec!["file unreadable: /x (denied); fix it by hand".into()],
             ..Default::default()
         });
         assert_eq!(
             health(by_hand, LogScanResult::default()),
             Some(Health::Broken {
-                summary: "install broken: config unreadable: /x (denied); fix it by hand".into(),
+                summary: "install broken: file unreadable: /x (denied); fix it by hand".into(),
                 repair: Repair::ByHand
             })
         );
@@ -1557,18 +1553,12 @@ mod tests {
     }
 
     #[test]
-    fn only_codex_dsh_and_openclaw_name_a_step_of_their_own() {
+    fn only_the_listed_targets_name_a_step_of_their_own() {
         let step = |id| by_source(id).and_then(Target::step);
         let dsh = step("dsh").expect("dsh needs a restart step");
         assert!(
             dsh.contains("restart") && dsh.contains("web") && dsh.contains("first connect"),
             "web hot-reloads the patch a first connect writes, never the plugin file — got {dsh:?}"
-        );
-
-        let codex = step("codex").expect("codex needs a trust step");
-        assert!(
-            codex.contains("Hooks need review"),
-            "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
         for t in install::TARGETS {
             let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) else {
@@ -1584,16 +1574,19 @@ mod tests {
             }
         }
 
-        // OpenClaw's reads the config a connect wrote, which
-        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
+        // Codex's and CodeWhale's are pinned in
+        // `install_target_round_trips_every_registered_target`, and OpenClaw's, which
+        // reads the config a connect wrote, in
+        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads`.
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "dsh" || id == "openclaw" {
+            if ["codex", "codewhale", "dsh", "openclaw"].contains(&id) {
                 continue;
             }
             assert!(
                 by_source(id).and_then(|t| t.own_step).is_none(),
                 "{id} names a step of its own (`own_step`) — if that is intended, \
-                 assert it here"
+                 list it here and pin its words in \
+                 `install_target_round_trips_every_registered_target`"
             );
         }
         assert!(step("not-a-source").is_none());

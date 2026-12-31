@@ -497,7 +497,9 @@ pub(crate) const CODEWHALE: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
-    own_step: None,
+    own_step: Some(OwnStep::Always(
+        "running sessions and the desktop app load the hooks once restarted",
+    )),
     // Neither the CLI nor the desktop app picks up a config change by itself once running.
     // The CLI's hooks load at launch, and only an action in a session, such as a
     // workspace switch, rebinds them
@@ -632,7 +634,7 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
+        no_owned_route: "no file but `~/.jcode/config.toml` holds hooks (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
@@ -640,7 +642,7 @@ pub(crate) const JCODE: Target = Target {
     // Each hook lookup (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230)
     // reads a config it reloads once the file's mtime or length changes
     // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L245-L256,
-    // #L329-L337).
+    // https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L329-L337).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),

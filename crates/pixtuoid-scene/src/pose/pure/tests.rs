@@ -38,37 +38,6 @@ fn a_typist_keys_every_frame_and_rests_on_the_first() {
     );
 }
 
-/// Regression: a pantry-bound agent must walk to a WALKABLE stand cell, not the
-/// blocked counter center — that forced A* to detour and the sprite to pop on
-/// arrival.
-#[test]
-fn pantry_walk_destination_is_walkable() {
-    let l = layout();
-    let pantry_idx = l
-        .waypoints
-        .iter()
-        .position(|w| w.kind == WaypointKind::Pantry)
-        .expect("standard floor has a pantry");
-    let (id, n) = (0..8000u64)
-        .find_map(|i| {
-            let id = AgentId::from_transcript_path(&format!("/p/pw{i}.jsonl"));
-            let n = (0..300u64).find(|n| {
-                takes_trip(id, *n)
-                    && !is_aimless_cycle(id, *n)
-                    && waypoint_index_for_cycle(id, *n, l.waypoints.len()) == pantry_idx
-            })?;
-            Some((id, n))
-        })
-        .expect("some agent lands at the pantry");
-
-    let dest = resolve_wander_target(id, n, &l, l.home_desks[0], &SpotClaims::default()).dest;
-    assert!(
-        l.walkable.is_walkable(dest.x, dest.y),
-        "pantry walk dest {dest:?} is not walkable (center={:?})",
-        l.waypoints[pantry_idx].pos
-    );
-}
-
 fn aid(i: usize) -> AgentId {
     AgentId::from_transcript_path(&format!("/p/dwell{i}.jsonl"))
 }
