@@ -3911,9 +3911,11 @@ mod run {
             });
             let dir = tempfile::tempdir().expect("tempdir");
             let to = dir.path().join("answer");
+            std::fs::write(dir.path().join(".curlrc"), "").expect("no config");
             let mut curl = curl_command(&url, Curl::Body, &to, Duration::from_secs(1))
                 .env_remove("no_proxy")
                 .env("NO_PROXY", "*")
+                .env("CURL_HOME", dir.path())
                 .spawn()
                 .expect("curl runs");
             if retry.recv_timeout(Duration::from_secs(30)).is_err() {

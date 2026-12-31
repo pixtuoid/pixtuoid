@@ -810,24 +810,24 @@ fn judge(
                 manifest.capture.note_survived,
                 findings,
             );
-            subagent(&events, &reaches, &ends.over, ChildStart::Called, findings);
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
             child_waited(&events, &reaches, waits, scenario.waits(), findings);
         }
-        Shape::Subagent => subagent(&events, &reaches, &ends.over, ChildStart::Called, findings),
+        Shape::Subagent => subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings),
         Shape::NestedSubagent => {
-            subagent(&events, &reaches, &ends.over, ChildStart::Called, findings);
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
             nested(&events, findings);
         }
         Shape::Fleet => subagent(
             &events,
             &reaches,
-            &ends.over,
+            &ends.ended,
             ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
         Shape::ChildError | Shape::ChildCancel => {
-            child_ended_early(&events, &reaches, &ends.over, findings)
+            child_ended_early(&events, &reaches, &ends.ended, findings)
         }
         Shape::Succession => succession(&events, findings),
         Shape::ModelSwitch => switched(&events, findings),
@@ -1207,20 +1207,20 @@ fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
 }
 
 /// Each (child, parent) of a delegating run, once what every delegation shows
-/// is judged: the child registered under its parent and is `over`
-/// ([`ChildEnds::over`](crate::harness::merge::ChildEnds::over)), and the parent
+/// is judged: the child registered under its parent and has ended
+/// ([`ChildEnds::ended`](crate::harness::merge::ChildEnds::ended)), and the parent
 /// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    over: &BTreeSet<AgentId>,
+    ended: &BTreeSet<AgentId>,
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let children = children_of(events);
     if children.is_empty() {
         findings.push((Label::Fail, "no session started as another's child".into()));
-    } else if !children.iter().all(|(child, _)| over.contains(child)) {
+    } else if !children.iter().all(|(child, _)| ended.contains(child)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
     if child_start == ChildStart::Called
@@ -1236,11 +1236,11 @@ fn delegated(
 fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    over: &BTreeSet<AgentId>,
+    ended: &BTreeSet<AgentId>,
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, over, child_start, findings);
+    let children = delegated(events, reaches, ended, child_start, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1304,12 +1304,12 @@ fn nested(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 fn child_ended_early(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    over: &BTreeSet<AgentId>,
+    ended: &BTreeSet<AgentId>,
     findings: &mut Vec<(Label, String)>,
 ) {
     // Its turn's end, or its session's where the end of a headless run is
     // the session's own (copilot's plain `-p` writes no `session.task_complete`).
-    let ended = |parent: AgentId| {
+    let parent_ended = |parent: AgentId| {
         events.iter().any(|e| match e {
             AgentEvent::TurnEnd { agent_id, .. } | AgentEvent::SessionEnd { agent_id, .. } => {
                 *agent_id == parent
@@ -1317,9 +1317,9 @@ fn child_ended_early(
             _ => false,
         })
     };
-    if !delegated(events, reaches, over, ChildStart::Called, findings)
+    if !delegated(events, reaches, ended, ChildStart::Called, findings)
         .iter()
-        .all(|&(_, parent)| ended(parent))
+        .all(|&(_, parent)| parent_ended(parent))
     {
         findings.push((
             Label::Fail,
@@ -2568,10 +2568,10 @@ mod tests {
             },
             AgentEvent::turn_end(parent),
         ];
-        let over = BTreeSet::from([child]);
+        let ended = BTreeSet::from([child]);
         let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)]| {
             let mut findings = Vec::new();
-            child_ended_early(events, reaches, &over, &mut findings);
+            child_ended_early(events, reaches, &ended, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         let delegating = [(parent, Reach::Delegating)];

@@ -515,11 +515,11 @@ pub struct ChildEnds {
     /// Each call a child makes once the reducer has ended it, by the file and
     /// unit ([`wire_units`](super::wire_units)) that names it.
     pub calls_after: Vec<String>,
-    /// Each child the run leaves over: the reducer took it out while its parent
-    /// stood, or by an end that names it, and nothing brought it back. No run
-    /// deletes a [`ChildEndInference::Durable`] child, so one is over while it
-    /// stands Idle.
-    pub(crate) over: BTreeSet<AgentId>,
+    /// Each child that has ended when the run does: one the reducer took out
+    /// while its parent stood, or by an end that names it, and that nothing
+    /// brought back. No run deletes a [`ChildEndInference::Durable`] child, so
+    /// one has ended while it stands Idle. A root that an end names is in it too.
+    pub(crate) ended: BTreeSet<AgentId>,
 }
 
 /// How a recorded run's children end. The run's `files` (`capture_files_under`),
@@ -585,16 +585,16 @@ pub fn child_ends(
     // Each child the reducer ended in its current life, by the file and stamp
     // of the unit it first stood ended at, as a later end never stands in for
     // the first.
-    let mut ended: HashMap<AgentId, (usize, Option<Duration>)> = HashMap::new();
+    let mut first_ends: HashMap<AgentId, (usize, Option<Duration>)> = HashMap::new();
     let mut found = Vec::new();
-    let mut over = BTreeSet::new();
+    let mut ended = BTreeSet::new();
     for (stamp, ix, unit_ix, unit) in units {
         let (file, drive) = &drives[ix];
         if let Some(stamp) = stamp {
             at = at.max(SystemTime::UNIX_EPOCH + stamp);
         }
         let stood = standing(fold.driven());
-        let hidden: HashSet<_> = (ended.keys())
+        let hidden: HashSet<_> = (first_ends.keys())
             .filter(|child| !stood.contains(child))
             .copied()
             .collect();
@@ -633,7 +633,7 @@ pub fn child_ends(
             let after = |&(end_ix, end): &(usize, Option<Duration>)| {
                 end_ix == ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
             };
-            if ended.get(agent_id).is_some_and(after) {
+            if first_ends.get(agent_id).is_some_and(after) {
                 let name = file.file_name().unwrap_or_default();
                 found.push(format!(
                     "{} unit {}: the child's call {call:?} after its own end",
@@ -646,35 +646,35 @@ pub fn child_ends(
         // it carries the child's work too: reasonix leads a child's tool and
         // ask hooks with a start that only registers it.
         let stands = standing(driven);
-        ended.retain(|child, _| {
+        first_ends.retain(|child, _| {
             !hidden.contains(child) || !stands.contains(child) || worked.contains(child)
         });
         let exiting = (driven.scene.agents.values())
             .filter(|s| s.parent_id.is_some() && s.exiting_at.is_some())
             .map(|s| s.agent_id);
         for child in exiting.chain(slotless) {
-            ended.entry(child).or_insert((ix, stamp));
+            first_ends.entry(child).or_insert((ix, stamp));
         }
         for (child, slot) in &driven.scene.agents {
             let Some(parent) = &slot.parent_id else {
                 continue;
             };
-            let is_over = if stands.contains(child) {
+            let has_ended = if stands.contains(child) {
                 durable && slot.state == ActivityState::Idle
             } else if stood.contains(child) {
                 stands.contains(parent)
             } else {
                 continue;
             };
-            if is_over {
-                over.insert(*child);
+            if has_ended {
+                ended.insert(*child);
             } else {
-                over.remove(child);
+                ended.remove(child);
             }
         }
         // Even one its parent's end took out first: a Workflow journal's units
         // carry no stamp, so they fold last.
-        over.extend(driven.events[seen..].iter().filter_map(|e| match e {
+        ended.extend(driven.events[seen..].iter().filter_map(|e| match e {
             AgentEvent::SessionEnd { agent_id, .. } => {
                 (!stands.contains(agent_id)).then_some(*agent_id)
             }
@@ -685,7 +685,7 @@ pub fn child_ends(
     found.dedup();
     Ok(ChildEnds {
         calls_after: found,
-        over,
+        ended,
     })
 }
 
@@ -1124,9 +1124,9 @@ mod tests {
         cc_hook("SubagentStart", ms, true, json!({}))
     }
 
-    /// The corpus rule's findings over a claude-code run whose child starts
-    /// before anything else: the root's transcript `s1.jsonl` then the hooks,
-    /// each its units one per line.
+    /// The calls [`child_ends`] finds after a child's end, over a claude-code
+    /// run whose child starts before anything else: the root's transcript
+    /// `s1.jsonl` then the hooks, each its units one per line.
     fn cc_found(transcript: Vec<Value>, hooks: Vec<Value>) -> Vec<String> {
         let hooks = [vec![cc_child_start(500)], hooks].concat();
         let text = |units: Vec<Value>| units.iter().map(|u| format!("{u}\n")).collect();
@@ -1134,8 +1134,8 @@ mod tests {
         calls_over("claude-code", &files)
     }
 
-    /// The corpus rule's findings over a `source` run of `files`, each
-    /// `(path, text)`.
+    /// The calls [`child_ends`] finds after a child's end, over a `source` run
+    /// of `files`, each `(path, text)`.
     fn calls_over(source: &str, files: &[(&str, String)]) -> Vec<String> {
         let files: Vec<_> = (files.iter())
             .map(|(name, text)| (name.into(), WireBody::unchecked(text.clone().into_bytes())))
