@@ -657,7 +657,7 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, whether it moved the root)` — the override that may explain a
+    /// `(env var, whether it decides the root)` — the override that may explain a
     /// missing one.
     env: Option<(&'static str, bool)>,
 }
@@ -668,7 +668,7 @@ impl RootStatus {
     }
 
     /// Whether there is something to mend: a home that resolves to none, or a
-    /// missing root that source's override moved.
+    /// missing root that source's override decides.
     fn alarms(&self) -> bool {
         self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
     }
@@ -775,7 +775,7 @@ fn collect_roots() -> Vec<RootStatus> {
             let resolved = pixtuoid_core::source::resolved_source_root(d.name);
             let env = d.home_env.map(|v| {
                 // omp alone may ignore its override, or read it from a file of its own.
-                let moved = if d.name == omp::SOURCE_NAME {
+                let decides = if d.name == omp::SOURCE_NAME {
                     omp::omp_agent_dir_is_overridden()
                 } else {
                     // The SAME `path_env` the resolvers use, or the two disagree: `env::var`
@@ -783,7 +783,7 @@ fn collect_roots() -> Vec<RootStatus> {
                     // wrong (#172).
                     pixtuoid_core::platform::path_env(v).is_some()
                 };
-                (v, moved)
+                (v, decides)
             });
             let root = match resolved {
                 Some(root) => {
@@ -1183,10 +1183,15 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
+                // omp alone reads its override from a file of its own (`collect_roots`).
+                let places = if r.source == pixtuoid_core::source::omp::SOURCE_NAME {
+                    ", in your shell or in a .env omp reads"
+                } else {
+                    ""
+                };
                 line.push_str(&format!(
-                    "\n{CONT_INDENT}\u{21b3} ${var} moved this root, which does not exist — if this \
-                     source's sprite never appears, check that variable first, in your shell \
-                     or in a .env the CLI reads"
+                    "\n{CONT_INDENT}\u{21b3} ${var} decides this root, which does not exist — if this \
+                     source's sprite never appears, check that variable first{places}"
                 ));
             }
             _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
@@ -2206,9 +2211,19 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("\n          ↳ $HERMES_HOME moved this root, which does not exist"),
+            out.contains("\n          ↳ $HERMES_HOME decides this root, which does not exist"),
             "{out}"
         );
+        assert!(!out.contains(".env"), "omp alone reads one: {out}");
+
+        r.roots[1].source = pixtuoid_core::source::omp::SOURCE_NAME;
+        r.roots[1].env = Some(("PI_CODING_AGENT_DIR", true));
+        let out = render(&r);
+        assert!(
+            out.contains("check that variable first, in your shell or in a .env omp reads\n"),
+            "{out}"
+        );
+        r.roots[1].source = "hermes";
 
         // The same missing root WITHOUT an override is the ordinary
         // never-ran-that-CLI state — a fact, not an alarm.
