@@ -90,8 +90,8 @@ fn windows_form_runs_shim(command: &str) -> bool {
 /// which `shell_words::split` implements,
 /// <https://github.com/tmiasko/shell-words/blob/v1.1.1/src/lib.rs#L66-L72>; a command
 /// it can't split is no such form): past any leading [assignments](is_assignment) the
-/// program is the shim, or one is `sh`'s of the [`SOURCE_ENV`] stamp only the shim reads,
-/// which also finds a shim renamed through
+/// program is the shim, or one of them is a `sh` assignment of the [`SOURCE_ENV`] stamp
+/// only the shim reads, which also finds a shim renamed through
 /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
 /// the stamp.
 fn shell_form_runs_shim(command: &str) -> bool {
@@ -112,12 +112,13 @@ fn shell_form_runs_shim(command: &str) -> bool {
     false
 }
 
-/// Whether `word` sets a variable, in `sh` (`NAME=value`) or PowerShell
+/// Whether `text` starts with a variable assignment, in `sh` (`NAME=value`) or PowerShell
 /// (`$env:NAME=value`, in any case,
 /// <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-variable-syntax>):
-/// its value is no program.
-fn is_assignment(word: &str) -> bool {
-    let Some((name, _)) = word.split_once('=') else {
+/// its value is no program. A name holds no whitespace, so only `text`'s first word can
+/// be one, and a word or a whole command may be asked.
+fn is_assignment(text: &str) -> bool {
+    let Some((name, _)) = text.split_once('=') else {
         return false;
     };
     const POWERSHELL: &str = "$env:";
