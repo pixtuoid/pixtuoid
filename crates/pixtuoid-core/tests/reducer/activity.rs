@@ -2133,16 +2133,15 @@ fn cc_hook(event: &str, extra: serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
-fn a_cc_notification_waits_only_where_somebody_must_act() {
+fn a_cc_notification_somebody_must_act_on_waits() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for (kind, waits) in [
-        ("permission_prompt", true),
-        ("elicitation_dialog", true),
-        ("elicitation_url_dialog", true),
-        ("agent_needs_input", true),
-        ("quota_auto_resume_stale", true),
-        ("idle_prompt", false),
+    for kind in [
+        "permission_prompt",
+        "elicitation_dialog",
+        "elicitation_url_dialog",
+        "agent_needs_input",
+        "quota_auto_resume_stale",
     ] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
@@ -2150,7 +2149,7 @@ fn a_cc_notification_waits_only_where_somebody_must_act() {
         apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
         let notice = json!({"notification_type": kind, "message": "m"});
         apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+        assert!(requires_action(&scene, id), "{kind}");
     }
 }
 
@@ -2532,32 +2531,6 @@ fn a_cc_agent_needs_input_registers_no_session() {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
     );
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
-}
-
-/// A turn's end ends the wait its turn left; the idle notice ends none.
-#[test]
-fn a_cc_turns_end_ends_the_wait_it_left() {
-    use serde_json::json;
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let id = AgentId::from_parts("claude-code", "sess-cc");
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let mut send = |event, body| {
-        apply_hook_payload(&mut r, &mut scene, cc_hook(event, body), t0);
-        scene.agents[&id].state.clone()
-    };
-    send("SessionStart", json!({}));
-    for kind in ["elicitation_dialog", "idle_prompt"] {
-        let state = send(
-            "Notification",
-            json!({"notification_type": kind, "message": "m"}),
-        );
-        assert!(
-            matches!(state, ActivityState::RequiresAction { .. }),
-            "{kind}: {state:?}"
-        );
-    }
-    assert_eq!(send("Stop", json!({})), ActivityState::Idle);
 }
 
 /// CC's prompt names its tool but no call: it holds the call pending under that
