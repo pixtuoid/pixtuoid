@@ -10,11 +10,12 @@ import { DISCORD } from '../../config/discord.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import { JOURNEY_STOPS } from '../../config/rehype-figures.mjs';
 import { workspacePackageField } from '../../config/workspace-package.mjs';
-import { SYNC_MOTION } from './motion';
+import { MOTION_LIMIT_S, SYNC_MOTION } from './motion';
 
 // WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
 // (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
 const AA_TEXT = 4.5;
+const AA_LARGE_TEXT = 3;
 const AA_NON_TEXT = 3;
 
 type SourceRow = { badge: string; badge_color: string; name: string; status: string };
@@ -55,6 +56,25 @@ function parseRgb(css: string): [number, number, number, number] {
   throw new Error(`unparseable color: ${css}`);
 }
 
+/** The equal steps a two-stop gradient is graded in, so no colour it skips is far from a graded one. */
+const GRADIENT_STEPS = 16;
+
+/** The colours a two-stop `linear-gradient()` paints, its stops and the steps between. */
+function gradientInks(image: string): [number, number, number, number][] {
+  const stops = [...image.matchAll(/rgba?\([^)]+\)|color\([^)]+\)/g)].map(([css]) => parseRgb(css));
+  expect(stops, `not two stops: ${image}`).toHaveLength(2);
+  return Array.from(
+    { length: GRADIENT_STEPS + 1 },
+    (_, k) =>
+      stops[0].map((from, c) => from + ((stops[1][c] - from) * k) / GRADIENT_STEPS) as [
+        number,
+        number,
+        number,
+        number,
+      ]
+  );
+}
+
 // The dimmer polls scrollY each animation frame: its target opacity lands a
 // frame or two after the scroll.
 const SCROLL_SETTLE_MS = 300;
@@ -71,16 +91,14 @@ async function settleReveals(page: Page): Promise<void> {
   );
 }
 
-/** Every finite CSS animation/transition has ended (the hero's `rise` entrance, a typed reveal); a cancelled one counts as ended. */
+/** Ends every finite CSS animation and transition (the hero's `rise` entrance, a typed reveal) instead of waiting it out. */
 async function settleAnimations(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(r));
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined))
-    );
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .forEach((a) => a.finish());
   });
 }
 
@@ -129,9 +147,9 @@ function atOfficeMoments(
 }
 
 /**
- * Brightest and darkest office pixel under an element's box, each composited with the live dimmer; `null` with no live office.
+ * Brightest and darkest office pixel under an element's box, each composited with the dimmer; `null` on a page with no office.
  * Both extremes, never an average: day's dimmer lightens the composite toward `--paper`, night's darkens it toward `--bg`.
- * The scroll is load-bearing — the canvas is a viewport-fixed backdrop, so an off-screen box indexes past its buffer and `getImageData` hands back ZEROED pixels.
+ * The scroll is load-bearing — the office is a viewport-fixed backdrop, so an off-screen box is clamped to its edge pixels and grades those, with no failure.
  */
 async function officeGrounds(
   page: Page,
@@ -140,7 +158,7 @@ async function officeGrounds(
 ): Promise<[number, number, number][] | null> {
   if ((await page.locator('#office-live').count()) === 0) return null;
   // The covered canvas is blank until the office host's frames land: wait for the settled office, or for the canvas to
-  // be uncovered (no office to grade).
+  // give way to the still poster under it.
   await page.waitForFunction(
     () =>
       document.getElementById('office-overlay')!.classList.contains('is-on') ||
@@ -149,26 +167,37 @@ async function officeGrounds(
     { timeout: 20_000 }
   );
   await page.locator(selector).nth(nth).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(SCROLL_SETTLE_MS);
+  // Under reduced motion no scroll moves the dimmer.
+  if (await page.evaluate(() => !matchMedia('(prefers-reduced-motion: reduce)').matches))
+    await page.waitForTimeout(SCROLL_SETTLE_MS);
   const sampled = await page.evaluate(
     ([sel, i]) => {
-      const canvas = document.getElementById('office-live') as HTMLCanvasElement | null;
-      if (!canvas || parseFloat(getComputedStyle(canvas).opacity) === 0) return null;
-      const el = document.querySelectorAll(sel)[i as number];
-      const r = el.getBoundingClientRect();
-      const cr = canvas.getBoundingClientRect();
-      const sx = canvas.width / cr.width;
-      const sy = canvas.height / cr.height;
+      const live = document.getElementById('office-live') as HTMLCanvasElement;
+      const poster = document.querySelector<HTMLImageElement>('.backdrop__poster')!;
+      const isLive = parseFloat(getComputedStyle(live).opacity) !== 0;
+      // A failed boot leaves the poster up too, and it clears what a live office might not.
+      if (!isLive && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        throw new Error('the live office never came up');
+      const office = isLive ? live : poster;
+      const [width, height] = isLive
+        ? [live.width, live.height]
+        : [poster.naturalWidth, poster.naturalHeight];
+      const r = document.querySelectorAll(sel)[i as number].getBoundingClientRect();
+      // Both are `object-fit: cover`: one scale, the overflow cut evenly at both sides.
+      const box = office.getBoundingClientRect();
+      const scale = Math.max(box.width / width, box.height / height);
+      const left = box.left + (box.width - width * scale) / 2;
+      const top = box.top + (box.height - height * scale) / 2;
       // The canvas hands its drawing to the office host, so it is read through a copy.
       const copy = document.createElement('canvas');
-      copy.width = canvas.width;
-      copy.height = canvas.height;
+      copy.width = width;
+      copy.height = height;
       const ctx = copy.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(canvas, 0, 0);
-      const x0 = Math.min(canvas.width - 1, Math.max(0, Math.floor((r.left - cr.left) * sx)));
-      const y0 = Math.min(canvas.height - 1, Math.max(0, Math.floor((r.top - cr.top) * sy)));
-      const w = Math.min(Math.max(1, Math.ceil(r.width * sx)), canvas.width - x0);
-      const h = Math.min(Math.max(1, Math.ceil(r.height * sy)), canvas.height - y0);
+      ctx.drawImage(office, 0, 0);
+      const x0 = Math.min(width - 1, Math.max(0, Math.floor((r.left - left) / scale)));
+      const y0 = Math.min(height - 1, Math.max(0, Math.floor((r.top - top) / scale)));
+      const w = Math.min(Math.max(1, Math.ceil(r.width / scale)), width - x0);
+      const h = Math.min(Math.max(1, Math.ceil(r.height / scale)), height - y0);
       const data = ctx.getImageData(x0, y0, w, h).data;
       const relLum = ([rr, gg, bb]: number[]) => {
         const lin = (c: number) => {
@@ -203,15 +232,14 @@ async function officeGrounds(
         painted,
         total: data.length / 4,
         dimmerBg: getComputedStyle(dimmer).backgroundColor,
-        dimmerOpacity: parseFloat(dimmer.style.opacity || '0'),
+        dimmerOpacity: parseFloat(getComputedStyle(dimmer).opacity),
       };
     },
     [selector, nth] as const
   );
-  if (!sampled) return null;
   expect(
     sampled.painted,
-    `${selector}[${nth}]: sampled ${sampled.total} office pixels, none painted — the box indexed past the canvas buffer, so the grade below would be "dimmer over black", not the office`
+    `${selector}[${nth}]: sampled ${sampled.total} office pixels, none painted — the office was still blank, so the grade below would be "dimmer over black", not the office`
   ).toBeGreaterThan(0);
   const dim = [
     ...(parseRgb(sampled.dimmerBg).slice(0, 3) as [number, number, number]),
@@ -225,7 +253,7 @@ async function officeGrounds(
 
 /**
  * The worst contrast ratio the element's text, or with `inkOf: 'outlineColor'` its outline, ACTUALLY renders at: every ancestor background composited down and every ancestor
- * `opacity` folded into the ink beside its own alpha, over the office composite where a live office is the ground and the page's own plate where it is not.
+ * `opacity` folded into the ink beside its own alpha, over the office composite where the office, live or still, is the ground and the page's own plate where it is not.
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
  */
 async function paintedContrast(
@@ -234,22 +262,26 @@ async function paintedContrast(
   nth = 0,
   inkOf: 'color' | 'outlineColor' = 'color'
 ): Promise<number> {
-  const { ink, chain } = await page.evaluate(
+  const { ink, inkGradient, chain } = await page.evaluate(
     ([sel, i, inkOf]) => {
       const el = document.querySelectorAll(sel)[i as number];
+      // `background-clip: text` paints the background as the glyphs, so it is the ink and no ground.
+      const clipped = inkOf === 'color' && getComputedStyle(el).backgroundClip === 'text';
       const chain: { bg: string; image: string; opacity: number; isPageRoot: boolean }[] = [];
       // An outline is drawn outside its element's box, so that element's own background is not under it.
       const start = inkOf === 'outlineColor' ? el.parentElement : el;
       for (let n: Element | null = start; n; n = n.parentElement) {
         const cs = getComputedStyle(n);
+        const isInk = clipped && n === el;
         chain.push({
-          bg: cs.backgroundColor,
-          image: cs.backgroundImage,
+          bg: isInk ? 'rgba(0, 0, 0, 0)' : cs.backgroundColor,
+          image: isInk ? 'none' : cs.backgroundImage,
           opacity: parseFloat(cs.opacity),
           isPageRoot: n === document.body || n === document.documentElement,
         });
       }
-      return { ink: getComputedStyle(el)[inkOf], chain };
+      const { [inkOf]: ink, backgroundImage } = getComputedStyle(el);
+      return { ink, inkGradient: clipped ? backgroundImage : null, chain };
     },
     [selector, nth, inkOf] as const
   );
@@ -257,10 +289,10 @@ async function paintedContrast(
     chain.filter((c) => c.image !== 'none').map((c) => c.image),
     `${selector}[${nth}]: a background-image lies under the ink, and only background-color is composited`
   ).toEqual([]);
-  const inkRgb = parseRgb(ink).slice(0, 3) as [number, number, number];
+  const inks = inkGradient === null ? [parseRgb(ink)] : gradientInks(inkGradient);
   // `opacity` fades a node's OWN background and everything inside it, never an
   // ancestor's — so a layer's group factor is the product from the ROOT down.
-  const inkAlpha = chain.reduce((p, c) => p * c.opacity, parseRgb(ink)[3]);
+  const inkOpacity = chain.reduce((p, c) => p * c.opacity, 1);
   const groupAt = chain.map((_, k) => chain.slice(k).reduce((p, c) => p * c.opacity, 1));
   // An opaque plate makes whatever is under the page immaterial, so only a
   // chain translucent all the way out pays for the office sample's scroll.
@@ -276,7 +308,11 @@ async function paintedContrast(
       const [r, g, b, a] = parseRgb(chain[k].bg);
       if (a * groupAt[k] > 0) ground = compositeOver([r, g, b, a * groupAt[k]], ground);
     }
-    worst = Math.min(worst, contrastRatio(compositeOver([...inkRgb, inkAlpha], ground), ground));
+    for (const [r, g, b, a] of inks)
+      worst = Math.min(
+        worst,
+        contrastRatio(compositeOver([r, g, b, a * inkOpacity], ground), ground)
+      );
   }
   return worst;
 }
@@ -301,8 +337,18 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
   ).toBeGreaterThanOrEqual(AA_NON_TEXT);
 }
 
-/** A canvas's shot once two in a row agree: the frame the office host was drawing has landed. */
-async function settledShot(shot: () => Promise<string>): Promise<string> {
+/**
+ * An office canvas's shot once two in a row agree, taken after the office host has drawn every frame the page had
+ * asked it for: it draws in order (office-host.js), so its reply to one more request follows them, however late a
+ * busy machine gets to them.
+ */
+async function settledShot(page: Page, shot: () => Promise<string>): Promise<string> {
+  await page.evaluate(async () => {
+    const host = (await window.__pixOfficeHost) as {
+      open(_seed: number, _canvas: HTMLCanvasElement): Promise<unknown>;
+    };
+    await host.open(0, document.createElement('canvas'));
+  });
   let last = await shot();
   await expect
     .poll(async () => {
@@ -442,7 +488,7 @@ async function officeBox(page: Page) {
   return page.evaluate(() => {
     const c = document.getElementById('office-live') as HTMLCanvasElement;
     const r = c.getBoundingClientRect();
-    const [uw, uh] = c.dataset.units!.split('x').map(Number);
+    const [uw] = c.dataset.units!.split('x').map(Number);
     const dpr = devicePixelRatio;
     return {
       dpr,
@@ -453,7 +499,6 @@ async function officeBox(page: Page) {
       viewW: innerWidth * dpr,
       viewH: innerHeight * dpr,
       uw,
-      uh,
       upscale: Number(c.dataset.upscale),
     };
   });
@@ -759,17 +804,21 @@ test('the statusline names the digit keys the floors have, and the next digit ri
   await context.close();
 });
 
-test('scrolled to the true page bottom, the statusline clamps to the last floor', async ({
+test("scrolled to the true page bottom, the statusline reads the last floor, though it can't land", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 2400 });
   await gotoLive(page);
-  // An instant jump sweeps no floor through the observer's band, so only the clamp can name 1F.
+  // Retried, since a page still growing under the jump leaves it short of the bottom.
   await expect(async () => {
     await page.evaluate(() =>
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
     );
     await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 500 });
   }).toPass({ timeout: 10_000 });
+  expect((await page.locator('[data-floor="1F"]').boundingBox())!.y, '1F landed').toBeGreaterThan(
+    1
+  );
 });
 
 test('the dimmer darkens statements and releases in office gaps', async ({ page }) => {
@@ -903,7 +952,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
     page.evaluate(() => (document.getElementById('office-live') as HTMLCanvasElement).width);
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
-  const frozen = await settledShot(shot);
+  const frozen = await settledShot(page, shot);
   await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
   expect(await shot()).toBe(frozen);
   await expect(page.locator('[data-sl-onair]')).toHaveText('❚❚ PAUSED');
@@ -914,7 +963,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   await expect.poll(frameW).not.toBe(frozenW);
   expect(await btn.getAttribute('aria-pressed')).toBe('true');
   expect(await canvasColours(page, '#office-live')).toBeGreaterThan(0);
-  const frozen2 = await shot();
+  const frozen2 = await settledShot(page, shot);
   await page.waitForTimeout(400);
   expect(await shot()).toBe(frozen2);
   await btn.focus();
@@ -1920,12 +1969,12 @@ test('how it works: a hook lands, and the office draws a still of it', async ({ 
   const hooks = await gotoJourney(page);
   const office = page.locator('.fig-journey__office');
   const shot = async () => (await office.screenshot()).toString('base64');
-  const before = await settledShot(shot);
+  const before = await settledShot(page, shot);
   await hooks.first().click();
   await expect(hooks.nth(1)).toBeEnabled();
   await expect(page.locator('[data-stop="office"] .fig-journey__out')).toContainText('"label"');
   // The empty office's still gives way to the still of the session it seated.
-  expect(await settledShot(shot)).not.toBe(before);
+  expect(await settledShot(page, shot)).not.toBe(before);
 });
 
 test('at the narrowest width that lays the nav out as a wide bar, its items sit on one line, in order, inside the bar', async ({
@@ -2356,7 +2405,13 @@ test('the clock forces night after hours and clears on an explicit theme act', a
 test('first visit: boot intro auto-runs, reveals the page, seeds the gate', async ({ page }) => {
   await page.goto('./'); // NO pix-booted seed — the real first visit
   await expect(page.locator('#boot')).toBeVisible();
+  const heldBySplash = page.locator('.hero :is(.hl, .cursor)');
+  await expect(heldBySplash).toHaveCount(2);
+  for (const el of await heldBySplash.all())
+    await expect(el).toHaveCSS('animation-play-state', 'paused');
   await expect(page.locator('html')).not.toHaveAttribute('data-booting', '1', { timeout: 10_000 });
+  for (const el of await heldBySplash.all())
+    await expect(el).toHaveCSS('animation-play-state', 'running');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('pix-booted'))).toBe('1');
   expect(
     await page.evaluate(() => performance.getEntriesByName('pixtuoid-revealed', 'mark').length)
@@ -2552,7 +2607,10 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('install: the method switcher is APG tabs — one tab stop, arrows select', async ({ page }) => {
+test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   const tabs = page.locator('.install__tabs[role="tablist"] [role="tab"]');
@@ -2565,6 +2623,12 @@ test('install: the method switcher is APG tabs — one tab stop, arrows select',
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
   await expect(tabs.first()).toHaveAttribute('tabindex', '-1');
+  // Every tab list of the page, the demo dial's too.
+  for (const tab of await page.locator('[role="tab"]').all())
+    await expect(tab).toHaveCSS(
+      'text-decoration-line',
+      (await tab.getAttribute('aria-selected')) === 'true' ? 'underline' : 'none'
+    );
   const panel = await tabs.nth(1).getAttribute('aria-controls');
   await expect(page.locator(`#${panel}[role="tabpanel"]`)).toBeVisible();
   await page.keyboard.press('ArrowLeft');
@@ -2572,6 +2636,20 @@ test('install: the method switcher is APG tabs — one tab stop, arrows select',
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // A modifier chord is left to the browser.
+  const uncancelled = await tabs
+    .first()
+    .evaluate((tab) =>
+      tab.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true })
+      )
+    );
+  expect(uncancelled).toBe(true);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // Two picks in one task: the second skips the first's view transition before it is ready.
+  await tabs.evaluateAll((els) => els.slice(0, 2).forEach((el) => (el as HTMLElement).click()));
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  expect(errors()).toEqual([]);
 });
 
 test('install: tabs swap panels and both clipboard branches deliver', async ({ page, context }) => {
@@ -2685,6 +2763,13 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     'true'
   );
   await expect(page).toHaveURL(/#showcase-spaces$/);
+  // Back to the demo still shown, before the swap to the other has run.
+  await page.evaluate(() => {
+    for (const ch of ['dashboard', 'spaces'])
+      document.querySelector<HTMLElement>(`button.mon[data-ch="${ch}"]`)!.click();
+  });
+  await expect(page).toHaveURL(/#showcase-spaces$/);
+  await expect(page.locator('[data-stage="spaces"]')).toBeVisible();
   const chip = page.locator('[data-stage="spaces"] .osd__chip', { hasText: 'Pantry' });
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
@@ -2785,7 +2870,7 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   const pauseBtn = page.locator('#office-pause');
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'true');
-  const frozen = await settledShot(vibingShot);
+  const frozen = await settledShot(page, vibingShot);
   await page.waitForTimeout(400); // >12 would-be frames at the 33ms cap
   expect(await vibingShot()).toBe(frozen);
   await pauseBtn.click();
@@ -2830,6 +2915,88 @@ for (const theme of VALID_THEMES) {
   });
 }
 
+test('each TOC link lights its own entry once its scroll ends, down the page and back up', async ({
+  page,
+}) => {
+  // Tall enough that a landed heading leaves the next ones in view, and the last can't land.
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./how-we-build/');
+  const links = page.locator('[data-toc-link]');
+  const down = [...Array(await links.count()).keys()];
+  expect(down.length).toBeGreaterThan(2);
+  const lit = page.locator('.wing__toc [aria-current]');
+  const slugOf = async (link: Locator) => (await link.getAttribute('data-toc-link'))!;
+  // Scrolled to the page's end, with no link yet to name an entry.
+  await page.evaluate(() =>
+    scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+  );
+  await expect(lit).toHaveAttribute('data-toc-link', await slugOf(links.last()));
+  for (const i of [...down, ...down.toReversed()]) {
+    // Still for this many frames, the click's smooth scroll is over, or it needed none.
+    await links.nth(i).evaluate(async (a: HTMLAnchorElement, stillFrames) => {
+      a.click();
+      for (let y: number, still = 0; still < stillFrames; still = scrollY === y ? still + 1 : 0) {
+        y = scrollY;
+        await new Promise(requestAnimationFrame);
+      }
+    }, 10);
+    await expect(lit, `entry ${i} of ${down.length}`).toHaveAttribute(
+      'data-toc-link',
+      await slugOf(links.nth(i))
+    );
+  }
+  await links.last().click();
+  await expect
+    .poll(() => page.evaluate(() => scrollY + innerHeight - document.documentElement.scrollHeight))
+    .toBeGreaterThan(-1);
+  const last = page.locator(`[id="${await slugOf(links.last())}"]`);
+  const { y } = (await last.boundingBox())!;
+  expect(y, 'the page ends before the last heading can land').toBeGreaterThan(200);
+});
+
+test('a resize, with no scroll, clears the lit entry when no section is in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./how-we-build/');
+  const lit = page.locator('.wing__toc [aria-current]');
+  const first = page.locator('[data-toc-link]').first();
+  const { y } = (await page
+    .locator(`[id="${await first.getAttribute('data-toc-link')}"]`)
+    .boundingBox())!;
+  await expect(lit).toHaveCount(1);
+  // As tall as the first section is far, so it is more than half a viewport ahead.
+  await page.setViewportSize({ width: 1280, height: Math.floor(y) });
+  await expect(lit).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('a panel opened above a heading, with no scroll, lights the entry before it', async ({
+  page,
+}) => {
+  await gotoJourney(page);
+  const lit = page.locator('.wing__toc [aria-current]');
+  const heading = page.locator('.fig--journey ~ h2').first();
+  // Low in the viewport, so its section lights only just.
+  await heading.evaluate((h) => {
+    const { top } = h.getBoundingClientRect();
+    scrollTo({ top: top + scrollY - innerHeight * 0.55, behavior: 'instant' });
+  });
+  await expect(lit).toHaveAttribute('data-toc-link', (await heading.getAttribute('id'))!);
+  // Clicked in the page: Playwright's own click may scroll.
+  const scrolled = await page
+    .locator('.fig-journey__why summary')
+    .last()
+    .evaluate(async (summary: HTMLElement) => {
+      const parked = scrollY;
+      summary.click();
+      await new Promise(requestAnimationFrame);
+      return scrollY - parked;
+    });
+  expect(scrolled).toBe(0);
+  await expect(lit).toHaveAttribute('data-toc-link', 'one-hook-five-stops');
+});
+
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);
   await page.goto('./config/#themes'); // arrival-by-hash: the rail lights unscrolled
@@ -2850,8 +3017,7 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
     'aria-current',
     'location'
   );
-  // The click returns before its smooth anchor scroll moves; until it lands, Themes can still
-  // sit in the reading band, and parking it there crosses no observer threshold.
+  // The click returns before its smooth anchor scroll ends; the nav check below needs it landed.
   const anchored = page.locator('#logging--troubleshooting');
   await expect
     .poll(() =>
@@ -2866,7 +3032,8 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
     .toBeLessThan(1);
   const nav = (await page.locator('.nav').boundingBox())!;
   expect((await anchored.boundingBox())!.y).toBeGreaterThan(nav.y + nav.height);
-  // Park a heading at 20% viewport, inside the scrollspy's reading band (Wing.astro's rootMargin).
+  // Park Themes 20% down the viewport, short of where its link lands: it lights only because
+  // the heading before it is over half a viewport gone (Base.astro's `__pixScrollspy`).
   await page.evaluate(() => {
     const h = document.getElementById('themes')!;
     window.scrollTo({
@@ -3178,6 +3345,135 @@ const NAV_OVER_OFFICE = [
   '.nav__docs-btn',
 ];
 
+// Bare text over the office, in the page's order: the hero's copy fades out once scrolled past.
+const BARE_OVER_OFFICE = [
+  '.nav__logo',
+  ...NAV_OVER_OFFICE,
+  '.nav__soon',
+  '.hero .eyebrow',
+  '.hero .statement',
+  '.hero .hl',
+  '.hero .statement-sub',
+  '.hero__avail',
+  '#showcase .statement',
+  '#showcase .section-head .lead',
+  '#showcase .eyebrow',
+  '.roster__body',
+  ".dial__ch:not([aria-selected='true'])",
+  '.dial__desc',
+  // the PRESSED row overrides its number's colour, so the `:not()` above
+  // misses it; `live` is the only marker for the one interactive demo.
+  ".dial__ch[aria-selected='true'] .dial__num",
+  '.dial__live',
+  '#how .eyebrow',
+  '#how .statement',
+  '.how__n',
+  '.how__detail p',
+  '.how__more a',
+  '#tools .statement',
+  '#tools .section-head .lead',
+  '#tools .section-head .lead a',
+  '#install .statement',
+  '#install .section-head .lead',
+  ".install__tab[aria-selected='true']",
+  ".install__tab:not([aria-selected='true'])",
+  '#amenities .eyebrow',
+  '.pantry__cite',
+  '.pantry__cite a',
+];
+
+/** The WCAG AA floor of `selector`'s first match: large text is 18pt, or 14pt bold (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
+async function textFloor(page: Page, selector: string): Promise<number> {
+  const large = await page
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const { fontSize, fontWeight } = getComputedStyle(el);
+      const pt = parseFloat(fontSize) * 0.75;
+      return pt >= 18 || (pt >= 14 && parseInt(fontWeight) >= 700);
+    });
+  return large ? AA_LARGE_TEXT : AA_TEXT;
+}
+
+/** Every shown text of the page with no opaque ground or background image under it, each marked so that it has a selector. */
+async function bareTexts(page: Page): Promise<{ selector: string; name: string }[]> {
+  return page.evaluate(() => {
+    const bare = [...document.body.querySelectorAll<HTMLElement>('*')].filter((el) => {
+      const box = el.getBoundingClientRect();
+      if (
+        ![...el.childNodes].some((n) => n instanceof Text && n.data.trim() !== '') ||
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+        box.width <= 1
+      )
+        return false;
+      for (let n: Element | null = el; n && n !== document.body; n = n.parentElement) {
+        const { backgroundColor, backgroundImage, backgroundClip } = getComputedStyle(n);
+        // Only a see-through colour serializes with an alpha (https://drafts.csswg.org/css-color-4/#serializing-color-values).
+        if (!/^rgba\(|\/ /.test(backgroundColor)) return false;
+        if (backgroundImage !== 'none' && backgroundClip !== 'text') return false;
+      }
+      return true;
+    });
+    return bare.map((el, i) => {
+      el.dataset.bare = `${i}`;
+      return {
+        selector: `[data-bare='${i}']`,
+        name: `${el.tagName.toLowerCase()}.${el.className} "${el.textContent!.trim().slice(0, 30)}"`,
+      };
+    });
+  });
+}
+
+for (const path of ['./', './404.html'])
+  test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once: ${path}`, async ({
+    page,
+  }) => {
+    // Over what global.css's reduced-motion clamp leaves of a run, and under any run it should have cut.
+    const AT_ONCE_MS = 1;
+    const outlasting = (ms: number) =>
+      page.evaluate(
+        ({ ms, AT_ONCE_MS }) =>
+          document
+            .getAnimations()
+            .filter(
+              (a): a is CSSAnimation =>
+                a instanceof CSSAnimation &&
+                Number(a.effect!.getComputedTiming().endTime) > ms &&
+                // hover alone shows it, so only its length is exempt
+                (ms === AT_ONCE_MS ||
+                  !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
+            )
+            .map((a) => a.animationName),
+        { ms, AT_ONCE_MS }
+      );
+    await page.goto(path);
+    await expect(page.locator('.hl')).toHaveCSS('animation-name', 'shimmer');
+    expect(await outlasting(MOTION_LIMIT_S * 1000)).toEqual([]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.reload();
+    expect(await outlasting(AT_ONCE_MS)).toEqual([]);
+  });
+
+for (const theme of VALID_THEMES) {
+  test(`bare text over the still poster clears WCAG AA: ${theme}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((t) => localStorage.setItem('pix-theme', t), theme);
+    await page.goto('./');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await settleReveals(page);
+    await settleAnimations(page);
+    const texts = await bareTexts(page);
+    expect(texts.length, 'the page has no bare text').toBeGreaterThan(0);
+    const under: string[] = [];
+    for (const { selector, name } of texts) {
+      const floor = await textFloor(page, selector);
+      const ratio = await paintedContrast(page, selector);
+      if (ratio < floor) under.push(`${name}: ${ratio.toFixed(2)}:1, under ${floor}:1`);
+    }
+    expect(under, `${theme}: bare text under its WCAG AA floor`).toEqual([]);
+  });
+}
+
 atOfficeMoments(
   'bare text over the office clears WCAG AA at the real office composite',
   VALID_THEMES,
@@ -3189,34 +3485,13 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
-    for (const selector of [
-      '.nav__logo',
-      ...NAV_OVER_OFFICE,
-      '.nav__soon',
-      '.hero .eyebrow',
-      '.hero .statement-sub',
-      '.hero__avail',
-      '#showcase .section-head .lead',
-      '#showcase .eyebrow',
-      '.roster__body',
-      ".dial__ch:not([aria-selected='true'])",
-      '.dial__desc',
-      // the PRESSED row overrides its number's colour, so the `:not()` above
-      // misses it; `live` is the only marker for the one interactive demo.
-      ".dial__ch[aria-selected='true'] .dial__num",
-      '.dial__live',
-      '#how .eyebrow',
-      '#tools .section-head .lead',
-      '#install .section-head .lead',
-      '#amenities .eyebrow',
-      '.pantry__cite',
-      '.pantry__cite a',
-    ]) {
+    for (const selector of BARE_OVER_OFFICE) {
+      const floor = await textFloor(page, selector);
       const ratio = await paintedContrast(page, selector);
       expect(
         ratio,
-        `${theme} ${moment} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
-      ).toBeGreaterThanOrEqual(AA_TEXT);
+        `${theme} ${moment} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(floor);
     }
     for (const selector of NAV_OVER_OFFICE) {
       const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
@@ -3473,8 +3748,6 @@ for (const { width, rootPx } of [
   test(`hero badge hover swaps the prompt text and moves nothing at ${width}px, root ${rootPx}px`, async ({
     page,
   }) => {
-    // Every chip, each waiting out the typed reveal.
-    test.setTimeout(90_000);
     await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
     const rect = (sel: string) =>
       page.evaluate((s) => {
@@ -3503,9 +3776,7 @@ for (const { width, rootPx } of [
     for (let i = 0; i < supportedSources.length; i++) {
       const chip = chips.nth(i);
       const chipRest = (await chip.boundingBox())!;
-      // Raw mouse.move, NOT page.hover(): the page's html { scroll-behavior: smooth } lets hover()'s actionability pass
-      // queue a smooth CDP scroll that slides the page out from under the pointer.
-      await page.mouse.move(chipRest.x + chipRest.width / 2, chipRest.y + chipRest.height / 2);
+      await chip.hover();
       await settle();
       const at = `${width}px, root ${rootPx}px, chip ${i}`;
       expect(await Promise.all(watched.map(rect)), `${at}: hover moved the hero`).toEqual(rest);
@@ -4197,8 +4468,8 @@ for (const viewport of [
         expect(box.y + box.height, path).toBeLessThanOrEqual(main.y);
       }
       // Each link's ink against every pixel painted under it, read off a screenshot with
-      // the links hidden: paintedContrast grades the office canvas, which no script
-      // uncovers here, so it cannot see the poster a ground-less bar would show.
+      // the links hidden, so whatever the page shows there is graded, the poster under a
+      // ground-less bar included.
       const inks = await links.evaluateAll((as) => as.map((a) => getComputedStyle(a).color));
       await links.evaluateAll((as) => as.forEach((a) => (a.style.visibility = 'hidden')));
       const png = (await page.screenshot()).toString('base64');
@@ -4422,6 +4693,7 @@ test('a printed page shows what waits to be revealed, and the hero copy the ligh
     .evaluateAll((els) => els.filter((el) => getComputedStyle(el).opacity !== '1').length);
   expect(await page.locator('.reveal:not(.in)').count()).toBeGreaterThan(0);
   expect(hidden).toBe(0);
+  await expect(page.locator('.hero .hl')).toHaveCSS('print-color-adjust', 'exact');
 
   const hero = page.locator('.hero__copy');
   await page.emulateMedia({ media: 'screen' });

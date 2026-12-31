@@ -54,7 +54,7 @@ const still = 'space_pantry.png';
     // its backwards-fill from-keyframe (opacity:0), so pausing before the pantry
     // reveals would blank the whole FAQ.
     document.addEventListener('pix:paused', function (e) {
-      scene.classList.toggle('is-paused', !!(e.detail && e.detail.paused));
+      scene.classList.toggle('is-paused', e.detail.paused);
     });
   })();
 </script>

@@ -12,6 +12,9 @@ import { spawnSync } from "node:child_process";
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), "pixtuoid", "bin");
 
+const POSIX = process.platform !== "win32";
+// The native shim's file name on this host.
+const HOOK = POSIX ? "pixtuoid-hook" : "pixtuoid-hook.exe";
 // The package npm installs on this host, named apart from resolve.js.
 const HOST_PACKAGE = `@pixtuoid/cli-${process.platform}-${process.arch}`;
 
@@ -55,33 +58,40 @@ test("pixtuoid-hook exits 0 and prints nothing when no binary resolves", (t) => 
   }
 });
 
+/**
+ * The hook launcher over a native shim of `script` stays quiet and exits 0.
+ * @param {import("node:test").TestContext} t
+ * @param {string} script
+ * @param {number} mode
+ */
+function hookStaysQuiet(t, script, mode) {
+  const dir = launcher(t);
+  const bin = join(dir, HOOK);
+  writeFileSync(bin, script);
+  chmodSync(bin, mode);
+  // An exported `errexit` reaches the launcher's shell too, where that is bash
+  // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
+  const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, "");
+}
+
+test("pixtuoid-hook exits 0 and prints nothing when the native shim cannot start", (t) => {
+  // Found by the override, but no program.
+  hookStaysQuiet(t, "not a program", 0o644);
+});
+
 test(
-  "pixtuoid-hook exits 0 and prints nothing when the native shim cannot start or is killed",
-  { skip: process.platform === "win32" && "an exec bit is a unix permission" },
+  "pixtuoid-hook exits 0 and prints nothing when the native shim is killed",
+  { skip: !POSIX && "the shim that kills itself is a shell script" },
   (t) => {
-    const dir = launcher(t);
-    const bin = join(dir, "pixtuoid-hook");
-    for (const [script, mode] of /** @type {const} */ ([
-      // Found by the override but not executable, so starting it fails.
-      ["#!/bin/sh\n", 0o644],
-      // Starts, and is killed.
-      ["#!/bin/sh\nkill -9 $$\n", 0o755],
-    ])) {
-      writeFileSync(bin, script);
-      chmodSync(bin, mode);
-      // An exported `errexit` reaches the launcher's shell too, where that is bash
-      // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
-      const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
-      assert.equal(r.status, 0, script);
-      assert.equal(r.stdout + r.stderr, "", script);
-    }
+    hookStaysQuiet(t, "#!/bin/sh\nkill -9 $$\n", 0o755);
   },
 );
 
 test("a relative PIXTUOID_BINARY resolves to an absolute path", (t) => {
   const dir = launcher(t);
-  const exe = `pixtuoid-hook${process.platform === "win32" ? ".exe" : ""}`;
-  writeFileSync(join(dir, exe), "");
+  writeFileSync(join(dir, HOOK), "");
   const resolve = join(dir, "bin", "resolve.js");
   for (const override of [".", "pixtuoid"]) {
     const r = spawnSync(
@@ -95,7 +105,7 @@ test("a relative PIXTUOID_BINARY resolves to an absolute path", (t) => {
 
 test(
   "pixtuoid-hook prints nothing when its working directory is gone",
-  { skip: process.platform === "win32" && "Windows keeps a directory in use" },
+  { skip: !POSIX && "Windows keeps a directory in use" },
   (t) => {
     const dir = launcher(t);
     // Not a script: a shell of its own would complain about the directory too.
@@ -112,7 +122,7 @@ test(
 
 test(
   "pixtuoid says why its binary cannot start, on a Node that aborts when an execve fails",
-  { skip: process.platform === "win32" && "an exec bit is a unix permission" },
+  { skip: !POSIX && "an exec bit is a unix permission" },
   (t) => {
     const dir = launcher(t);
     writeFileSync(join(dir, "pixtuoid"), "#!/bin/sh\n");

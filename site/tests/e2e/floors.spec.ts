@@ -137,8 +137,6 @@ test('every floor is reachable from the floor popover, and the statusline digit 
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await expect(page.locator('[data-lift-digit]')).toHaveText(TOP);
-  // A floor whose section is too short to ever own the floor-spy band
-  // settles on a DIFFERENT floor here instead of its own.
   for (const { fl } of FLOORS) {
     await page.locator('[data-floor-toggle]').click();
     await page.locator(`#sl-floors [data-floor-btn="${fl}"]`).click();
@@ -148,6 +146,19 @@ test('every floor is reachable from the floor popover, and the statusline digit 
       'aria-current',
       'location'
     );
+  }
+});
+
+test('in a tall window the statusline digit stays on the floor it rode to', async ({ page }) => {
+  // Each ride is one jump, so the digit never passes through its floor on the way to another.
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./');
+  for (const { fl } of [...FLOORS, ...FLOORS.toReversed()]) {
+    await page.locator('[data-floor-toggle]').click();
+    await page.locator(`#sl-floors [data-floor-btn="${fl}"]`).click();
+    await expect(page.locator('[data-lift-digit]')).toHaveText(fl);
   }
 });
 
