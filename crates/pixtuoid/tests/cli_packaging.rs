@@ -359,8 +359,8 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
 /// `usage_exit` on an unknown flag, and starts its fatal report with the prefix.
 #[test]
 fn the_floating_launch_contract_holds() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../integrations/raycast/contract/floating-launch.json");
+    let path = pixtuoid_core::harness::repo_root()
+        .join("integrations/raycast/contract/floating-launch.json");
     let contract: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("the contract")).expect("json");
     let args: Vec<&str> = contract["args"]
@@ -438,7 +438,7 @@ fn a_connect_warns_while_the_shim_is_off_path() {
             .output()
             .expect("run pixtuoid");
         assert!(out.status.success(), "{out:?}");
-        String::from_utf8_lossy(&out.stdout).contains("not on PATH")
+        String::from_utf8_lossy(&out.stdout).contains("under no absolute PATH entry")
     };
     assert!(connect(), "beside pixtuoid is not on PATH");
     std::os::unix::fs::symlink(shim, home.path().join(".fake-bin/pixtuoid-hook"))

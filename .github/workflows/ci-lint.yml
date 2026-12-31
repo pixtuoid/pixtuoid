@@ -38,8 +38,19 @@ jobs:
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
       - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/org-rules@main
-      # release.yml runs both only once a version is tagged.
-      - if: ${{ !cancelled() }}
+      # release.yml runs both only once a version is tagged. cargo-about's scan of
+      # every crate is the cost, so a PR that leaves every input of the verdict
+      # alone skips it; a release PR never does, since it rewrites Cargo.lock.
+      # Our crates' sources are no input: a manifest that declares its license is
+      # judged by that alone
+      # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/licenses/resolution.rs).
+      # The fonts are one, since `stage-notices` fails when no crate has any.
+      - uses: ./.github/actions/path-changed
+        id: licenses
+        if: ${{ !cancelled() }}
+        with:
+          paths: Cargo.lock Cargo.toml crates/pixtuoid-core/Cargo.toml crates/pixtuoid-scene/Cargo.toml crates/pixtuoid/Cargo.toml crates/pixtuoid-hook/Cargo.toml crates/pixtuoid-web/Cargo.toml crates/pixtuoid-web-music/Cargo.toml .cargo/config.toml rust-toolchain.toml mise.toml about.toml about.hbs deny.toml LICENSE crates/pixtuoid-scene/fonts justfile .github/workflows/release.yml .github/workflows/ci-lint.yml .github/actions/setup-cargo-just
+      - if: ${{ !cancelled() && steps.licenses.outputs.changed == 'true' }}
         run: |
           licenses=$(mktemp -d)
           just crate-licenses "$licenses"
@@ -72,7 +83,7 @@ jobs:
         id: plugin-types
         if: ${{ !cancelled() }}
         with:
-          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm
+          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json mise.toml justfile .github/workflows/ci-lint.yml .github/actions/setup-npm
       # `bump plugin-types` names each host at its pin.
       - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
         run: just plugin-types
@@ -85,9 +96,8 @@ jobs:
           paths: deny.toml
       - if: ${{ !cancelled() && steps.policy.outputs.changed == 'true' }}
         run: just deny-advisories
-      # Judges only the dependencies a PR adds or changes, in every manifest the
-      # dependency graph reads: an advisory published against code the PR leaves
-      # alone is Dependabot alerts' to report, not this PR's to fail on.
+      # An advisory against a dependency the PR leaves alone isn't its to fail on:
+      # audit.yml's header says what judges those.
       - if: ${{ !cancelled() }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:

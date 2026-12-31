@@ -1059,7 +1059,7 @@ mod tests {
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook not on PATH".into()],
+            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
             ..Default::default()
         });
         for (install, why) in [
@@ -1842,7 +1842,10 @@ mod tests {
         assert_eq!(line(InstallOutcome::AlreadyUpToDate, false, None), plain);
         let noted = line(InstallOutcome::Installed, true, None);
         let hook = crate::install::io::HOOK_BIN;
-        assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
+        assert!(
+            noted.contains(&format!("{hook} under no absolute PATH entry")),
+            "{noted}"
+        );
         let stepped = line(
             InstallOutcome::Installed,
             false,
@@ -2331,8 +2334,8 @@ mod tests {
     /// the Raycast types generated from it.
     fn assert_contract(schema: &schemars::Schema, file: &str) {
         let generated = serde_json::to_string_pretty(schema).unwrap() + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../integrations/raycast/contract")
+        let path = pixtuoid_core::harness::repo_root()
+            .join("integrations/raycast/contract")
             .join(file);
         let committed = snapbox::Data::read_from(&path, Some(snapbox::data::DataFormat::Text));
         snapbox::assert_data_eq!(generated, committed.raw());

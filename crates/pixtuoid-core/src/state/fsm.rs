@@ -444,11 +444,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_to_a_placeholders_own_text_makes_it_a_real_name() {
+    fn a_rename_to_the_bare_prefix_makes_it_a_real_name() {
         let t0 = SystemTime::now();
         let mut s = running(t0);
-        s.label = crate::state::SlotLabel::derived("cc#1");
-        rename(&mut s, "cc#1", t0);
+        s.label = crate::state::SlotLabel::derived("cc");
+        rename(&mut s, "cc", t0);
         assert!(s.label.is_renamed());
     }
 }

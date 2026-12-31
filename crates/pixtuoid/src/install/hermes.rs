@@ -4,7 +4,7 @@
 //! `<hermes-home>/plugins/pixtuoid/` (the `hermes_plugin.py` template with the
 //! shim's absolute path baked in, beside a `plugin.yaml`) and enables it through
 //! `hermes plugins enable`, the documented path for a user plugin
-//! (`website/docs/user-guide/features/plugins.md:97` at v0.22.5), which also loads
+//! (`apps/docs/content/en/user-guide/features/plugins.md:101` at v1.1.2), which also loads
 //! it into a running gateway.
 
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ const HOOK_DECL: &str = "HOOK_PATH =";
 const PLUGIN_TEMPLATE: &str = include_str!("hermes_plugin.py");
 
 /// A directory plugin is a manifest and an `__init__.py` exposing `register(ctx)`
-/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins.py#L6-L7>).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/plugins.py#L6-L7>).
 const MANIFEST: &str = "plugin.yaml";
 const PLUGIN_FILE: &str = "__init__.py";
 
@@ -60,13 +60,13 @@ const REMOVE: &str = "remove";
 const ENABLED: &str = "enabled";
 
 /// The bound hermes's dashboard and TUI installs put on proposing an enable that lost a
-/// race (`_ENABLE_RACE_ATTEMPTS`, `hermes_cli/plugins_cmd_install.py:988-1011` at
-/// v0.23.6); its CLI's `plugins install`, `enable` and `disable` propose once
-/// (`plugins_cmd_install.py:834`, `hermes_cli/plugins_cmd.py:583-596`).
+/// race (`_ENABLE_RACE_ATTEMPTS`, `hermes_cli/plugins_cmd_install.py:1039-1062` at
+/// v1.1.2); its CLI's `plugins install`, `enable` and `disable` propose once
+/// (`plugins_cmd_install.py:875`, `hermes_cli/plugins_cmd.py:655-677`).
 pub(crate) const SELECTION_ATTEMPTS: u32 = 3;
 
 /// A selection write that another writer beat published nothing, so proposing it
-/// again is safe (`hermes_cli/plugins_admission.py:12-14` at v0.23.6).
+/// again is safe (`hermes_cli/plugins_admission.py:12-14` at v1.1.2).
 const RACED: &str = "hermes_cli.plugins_admission.SelectionRaced";
 
 /// A plugin that registers nothing and carries no sentinel: what a disconnect
@@ -84,7 +84,7 @@ fn home() -> Result<PathBuf> {
             io::home_unset("the Hermes home", &hermes_home_inputs().join("/"))
         }
         // With the chosen profile gone, `default` is the only name `hermes profile use` takes
-        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main_profile_recovery.py#L37-L46).
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/main_profile_recovery.py#L37-L46).
         HermesHomeUnresolved::NoProfile(chosen) => anyhow!(
             "Hermes is set to use the profile {chosen:?}, which does not exist; switch back with `hermes profile use default`"
         ),
@@ -92,7 +92,7 @@ fn home() -> Result<PathBuf> {
 }
 
 /// Where hermes discovers a user plugin
-/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins.py#L3-L4>).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/plugins.py#L3-L4>).
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     Ok(home()?.join(PLUGINS).join(NAME).join(PLUGIN_FILE))
 }
@@ -103,7 +103,7 @@ fn config_path() -> Result<PathBuf> {
 }
 
 /// Probes the home DIR, not config.yaml: Hermes reads a missing config.yaml as empty
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/config.py#L1669-L1671>).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/config.py#L1613-L1615>).
 pub(crate) fn detect_installed() -> bool {
     match hermes_home() {
         Ok(home) => home.exists(),
@@ -161,7 +161,7 @@ fn register(config: &Path) -> Result<()> {
         write_selection(ENABLE)
     };
     // Hermes lists any user dir that holds a manifest, code or none
-    // (`hermes_cli/plugins_cmd.py:896-914` at v0.23.6).
+    // (`hermes_cli/plugins_cmd.py:1052-1067` at v1.1.2).
     registered.map_err(|e| {
         if fresh {
             host_plugin::undo_registration(e, dir, config, is_ours)
@@ -172,9 +172,9 @@ fn register(config: &Path) -> Result<()> {
 }
 
 /// `enable` reloads the gateway only for a selection it changed
-/// (`hermes_cli/plugins_cmd.py:774-778` at v0.23.6), so the plugin is disabled,
+/// (`hermes_cli/plugins_cmd.py:907-911` at v1.1.2), so the plugin is disabled,
 /// which unloads it, then enabled, which loads the files on disk
-/// (`hermes_cli/plugins_activation.py:186-189`).
+/// (`hermes_cli/plugins_activation.py:193-196`).
 fn reload() -> Result<()> {
     write_selection(DISABLE)?;
     let marker = pending_marker()?;
@@ -184,10 +184,10 @@ fn reload() -> Result<()> {
 }
 
 /// `hermes plugins <action> pixtuoid`, proposed again while it loses a race. At
-/// v0.23.6 every hermes start may spawn a detached default-plugin installer
-/// (`hermes_cli/main.py:3244-3247`, `hermes_cli/default_plugins.py:18-20`), which
+/// v1.1.2 every hermes start may spawn a detached default-plugin installer
+/// (`hermes_cli/main.py:3057-3060`, `hermes_cli/default_plugins.py:18-20`), which
 /// rewrites the config.yaml this write versioned its selection against
-/// (`hermes_cli/plugins_cmd.py:663`, `pm/publication.py:137-141`).
+/// (`hermes_cli/plugins_cmd.py:761`, `pm/publication.py:254-258`).
 fn write_selection(action: &str) -> Result<()> {
     let write = || {
         CLI.run(&[PLUGINS.as_ref(), action.as_ref(), NAME.as_ref()])
@@ -213,8 +213,8 @@ fn pending_marker() -> Result<PathBuf> {
 }
 
 /// Disable first: it unloads the plugin from a running gateway, which `remove`
-/// leaves firing (`hermes_cli/plugins_cmd.py:801-814`, `plugins_cmd_remove.py:104-118`
-/// at v0.23.6). `remove` then deletes the dir and the config's every trace of it.
+/// leaves firing (`hermes_cli/plugins_cmd.py:934-950`, `plugins_cmd_remove.py:109-125`
+/// at v1.1.2). `remove` then deletes the dir and the config's every trace of it.
 fn unregister(config: &Path) -> Result<Unregistered> {
     let dir = plugin_dir(config)?;
     if !dir.join(MANIFEST).exists() {
@@ -222,7 +222,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         return Ok(Unregistered::Absent);
     }
     if CLI.find()?.is_none() {
-        tracing::warn!("hermes not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }
     write_selection(DISABLE)?;

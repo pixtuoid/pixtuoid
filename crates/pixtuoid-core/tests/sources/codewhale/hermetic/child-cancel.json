@@ -1,7 +1,7 @@
 {
   "fixtures": [
     {
-      "match": {"userMessage": "CHILD-TASK"},
+      "match": {"systemMessage": "You are a trusted Fleet scout"},
       "response": {"content": "{stream}"},
       "latency": 500,
       "chunkSize": 4

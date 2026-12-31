@@ -1,5 +1,5 @@
-//! `pixtuoid floating` — the frameless, always-on-top desktop window that renders the
-//! live office (every agent across every connected CLI) without opening the TUI.
+//! `pixtuoid floating` — the frameless desktop window that renders the live office
+//! (every agent across every connected CLI) without opening the TUI.
 //!
 //! A binary-only front-end on the shared engine: it boots the SAME
 //! `runtime::pipeline::spawn_pipeline` spine the TUI uses — from

@@ -73,7 +73,7 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
     if refused {
         return None;
     }
-    let drive = Drive::transcript_at(source, Path::new(path))?.seeded();
+    let drive = Drive::transcript_at(source, Path::new(path))?.registering();
     let parsed: Vec<Value> = records(body).flatten().collect();
     for line in &parsed {
         let _ = (row.cwd_extractor)(line);
@@ -315,7 +315,7 @@ mod tests {
     #[cfg(feature = "native")]
     #[test]
     fn the_hook_seeds_are_the_status_line_and_its_reply() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds/hook");
+        let dir = crate::harness::repo_root().join("fuzz/seeds/hook");
         for seed in ["status", "reply"] {
             let bytes = std::fs::read(dir.join(seed)).unwrap();
             endpoint(&bytes);

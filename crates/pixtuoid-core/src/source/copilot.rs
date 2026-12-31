@@ -9,10 +9,8 @@
 //! - **Session id = the PARENT-DIR UUID** of `events.jsonl` (the filename stem is
 //!   the constant `events`, NOT the id).
 //! - **Sub-agents INTERLEAVE in the root file**: each line of a child carries its
-//!   own top-level `agentId` (a UUID, not the spawning `task` call's id, which rides
-//!   `data.toolCallId` / `data.parentToolCallId`); there is no per-agent file split.
-//! - `subagent.completed` is **minimal** on disk (`toolCallId`/`agentName`/
-//!   `agentDisplayName` only) — never require model/token/duration fields.
+//!   own top-level `agentId` (a UUID, not the spawning `task` call's id); there is
+//!   no per-agent file split.
 //! - The top-level `ephemeral` flag is inconsistent across CLI versions — never
 //!   rely on it; map by `type` and ignore the rest.
 
@@ -60,7 +58,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Copilot CLI",
     label_prefix: "cp",
-    verified_version: "1.0.117",
+    verified_version: "1.0.129",
     version_probe: Some(&["copilot", "--version"]),
     home_env: Some("COPILOT_HOME"),
     kind: SourceKind::Agent {
@@ -87,8 +85,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The `task` dispatch emits `tool.execution_start`/`complete` AND
             // explicit `subagent.started`/`completed` events.
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
-            child_hooks_unnamed: false,
+            // A background dispatch returns as its child starts
+            // (`copilot/fixtures/background-subagent-hermetic`).
+            child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -175,21 +174,9 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
 }
 
-fn copilot_child_key<'a>(
-    obj: &'a serde_json::Map<String, Value>,
-    data: Option<&'a Value>,
-) -> Option<&'a str> {
-    // BOTH branches filter empty: an empty `toolCallId` would otherwise mint a
-    // child `AgentId` keyed on "", colliding every such child onto one slot.
-    non_empty(obj, "agentId").or_else(|| {
-        data.and_then(|d| str_at(d, TOOL_CALL_ID))
-            .filter(|s| !s.is_empty())
-    })
-}
-
 /// First-sight cwd extractor for the walker's head scan. Without it a copilot
 /// transcript gated at first sight then tail-revived registers an empty-cwd root
-/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to `cp#N`.
+/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to the bare `cp`.
 pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
     v.get(DATA)?
         .get("context")?
@@ -218,6 +205,8 @@ const SESSION_USAGE_RECORD: &str = "session.usage_record";
 const SESSION_SHUTDOWN: &str = "session.shutdown";
 const DATA: &str = "data";
 const TOOL_CALL_ID: &str = "toolCallId";
+/// The line's own agent, which only a subagent's line names.
+const AGENT_ID: &str = "agentId";
 
 /// Decode one `events.jsonl` line into zero or more `AgentEvent`s. Unknown,
 /// ephemeral, or malformed shapes return `vec![]` and never panic — real files
@@ -245,7 +234,7 @@ pub(crate) fn decode_copilot_line(
     let kind = obj.get("type").and_then(|s| s.as_str()).unwrap_or("");
     let data = obj.get(DATA);
 
-    let acting = match non_empty(obj, "agentId") {
+    let acting = match non_empty(obj, AGENT_ID) {
         Some(aid) => AgentId::from_parts(source, aid),
         None => root,
     };
@@ -354,16 +343,23 @@ pub(crate) fn decode_copilot_line(
             .into_iter()
             .collect(),
         SUBAGENT_STARTED => {
-            let Some(child_key) = copilot_child_key(obj, data) else {
+            let Some(child_key) =
+                required(source, SUBAGENT_STARTED, AGENT_ID, |k| non_empty(obj, k))
+            else {
                 return vec![];
             };
             let child = AgentId::from_parts(source, child_key);
+            // "Absent when the root session spawned this child" (1.0.129's
+            // `schemas/session-events.schema.json:28993-28996`).
+            let parent = data
+                .and_then(|d| str_at(d, "parentId"))
+                .map_or(root, |id| AgentId::from_parts(source, id));
             let mut evs = vec![AgentEvent::SessionStart {
                 agent_id: child,
                 source: source.to_string(),
                 session_id: child_key.to_string(),
                 cwd: PathBuf::new(), // sub-agents carry no cwd
-                parent_id: Some(root),
+                parent_id: Some(parent),
             }];
             if let Some(name) = data
                 .and_then(|d| str_at(d, "agentDisplayName"))
@@ -383,7 +379,7 @@ pub(crate) fn decode_copilot_line(
         // One an abort tears down reports `completed` too
         // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L10778-L10781>).
         SUBAGENT_COMPLETED | SUBAGENT_FAILED => {
-            let Some(child_key) = copilot_child_key(obj, data) else {
+            let Some(child_key) = required(source, kind, AGENT_ID, |k| non_empty(obj, k)) else {
                 return vec![];
             };
             vec![AgentEvent::SessionEnd {
@@ -443,12 +439,11 @@ pub(crate) fn decode_copilot_line(
     }
 }
 
-/// Copilot's tool-detail dispatch. The sub-agent dispatch is the `task` tool,
-/// detected by NAME — routing non-`task` tools through the shared
-/// [`crate::source::decoder::make_tool_detail`] (which flags a Task on the mere
-/// PRESENCE of a `subagent_type` input key) would let a model-authored /
-/// hallucinated `subagent_type` arg spoof an ordinary tool into a delegation,
-/// prematurely draining a Task in flight and evicting real children.
+/// Copilot's tool-detail dispatch. The subagent dispatch is the `task` tool,
+/// detected by NAME only: `arguments` are model-authored, so a hallucinated
+/// `subagent_type` key, whose mere presence
+/// [`crate::source::decoder::make_tool_detail`] flags as a Task, must not flip
+/// an ordinary tool to Delegating.
 fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
@@ -509,6 +504,14 @@ mod tests {
     fn root() -> AgentId {
         AgentId::from_parts(SOURCE_NAME, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3")
     }
+
+    /// A subagent's `agentId`, as `copilot/fixtures/subagent-hermetic` has it.
+    const CHILD: &str = "9fa86eb1-23a6-4234-b2a1-968a568d34af";
+
+    fn child() -> AgentId {
+        AgentId::from_parts(SOURCE_NAME, CHILD)
+    }
+
     fn decode(line: &str) -> Vec<AgentEvent> {
         decode_copilot_line(PATH, SOURCE_NAME, serde_json::from_str(line).unwrap())
     }
@@ -574,18 +577,6 @@ mod tests {
             ),
             "{out}"
         );
-    }
-
-    #[test]
-    fn subagent_completed_keys_off_the_top_level_agent_id() {
-        let line = r#"{"type":"subagent.completed","agentId":"call_7","data":{}}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(*agent_id, AgentId::from_parts(SOURCE_NAME, "call_7"));
-                assert!(as_child);
-            }
-            other => panic!("expected one child SessionEnd, got {other:?}"),
-        }
     }
 
     /// A `--resume` keeps the sessionId and appends to the same events.jsonl
@@ -687,10 +678,13 @@ mod tests {
     }
 
     #[test]
-    fn real_subagent_started_registers_child_parented_to_root_then_renamed() {
-        let line = r#"{"type":"subagent.started","data":{"toolCallId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk","agentName":"sisko","agentDisplayName":"Sisko - Incident Commander / SRE Lead","agentDescription":"Sisko"},"id":"d171d290","timestamp":"2026-05-26T14:14:22.773Z","parentId":"83d641f1","agentId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk"}"#;
-        let child = AgentId::from_parts(SOURCE_NAME, "call_SGMJ1yjMtpgFUbZct2fEo2Hk");
-        match &decode(line)[..] {
+    fn a_subagent_registers_under_the_root_then_takes_its_display_name() {
+        let line = json!({
+            "type": SUBAGENT_STARTED,
+            "data": {"toolCallId": "call_1", "agentDisplayName": "reader"},
+            "agentId": CHILD,
+        });
+        match &decode(&line.to_string())[..] {
             [
                 AgentEvent::SessionStart {
                     agent_id,
@@ -699,10 +693,10 @@ mod tests {
                 },
                 AgentEvent::Rename { agent_id: r, label },
             ] => {
-                assert_eq!(*agent_id, child);
+                assert_eq!(*agent_id, child());
                 assert_eq!(*parent_id, Some(root()));
-                assert_eq!(*r, child);
-                assert_eq!(label, "Sisko - Incident Commander / SRE Lead");
+                assert_eq!(*r, child());
+                assert_eq!(label, "reader");
             }
             other => panic!("expected SessionStart+Rename, got {other:?}"),
         }
@@ -715,7 +709,7 @@ mod tests {
             "type": "subagent.started",
             "data": {"toolCallId": "call_X", "agentDisplayName": over},
             "parentId": "p",
-            "agentId": "call_X"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&line)[..] {
@@ -739,7 +733,7 @@ mod tests {
             "type": "subagent.started",
             "data": {"toolCallId": "call_Y", "agentDisplayName": ""},
             "parentId": "p",
-            "agentId": "call_Y"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&empty)[..] {
@@ -749,66 +743,18 @@ mod tests {
     }
 
     #[test]
-    fn real_subagent_completed_ends_child_as_child() {
-        let line = r#"{"type":"subagent.completed","data":{"toolCallId":"call_kuB1BVYZyE3ih6ClBvbyKtZk","agentName":"rom","agentDisplayName":"Rom - Database Reliability Engineer"},"id":"e7ab205e","timestamp":"2026-05-26T14:14:43.099Z","parentId":"f85ba2bd","agentId":"call_kuB1BVYZyE3ih6ClBvbyKtZk"}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "call_kuB1BVYZyE3ih6ClBvbyKtZk")
-                );
-                assert!(*as_child);
-            }
-            other => panic!("expected child SessionEnd, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn real_subagent_failed_ends_child_as_child() {
-        let line = r#"{"type":"subagent.failed","data":{"toolCallId":"toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb","agentName":"general-purpose","agentDisplayName":"General Purpose Agent","model":"claude-haiku-4.5","totalToolCalls":0,"durationMs":2183,"error":"No response generated"},"id":"225a0bef-8b18-4d4d-a643-4cedd7f2e603","timestamp":"2026-06-14T21:30:31.494Z","parentId":"5a8b7e5e-9d2c-43b7-82b2-1d8f98f820de","agentId":"toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb"}"#;
-        match &decode(line)[..] {
-            [AgentEvent::SessionEnd { agent_id, as_child }] => {
-                assert_eq!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "toolu_bdrk_014wc1joyQCq3f6RBzGcxVRb")
-                );
-                assert!(*as_child, "a subagent failure is a child end");
-            }
-            other => panic!("expected child SessionEnd, got {other:?}"),
-        }
-    }
-
-    /// BOTH `copilot_child_key` branches must reject an empty string. The
-    /// primary (`agentId`) always did; the `data.toolCallId` fallback did not,
-    /// so an empty id minted a child `AgentId` keyed on "" — every such child
-    /// colliding onto one slot.
-    #[test]
-    fn an_empty_child_key_is_rejected_on_both_branches() {
-        for line in [
-            r#"{"type":"subagent.completed","agentId":"","data":{"toolCallId":""}}"#,
-            r#"{"type":"subagent.completed","data":{"toolCallId":""}}"#,
-            r#"{"type":"subagent.failed","agentId":"","data":{"toolCallId":""}}"#,
-            // The STARTED arm is the other `copilot_child_key` call site, and
-            // `data.toolCallId` is its fallback key without an `agentId` — the
-            // existing started-arm test omits the key entirely, so the
-            // empty-string shape was unpinned there.
-            r#"{"type":"subagent.started","data":{"toolCallId":"","agentName":"x"}}"#,
-        ] {
-            assert!(
-                decode(line).is_empty(),
-                "an empty child key must emit nothing, not a \"\"-keyed child: {line}"
+    fn a_subagent_ends_as_a_child_under_its_own_agent_id() {
+        for kind in [SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
+            let line = json!({"type": kind, "data": {"toolCallId": "call_1"}, "agentId": CHILD});
+            assert_eq!(
+                decode(&line.to_string()),
+                [AgentEvent::SessionEnd {
+                    agent_id: child(),
+                    as_child: true,
+                }],
+                "{kind}"
             );
         }
-        // The FIRST filter's whole job, and nothing else pins it: an empty
-        // top-level `agentId` must FALL THROUGH to `data.toolCallId` rather than
-        // short-circuit the `or_else` into `None`. Delete it and the assertions
-        // above still pass, while every real child silently stops registering.
-        let line = r#"{"type":"subagent.completed","agentId":"","data":{"toolCallId":"call_1"}}"#;
-        assert_eq!(
-            decode(line).len(),
-            1,
-            "an empty agentId must fall back to toolCallId, not drop the child"
-        );
     }
 
     #[test]
@@ -817,13 +763,13 @@ mod tests {
             "type": "tool.execution_start",
             "data": {"toolCallId": "tooluse_child1", "toolName": "view", "arguments": {}},
             "id": "x", "timestamp": "t", "parentId": null,
-            "agentId": "call_SGMJ1yjMtpgFUbZct2fEo2Hk"
+            "agentId": CHILD
         })
         .to_string();
         match &decode(&line)[..] {
             [AgentEvent::ToolUseStart { agent_id, .. }] => assert_eq!(
                 *agent_id,
-                AgentId::from_parts(SOURCE_NAME, "call_SGMJ1yjMtpgFUbZct2fEo2Hk"),
+                child(),
                 "a line with a top-level agentId must attribute to the CHILD, not root"
             ),
             other => panic!("expected child ToolUseStart, got {other:?}"),
@@ -954,7 +900,7 @@ mod tests {
         let decoded = |line| decode_copilot_line(PATH, SOURCE_NAME, line);
         assert_eq!(decoded(abort.clone()), [AgentEvent::turn_end(root())]);
         let mut childs = abort;
-        childs["agentId"] = json!("call_1");
+        childs["agentId"] = json!(CHILD);
         assert_eq!(decoded(childs), []);
     }
 
@@ -1057,7 +1003,7 @@ mod tests {
         let line = serde_json::json!({
             "type": "session.task_complete",
             "data": {"summary": "done", "success": true},
-            "agentId": "call_X",
+            "agentId": CHILD,
             "parentId": "p"
         })
         .to_string();
@@ -1065,32 +1011,29 @@ mod tests {
         assert!(evs.is_empty(), "got {evs:?}");
     }
 
+    /// A subagent is keyed on its `agentId` alone, never on the `task` call that
+    /// spawned it, so a `toolCallId` is no fallback.
     #[test]
-    fn subagent_started_without_any_child_key_is_ignored() {
-        let line = r#"{"type":"subagent.started","data":{"agentDisplayName":"X"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(line).is_empty(),
-            "un-keyable child → no SessionStart/Rename"
-        );
-        let empty_aid = r#"{"type":"subagent.started","data":{"agentDisplayName":"X"},"id":"x","timestamp":"t","parentId":null,"agentId":""}"#;
-        assert!(
-            decode(empty_aid).is_empty(),
-            "an empty agentId is not a usable key"
-        );
-    }
-
-    #[test]
-    fn subagent_completed_without_any_child_key_is_ignored() {
-        let completed = r#"{"type":"subagent.completed","data":{"agentName":"rom"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(completed).is_empty(),
-            "un-keyable completed child → no SessionEnd"
-        );
-        let failed = r#"{"type":"subagent.failed","data":{"agentName":"rom"},"id":"x","timestamp":"t","parentId":null}"#;
-        assert!(
-            decode(failed).is_empty(),
-            "the failed arm shares the same keying gate"
-        );
+    fn a_subagent_line_without_an_agent_id_decodes_to_nothing_and_breadcrumbs() {
+        for kind in [SUBAGENT_STARTED, SUBAGENT_COMPLETED, SUBAGENT_FAILED] {
+            for agent in [None, Some("")] {
+                let mut line = json!({"type": kind, "data": {"toolCallId": "call_1"}});
+                if let Some(id) = agent {
+                    line[AGENT_ID] = json!(id);
+                }
+                let line = line.to_string();
+                let out = crate::test_capture::capture_logs(|| assert_eq!(decode(&line), []));
+                assert!(
+                    crate::source::drift::breadcrumbed(
+                        &out,
+                        SOURCE_NAME,
+                        crate::source::drift::DriftKind::MissingField,
+                        &[("event", kind), ("field", AGENT_ID)]
+                    ),
+                    "{line}: {out}"
+                );
+            }
+        }
     }
 
     #[cfg(feature = "native")]

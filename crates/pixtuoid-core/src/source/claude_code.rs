@@ -51,7 +51,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Claude Code",
     label_prefix: "cc",
-    verified_version: "2.1.353",
+    verified_version: "2.1.358",
     version_probe: Some(&["claude", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -90,14 +90,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (https://code.claude.com/docs/en/hooks#subagentstop), so
             // its end is CC's record of its run: its delivered notice, its
             // journal's result, or the end of the call that ran it in the
-            // foreground (`AgentEvent::Dispatched`). Not `TaskDrain`: a drain ends
-            // a parent's children only once its last call returns, past a grace, so
-            // a child of a parallel batch
-            // (https://code.claude.com/docs/en/sub-agents#run-parallel-research) would
-            // wait for its slowest sibling, and a subagent's own child, whose path
-            // names only the root (`decode_meta`), for the root's.
+            // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

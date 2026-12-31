@@ -131,7 +131,7 @@
   {
     "icon": "🪟",
     "name": "Floating desktop window",
-    "desc": "`pixtuoid floating` opens the office in a frameless, always-on-top window — on your desktop, not just in your terminal",
+    "desc": "`pixtuoid floating` opens the office in a frameless window, always on top except on Wayland — on your desktop, not just in your terminal",
     "pix": "window"
   },
   {

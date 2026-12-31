@@ -151,7 +151,7 @@ fn child_drive() -> Drive {
     let [child] = &children[..] else {
         panic!("one child's transcript: {children:?}");
     };
-    drive(child).seeded()
+    drive(child).registering()
 }
 
 /// The agent a transcript keys.
@@ -168,7 +168,7 @@ fn children_exiting(files: &[&std::path::Path]) -> Vec<Option<bool>> {
     let mut fold = Fold::default();
     for t in files {
         let body = WireBody::read_recorded(t).expect("a committed recording");
-        fold.feed_body(&drive(t).seeded(), &body, t0());
+        fold.feed_body(&drive(t).registering(), &body, t0());
     }
     let d = fold.finish();
     d.assert_clean("claude-code transcripts");
@@ -314,7 +314,7 @@ fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     fold.feed(&hooks, recorded_lines(&["SubagentStart"]), t0());
     let root = recorded("subagent-hermetic").root;
     let body = WireBody::read_recorded(&root).expect("a committed recording");
-    fold.feed_body(&drive(&root).seeded(), &body, t0());
+    fold.feed_body(&drive(&root).registering(), &body, t0());
     let d = fold.finish();
     d.assert_clean("claude-code JSONL-registered subagent");
     assert!(
@@ -469,7 +469,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
 
     let driven = Drive::transcript_at(SRC, &transcript)
         .expect("a transcript source")
-        .seeded()
+        .registering()
         .lines(&lines);
     driven.assert_clean("claude-code tool run");
     let meter: u64 = driven.scene.agents.values().map(|a| a.tokens_used).sum();

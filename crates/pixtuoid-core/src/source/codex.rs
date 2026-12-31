@@ -39,7 +39,7 @@ const TOOLS: Tools = Tools {
     // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
     // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
     // rollout leaves out the event that says so
-    // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
+    // (`codex-rs/rollout/src/policy.rs:227-228`), all at rust-v0.180.0.
     asking: &["request_plugin_install", "request_user_input"],
     edit: &["apply_patch"],
     read: &[],
@@ -98,7 +98,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
             // its root or the short idle reap; all at rust-v0.172.0.
             child_end_inference: ChildEndInference::OwnTurnEnd,
-            child_hooks_unnamed: false,
             brackets_turns: true,
             // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
             // the lock its model response's direct calls share

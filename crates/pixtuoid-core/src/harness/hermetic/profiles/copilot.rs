@@ -216,6 +216,28 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[],
             turn: Turn::PROFILE,
         },
+        // The dispatch returns as its child starts, so only the child's own
+        // `subagent.completed` ends it.
+        Scenario {
+            name: "background-subagent",
+            shape: Shape::NestedSubagent,
+            surface: Surface::Headless,
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        // The seed's `subagentStop` hook blocks the child's first stop, which
+        // keeps it running
+        // (https://docs.github.com/en/copilot/reference/hooks-reference#agentstop--subagentstop-decision-control).
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[],
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "child-error",
             shape: Shape::ChildError,

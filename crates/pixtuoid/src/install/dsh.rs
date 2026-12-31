@@ -342,7 +342,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             .push("no pixtuoid mount entry — dsh never loads the plugin".to_string()),
         1 => {
             match name_of(&ours[0]) {
-                // PURE over the content (`target.rs` schema contract): file
+                // Touches no file (`target.rs` schema contract): file
                 // existence is `verify_beside`'s stat and staleness
                 // `owned_state`'s, never checked here. The HOME match is
                 // this check's own: `verify_beside` stats only the path
@@ -558,10 +558,9 @@ mod tests {
 
     #[test]
     fn the_plugin_forwards_parent_session_only_for_subagent_headers() {
-        // `parentSession` alone is upstream's seed-lineage field — an ordinary
-        // user branch (`ctx.sessions.fork()`) stamps it too (`dsh_plugin.mjs`'s
-        // `base` cites it); forwarded ungated, a branched conversation renders as a
-        // delegation child.
+        // A side conversation and a rewind child carry `parentSession` too
+        // (`dsh_plugin.mjs`'s `base` cites upstream); forwarded ungated, each
+        // renders as a delegation child.
         assert!(
             PLUGIN_TEMPLATE.contains(r#"header.origin === "subagent" && header.parentSession"#),
             "base() lost the subagent-discriminator gate on parentSession"
@@ -827,7 +826,7 @@ mod tests {
             );
 
             // The plugin file does not exist on disk, yet the schema reads
-            // clean: verify_schema is PURE over the content — a missing file is
+            // clean: verify_schema touches no file — a missing one is
             // `verify_beside`'s finding, pinned by the shared
             // missing-beside-file test in `install/tests.rs`.
             let merged = merge_install("", "/unused").unwrap();

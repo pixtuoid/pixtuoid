@@ -69,7 +69,7 @@ impl Run {
     fn merges(&self) -> Option<Merges> {
         Drive::transcript_at(&self.source, &self.transcript)
             .expect("a transcript source")
-            .seeded()
+            .registering()
             .merges(&self.hooks, &self.lines)
     }
 
@@ -483,10 +483,10 @@ fn finals(scene: &SceneState) -> BTreeMap<AgentId, Final> {
 /// Folds `these`, one order's [`finals`], into `seen`, the earlier orders',
 /// and returns each agent whose slot they disagree on. A slot only one side
 /// holds must be exiting there, and the other side's order removed it: the
-/// fold's final tick is the run's last arrival plus `harness::CASCADE_TICK`, a
-/// slot goes once its exit is `EXIT_GRACE_WINDOW` old, and an end a transcript
-/// line records starts that exit when the order delivers the line. Such an
-/// exiting slot joins `seen`, so every later order's copy is compared with it.
+/// fold last ticks at the run's last arrival, a slot goes once its exit is
+/// `EXIT_GRACE_WINDOW` old, and an end a transcript line records starts that
+/// exit when the order delivers the line. Such an exiting slot joins `seen`, so
+/// every later order's copy is compared with it.
 fn fold_finals(
     seen: &mut BTreeMap<AgentId, Final>,
     these: BTreeMap<AgentId, Final>,

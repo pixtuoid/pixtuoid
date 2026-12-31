@@ -2742,7 +2742,9 @@ mod tests {
         let d = diag(
             Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![],
-                notes: vec!["pixtuoid-hook not on PATH".into()],
+                notes: vec![
+                    "pixtuoid-hook is under no absolute entry of this process's PATH".into(),
+                ],
                 ..Default::default()
             }),
             LogScanResult::default(),
@@ -2959,7 +2961,9 @@ mod tests {
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult {
                     issues: vec![],
-                    notes: vec!["pixtuoid-hook not on PATH".into()],
+                    notes: vec![
+                        "pixtuoid-hook is under no absolute entry of this process's PATH".into(),
+                    ],
                     ..Default::default()
                 }),
                 drift: LogScanResult::default(),
@@ -2971,7 +2975,7 @@ mod tests {
             "sound-with-notes still ✓: {s}"
         );
         assert!(
-            s.contains("\n          \u{21b3} note: pixtuoid-hook not on PATH"),
+            s.contains("\n          \u{21b3} note: pixtuoid-hook is under no absolute entry of this process's PATH"),
             "note on its own ↳ line: {s}"
         );
         assert!(

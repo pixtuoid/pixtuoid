@@ -12,8 +12,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// How long the composer may still hold a submitted line after its Enter
-/// before [`enter_again`] sends it again.
+/// How long the composer may hold an entered line without a break before
+/// [`Driver::enter_again`] enters it again.
 const ENTER_RETRY: Duration = Duration::from_secs(1);
 /// How long the screen must stay unchanged after the turn before the driver
 /// quits, short of the idle notifiers a CLI fires at an idle composer.
@@ -78,8 +78,8 @@ pub(crate) struct Gate {
 pub(crate) enum Answer {
     /// Answer each dialog with its gate's `keys` once the scene shows an agent
     /// `shown`: kimi notifies of its dialog without awaiting the notice
-    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:178-183`
-    /// at `@moonshot-ai/kimi-code@2.4.1`), which an answer on sight can
+    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:282-287`
+    /// at `@moonshot-ai/kimi-code@2.12.0`), which an answer on sight can
     /// outrun. The turn is over once its row's every gate is answered and the
     /// screen settles.
     Gate { shown: &'static str },
@@ -210,7 +210,7 @@ enum Phase {
     Boot,
     Typed,
     Submitted { enter_at: Instant },
-    Quit { enter_at: Instant },
+    Quit,
 }
 
 /// What a run's answer waits for on screen, and how it is given.
@@ -244,6 +244,10 @@ pub struct Driver<'a> {
     phase: Phase,
     screen: String,
     changed_at: Instant,
+    /// Since when every screen has shown the composer holding the line last
+    /// entered, its last Enter at the earliest: a frame half drawn can show the
+    /// conversation's echo of a submitted line where the composer was.
+    held_since: Option<Instant>,
     /// The scene's newest agents roster since the turn's prompt was entered:
     /// one from before is an earlier turn's.
     roster: String,
@@ -267,6 +271,7 @@ impl<'a> Driver<'a> {
             phase: Phase::Boot,
             screen: String::new(),
             changed_at: now,
+            held_since: None,
             roster: String::new(),
             open: None,
             answers: 0,
@@ -286,27 +291,17 @@ impl<'a> Driver<'a> {
             screen.clone_into(&mut self.screen);
             self.changed_at = now;
         }
-        if let Phase::Quit { mut enter_at } = self.phase {
-            // kimi refuses `/exit` mid-turn and hands it back
-            // (`apps/kimi-code/src/tui/commands/dispatch.ts:270-276` at
-            // `@moonshot-ai/kimi-code@2.4.1`).
-            let handed_back = self
-                .tui
-                .quit
-                .iter()
-                .any(|k| matches!(k, Key::Text(line) if self.composer_holds(line)));
-            if !handed_back {
-                return Action::Wait;
-            }
-            let action = enter_again(&mut enter_at, now);
-            self.phase = Phase::Quit { enter_at };
-            return action;
+        self.held_since = self
+            .holds_entered_line()
+            .then(|| self.held_since.unwrap_or(now));
+        if self.phase == Phase::Quit {
+            return self.enter_again(now);
         }
         // A blank screen holds no dialog, and a boot may paint nothing for
         // longer than STALL: hermes's banner waits on its gateway's session,
         // whose cold start can take minutes on a loaded host
-        // (`hermes_cli/cli_tui_runtime_mixin.py:328-336`,
-        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.0.4). BUDGET
+        // (`hermes_cli/cli_tui_runtime_mixin.py:351-359`,
+        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.1.2). BUDGET
         // still ends one that never paints.
         let booting = self.phase == Phase::Boot && self.screen.trim().is_empty();
         if !booting && now.duration_since(self.changed_at) >= STALL {
@@ -325,17 +320,14 @@ impl<'a> Driver<'a> {
             }
             Phase::Typed => {
                 self.phase = Phase::Submitted { enter_at: now };
+                self.held_since = Some(now);
                 self.roster.clear();
                 Action::Keys(&[Key::Enter])
             }
             // A turn already answered was submitted: a prompt shown after its
             // answer is the conversation's echo.
-            Phase::Submitted { mut enter_at }
-                if self.answers == 0 && self.composer_holds(&self.prompt) =>
-            {
-                let action = enter_again(&mut enter_at, now);
-                self.phase = Phase::Submitted { enter_at };
-                action
+            Phase::Submitted { .. } if self.answers == 0 && self.held_since.is_some() => {
+                self.enter_again(now)
             }
             // The screen must move after the Enter: one standing since before
             // it may hold a prompt the CLI dropped, its command never run. A
@@ -351,7 +343,8 @@ impl<'a> Driver<'a> {
                     (self.answers, self.open) = (0, None);
                     return Action::Type(self.prompt.clone());
                 }
-                self.phase = Phase::Quit { enter_at: now };
+                self.phase = Phase::Quit;
+                self.held_since = Some(now);
                 Action::Quit(self.tui.quit)
             }
             _ => Action::Wait,
@@ -501,17 +494,35 @@ impl<'a> Driver<'a> {
         self.composer()
             .is_some_and(|typed| typed.trim_start().starts_with(head.trim_end()))
     }
-}
 
-/// An Enter for the line the composer still holds, once the last, at
-/// `enter_at`, has stood [`ENTER_RETRY`]: the CLI dropped it, or refused it
-/// and handed the line back.
-fn enter_again(enter_at: &mut Instant, now: Instant) -> Action {
-    if now.duration_since(*enter_at) < ENTER_RETRY {
-        return Action::Wait;
+    /// Whether the composer holds the line last entered.
+    fn holds_entered_line(&self) -> bool {
+        match self.phase {
+            Phase::Boot | Phase::Typed => false,
+            Phase::Submitted { .. } => self.composer_holds(&self.prompt),
+            // kimi refuses `/exit` mid-turn and hands it back
+            // (`apps/kimi-code/src/tui/commands/dispatch.ts:245-249` at
+            // `@moonshot-ai/kimi-code@2.12.0`).
+            Phase::Quit => self
+                .tui
+                .quit
+                .iter()
+                .any(|k| matches!(k, Key::Text(line) if self.composer_holds(line))),
+        }
     }
-    *enter_at = now;
-    Action::Keys(&[Key::Enter])
+
+    /// An Enter for the line last entered, once the composer has held it
+    /// [`ENTER_RETRY`]: the CLI dropped the last Enter, or handed the line back.
+    fn enter_again(&mut self, now: Instant) -> Action {
+        if self
+            .held_since
+            .is_none_or(|since| now.duration_since(since) < ENTER_RETRY)
+        {
+            return Action::Wait;
+        }
+        self.held_since = Some(now);
+        Action::Keys(&[Key::Enter])
+    }
 }
 
 /// Whether `line` is a rule of `glyph`, between `corners` when it has them.
@@ -761,6 +772,19 @@ mod tests {
             Action::Wait,
             "the conversation's echo of the prompt is not the composer"
         );
+        let back = late + ENTER_RETRY * 3;
+        for held in [Duration::ZERO, ENTER_RETRY - Duration::from_millis(1)] {
+            assert_eq!(
+                d.step(&holding, back + held),
+                Action::Wait,
+                "a prompt shown again, held {held:?}"
+            );
+        }
+        assert_eq!(
+            d.step(&holding, back + ENTER_RETRY),
+            Action::Keys(&[Key::Enter]),
+            "a repaint between the two hid a swallowed Enter"
+        );
     }
 
     #[test]
@@ -858,6 +882,32 @@ mod tests {
             d.composer(),
             Some(" Explain this error and how to fix it"),
             "the input line under the titled rule"
+        );
+    }
+
+    /// Half a dialog's frame shows the echo of the prompt where the composer
+    /// was, and none of the text that tells the dialog.
+    #[test]
+    fn a_half_drawn_echo_of_a_submitted_prompt_is_not_entered_again() {
+        let (tui, answer) = tui_scenario("hermes", "ask");
+        let t0 = Instant::now();
+        let mut d = Driver::new(tui, answer, PROMPT.to_owned(), t0);
+        let boot = screen!("hermes", "boot");
+        assert_eq!(d.step(boot, t0), Action::Type(PROMPT.to_owned()));
+        assert_eq!(d.step(boot, t0), Action::Keys(&[Key::Enter]));
+        let working = t0 + ENTER_RETRY;
+        assert_eq!(d.step(screen!("hermes", "turn"), working), Action::Wait);
+        let drawing = screen!("hermes", "ask-drawing");
+        assert_eq!(
+            d.step(drawing, working),
+            Action::Wait,
+            "an Enter here picks the dialog's first choice"
+        );
+        assert!(d.composer_holds(PROMPT), "the frame that fooled a run");
+        d.observe(ASKING);
+        assert_eq!(
+            d.step(screen!("hermes", "ask-gate"), working),
+            Action::Keys(tui.gates[0].keys)
         );
     }
 
@@ -1295,7 +1345,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 42] = [
+        let recorded: [(&str, &str, &str, &[&str]); 43] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1379,6 +1429,12 @@ mod tests {
             (
                 "kimi",
                 "permission",
+                screen!("kimi", "boot"),
+                &[screen!("kimi", "gate")],
+            ),
+            (
+                "kimi",
+                "approve",
                 screen!("kimi", "boot"),
                 &[screen!("kimi", "gate")],
             ),
@@ -1706,7 +1762,8 @@ mod tests {
         );
     }
 
-    /// `exit-refused` is the screen main's run 41550335031 gave up at.
+    /// `exit-refused` is of a kimi stopped mid-turn past [`SETTLE`], its reply slowed,
+    /// to reproduce the freeze main's run 41550335031 met.
     #[test]
     fn a_quit_handed_back_to_the_composer_is_entered_again() {
         let t0 = Instant::now();

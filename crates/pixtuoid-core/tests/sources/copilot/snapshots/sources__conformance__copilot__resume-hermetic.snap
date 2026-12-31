@@ -3,58 +3,61 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     source: copilot
-    session_id: a28b2ee8-d6cd-4541-b509-1873b5c3dd03
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 257ba492-abd3-4d5e-a376-40ddd5296b13
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Cwd:
+    agent_id: 7865247821868521871
+    cwd: /tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 15837181562064645093
-    fresh_tokens: 14953
-    reading_id: 1612fb7a-c4c3-4a4f-bb11-05d1cb099ca9
+    agent_id: 7865247821868521871
+    fresh_tokens: 14913
+    reading_id: 32be92ef-5fe2-4095-bd50-c7dc6c3e9799
 - ToolUseStart:
-    agent_id: 15837181562064645093
-    tool_use_id: call_Hb1ZlWAG77iBrOSN
+    agent_id: 7865247821868521871
+    tool_use_id: call_N5rmV7r-nhnSozuh
     detail:
       Generic:
         tool: view
         target: NOTE.txt
         kind: Read
 - ToolUseEnd:
-    agent_id: 15837181562064645093
-    tool_use_id: call_Hb1ZlWAG77iBrOSN
+    agent_id: 7865247821868521871
+    tool_use_id: call_N5rmV7r-nhnSozuh
 - ModelInfo:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 15837181562064645093
-    fresh_tokens: 14955
-    reading_id: 25e01c71-7555-4d02-b1fd-2899d8a28816
+    agent_id: 7865247821868521871
+    fresh_tokens: 14915
+    reading_id: 6f5326e4-1a1b-4704-852c-68c34e1454e3
 - SessionEnd:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     as_child: false
 - SessionStart:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     source: copilot
-    session_id: a28b2ee8-d6cd-4541-b509-1873b5c3dd03
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 257ba492-abd3-4d5e-a376-40ddd5296b13
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Cwd:
-    agent_id: 15837181562064645093
-    cwd: /private/tmp/pixtuoid-capture/proj
+    agent_id: 7865247821868521871
+    cwd: /tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 15837181562064645093
-    fresh_tokens: 14975
-    reading_id: 98781d9e-b219-42e3-bed7-5621fe42828b
+    agent_id: 7865247821868521871
+    fresh_tokens: 14935
+    reading_id: fa856a74-5694-4426-993a-655aaa9109e9
 - SessionEnd:
-    agent_id: 15837181562064645093
+    agent_id: 7865247821868521871
     as_child: false

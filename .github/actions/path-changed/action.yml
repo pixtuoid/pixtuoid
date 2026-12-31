@@ -3,7 +3,7 @@ description: 'Whether a pull request changes any of some paths, from the merge c
 
 inputs:
   paths:
-    description: 'Space-separated paths to compare'
+    description: 'Paths to compare, separated by spaces or newlines'
     required: true
 
 outputs:
@@ -23,13 +23,12 @@ runs:
         CHANGED_PATHS: ${{ inputs.paths }}
       run: |
         set -uo pipefail
-        read -ra paths <<< "$CHANGED_PATHS"
+        read -ra paths <<< "${CHANGED_PATHS//$'\n'/ }"
         changed=false
         # A typo or a rename would otherwise read as "unchanged" forever.
         for path in "${paths[@]}"; do
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-            ! git cat-file -e "HEAD:$path" 2>/dev/null && ! git cat-file -e "HEAD^1:$path" 2>/dev/null; then
-            echo "::error title=Unknown path::$path is on neither side of the pull request"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git cat-file -e "HEAD:$path" 2>/dev/null; then
+            echo "::error title=Unknown path::$path is not in the pull request's merge commit"
             exit 1
           fi
         done

@@ -3,95 +3,95 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     turn:
-      Id: 13be6c4b-681c-4b06-b9ae-0c77d8561efd
+      Id: c3ee4385-0813-4a02-a509-b02cc3dacd35
 - Identity:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionResolved:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     by: Answered
 - ToolUseStart:
-    agent_id: 17305592540996434448
-    tool_use_id: call_hpx09p78km3Gd_1j
+    agent_id: 5224159680851521839
+    tool_use_id: call_adX3Zej-B3l4c3UX
     detail:
       Generic:
         tool: read_file
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 17305592540996434448
-    tool_use_id: call_hpx09p78km3Gd_1j
+    agent_id: 5224159680851521839
+    tool_use_id: call_adX3Zej-B3l4c3UX
 - TurnEnd:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     turn:
-      Id: 13be6c4b-681c-4b06-b9ae-0c77d8561efd
+      Id: c3ee4385-0813-4a02-a509-b02cc3dacd35
 - SessionStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     turn:
-      Id: 6d87edfa-567b-4d6d-95d1-fea8c019e25c
+      Id: f5a81121-cc59-4836-9c32-467a3ee850f4
 - Identity:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionResolved:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     by: Answered
 - ToolUseStart:
-    agent_id: 17305592540996434448
-    tool_use_id: call_eYoliro0aWD-QBgA
+    agent_id: 5224159680851521839
+    tool_use_id: call_WylpClOl-zHlNOI6
     detail:
       Generic:
         tool: read_file
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     source: grok
-    session_id: 0732be41-5598-4ade-ac96-a599acd91ac5
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d4d483b6-30f7-4e29-920c-7a7296550e55
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 17305592540996434448
-    tool_use_id: call_eYoliro0aWD-QBgA
+    agent_id: 5224159680851521839
+    tool_use_id: call_WylpClOl-zHlNOI6
 - TurnEnd:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     turn:
-      Id: 6d87edfa-567b-4d6d-95d1-fea8c019e25c
+      Id: f5a81121-cc59-4836-9c32-467a3ee850f4
 - SessionEnd:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839
     as_child: false
 - TurnEnd:
-    agent_id: 17305592540996434448
+    agent_id: 5224159680851521839

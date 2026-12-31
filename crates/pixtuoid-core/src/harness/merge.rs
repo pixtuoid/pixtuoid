@@ -17,10 +17,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{
-    BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody,
-    WireLine,
-};
+use super::{BreadcrumbSink, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::state::{ActivityState, SceneState};
@@ -360,10 +357,6 @@ impl Merges {
                 (fold, SystemTime::UNIX_EPOCH, 0)
             }
         };
-        // Each line at its arrival instant, never `Fold::feed`'s cascade tick
-        // after each event: that tick runs `CASCADE_TICK` on, firing any b1
-        // cascade whose `B1_CASCADE_GRACE` the other transport's next arrival
-        // lands inside.
         for (t, &before) in self.transcript.iter().zip(order).skip(shared) {
             for h in self.hooks.get(taken..before).unwrap_or_default() {
                 arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
@@ -380,7 +373,6 @@ impl Merges {
         for h in self.hooks.get(taken..).unwrap_or_default() {
             arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
         }
-        fold.tick(last + CASCADE_TICK);
         trail.order = order.to_vec();
         // A fold applies decoded events and logs no drift: decoding's
         // breadcrumbs are every order's.
@@ -470,13 +462,12 @@ impl Merges {
             }
             row = below;
         }
-        for mut reached in row
+        for reached in row
             .pop()
             .into_iter()
             .flatten()
             .flat_map(|(_, states)| states)
         {
-            reached.fold.tick(reached.last + CASCADE_TICK);
             end(&reached.seen, &reached.fold.driven.scene, &reached.order);
         }
     }
@@ -523,10 +514,10 @@ impl Iterator for Merges {
 /// [`Fold`] unit by unit in the order their stamps (`Stamp`) say they
 /// were written, one with none at its file's nearest stamp before it, or at its
 /// first where none comes before. The reducer is the one authority on a
-/// child's end, so a decoder's end at a stop a hook can veto, and an end its
-/// source's `child_end_inference` draws for a child that runs on, are each
-/// found by the calls the child goes on to make, until a unit shows it again
-/// with none of its ended life's work. Two files' units that share a stamp,
+/// child's end, so a decoder's end at a stop whose hook kept the turn going,
+/// and an end its source's `child_end_inference` draws for a child that runs
+/// on, are each found by the calls the child goes on to make, until a unit
+/// shows it again with none of its ended life's work. Two files' units that share a stamp,
 /// or of which one has none, are no evidence of their order: a call counts
 /// only after an end its own file brought, or one stamped before it.
 ///
@@ -572,7 +563,7 @@ pub fn calls_after_child_end(
         for unit in units[from..].iter_mut().filter(|u| u.0.is_none()) {
             unit.0 = first;
         }
-        drives.push((file, drive.seeded()));
+        drives.push((file, drive.registering()));
     }
     units.sort_by_key(|(stamp, ix, unit_ix, _)| (stamp.is_none(), *stamp, *ix, *unit_ix));
     let mut fold = Fold::default();
@@ -672,7 +663,7 @@ mod tests {
     fn drive() -> Drive {
         Drive::transcript("codex", &rollout())
             .expect("codex has a transcript")
-            .seeded()
+            .registering()
     }
 
     /// The RFC 3339 spelling of `ms` after the epoch.
@@ -940,7 +931,7 @@ mod tests {
             last.steps
                 .iter()
                 .any(|s| matches!(s.event, AgentEvent::SessionStart { .. }) && s.transport == J),
-            "the seed rides in with the transcript's first line"
+            "the registration rides in with the transcript's first line"
         );
         assert_eq!(last.driven.events.len(), last.steps.len());
     }
@@ -957,13 +948,16 @@ mod tests {
         led
     }
 
-    /// A seeded drive leads each transcript line that shows life with the
+    /// A registering drive leads each transcript line that shows life with the
     /// watcher's registration: each line arrives alone, a read of its own.
     #[test]
-    fn a_seeded_drive_registers_ahead_of_each_line_that_lives() {
+    fn a_registering_drive_leads_each_line_that_lives() {
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000), output(3_000)]);
         for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-            let registered = (led_by_a_start(&merged), merged.driven.seeds.len());
+            let registered = (
+                led_by_a_start(&merged),
+                merged.driven.registration_events.len(),
+            );
             assert_eq!(registered, (vec![0, 1], 2), "{:?}", merged.steps);
         }
     }
@@ -980,7 +974,7 @@ mod tests {
     fn an_ending_line_registers_nothing_and_a_life_after_it_registers_again() {
         let drive = Drive::transcript("omp", "/h/.omp/agent/sessions/-repo/2026_s-1.jsonl")
             .expect("omp has a transcript")
-            .seeded();
+            .registering();
         let tool = |secs| {
             let call = json!({"type": "toolCall", "id": "call_1", "name": "read", "arguments": {}});
             let message = json!({"role": "assistant", "content": [call]});
@@ -999,24 +993,32 @@ mod tests {
             (vec![tool(1), end(2), tool(3)], vec![0, 2], 2),
             (vec![end(1), tool(2)], vec![1], 1),
         ];
-        for (lines, led, seeds) in recordings {
+        for (lines, led, registrations) in recordings {
             for merged in drive.merges(&[], &lines).expect("omp merges") {
-                let registered = (led_by_a_start(&merged), merged.driven.seeds.len());
-                assert_eq!(registered, (led.clone(), seeds), "{:?}", merged.steps);
+                let registered = (
+                    led_by_a_start(&merged),
+                    merged.driven.registration_events.len(),
+                );
+                assert_eq!(
+                    registered,
+                    (led.clone(), registrations),
+                    "{:?}",
+                    merged.steps
+                );
             }
         }
     }
 
-    /// Only a seeded drive leads its merges with the watcher's registration:
+    /// Only a registering drive leads its merges with the watcher's registration:
     /// a transcript that carries its own start would get a duplicate.
     #[test]
-    fn an_unseeded_drives_merges_carry_no_seed() {
-        let unseeded = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
+    fn a_bare_drives_merges_carry_no_registration() {
+        let bare = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000)]);
-        for merged in unseeded.merges(&hooks, &lines).expect("codex merges") {
-            let seeds = (merged.steps.iter())
+        for merged in bare.merges(&hooks, &lines).expect("codex merges") {
+            let starts = (merged.steps.iter())
                 .filter(|s| s.transport == J && matches!(s.event, AgentEvent::SessionStart { .. }));
-            assert_eq!(seeds.count(), 0, "{:?}", merged.steps);
+            assert_eq!(starts.count(), 0, "{:?}", merged.steps);
         }
     }
 
@@ -1118,71 +1120,6 @@ mod tests {
             [format!(
                 "{HOOK_PAYLOADS} unit 2: the child's call Some(\"t1\") after its own end"
             )]
-        );
-    }
-
-    const COPILOT_EVENTS: &str =
-        "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
-
-    /// A copilot line at `ms`, the child `a1`'s with `child`.
-    fn copilot_line(ms: u64, kind: &str, data: &Value, child: bool) -> Value {
-        let mut v = json!({"type": kind, "timestamp": iso(ms), "data": data});
-        if child {
-            v["agentId"] = "a1".into();
-        }
-        v
-    }
-
-    /// A copilot session's start, its dispatch, the child `a1`'s start and the
-    /// dispatch's return, which ends the child (`ChildEndInference::TaskDrain`).
-    fn copilot_dispatch() -> [Value; 4] {
-        let dispatch = json!({"toolCallId": "d1", "toolName": "task", "arguments": {}});
-        let d1 = json!({"toolCallId": "d1"});
-        let start = json!({"context": {"cwd": "/p"}});
-        [
-            copilot_line(0, "session.start", &start, false),
-            copilot_line(1000, "tool.execution_start", &dispatch, false),
-            copilot_line(2000, "subagent.started", &d1, true),
-            copilot_line(4000, "tool.execution_complete", &d1, false),
-        ]
-    }
-
-    /// The child's end waits out `B1_CASCADE_GRACE`, so past the last line only
-    /// the final tick can show it.
-    #[test]
-    fn a_child_whose_dispatch_returns_on_the_last_line_has_ended() {
-        let lines = copilot_dispatch().map(|v| WireLine::unchecked(v.to_string()));
-        let drive = Drive::transcript("copilot", COPILOT_EVENTS).expect("copilot has a transcript");
-        let merges = || drive.merges(&[], &lines).expect("copilot merges");
-        let ended = |scene: &SceneState| -> Vec<bool> {
-            let child = (scene.agents.values()).filter(|s| s.parent_id.is_some());
-            child.map(|s| s.exiting_at.is_some()).collect()
-        };
-        let folded: Vec<_> = merges().map(|m| ended(&m.driven.scene)).collect();
-        assert_eq!(folded, [[true]]);
-        let mut walked = Vec::new();
-        merges().walk(
-            |(): &mut (), _, _| {},
-            |(), scene, _| walked.push(ended(scene)),
-        );
-        assert_eq!(walked, [[true]]);
-    }
-
-    /// A call copilot's child makes after the return that ends it, as one a CLI
-    /// runs on in the background would, is found.
-    #[test]
-    fn a_child_call_after_the_end_its_row_infers_is_found() {
-        let call = |ms, id: &str| {
-            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
-            copilot_line(ms, "tool.execution_start", &data, true)
-        };
-        let [start, dispatch, started, returned] = copilot_dispatch();
-        let (t1, t2) = (call(3000, "t1"), call(5000, "t2"));
-        let events = [start, dispatch, started, t1, returned, t2].map(|v| format!("{v}\n"));
-        let found = calls_over("copilot", &[(COPILOT_EVENTS, events.concat())]);
-        assert_eq!(
-            found,
-            ["events.jsonl unit 6: the child's call Some(\"t2\") after its own end"]
         );
     }
 

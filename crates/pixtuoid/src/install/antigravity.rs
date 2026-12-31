@@ -64,7 +64,7 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 }
 
 /// The global hooks file agy reads beside every plugin's
-/// (<https://antigravity.google/docs/hooks#managing-hooks-in-antigravity-cli>).
+/// (<https://antigravity.google/docs/hooks#where-hooks-are-configured>).
 fn shared_hooks_path() -> Result<PathBuf> {
     Ok(config_dir()?.join(HOOKS_FILE))
 }
@@ -123,7 +123,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         return Ok(Unregistered::Absent);
     }
     if CLI.find()?.is_none() {
-        tracing::warn!("agy not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }
     CLI.run(&[PLUGIN.as_ref(), UNINSTALL.as_ref(), NAME.as_ref()])?;

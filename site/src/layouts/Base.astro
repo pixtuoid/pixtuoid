@@ -22,6 +22,7 @@ import {
 } from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
+import { demo } from '../demos';
 import sources from '../sources.json';
 
 const CLI_COUNT = sources.filter((s) => s.status === 'supported').length;
@@ -42,7 +43,7 @@ const {
 } = Astro.props;
 
 const SITE = Astro.site;
-const ogImage = new URL(asset('demos/hero-poster.png'), SITE).href;
+const ogImage = new URL(demo('hero-poster.png'), SITE).href;
 // Astro.url.pathname includes the configured base in the static build, so /config
 // doesn't self-declare the homepage as canonical.
 const canonical = new URL(Astro.url.pathname, SITE).href;

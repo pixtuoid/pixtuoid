@@ -186,7 +186,7 @@ mod tests {
             ]),
             [
                 "dsh: connected",
-                "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH",
+                "  \u{21b3} \u{26a0} pixtuoid-hook under no absolute PATH entry",
                 "  \u{21b3} restart it",
                 &format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "codex: disconnected",

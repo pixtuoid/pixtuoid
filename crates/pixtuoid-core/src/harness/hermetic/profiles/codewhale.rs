@@ -19,10 +19,12 @@ const TUI: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2223-2229`).
         shows: "✕ Deny",
-        // `n` denies (`crates/tui/src/tui/approval/view.rs:602-608`); the band's `[d]`
-        // beside it toggles details (`:550-553`).
+        // `n` denies; the band's `[d]` beside it toggles details
+        // (`crates/tui/src/tui/approval/view.rs:671-677`, `:607-610` at `v0.10.6`).
         keys: &[tui::Key::Text("n")],
-        dwell: std::time::Duration::ZERO,
+        // `ENTER_ARMING_DELAY`, which `n` is ignored for once the band is the top
+        // view (`:39`, `:592-603`, `:772-776` at `v0.10.6`).
+        dwell: std::time::Duration::from_millis(750),
     }],
     // `crates/tui/src/tui/composer_ui.rs:18-44`.
     cancel: &[tui::Key::Esc],
@@ -60,16 +62,18 @@ pub(crate) const PROFILE: Profile = Profile {
         // The step meter (`CHANGELOG.md:24`) follows each tool result with a
         // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
         // and aimock reads a result only after a request's last user message
-        // (`@copilotkit/aimock` `dist/router.js:58-65`, `:272-281` at 1.49.2),
+        // (`@copilotkit/aimock` `dist/router.js:60-67`, `:279-288` at 1.62.0),
         // so no script line could wait on one.
         ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
-    // Windows reads both under the home (`crates/runtime/src/config/paths.rs:156-188`).
+    // `docs/CONFIGURATION.md:4502-4508` at `v0.10.6`. On Windows both sit under
+    // `env.ProgramData` (`crates/paths/src/lib.rs:225-229` at `v0.10.6`), which
+    // the sandbox leaves unset.
     system_config: PerOs {
         unix: &[
-            HostConfig::Path("/etc/deepseek/managed_config.toml"),
-            HostConfig::Path("/etc/deepseek/requirements.toml"),
+            HostConfig::Path("/etc/codewhale/managed_config.toml"),
+            HostConfig::Path("/etc/codewhale/requirements.toml"),
         ],
         windows: &[],
     },
