@@ -2607,7 +2607,7 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('tabs: the install switcher has one tab stop, arrows select, quick picks throw nothing, and every tab list underlines its picked tab', async ({
+test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
   page,
 }) => {
   const errors = watchErrors(page);
@@ -2635,6 +2635,16 @@ test('tabs: the install switcher has one tab stop, arrows select, quick picks th
   await page.keyboard.press('ArrowLeft');
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // Alt+Left is the browser's Back.
+  const goesBack = await tabs
+    .first()
+    .evaluate((tab) =>
+      tab.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true })
+      )
+    );
+  expect(goesBack).toBe(true);
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   // Two picks in one task: the second skips the first's view transition before it is ready.
   await tabs.evaluateAll((els) => els.slice(0, 2).forEach((el) => (el as HTMLElement).click()));
@@ -2933,7 +2943,9 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
   expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
 });
 
-test('a resize lights the entry the page now shows, with no scroll', async ({ page }) => {
+test('a resize, with no scroll, clears the lit entry when no section is in view', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 1440 });
   await page.goto('./how-we-build/');
   const lit = page.locator('.wing__toc [aria-current]');

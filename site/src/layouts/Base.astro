@@ -142,7 +142,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
               Home: 0,
               End: tabs.length - 1,
             }[e.key];
-            if (to === undefined) return;
+            if (to === undefined || !window.__pixKeys.claimable(e)) return;
             e.preventDefault();
             tabs[to].focus();
             select(tabs[to]);
