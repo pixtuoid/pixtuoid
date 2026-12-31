@@ -738,9 +738,9 @@ async fn head_before(
     );
     // The last `LOOK_BACK_BYTES` before `from` can have moved the session's folder.
     // The read's own folder still wins: `emit_registration` takes it in after.
-    let between = read_before(path, from, LOOK_BACK_BYTES).await;
-    let between = decode_window(&between.unwrap_or_default(), path, source, decoders);
-    let moved = last_folder(&between, own_agent(path, source, decoders));
+    let look_back = read_before(path, from, LOOK_BACK_BYTES).await;
+    let said = decode_window(&look_back.unwrap_or_default(), path, source, decoders);
+    let moved = last_folder(&said, own_agent(path, source, decoders));
     Some(HeadFields {
         skipped: from > 0,
         cwd: moved.or(head.cwd),
