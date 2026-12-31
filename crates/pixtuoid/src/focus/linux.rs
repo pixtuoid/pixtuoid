@@ -184,7 +184,7 @@ fn hyprland_focus(pid: i32) -> String {
 /// Run a compositor IPC command with EVERY stdio stream nulled, and report
 /// whether it succeeded.
 ///
-/// The caller is a click's thread, INSIDE the TUI's raw-mode alternate
+/// The caller is the crossterm event loop, INSIDE the TUI's raw-mode alternate
 /// screen. Inherited stdio — `Command::status`'s default — would let the child
 /// paint into the office, where ratatui's diff-based redraw leaves it until
 /// those cells next change, and would hand the child the raw-mode tty the TUI
@@ -232,57 +232,6 @@ fn x11_activate(pid: i32) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::{click, focus_slot};
-
-    /// The compositor answers the first click only once `gate` is there, or after
-    /// two seconds, so a click that waits for it raises its window here.
-    #[test]
-    fn a_click_a_newer_one_overtook_raises_nothing() {
-        let dir = tempfile::tempdir().expect("a dir");
-        let at = |name: &str| dir.path().join(name);
-        let mut other = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("another process");
-        let [me, other_pid] =
-            [std::process::id(), other.id()].map(|p| i32::try_from(p).expect("a pid"));
-        let swaymsg = format!(
-            "#!/bin/sh\necho \"$*\" >> \"$DIR/log\"\n[ \"$1\" = -t ] || exit 0\n\
-             if mkdir \"$DIR/first\" 2>/dev/null; then n=0\n\
-             while [ ! -e \"$DIR/gate\" ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done; fi\n\
-             echo '[{{\"pid\": {me}}}, {{\"pid\": {other_pid}}}]'\n",
-        );
-        let path = crate::install::tests::fake_on_path(dir.path(), &[("swaymsg", &swaymsg, "")]);
-        let env = [
-            ("PATH", Some(path)),
-            (SWAY_ENV, Some("/run/sway.sock".into())),
-            ("DIR", Some(dir.path().into())),
-        ];
-        temp_env::with_vars(env, || {
-            // Its drop waits for the older click.
-            let rt = tokio::runtime::Runtime::new().expect("a runtime");
-            let _in_rt = rt.enter();
-            let scene = pixtuoid_core::SceneState::uniform(1);
-            let slot_of = |pid| {
-                let id = pixtuoid_core::source::PidIdentity::new(pid, None);
-                crate::focus::tests::slot("dsh", "ses_a", Some(id))
-            };
-            focus_slot(&scene, &slot_of(me));
-            let deadline = std::time::Instant::now() + crate::install::io::CHECK_LIMIT;
-            while !at("first").exists() {
-                assert!(std::time::Instant::now() < deadline, "the first click asks");
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            let newer = click(&scene, &slot_of(other_pid));
-            rt.block_on(newer).expect("the newer click");
-            std::fs::write(at("gate"), "").expect("the gate opens");
-        });
-        let _ = other.kill();
-        let _ = other.wait();
-        let asked = std::fs::read_to_string(at("log")).expect("a log");
-        let raised: Vec<&str> = asked.lines().filter(|l| l.ends_with("focus")).collect();
-        assert_eq!(raised, [format!("[pid={other_pid}] focus")]);
-    }
 
     const X11_PID: i32 = 4242;
     const X11_WINDOW: u32 = 7;

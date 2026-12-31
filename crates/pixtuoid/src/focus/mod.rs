@@ -11,8 +11,6 @@
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use pixtuoid_core::source::registry;
 use pixtuoid_core::{AgentSlot, SceneState};
 
@@ -156,29 +154,15 @@ pub(crate) fn resolve_pid(
 }
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
-/// activates through this ONE entry with the real OS table, off its event loop,
-/// since each step waits on the window server or the disk. One hung for good
-/// strands the click's thread, which a quit leaves behind
-/// ([`crate::runtime::on_runtime`]).
+/// activates through this ONE entry with the real OS table.
 pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
-    drop(click(scene, slot));
-}
-
-/// [`focus_slot`]'s task. Clicks resolve side by side, so one that hangs holds up
-/// no other, and one that a newer click overtook meanwhile raises nothing.
-fn click(scene: &SceneState, slot: &AgentSlot) -> tokio::task::JoinHandle<()> {
-    static CLICKS: AtomicU64 = AtomicU64::new(0);
-    let nth = CLICKS.fetch_add(1, Ordering::Relaxed) + 1;
-    let (scene, slot) = (scene.clone(), slot.clone());
-    tokio::task::spawn_blocking(move || {
-        focus_agent(
-            &scene,
-            &slot,
-            &FocusPaths::from_env(),
-            &OsProcessTable,
-            |pid| CLICKS.load(Ordering::Relaxed) == nth && activate_os(pid),
-        );
-    })
+    focus_agent(
+        scene,
+        slot,
+        &FocusPaths::from_env(),
+        &OsProcessTable,
+        activate_os,
+    );
 }
 
 /// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
@@ -235,7 +219,7 @@ pub(crate) fn activate_os(_pid: i32) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use std::collections::HashMap;
 
@@ -320,7 +304,7 @@ pub(crate) mod tests {
         pixtuoid_core::source::PidIdentity::new(pid, started)
     }
 
-    pub(crate) fn slot(
+    fn slot(
         source: &str,
         session_id: &str,
         pid: Option<pixtuoid_core::source::PidIdentity>,
