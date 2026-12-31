@@ -33,7 +33,6 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump;
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
@@ -55,8 +54,8 @@ mod run {
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
-        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
-        wait_until,
+        capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
+        version_answer, wait_until,
     };
     use semver::Version;
 
@@ -517,7 +516,7 @@ mod run {
         let banner = cli_version(&sandbox, p, &cli.launch)?;
         let status = sandbox
             .command("bash")
-            .arg(bump::repo_root().join(live.script))
+            .arg(repo_root().join(live.script))
             .args(extra.iter().map(u16::to_string))
             .env(LIVE_PIXTUOID_ENV, &ctx.built.pixtuoid)
             .current_dir(sandbox.dir.path())

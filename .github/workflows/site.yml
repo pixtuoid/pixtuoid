@@ -30,10 +30,10 @@ jobs:
       - run: npm run knip
       - run: npm run test:unit
 
-  # A PR that changes the page, a doc it renders, its web crates, a demo input
-  # outside the Rust workspace, or the Node or npm `setup-npm` installs runs
-  # `check` without the full tier, so a page that fails it reds the PR before it
-  # queues rather than the nightly.
+  # A PR that changes the page, a doc it renders, its web crates, the action that
+  # builds their wasm, a demo input outside the Rust workspace, or the Node or npm
+  # `setup-npm` installs runs `check` without the full tier, so a page that fails
+  # it reds the PR before it queues rather than the nightly.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
@@ -48,7 +48,7 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          paths: site docs/CONFIGURATION.md docs/ARCHITECTURE.md docs/CONTRIBUTING.md docs/HOW-WE-BUILD.md docs/images/looks-composite.png crates/pixtuoid-web crates/pixtuoid-web-music crates/pixtuoid-core/tests/sources/claude_code/fixtures/tool-run-hermetic scripts/gen-media.py scripts/media.json uv.lock mise.toml package.json .github/actions/setup-npm .github/actions/gen-demos .github/workflows/site.yml
+          paths: site docs/CONFIGURATION.md docs/ARCHITECTURE.md docs/CONTRIBUTING.md docs/HOW-WE-BUILD.md docs/images/looks-composite.png crates/pixtuoid-web crates/pixtuoid-web-music crates/pixtuoid-core/tests/sources/claude_code/fixtures/tool-run-hermetic scripts/gen-media.py scripts/media.json uv.lock mise.toml package.json .github/actions/setup-npm .github/actions/gen-demos .github/actions/gen-wasm .github/workflows/site.yml
 
   check:
     name: demos · build · e2e
