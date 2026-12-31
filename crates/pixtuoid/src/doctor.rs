@@ -1184,8 +1184,9 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
                 line.push_str(&format!(
-                    "\n{CONT_INDENT}\u{21b3} ${var} is set but that root does not exist — if this \
-                     source's sprite never appears, that env var is the first thing to check"
+                    "\n{CONT_INDENT}\u{21b3} ${var} moved this root, which does not exist — if this \
+                     source's sprite never appears, check that variable first, in your shell \
+                     or in a .env the CLI reads"
                 ));
             }
             _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
@@ -2205,7 +2206,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("\n          ↳ $HERMES_HOME is set but that root does not exist"),
+            out.contains("\n          ↳ $HERMES_HOME moved this root, which does not exist"),
             "{out}"
         );
 
