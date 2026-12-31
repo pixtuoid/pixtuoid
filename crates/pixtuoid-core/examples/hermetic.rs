@@ -909,6 +909,13 @@ mod run {
     /// How many times curl retries a transient failure.
     const CURL_RETRIES: &str = "3";
 
+    /// How long a transfer may bring less than a byte a second, `--speed-time`'s
+    /// default floor, before curl aborts it as a timeout, which `--retry` counts
+    /// as transient; with no such limit, one that stops moving never ends
+    /// (<https://curl.se/docs/manpage.html#--speed-time>,
+    /// <https://curl.se/docs/manpage.html#--retry>).
+    const CURL_STALL: Duration = Duration::from_secs(30);
+
     /// Which part of a response curl fetches, and its flags: [`curl_get`]
     /// reads any, and [`curl_download`] saves a `Body`.
     enum Curl {
@@ -961,14 +968,19 @@ mod run {
     /// file, and none it wrote to stdout
     /// (<https://curl.se/docs/manpage.html#--retry>).
     fn curl(url: &str, part: Curl, to: &Path) -> std::io::Result<()> {
-        let out = tool(CURL)
-            .arg(part.flags())
-            .arg("-o")
-            .arg(to)
-            .args(["--retry", CURL_RETRIES, "--write-out", RESPONSE_CODE, url])
+        let out = curl_command(url, part, to, CURL_STALL)
             .output()
             .map_err(|e| std::io::Error::other(format!("curl {url}: {e}")))?;
         curl_answer(url, out.status, &out.stdout, &out.stderr)
+    }
+
+    /// [`curl`]'s command, giving up an attempt once it stalls for `stall`.
+    fn curl_command(url: &str, part: Curl, to: &Path, stall: Duration) -> Command {
+        let mut c = tool(CURL);
+        c.arg(part.flags()).arg("-o").arg(to);
+        c.arg("--speed-time").arg(stall.as_secs().to_string());
+        c.args(["--retry", CURL_RETRIES, "--write-out", RESPONSE_CODE, url]);
+        c
     }
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
@@ -3871,6 +3883,46 @@ mod run {
             // Windows one is the exit code itself.
             let exit_1 = if cfg!(unix) { 1 << 8 } else { 1 };
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))
+        }
+
+        /// A server whose first answer stops short of the body it promised, its
+        /// connection held open, and whose second is whole.
+        #[test]
+        fn a_stalled_transfer_is_retried() {
+            const BODY: &str = "whole";
+            let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let url = format!("http://{}/", server.local_addr().expect("bound"));
+            let (retried, retry) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let answer = |body: &str| {
+                    let (mut client, _) = server.accept().expect("a request");
+                    assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
+                    let len = BODY.len();
+                    write!(
+                        client,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n{body}"
+                    )
+                    .expect("answer");
+                    client
+                };
+                let _stalled = answer("");
+                let _whole = answer(BODY);
+                retried.send(()).expect("the test waits");
+            });
+            let dir = tempfile::tempdir().expect("tempdir");
+            let to = dir.path().join("answer");
+            let mut curl = curl_command(&url, Curl::Body, &to, Duration::from_secs(1))
+                .env_remove("no_proxy")
+                .env("NO_PROXY", "*")
+                .spawn()
+                .expect("curl runs");
+            if retry.recv_timeout(Duration::from_secs(30)).is_err() {
+                curl.kill().expect("kill");
+                curl.wait().expect("reap");
+                panic!("curl never retried the transfer that stalled");
+            }
+            assert!(curl.wait().expect("curl exits").success());
+            assert_eq!(std::fs::read_to_string(&to).expect("the body"), BODY);
         }
 
         #[test]
