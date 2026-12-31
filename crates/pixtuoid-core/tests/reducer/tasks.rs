@@ -953,7 +953,7 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
 /// The call that dispatched a subagent is over with its turn, as any other call
 /// is: returned, or cancelled with no end of its own
 /// (`codewhale/fixtures/child-cancel-hermetic`). The subagent goes by its own
-/// events.
+/// events, unless an `AgentEvent::Dispatched` names that call.
 #[test]
 fn a_turn_end_ends_its_task_call_and_leaves_the_child() {
     let mut scene = SceneState::uniform(8);

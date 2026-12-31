@@ -239,8 +239,9 @@ fn a_foreground_child_leaves_with_the_call_that_ran_it() {
     assert!(left == [Some(true)], "{left:?}");
 }
 
-/// Esc while a foreground child streams fires no hook that names it; the
-/// root's transcript ends the call that ran it, which ends the child.
+/// Esc while a foreground child streams fires no hook that names it. The turn's
+/// `Interrupt` ends the call that ran it, and so the child; without that hook,
+/// as here, the root's transcript does.
 #[test]
 fn an_interrupted_foreground_child_leaves_with_the_call_that_ran_it() {
     let r = recorded("subagent-interrupt-hermetic");

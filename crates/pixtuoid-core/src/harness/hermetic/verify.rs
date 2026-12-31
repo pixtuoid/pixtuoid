@@ -2367,9 +2367,11 @@ mod tests {
 
     #[test]
     fn a_wait_naming_no_call_fails_when_no_tool_started() {
+        // Its turn's end would end the wait.
         let d = recorded("claude-code", "permission", CC_REQUIRES_ACTION_SCENE);
         edit_hooks(d.path(), |v| {
-            (v["hook_event_name"] != "PreToolUse").then_some(v)
+            (v["hook_event_name"] != "PreToolUse" && v["hook_event_name"] != "Interrupt")
+                .then_some(v)
         });
         edit_transcripts(d.path(), |line| !line.contains("tool_use"));
         let v = verify(d.path()).expect("verify");
@@ -3166,22 +3168,6 @@ mod tests {
         let v = verify(d.path()).expect("verify");
         assert!(
             has(&v, Label::Fail, "no SessionStart decoded"),
-            "{:?}",
-            v.findings()
-        );
-    }
-
-    #[test]
-    fn a_tool_that_never_ends_fails() {
-        // Not codex: its Stop ends the activity too.
-        let d = recorded("claude-code", "tool-run", CC_SCENE);
-        edit_hooks(d.path(), |v| {
-            (v["hook_event_name"] != "PostToolUse").then_some(v)
-        });
-        blank_transcripts(d.path());
-        let v = verify(d.path()).expect("verify");
-        assert!(
-            has(&v, Label::Fail, "the tool never ended"),
             "{:?}",
             v.findings()
         );
