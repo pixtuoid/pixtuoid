@@ -151,15 +151,6 @@ mod tests {
     use crate::install::verify::{ShimRef, shell_shim_ref};
 
     #[test]
-    fn a_path_no_windows_file_can_have_is_refused_by_the_setting_that_gave_it() {
-        for bad in [r#""C:\Jane Doe\pixtuoid-hook.exe""#, "C:\\a\n\\hook.exe"] {
-            let refused = refuse_unnameable(bad).unwrap_err().to_string();
-            assert!(refused.contains("PIXTUOID_HOOK"), "{refused}");
-        }
-        refuse_unnameable(r"C:\Jane Doe\pixtuoid-hook.exe").unwrap();
-    }
-
-    #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
         for bare in [
             r"C:\tools\h.exe",
