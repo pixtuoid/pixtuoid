@@ -18,7 +18,8 @@ this file first.
 You need [`rustup`](https://rustup.rs) 1.28 or later and
 [`mise`](https://mise.jdx.dev),
 [activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
-per clone:
+per clone, and again when `rust-toolchain.toml`'s channel moves, as the new
+toolchain comes without rust-analyzer:
 
 ```bash
 mise bootstrap   # `--yes` where nobody can answer its prompts

@@ -93,11 +93,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at v2.61.0), the desktop's included (`:84-86`), and re-emits
             // SessionStart.
             re_registers_each_turn: true,
-            // A subagent's hooks carry its own session id, the parent's
-            // suffixed with its role (`internal/ext/hook/runner.go:57-66` at
-            // v2.61.0), so the parent's slot emits NOTHING until the dispatch
-            // tool's PostToolUse.
-            delegations_are_hook_silent: true,
+            // A subagent fires the session's own hooks
+            // (`internal/ext/hook/runner.go:75-84` at v2.61.0), each naming its
+            // parent (`SUBAGENT_ROLE`), so its calls keep the parent fresh
+            // (`scope::refresh_lineage`).
+            delegations_are_hook_silent: false,
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,

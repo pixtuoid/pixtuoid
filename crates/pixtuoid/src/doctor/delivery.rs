@@ -57,7 +57,8 @@ pub(super) struct Delivery {
     shims: Vec<ProbedShim>,
     /// Why no shim could be found to try.
     unlocated: Option<String>,
-    /// An install's hook names the bare `pixtuoid-hook`, and this PATH has none.
+    /// An install's hook names the bare `pixtuoid-hook`, and no absolute entry of this
+    /// PATH holds it.
     bare_off_path: bool,
     endpoint: ShownPath,
     status: EndpointStatus,
@@ -146,7 +147,8 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let runtime = super::runtime()?;
     let (mut named, bare) = shims_of(rows);
     let mut unlocated = None;
-    // A bare hook is whatever PATH finds, never the installer's override or sibling.
+    // A bare hook is what an absolute PATH entry holds, never the installer's
+    // override or sibling.
     let on_path = bare.then(crate::install::io::hook_on_path).flatten();
     if let Some(path) = &on_path {
         named.entry(path.clone()).or_default();
@@ -380,8 +382,8 @@ pub(super) fn hooks_category(d: &Delivery, rows: &[DoctorSourceRow], ink: &Ink) 
         details.push(format!(
             "{DETAIL_INDENT}shim  {}",
             ink.warn(&format!(
-                "a hook runs the bare `{HOOK_BIN}`, which this PATH has none of; \
-                 a CLI on the same PATH cannot run it"
+                "a hook runs the bare `{HOOK_BIN}`, which is under no absolute entry of \
+                 this PATH; a CLI on the same PATH may not find it"
             ))
         ));
     }
