@@ -8,8 +8,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, cc_notice, identity, keyed_turn_end_event, sess_end, start_as_at,
-    start_at, tool_use_end, tool_use_start, turn_end, turn_start_event,
+    HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, identity, keyed_turn_end_event, proof_of_life,
+    sess_end, start_as_at, start_at, tool_use_end, tool_use_start, turn_end, turn_start_event,
 };
 
 #[test]
@@ -390,7 +390,30 @@ fn walked_out_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentI
     (parent, child, gone)
 }
 
-/// An end pixtuoid only inferred (its slot swept after its parent's cascade)
+/// A claude-code child the stale sweep removed under a parent that lives, so its
+/// end is only inferred, on a source with a transcript. Returns the time it was
+/// gone.
+fn idled_out_child(
+    r: &mut Reducer,
+    scene: &mut SceneState,
+    [parent, child]: [AgentId; 2],
+    since: SystemTime,
+) -> SystemTime {
+    use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, STALE_IDLE_TIMEOUT};
+    turn_end(r, scene, parent, since, Transport::Hook);
+    let stale = since + STALE_IDLE_TIMEOUT;
+    sweep_through(r, scene, since, stale);
+    proof_of_life(r, scene, parent, stale, Transport::Jsonl);
+    let left = stale + Duration::from_secs(1);
+    r.tick(scene, left);
+    let gone = left + EXIT_GRACE_WINDOW + Duration::from_secs(1);
+    r.tick(scene, gone);
+    assert!(!scene.agents.contains_key(&child), "the sweep removed it");
+    assert_eq!(scene.agents[&parent].exiting_at, None, "its parent lives");
+    gone
+}
+
+/// An end pixtuoid only inferred (its slot removed with no end of its own)
 /// is a guess a later hook from the child disproves: a child a sibling
 /// dispatch's return walked out. A transcript first-sight can be a replay, and a
 /// parent that is gone re-admits nothing.
@@ -423,12 +446,19 @@ fn a_hook_start_re_admits_a_child_whose_end_was_only_inferred() {
 
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
-    let (parent, child, gone) = walked_out_child(&mut r, &mut scene);
-    let back = gone + Duration::from_secs(1);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (parent, child) = delegating_pair(&mut r, &mut scene, "idled-out", t0);
+    let gone = idled_out_child(&mut r, &mut scene, [parent, child], t0);
     r.apply(
         &mut scene,
-        session_start(child, Some(parent)),
-        back,
+        AgentEvent::SessionStart {
+            agent_id: child,
+            source: "claude-code".into(),
+            session_id: "c".into(),
+            cwd: PathBuf::from("/repo"),
+            parent_id: Some(parent),
+        },
+        gone + Duration::from_secs(1),
         Transport::Jsonl,
     );
     assert!(
@@ -514,37 +544,26 @@ fn a_readmission_under_a_parent_that_would_close_a_cycle_comes_back_parentless()
 /// late transcript echo of that end is refused like any child's.
 #[test]
 fn a_readmitted_childs_next_end_gates_from_that_end() {
-    use pixtuoid_core::state::reducer::{B1_CASCADE_GRACE, EXIT_GRACE_WINDOW};
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
-    let (parent, child, gone) = walked_out_child(&mut r, &mut scene);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (parent, child) = delegating_pair(&mut r, &mut scene, "readmitted", t0);
+    let gone = idled_out_child(&mut r, &mut scene, [parent, child], t0);
     let back = gone + Duration::from_secs(1);
-    identity(&mut r, &mut scene, child, "reasonix", back);
+    identity(&mut r, &mut scene, child, "claude-code", back);
     assert!(scene.agents.contains_key(&child), "re-admitted");
 
-    let dispatch = back + CHILD_END_GATE_TTL;
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        None,
-        Some("Agent"),
-        dispatch,
-        Transport::Hook,
+    let swept = idled_out_child(&mut r, &mut scene, [parent, child], back);
+    assert!(
+        swept > gone + CHILD_END_GATE_TTL,
+        "premise: the first end's gate is over"
     );
-    let returned = dispatch + Duration::from_secs(1);
-    tool_use_end(&mut r, &mut scene, parent, None, returned, Transport::Hook);
-    r.tick(&mut scene, returned + B1_CASCADE_GRACE);
-    let swept = returned + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
-    r.tick(&mut scene, swept);
-    assert!(!scene.agents.contains_key(&child), "walked out again");
-
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: child,
-            source: "reasonix".into(),
-            session_id: "s".into(),
+            source: "claude-code".into(),
+            session_id: "c".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
         },
