@@ -1047,6 +1047,7 @@ crate-licenses file:
             | map({"key": .crate, "value": {"accepted": .allow}}) | from_entries)
     ' about.toml deny.toml >"$config"
     cargo fetch --locked
+    # `pixtuoid`'s crates alone: `pixtuoid-hook` ships too, and takes none of its own.
     # `--frozen`, so that no license text comes from the network
     # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/README.md#--offline).
     cargo-about generate --frozen --fail --manifest-path crates/pixtuoid/Cargo.toml \

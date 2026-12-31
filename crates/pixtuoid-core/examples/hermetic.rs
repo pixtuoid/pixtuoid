@@ -949,7 +949,7 @@ mod run {
     /// (<https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html>).
     const NO_RESPONSE: u16 = 0;
 
-    /// `url`'s headers or body; its failure is [`curl_answer`]'s.
+    /// `url`'s headers or body.
     fn curl_get(url: &str, part: Curl) -> std::io::Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
         let answer = dir.path().join("answer");

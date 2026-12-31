@@ -14,6 +14,8 @@ import {
   copyFileSync,
   cpSync,
   renameSync,
+  readdirSync,
+  statSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -32,10 +34,17 @@ const TARGETS = [
   { rust: "aarch64-pc-windows-msvc", pkg: "win32-arm64", os: "win32", cpu: "arm64", win: true },
 ];
 
-// A release archive's notices as `just stage-notices` lays them out.
-const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
-const COMPILED_NOTICE = join("licenses", "compiled.txt");
-const NOTICE_FILES = [...LAUNCHER_NOTICES, COMPILED_NOTICE];
+// A notice as `just stage-notices` puts the crates' and Rust's: at `licenses`' top.
+const COMPILED_NOTICE = "compiled.txt";
+
+/**
+ * The files under `dir`.
+ * @param {string} dir
+ */
+const filesIn = (dir) =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((f) => statSync(join(dir, f)).isFile())
+    .sort();
 
 const POSIX = process.platform !== "win32";
 
@@ -84,10 +93,14 @@ function scaffold(t, { skip, skipNotices } = {}) {
     writeFileSync(join(tdir, "pixtuoid" + ext), "");
     writeFileSync(join(tdir, "pixtuoid-hook" + ext), "");
     if (tg.rust === skipNotices) continue;
-    for (const f of NOTICE_FILES) {
-      mkdirSync(dirname(join(tdir, f)), { recursive: true });
-      writeFileSync(join(tdir, f), `notice ${f}`);
-    }
+    writeFileSync(join(tdir, "LICENSE"), "");
+    const licenses = join(tdir, "licenses");
+    const fonts = spawnSync("bash", ["scripts/lib/stage-font-notices.sh", licenses], {
+      cwd: join(dirname(SCRIPT), ".."),
+      encoding: "utf8",
+    });
+    assert.equal(fonts.status, 0, fonts.stderr);
+    writeFileSync(join(licenses, COMPILED_NOTICE), "");
   }
   return { dir, npmDir, artifacts };
 }
@@ -175,20 +188,17 @@ test("stamps launcher + every platform package", (t) => {
     for (const f of pkg.files) {
       assert.ok(existsSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, f)), `${f} copied`);
     }
-    for (const f of NOTICE_FILES) {
-      assert.equal(
-        readFileSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, f), "utf8"),
-        `notice ${f}`,
-        `${name} carries ${f}`,
-      );
-    }
+    assert.deepEqual(
+      filesIn(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, "licenses")),
+      filesIn(join(artifacts, tg.rust, "licenses")),
+      `${name} carries its archive's licenses`,
+    );
   }
-  for (const f of LAUNCHER_NOTICES) {
-    assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
-  }
-  assert.ok(
-    !existsSync(join(npmDir, "pixtuoid", COMPILED_NOTICE)),
-    "the launcher has no binary for a compiled notice",
+  assert.ok(existsSync(join(npmDir, "pixtuoid", "LICENSE")), "launcher carries LICENSE");
+  assert.deepEqual(
+    filesIn(join(npmDir, "pixtuoid", "licenses")),
+    filesIn(join(artifacts, TARGETS[0].rust, "licenses")).filter((f) => f !== COMPILED_NOTICE),
+    "the launcher carries the fonts' licenses, and has no binary for a compiled notice",
   );
   assert.equal(
     readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),

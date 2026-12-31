@@ -472,6 +472,7 @@
     | "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '\($title)') }}" as $full
     | ([.jobs[].with.full | select(. != null)] | unique == [$full])
       and .jobs.hermetic.if == $full
+      and .jobs["full-gate"].needs == ["gate", "hermetic"]
       and .jobs["full-gate"].if == "${{ !cancelled() && needs.gate.result == 'success' && needs.hermetic.result == 'success' }}"
   break:
     - .jobs["full-gate"].if = "${{ always() }}"
@@ -481,6 +482,7 @@
     - .jobs["full-gate"].if = "${{ !cancelled() && needs.gate.result == 'success' }}"
     - .jobs.builds.with.full = false
     - del(.jobs.hermetic.if)
+    - .jobs.gate.needs -= ["tests"] | .jobs["full-gate"].needs += ["tests"]
 
 # ── Publishing
 
