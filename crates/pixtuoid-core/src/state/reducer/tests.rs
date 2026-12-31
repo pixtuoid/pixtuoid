@@ -44,7 +44,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         exits_can_go_unseen: false,
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
-        child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
+        child_end_inference: crate::source::registry::ChildEndInference::None,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -116,7 +116,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         exits_can_go_unseen: false,
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
-        child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
+        child_end_inference: crate::source::registry::ChildEndInference::None,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -790,12 +790,12 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
 
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
-    // A source whose Task drain arms b1.
-    let id = AgentId::from_parts("antigravity", "/p/res-maps.jsonl");
+    // A source whose dispatch's return arms b1.
+    let id = AgentId::from_parts("reasonix", "root");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let session_start = |sid: &str| AgentEvent::SessionStart {
         agent_id: id,
-        source: "antigravity".into(),
+        source: "reasonix".into(),
         session_id: sid.into(),
         cwd: PathBuf::from("/repo"),
         parent_id: None,
@@ -805,11 +805,31 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
         &mut scene,
         AgentEvent::ToolUseStart {
             agent_id: id,
+            tool_use_id: None,
+            detail: Some(ToolDetail::from("Agent")),
+            copy_id: None,
+        },
+        t0 + Duration::from_secs(1),
+        Transport::Hook,
+    );
+    r.apply(
+        &mut scene,
+        AgentEvent::ToolUseEnd {
+            agent_id: id,
+            tool_use_id: None,
+        },
+        t0 + Duration::from_secs(2),
+        Transport::Hook,
+    );
+    r.apply(
+        &mut scene,
+        AgentEvent::ToolUseStart {
+            agent_id: id,
             tool_use_id: Some("t-gate".into()),
             detail: Some(ToolDetail::from("Bash")),
             copy_id: None,
         },
-        t0 + Duration::from_secs(1),
+        t0 + Duration::from_secs(3),
         Transport::Hook,
     );
     r.apply(
@@ -819,27 +839,6 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
             Some("perm".into()),
             crate::source::RequestKeys::default(),
         ),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    // A dispatch that fully drains arms the b1 cascade.
-    r.apply(
-        &mut scene,
-        AgentEvent::ToolUseStart {
-            agent_id: id,
-            tool_use_id: Some("task-1".into()),
-            detail: Some(ToolDetail::from("Agent")),
-            copy_id: None,
-        },
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::ToolUseEnd {
-            agent_id: id,
-            tool_use_id: Some("task-1".into()),
-        },
         t0 + Duration::from_secs(3),
         Transport::Hook,
     );
@@ -868,13 +867,13 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
             agent_id: id,
             as_child: false,
         },
-        t0 + Duration::from_secs(4),
+        t0 + Duration::from_millis(3_500),
         Transport::Hook,
     );
     r.apply(
         &mut scene,
         session_start("s2"),
-        t0 + Duration::from_millis(4_500),
+        t0 + Duration::from_secs(4),
         Transport::Hook,
     );
 
