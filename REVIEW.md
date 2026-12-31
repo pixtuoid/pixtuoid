@@ -6,9 +6,9 @@ directory the diff touches. These rules add to generic defect hunting.
 ## Scope
 
 The org's [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
-runs its reviewers over this file, and their prompts say which applies what. They
-name [Correctness](#correctness), [Design](#design), Proportion and One source,
-so keep those names.
+runs its reviewers over this file and says which applies what. It finds this
+file's sections, and the items marked as the contract's lens, by name, so keep
+those names.
 
 The review never attempts a [must-run](#must-run) item, and skipping one is not
 partial coverage.

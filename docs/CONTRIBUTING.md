@@ -353,21 +353,19 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is refuted instead by citing what shows the case met, as the review contract counts it, or, for a test, a change to the code that turns that test alone red. | `REFUTED: … — <mechanism>` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted by citing what shows the case met, as the [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) counts it, or, for a test, a change to the code that turns that test alone red. | `REFUTED: … — <mechanism or cite>` |
 | RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
-| FOLLOW-UP → #N | `pre-existing`, as the review contract counts it (reachable at the base, in an item this PR's diff doesn't touch), and not fixed in place: fixed at #N's head. | `FOLLOW-UP → #N: …` |
+| FOLLOW-UP → #N | `pre-existing`, as the review contract defines it, and not fixed in place: fixed at #N's head. | `FOLLOW-UP → #N: …` |
 
-- **Shown first.** Before a finding's fix adds a mechanism, a test or check that a
-  written rule asks for aside, establish that its case is met, as the
-  [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-  Proportion lens counts it, or that one more of a kind this PR adds would miss a
-  place in silence. When a test or sweep shows the case can't be met, that test is
-  the mechanism, and no defensive code lands.
+- **Shown first.** Before a finding's fix adds a mechanism, establish that its
+  case is met, or that it is one of the exceptions the review contract names.
+  When a test or sweep shows the case can't be met, that test is the mechanism,
+  and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
 - **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
   pulls in no new must-run item. A defect in an item this change touches is
-  fixed in place whatever it pulls in (AGENTS.md's org rules: Refactor), unless
-  it is RE-SCOPED.
+  fixed in place whatever it pulls in, unless it is RE-SCOPED: the review clears
+  only a `pre-existing` one on a link to #N.
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
