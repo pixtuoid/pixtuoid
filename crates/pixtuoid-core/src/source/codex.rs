@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_codex_home_warns_as_every_other_override_does() {
+    fn a_relative_codex_home_warns_like_the_other_home_env_overrides() {
         let logs = crate::test_capture::capture_logs(|| {
             temp_env::with_var(HOME_ENV, Some("rel/codex"), || {
                 let _ = codex_home();
