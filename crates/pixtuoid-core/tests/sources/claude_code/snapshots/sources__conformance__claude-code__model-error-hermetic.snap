@@ -1,0 +1,15 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- SessionStart:
+    agent_id: 13932659234870544325
+    source: claude-code
+    session_id: c6492de4-dba1-4d8e-bdbc-74f03854844e
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- TurnEnd:
+    agent_id: 13932659234870544325
+- SessionEnd:
+    agent_id: 13932659234870544325
+    as_child: false

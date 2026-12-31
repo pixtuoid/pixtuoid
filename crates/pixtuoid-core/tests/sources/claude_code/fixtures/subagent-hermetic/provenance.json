@@ -2,13 +2,13 @@
   "origin": "recorded",
   "cli": "claude",
   "version": "2.1.358 (Claude Code)",
-  "captured": "2026-12-30",
+  "captured": "2026-12-31",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 549
+    "blanked": 592
   },
-  "aimock": "1.61.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/subagent.json",
   "dropped": {
     "at": {
@@ -29,18 +29,19 @@
         "cost-state",
         "last-prompt",
         "queue-operation",
+        "system",
         "tools-used",
         "user"
       ]
     }
   },
   "sentinel_reads": {
-    "cda60c94-dbd8-4451-990d-fd9554016ecf.jsonl": [
+    "3a825aba-154d-4773-9e27-1f939d09da7e.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",
-      "18:/message/usage/cache_creation_input_tokens"
+      "19:/message/usage/cache_creation_input_tokens"
     ],
-    "cda60c94-dbd8-4451-990d-fd9554016ecf/subagents/agent-a49a82ee4c7301f1e.jsonl": [
+    "3a825aba-154d-4773-9e27-1f939d09da7e/subagents/agent-a157579a5916c7071.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "14:/message/usage/cache_creation_input_tokens"
     ]

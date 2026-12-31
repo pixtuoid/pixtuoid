@@ -81,9 +81,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // a `TranscriptProbe` source's hook pid is never watched.
             exits_can_go_unseen: true,
             // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
-            // and its line, like a text reply's, decodes to no life
-            // (`decode_cc_line`): a turn without a tool call may re-register no
-            // swept slot.
+            // its turn's end claims no session (`shared_hook_arms`), and its line,
+            // like a text reply's, decodes to no life (`decode_cc_line`): a turn
+            // without a tool call may re-register no swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -216,8 +216,8 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
-        // turn is over.
+        // The turn's own hook ended it a minute before; this brings a swept
+        // session back, and ends a wait raised since.
         "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "auth_success"
         | "auth_storage_failure"

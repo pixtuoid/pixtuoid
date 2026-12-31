@@ -120,31 +120,21 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// (`Ok(None)`) for the rest, so the CC-shaped remainder falls through to
 /// `decoder::decode_hook_payload`'s shared arms.
 ///
-/// `Stop`, and `StopFailure` and `Interrupt`, a failed and a cancelled turn
-/// end decoded as `Stop` — kimi's only per-turn hooks (`KIMI_EVENTS`), so each
-/// claims its session: a chat-only session running before the office, or
-/// swept since, registers on its next turn end. Claimed here, not in the
-/// shared `Stop` arm, whose CC children an `Identity` would re-create past
-/// their cascade.
+/// `Stop`, `StopFailure` and `Interrupt` are kimi's only per-turn hooks
+/// (`KIMI_EVENTS`), so each claims its session: a chat-only session running
+/// before the office, or swept since, registers on its next turn end. Claimed
+/// here, not in the shared arm, whose CC children an `Identity` would re-create
+/// past their cascade.
 pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     match hook.event {
-        // A cancelled turn fires `Interrupt` and a failed one `StopFailure` in place
-        // of `Stop`
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:423-429`
-        // at `@moonshot-ai/kimi-code@2.8.0`; `kimi/fixtures/model-error-hermetic`).
         "Stop" | "StopFailure" | "Interrupt" => {}
         _ => return Ok(None),
     }
-    // Read under the event's own name, so a missing id breadcrumbs as sent.
     let session_id = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, session_id);
     let mut evs = vec![hook_identity(agent_id, SOURCE_NAME, session_id, hook.obj)];
-    let stop = Hook {
-        event: "Stop",
-        ..*hook
-    };
     let desc = registry::descriptor_for(SOURCE_NAME);
-    evs.extend(shared_hook_arms(&stop, desc)?.ok_or_else(|| refuse_unknown_event(&stop))?);
+    evs.extend(shared_hook_arms(hook, desc)?.ok_or_else(|| refuse_unknown_event(hook))?);
     Ok(Some(evs))
 }
 

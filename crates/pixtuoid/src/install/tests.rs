@@ -4115,7 +4115,7 @@ fn converge_refuses_a_relative_plugin_dir() {
     });
 }
 
-/// An older pixtuoid's hooks.json, two registrations short, is rewritten whole by a
+/// An older pixtuoid's hooks.json, some registrations short, is rewritten whole by a
 /// re-install: the owned primary is compared with this binary's render, not merged.
 #[test]
 fn reinstall_adds_newly_registered_events_to_an_older_claude_hooks_file() {
@@ -4125,7 +4125,7 @@ fn reinstall_adds_newly_registered_events_to_an_older_claude_hooks_file() {
     install_target_from(&CLAUDE_FILE, Some(cfg.clone()), hook()).unwrap();
     let mut older: serde_json::Value =
         serde_json::from_str(&io::read_config(&cfg).unwrap()).unwrap();
-    for ev in ["SubagentStart", "PostModelSwitch"] {
+    for ev in ["SubagentStart", "Stop", "StopFailure", "Interrupt"] {
         older["hooks"].as_object_mut().unwrap().remove(ev);
     }
     std::fs::write(&cfg, serde_json::to_string_pretty(&older).unwrap()).unwrap();

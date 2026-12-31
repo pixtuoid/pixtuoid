@@ -49,6 +49,7 @@ const SUBAGENT_HOOKS: &[&str] = &[
     "PreToolUse",
     "PostToolUse",
     "SubagentStart",
+    "Stop",
     "SessionEnd",
 ];
 
@@ -115,7 +116,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
             turn: Turn::PROFILE,
         },
         // A Bash call that runs and exits non-zero: a call its validation
@@ -129,6 +136,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "PreToolUse",
                 "PostToolUseFailure",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -150,6 +158,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "PreToolUse",
                 "PermissionDenied",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn {
@@ -165,7 +174,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "ultra-effort",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
             turn: Turn {
                 args: &["--effort", "ultracode"],
                 prompt: Some("ultrathink: read NOTE.txt."),
@@ -197,7 +212,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "move",
             shape: Shape::ToolRun,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
             turn: Turn {
                 second: Some(Second::Prompt("/cd moved")),
                 seed: Some("move"),
@@ -244,7 +265,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "subagent-interrupt",
             shape: Shape::ChildCancel,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "PreToolUse", "SubagentStart", "SessionEnd"],
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "SubagentStart",
+                "Interrupt",
+                "SessionEnd",
+            ],
             turn: Turn {
                 seed: Some("subagent-interrupt"),
                 ..Turn::PROFILE
@@ -283,6 +310,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "PermissionRequest",
                 "Notification",
+                "Interrupt",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -300,9 +328,25 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PermissionRequest",
                 "Notification",
                 "PostToolUse",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
+        },
+        // A model error Claude Code doesn't retry ends its turn on a
+        // `StopFailure` in place of `Stop`
+        // (<https://code.claude.com/docs/en/hooks#stopfailure>), and its transcript
+        // holds nothing a decoder reads, so the run saves none.
+        Scenario {
+            name: "model-error",
+            shape: Shape::ModelError,
+            surface: Surface::Headless,
+            expects: &["SessionStart", "StopFailure", "SessionEnd"],
+            turn: Turn {
+                args: &["--no-session-persistence"],
+                saves_transcript: false,
+                ..Turn::PROFILE
+            },
         },
     ],
     script_vars: &[],

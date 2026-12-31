@@ -3,90 +3,94 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - Ultracode:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     "on": true
 - ModelInfo:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     model: claude-opus-5-6
     effort: xhigh
 - Usage:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     fresh_tokens: 19
-    reading_id: msg_Hbxv_UsVXaZmPE4X
-    copy_id: msg_Hbxv_UsVXaZmPE4X
+    reading_id: msg_GdJRIHZLRpmMIF_k
+    copy_id: msg_GdJRIHZLRpmMIF_k
 - ToolUseStart:
-    agent_id: 15744021465701855150
-    tool_use_id: toolu_LsyNVXQh6wUYeuzB
+    agent_id: 18103581637088952300
+    tool_use_id: toolu_A-7OyU0HfK9c-9iX
     detail:
       Generic:
         tool: Read
         target: NOTE.txt
         kind: Read
-    copy_id: toolu_LsyNVXQh6wUYeuzB
+    copy_id: toolu_A-7OyU0HfK9c-9iX
 - ToolUseEnd:
-    agent_id: 15744021465701855150
-    tool_use_id: toolu_LsyNVXQh6wUYeuzB
+    agent_id: 18103581637088952300
+    tool_use_id: toolu_A-7OyU0HfK9c-9iX
 - ModelInfo:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     model: claude-opus-5-6
     effort: xhigh
 - Usage:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     fresh_tokens: 19
-    reading_id: msg_YoaQ7UDyHTgh7pHr
-    copy_id: msg_YoaQ7UDyHTgh7pHr
+    reading_id: msg_K4nxMwknNSixJN_H
+    copy_id: msg_K4nxMwknNSixJN_H
 - Ultracode:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     "on": false
 - ModelInfo:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     fresh_tokens: 19
-    reading_id: msg_OWMQvBkEKOjd9I1w
-    copy_id: msg_OWMQvBkEKOjd9I1w
+    reading_id: msg_MbTvKoov6r2Fb_sK
+    copy_id: msg_MbTvKoov6r2Fb_sK
 - SessionStart:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     source: claude-code
-    session_id: ff40aa3f-9aea-4708-b4a2-cf22a26d1d11
+    session_id: f4385e52-5c1d-466f-bcdd-8e919117d232
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     source: claude-code
-    session_id: ff40aa3f-9aea-4708-b4a2-cf22a26d1d11
+    session_id: f4385e52-5c1d-466f-bcdd-8e919117d232
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 15744021465701855150
-    tool_use_id: toolu_LsyNVXQh6wUYeuzB
+    agent_id: 18103581637088952300
+    tool_use_id: toolu_A-7OyU0HfK9c-9iX
     tool_name: Read
 - ToolUseStart:
-    agent_id: 15744021465701855150
-    tool_use_id: toolu_LsyNVXQh6wUYeuzB
+    agent_id: 18103581637088952300
+    tool_use_id: toolu_A-7OyU0HfK9c-9iX
     detail:
       Generic:
         tool: Read
         target: NOTE.txt
         kind: Read
 - Identity:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     source: claude-code
-    session_id: ff40aa3f-9aea-4708-b4a2-cf22a26d1d11
+    session_id: f4385e52-5c1d-466f-bcdd-8e919117d232
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15744021465701855150
-    tool_use_id: toolu_LsyNVXQh6wUYeuzB
+    agent_id: 18103581637088952300
+    tool_use_id: toolu_A-7OyU0HfK9c-9iX
+- TurnEnd:
+    agent_id: 18103581637088952300
 - SessionEnd:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     as_child: false
 - SessionStart:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     source: claude-code
-    session_id: ff40aa3f-9aea-4708-b4a2-cf22a26d1d11
+    session_id: f4385e52-5c1d-466f-bcdd-8e919117d232
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- TurnEnd:
+    agent_id: 18103581637088952300
 - SessionEnd:
-    agent_id: 15744021465701855150
+    agent_id: 18103581637088952300
     as_child: false

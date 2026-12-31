@@ -2611,18 +2611,51 @@ fn a_cc_agent_needs_input_registers_no_session() {
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
 }
 
+/// However it ended, by its hook or by the notice that it has gone idle.
 #[test]
-fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
+fn a_cc_turns_end_ends_the_wait_it_left() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    let notice = |kind: &str| json!({"notification_type": kind, "message": "m"});
+    for (event, extra) in [
+        ("Stop", json!({"stop_hook_active": false})),
+        ("StopFailure", json!({"error": "rate_limit"})),
+        ("Interrupt", json!({"source": "user", "reason": "stop"})),
+        ("Notification", notice("idle_prompt")),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        let form = cc_hook("Notification", notice("elicitation_dialog"));
+        feed(&mut r, &mut scene, form, t0);
+        assert!(requires_action(&scene, id), "{event}: premise");
+        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+        assert_eq!(scene.agents[&id].state, ActivityState::Idle, "{event}");
+    }
+}
+
+/// Another hook can block a `Stop`, and the turn goes on
+/// (<https://code.claude.com/docs/en/hooks#stop-decision-control>).
+#[test]
+fn a_cc_agent_works_on_past_a_blocked_stop() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-    for (kind, waits) in [("elicitation_dialog", true), ("idle_prompt", false)] {
-        let notice = json!({"notification_type": kind, "message": "m"});
-        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    for (event, extra, running) in [
+        ("SessionStart", json!({}), false),
+        ("Stop", json!({"stop_hook_active": false}), false),
+        ("PreToolUse", json!({"tool_use_id": "t1"}), true),
+        ("PostToolUse", json!({"tool_use_id": "t1"}), false),
+        ("Stop", json!({"stop_hook_active": true}), false),
+    ] {
+        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+        let slot = &scene.agents[&id];
+        assert!(slot.exiting_at.is_none(), "{event}: the session lives on");
+        let runs = matches!(slot.state, ActivityState::Running { .. });
+        assert_eq!(runs, running, "{event}");
     }
 }
 

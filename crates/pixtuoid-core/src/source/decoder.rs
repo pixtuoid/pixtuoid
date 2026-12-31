@@ -663,7 +663,7 @@ pub(crate) fn hook_identity(
 /// lead with an [`AgentEvent::Identity`] carrying
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
-/// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
+/// unknown id proves nothing, and on a turn's end an `Identity` would re-create a CC
 /// child past its cascade. A source's own arms set their own.
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
@@ -872,12 +872,12 @@ pub(crate) fn shared_hook_arms(
                 },
             ),
         ],
-        // Stop ends a turn, not the session: it fires per turn
-        // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
-        // completed turn's end
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
+        // Each ends a turn, not the session: a model error fires `StopFailure`
+        // and a cancel `Interrupt` in place of `Stop`
+        // (https://code.claude.com/docs/en/hooks#hook-lifecycle; kimi's
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
         // at `@moonshot-ai/kimi-code@2.8.0`).
-        "Stop" => vec![AgentEvent::turn_end(agent_id)],
+        "Stop" | "StopFailure" | "Interrupt" => vec![AgentEvent::turn_end(agent_id)],
         "SessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: false,

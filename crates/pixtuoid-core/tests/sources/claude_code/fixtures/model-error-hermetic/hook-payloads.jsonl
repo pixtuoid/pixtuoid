@@ -1,0 +1,3 @@
+{"session_id":"c6492de4-dba1-4d8e-bdbc-74f03854844e","transcript_path":"","cwd":"/tmp/pixtuoid-capture/proj","hook_event_name":"SessionStart","source":"","_shim_ts_ms":1798679130662,"_pixtuoid_source":"claude-code","_pid":2652}
+{"session_id":"c6492de4-dba1-4d8e-bdbc-74f03854844e","transcript_path":"","cwd":"","prompt_id":"","effort":{},"model":"","context_window":{},"hook_event_name":"StopFailure","error":"","last_assistant_message":"","_shim_ts_ms":1798679130757,"_pixtuoid_source":"claude-code","_pid":2652}
+{"session_id":"c6492de4-dba1-4d8e-bdbc-74f03854844e","transcript_path":"","cwd":"","prompt_id":"","hook_event_name":"SessionEnd","reason":"","_shim_ts_ms":1798679130761,"_pixtuoid_source":"claude-code","_pid":2652}
