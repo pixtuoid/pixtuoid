@@ -19,7 +19,7 @@ use std::sync::Arc;
 use crate::AgentId;
 use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::turns::CallTurns;
-use crate::state::{ToolKind, ToolUse, TurnKey};
+use crate::state::{ToolUse, TurnKey};
 
 /// How far a call got. An end outranks every open step, so no fact of its
 /// generation raises the call again.
@@ -232,7 +232,7 @@ impl Call {
         self.registration
             .shows
             .as_ref()
-            .is_some_and(|(_, item)| item.kind == ToolKind::Task)
+            .is_some_and(|(_, item)| item.tool.is_task())
     }
 
     fn end(&mut self) {

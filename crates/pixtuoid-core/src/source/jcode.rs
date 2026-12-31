@@ -25,6 +25,7 @@ const TOOLS: Tools = Tools {
     // (`tool/applet.rs:227`), and `request_permission` only queues
     // (`crates/jcode-base/src/safety.rs:187-199`).
     asking: &[],
+    dispatch: &[],
     edit: &["edit", "write", "apply_patch"],
     read: &["read"],
     search: &["agentgrep"],

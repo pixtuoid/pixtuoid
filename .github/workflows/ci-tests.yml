@@ -57,17 +57,18 @@ jobs:
       - name: Clippy
         if: runner.os != 'Linux'
         run: just clippy
-      # The exported `errexit` in npm/launcher.test.mjs reaches the hook
-      # launcher's shell only where `/bin/sh` is bash, as on macOS
+      # ci-lint runs these on Linux, and npm's packages install on these OSes. The
+      # exported `errexit` in npm/launcher.test.mjs reaches the hook launcher's
+      # shell only where `/bin/sh` is bash, as on macOS
       # (https://developer.apple.com/library/archive/documentation/OpenSource/Conceptual/ShellScripting/PortingScriptstoMacOSX/PortingScriptstoMacOSX.html).
       # On ci-lint's Linux runner it is dash
       # (https://manpages.ubuntu.com/manpages/resolute/en/man1/dash.1.html).
       - uses: ./.github/actions/setup-npm
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         with:
           directory: .
       - name: Node tests
-        if: runner.os == 'macOS'
+        if: runner.os != 'Linux'
         run: just npm-check
       # Every tier runs the instrumented suite: rust-cache keys a job's cache on
       # the job and toolchain, not the build, and a PR restores what main's

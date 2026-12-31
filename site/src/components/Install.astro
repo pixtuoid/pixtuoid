@@ -32,7 +32,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     <div class="install__box reveal">
       <div class="install__tabs" role="tablist" aria-label="Install method">
         {tabs.map((t, i) => <button
-          class:list={['install__tab', { 'is-active': i === 0 }]}
+          class="install__tab"
           id={`install-tab-${t.id}`}
           role="tab"
           data-tab={t.id}
@@ -90,41 +90,12 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
 <script is:inline>
   (function () {
     const box = document.querySelector('.install__box');
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
-    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
-    const tabs = Array.from(box.querySelectorAll('.install__tab'));
-    function select(tab) {
-      const id = tab.dataset.tab;
-      function swap() {
-        tabs.forEach(function (t) {
-          const on = t === tab;
-          t.classList.toggle('is-active', on);
-          t.setAttribute('aria-selected', on ? 'true' : 'false');
-          t.tabIndex = on ? 0 : -1;
-        });
+    const markPicked = window.__pixTabs(box.querySelectorAll('.install__tab'), function (tab) {
+      window.__pixTransition(function () {
+        markPicked(tab);
         box.querySelectorAll('.install__panel').forEach(function (p) {
-          p.classList.toggle('is-active', p.dataset.panel === id);
+          p.classList.toggle('is-active', p.dataset.panel === tab.dataset.tab);
         });
-      }
-      if (!mq.matches && document.startViewTransition) document.startViewTransition(swap);
-      else swap();
-    }
-    tabs.forEach(function (tab, i) {
-      tab.addEventListener('click', function () {
-        select(tab);
-      });
-      tab.addEventListener('keydown', function (e) {
-        const to = {
-          ArrowLeft: (i - 1 + tabs.length) % tabs.length,
-          ArrowRight: (i + 1) % tabs.length,
-          Home: 0,
-          End: tabs.length - 1,
-        }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        tabs[to].focus();
-        select(tabs[to]);
       });
     });
     box.querySelectorAll('.install__copy').forEach(function (btn) {
@@ -201,13 +172,11 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     padding: 0.25rem 0;
     border: 0;
     background: none;
-    color: var(--fg-muted);
+    color: var(--office-ink);
     cursor: pointer;
   }
-  .install__tab.is-active {
-    /* 5.2:1 on the day bg; the tab label is the ONLY text conveying which
-       install method is selected, so --led green (~1.4:1) won't do */
-    color: var(--coral-deep);
+  .install__tab[aria-selected='true'] {
+    color: var(--office-ink-accent);
   }
   .install__panel {
     display: none;

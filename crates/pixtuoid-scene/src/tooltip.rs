@@ -5,7 +5,7 @@
 use std::time::SystemTime;
 
 use crate::sprite::Rgb;
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::badge::source_letters;
@@ -310,13 +310,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         Some(ActivityState::Running {
             item:
                 Some(ToolUse {
-                    detail: Some(d),
-                    kind: tool_kind,
+                    tool: CalledTool::Detail(d),
                     ..
                 }),
         }) => {
             state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-            state.push(TipSpan::new(one_line(d.tool()), TipTone::Tool(*tool_kind)));
+            state.push(TipSpan::new(one_line(d.tool()), TipTone::Tool(d.kind())));
             detail = d.target().map(one_line);
         }
         Some(ActivityState::RequiresAction {
@@ -703,8 +702,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some("run\tall: cd crates\ncargo\ttest".into()),
-                kind: ToolKind::Shell,
+                tool: CalledTool::Detail("run\tall: cd crates\ncargo\ttest".into()),
             }),
         };
         let rows = rows_of(running);
@@ -748,8 +746,9 @@ mod tests {
             slot.state = ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: None,
-                    detail: Some(format!("{}: {}", long("mcp__"), long("on")).as_str().into()),
-                    kind: ToolKind::Other,
+                    tool: CalledTool::Detail(
+                        format!("{}: {}", long("mcp__"), long("on")).as_str().into(),
+                    ),
                 }),
             };
             slot.cwd = std::sync::Arc::from(std::path::Path::new(&format!("{}/app", long("/"))));

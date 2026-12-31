@@ -23,11 +23,12 @@
   --blue: #6a9bcc;
   --green: #788c5d;
   --ok: #556b2f; /* the boot log's "ok": raw --green misses AA on cream */
-  /* Gradient-headline stops, AA-tuned and theme-aware via --grad-2, so the .hl
-     word stays legible (deep coral → deep amber) and — unlike --coral/--amber —
-     is NOT dragged below contrast by the gallery retint. */
-  --grad-2: #9c5a12; /* deep amber */
-  --grad: linear-gradient(100deg, var(--coral-deep), var(--grad-2));
+  /* Gradient-headline stops (deep coral → deep amber), theme-aware via --grad-1 and
+     --grad-2; unlike --coral/--amber, the gallery retint leaves them alone.
+     smoke.spec.ts's sweeps grade their contrast over the office, live and still. */
+  --grad-1: #a13b19; /* deep coral, past --coral-deep: the office behind it is darker than --paper */
+  --grad-2: #8f4a00; /* deep amber */
+  --grad: linear-gradient(100deg, var(--grad-1), var(--grad-2));
   /* Focus ring — kept a LITERAL (not `var(--coral-deep)`) and theme-aware, so no
      retint / theme override can drag the focus affordance below WCAG 1.4.11's
      3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
@@ -48,7 +49,7 @@
      whose active channel number + "live" tag sit BARE over the office. This is the
      --office-ink move applied to the LED: dark for day, unchanged where the
      office is already dark. */
-  --led-ink: #33601e;
+  --led-ink: #264816;
   /* Mirrors --bg per theme, in plain rgba() on purpose: the scrim is
      load-bearing legibility, so it must not depend on color-mix() support (see
      the @supports fallback note below). Near-opaque so the office pixels
@@ -126,6 +127,7 @@
   --coral-deep: #f0a07f;
   --amber: #ecae66;
   --ok: #788c5d;
+  --grad-1: var(--coral-deep);
   --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
   --focus-ring: #e3845f; /* literal; matches the night --coral (see :root note) */
   --bg: #1d1813;
@@ -264,6 +266,16 @@ a {
   color: var(--coral);
 }
 
+/* The picked tab's ink is under 3:1 from the others', too close to mark it without a second cue
+   (https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html). Longhands, since
+   Safari before 26.2 drops the shorthand with a thickness
+   (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-decoration#browser_compatibility). */
+[role='tab'][aria-selected='true'] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}
+
 /* Visible keyboard focus on every interactive control (WCAG 2.4.7,
    https://www.w3.org/TR/WCAG22/#focus-visible). */
 :focus-visible {
@@ -342,12 +354,28 @@ h3 {
   max-width: 42ch;
   text-wrap: pretty;
 }
-/* coral→amber gradient headline word */
+/* The coral→amber gradient headline word, which shimmers once. Like the caret below,
+   it stops within five seconds, so it needs no pause control
+   (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide). */
 .hl {
   background: var(--grad);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* Printed without backgrounds the word would be blank. */
+  print-color-adjust: exact;
+  animation: shimmer 4.5s ease-in-out;
+}
+@keyframes shimmer {
+  0%,
+  100% {
+    background-size: 100% 100%;
+    background-position: 0% 50%;
+  }
+  50% {
+    background-size: 220% 100%;
+    background-position: 100% 50%;
+  }
 }
 
 /* blinking block cursor */
@@ -364,10 +392,16 @@ h3 {
   margin-left: 0.08em;
   transform: translateY(0.08em);
   background: var(--coral);
-  animation: blink 1.05s steps(1) infinite;
+  animation: blink 1.05s steps(1) 4;
 }
+/* Shown only while its badge is hovered, so it blinks for as long as that lasts. */
 .hero__badge-name > span::after {
   content: '';
+  animation-iteration-count: infinite;
+}
+/* The boot splash hides them (#119), so both start once it is gone. */
+:root[data-booting='1'] :is(.hl, .cursor) {
+  animation-play-state: paused;
 }
 @keyframes blink {
   50% {
@@ -587,8 +621,9 @@ section {
 section[data-lit] .section-head .lead {
   color: var(--office-ink);
 }
-section[data-lit] .section-head .eyebrow {
-  /* same nudge for the coral eyebrows */
+section[data-lit] .section-head .eyebrow,
+section[data-lit] .section-head .lead a {
+  /* same nudge for the coral eyebrows and links */
   color: var(--office-ink-accent);
 }
 
@@ -700,39 +735,17 @@ code {
   *::after {
     transition-duration: 0.001ms !important;
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
   }
   .reveal {
     opacity: 1;
     transform: none;
   }
-  .cursor,
-  .hero__badge-name > span::after,
-  .hl {
-    animation: none;
-  }
-  .crt.crt-on .terminal__screen {
-    animation: none;
-  }
 }
 
 /* ============================================================
-   FX layer — tasteful flair, all reduced-motion-safe above
+   FX layer — tasteful flair
    ============================================================ */
-
-/* animated shimmer across the gradient headline word */
-.hl {
-  background-size: 220% 100%;
-  animation: shimmer 7s ease-in-out infinite;
-}
-@keyframes shimmer {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
 
 /* CRT power-on when a terminal scrolls into view */
 .crt.crt-on .terminal__screen {
@@ -785,7 +798,8 @@ code {
   --coral-deep: #caa6fb;
   --amber: #ff79c6;
   --ok: #9db87e;
-  --grad-2: #ff79c6; /* light pink — high contrast on the dark dracula --bg */
+  --grad-1: var(--coral-deep);
+  --grad-2: #ff91db; /* light pink, past --amber: the office behind it is lighter than --bg */
   --focus-ring: #caa6fb; /* literal; matches the dracula --coral-deep (see :root note) */
   --bg: #282a36;
   --scrim: rgba(40, 42, 54, 0.94);

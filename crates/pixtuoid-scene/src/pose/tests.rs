@@ -2,7 +2,7 @@ use super::*;
 use crate::anim::{PAINT_FRAME, frames_in};
 use crate::character::test_support::make_slot;
 use crate::physics::{LegProgress, Segment, octile_path_len};
-use pixtuoid_core::state::{ActivityState, FloorDesk, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, FloorDesk, ToolUse};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,8 +51,7 @@ fn running_slot(state_started_at: SystemTime, arrived_at: SystemTime) -> AgentSl
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some("Edit".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Edit".into()),
                 }),
             },
         )
@@ -1331,8 +1330,7 @@ fn wander_interrupted_by_running_does_not_teleport() {
         state: ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some("Edit".into()),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit".into()),
             }),
         },
         state_started_at: now + PAINT_FRAME * flip_frame,

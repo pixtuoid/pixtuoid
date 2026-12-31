@@ -42,7 +42,7 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
     (`just test`);
   - the schema↔type freshness check: raycast CI regenerates both files and
     fails on a diff;
-  - the type↔usage check, `tsc --noEmit`.
+  - the type↔usage check, `ray build -e dist`'s.
 - At runtime `raycast/src/conforms.ts` checks every CLI row against the same
   committed schemas (`npm test`):
   - a field the schema doesn't name is stripped, so a newer CLI's added field
@@ -76,10 +76,6 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
     nested under it), and npm loads a package's dependencies after its peers,
     the later edge replacing the earlier
     ([arborist `node.js:903-956`](https://github.com/npm/cli/blob/v12.2.1/workspaces/arborist/lib/node.js#L903-L956)).
-- `ray build -e dist` (the `check` job's step) type-checks with the local
-  `tsc -p tsconfig.json --noEmit`; the default dev build, `npm run build`,
-  does not
-  ([build/index.js](https://cdn.jsdelivr.net/npm/@raycast/api@2.12.1/dist/commands/build/index.js)).
 - `raycast/tsconfig.json`'s comments say why its options are set.
 
 ## Gates

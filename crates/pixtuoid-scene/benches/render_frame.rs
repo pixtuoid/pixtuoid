@@ -24,7 +24,7 @@ use std::time::{Duration, SystemTime};
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_main};
 use pixtuoid_core::id::AgentId;
-use pixtuoid_core::state::{ActivityState, FloorDesk, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, FloorDesk, ToolKind, ToolUse};
 use pixtuoid_core::{AgentSlot, SceneState};
 use pixtuoid_scene::cutaway::canvas::CutawayCanvas;
 use pixtuoid_scene::cutaway::paint::render_cutaway;
@@ -95,8 +95,7 @@ fn office_scene(n: usize, max_desks: usize, base: SystemTime, busy: bool) -> Sce
             _ if i < n_running => ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from(format!("t{i}").as_str())),
-                    detail: Some("Bash: cargo test".into()),
-                    kind: kinds[i % kinds.len()],
+                    tool: CalledTool::Kind(kinds[i % kinds.len()]),
                 }),
             },
             _ => ActivityState::RequiresAction {
