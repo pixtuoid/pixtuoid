@@ -986,8 +986,8 @@ mod run {
     }
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
-    /// failed, if it did: an HTTP error, which curl exits 0 over without
-    /// `--fail`, or no response code at all.
+    /// failed, if it did: curl's own failure, an HTTP error, which it exits 0
+    /// over without `--fail`, or no response code.
     fn curl_answer(
         url: &str,
         status: ExitStatus,
