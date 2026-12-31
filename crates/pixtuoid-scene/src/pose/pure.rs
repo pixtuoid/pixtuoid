@@ -250,7 +250,7 @@ pub(crate) fn pick_aimless_dest(layout: &SceneLayout, seed: u64, home_desk: Home
     let x_jitter = (seed as u16) % c.width.max(1);
     let base_x = c.x + x_jitter;
     let mid_y = c.y + c.height / 2;
-    let in_band = |x: u16| x >= c.x && x < c.x.saturating_add(c.width);
+    let in_band = |x: u16| (c.x..c.right()).contains(&x);
     for d in 0..c.width {
         for x in [base_x.saturating_add(d), base_x.saturating_sub(d)] {
             let p = Point { x, y: mid_y };

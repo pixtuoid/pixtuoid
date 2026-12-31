@@ -81,7 +81,7 @@ which holds every other step.
      `claude`).
    - `conformance.rs` auto-discovers the dir, and `cargo insta review` accepts
      the snapshot.
-   - A transcript-bearing fixture is driven `seeded()`, so a
+   - A transcript-bearing fixture is driven `registering()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
    - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`

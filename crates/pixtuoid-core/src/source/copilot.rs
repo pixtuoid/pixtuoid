@@ -178,7 +178,7 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 /// First-sight cwd extractor for the walker's head scan. Without it a copilot
 /// transcript gated at first sight then tail-revived registers an empty-cwd root
-/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to `cp#N`.
+/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to the bare `cp`.
 pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
     v.get(DATA)?
         .get("context")?

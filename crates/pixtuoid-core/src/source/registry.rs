@@ -647,7 +647,7 @@ pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
 
 /// How this source keys a transcript path onto a session id. THE single
 /// derivation: [`crate::source::jsonl::JsonlWatcher::new`] reads the same row
-/// and the offline `harness::Drive` seeds with it, so a driven transcript lands
+/// and the offline `harness::Drive` registers with it, so a driven transcript lands
 /// on the SAME `AgentId` the watcher would have registered — key it any other
 /// way and every JSONL event but a start is a silent no-op against an unknown
 /// id. Falls back to the path-keyed default for an unregistered source name.

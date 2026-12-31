@@ -648,7 +648,7 @@ pub(crate) fn hook_tool_id_key(
 /// session's first sight (an activity event or a turn end). `cwd` is on the
 /// wire for CC tool hooks but absent on e.g. Codex `PermissionRequest` — absent
 /// or empty maps to `None`, so the reducer's cwd-less registration path
-/// (ordinal label, reap-exempt) applies.
+/// (bare-prefix label, reap-exempt) applies.
 pub(crate) fn hook_identity(
     agent_id: AgentId,
     source: &str,

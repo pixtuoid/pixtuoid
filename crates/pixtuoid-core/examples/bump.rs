@@ -1,5 +1,5 @@
-//! The nightly's pin bumps, one subcommand per job, whose arguments `USAGE`
-//! names; the rules are `pixtuoid_core::harness::hermetic::bump`'s.
+//! What reads and moves the CLIs' pins. `USAGE` names each subcommand's arguments;
+//! the nightly's bumps follow `pixtuoid_core::harness::hermetic::bump`'s rules.
 //!
 //! - `plan`: the proposals, as JSON, given the titles `gh pr list --json title`
 //!   names, the run's jobs as `gh api --paginate --slurp` lists them and every
@@ -21,7 +21,7 @@ use std::process::Command;
 use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
 use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
-use pixtuoid_core::harness::{read_json, z_fields};
+use pixtuoid_core::harness::{read_json, repo_root, z_fields};
 use semver::Version;
 use serde::Deserialize;
 
@@ -85,7 +85,7 @@ fn profile(source: &str) -> Result<&'static Profile, String> {
 /// `git` at the repository root; its stdout.
 fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
-        .current_dir(bump::repo_root())
+        .current_dir(repo_root())
         .args(args)
         .output()
         .map_err(|e| format!("git {args:?}: {e}"))?;

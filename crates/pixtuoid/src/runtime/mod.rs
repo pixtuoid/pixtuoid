@@ -153,8 +153,11 @@ pub(crate) fn resolve_boot_caps(
 use crate::strip_control_chars as sanitize_line;
 use pixtuoid_scene::display::text::one_line;
 use pixtuoid_scene::footer::activity;
+use pixtuoid_scene::nameplate::Namesakes;
 
 fn summarize(scene: &SceneState) -> String {
+    // One line lists every floor, so namesakes on two floors must read apart too.
+    let namesakes = Namesakes::of(scene.agents.values());
     let agents: Vec<String> = scene
         .agents
         .values()
@@ -189,7 +192,10 @@ fn summarize(scene: &SceneState) -> String {
                     (below + desk.index.0).to_string()
                 },
             );
-            format!("{}@{desk}:{state}", sanitize_line(&a.label))
+            format!(
+                "{}@{desk}:{state}",
+                sanitize_line(&namesakes.nameplate(a).to_string())
+            )
         })
         .collect();
     // Daemon-style sources (the OpenClaw gateway lobster) render as wandering mascots,
@@ -957,6 +963,33 @@ mod tests {
         let summary = summarize(&scene);
         for agent in ["cc\u{b7}a@0:idle", "cc\u{b7}b@1:idle", "cc\u{b7}c@-:idle"] {
             assert!(summary.contains(agent), "{agent} in {summary}");
+        }
+    }
+
+    /// Sessions no folder names read alike but for their suffixes, whichever
+    /// floor each is on.
+    #[test]
+    fn summarize_tells_namesakes_apart() {
+        use pixtuoid_core::AgentId;
+        use pixtuoid_core::source::AgentEvent;
+        use pixtuoid_scene::nameplate::Suffix;
+        let mut scene = SceneState::uniform(1);
+        let mut reducer = Reducer::new();
+        let ids = ["a", "b"].map(|session| AgentId::from_parts("claude-code", session));
+        for agent_id in ids {
+            let start = AgentEvent::SessionStart {
+                agent_id,
+                source: "claude-code".into(),
+                session_id: "s".into(),
+                cwd: "/".into(),
+                parent_id: None,
+            };
+            reducer.apply(&mut scene, start, SystemTime::now(), Transport::Hook);
+        }
+        let summary = summarize(&scene);
+        for (desk, id) in ids.into_iter().enumerate() {
+            let agent = format!("cc{}@{desk}:idle", Suffix::of(id).tail());
+            assert!(summary.contains(&agent), "{agent} in {summary}");
         }
     }
 

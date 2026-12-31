@@ -360,7 +360,7 @@ pub enum AgentEvent {
         /// The CLI's own session identifier.
         session_id: String,
         /// `None` when the payload carries no usable cwd — the registration is
-        /// then label-ordinal but still reap-exempt.
+        /// then labelled by its bare prefix, and still reap-exempt.
         cwd: Option<PathBuf>,
         /// The agent process's pid (+ recycle marker), stamped from the
         /// payload's `_pid` only where the source's focus channel is a shim or
@@ -904,11 +904,11 @@ pub mod antigravity;
 #[cfg(feature = "native")]
 pub(crate) mod cc_probe;
 
-/// Read a first-party file, bounded to `cap` bytes — the one spelling for every
-/// probe/registry read in `source/`. These files are re-read on every probe
-/// refresh, so an unbounded read lets a junk or runaway file balloon a per-scan
-/// allocation; truncated bytes just fail the caller's parse. The CAP stays at
-/// the call site, where its sizing rationale lives.
+/// Read a regular file's first `cap` bytes, fewer only where it ends: the one
+/// spelling for every capped read of a file's start in `source/`. Probes re-read
+/// theirs on every refresh, so an unbounded read lets a junk or runaway file
+/// balloon a per-scan allocation; a file cut at `cap` is the caller's to judge.
+/// The CAP stays at the call site, where its sizing rationale lives.
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_bounded_bytes(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;

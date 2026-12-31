@@ -563,7 +563,7 @@ pub fn calls_after_child_end(
         for unit in units[from..].iter_mut().filter(|u| u.0.is_none()) {
             unit.0 = first;
         }
-        drives.push((file, drive.seeded()));
+        drives.push((file, drive.registering()));
     }
     units.sort_by_key(|(stamp, ix, unit_ix, _)| (stamp.is_none(), *stamp, *ix, *unit_ix));
     let mut fold = Fold::default();
@@ -663,7 +663,7 @@ mod tests {
     fn drive() -> Drive {
         Drive::transcript("codex", &rollout())
             .expect("codex has a transcript")
-            .seeded()
+            .registering()
     }
 
     /// The RFC 3339 spelling of `ms` after the epoch.
@@ -931,7 +931,7 @@ mod tests {
             last.steps
                 .iter()
                 .any(|s| matches!(s.event, AgentEvent::SessionStart { .. }) && s.transport == J),
-            "the seed rides in with the transcript's first line"
+            "the registration rides in with the transcript's first line"
         );
         assert_eq!(last.driven.events.len(), last.steps.len());
     }
@@ -948,13 +948,16 @@ mod tests {
         led
     }
 
-    /// A seeded drive leads each transcript line that shows life with the
+    /// A registering drive leads each transcript line that shows life with the
     /// watcher's registration: each line arrives alone, a read of its own.
     #[test]
-    fn a_seeded_drive_registers_ahead_of_each_line_that_lives() {
+    fn a_registering_drive_leads_each_line_that_lives() {
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000), output(3_000)]);
         for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-            let registered = (led_by_a_start(&merged), merged.driven.seeds.len());
+            let registered = (
+                led_by_a_start(&merged),
+                merged.driven.registration_events.len(),
+            );
             assert_eq!(registered, (vec![0, 1], 2), "{:?}", merged.steps);
         }
     }
@@ -971,7 +974,7 @@ mod tests {
     fn an_ending_line_registers_nothing_and_a_life_after_it_registers_again() {
         let drive = Drive::transcript("omp", "/h/.omp/agent/sessions/-repo/2026_s-1.jsonl")
             .expect("omp has a transcript")
-            .seeded();
+            .registering();
         let tool = |secs| {
             let call = json!({"type": "toolCall", "id": "call_1", "name": "read", "arguments": {}});
             let message = json!({"role": "assistant", "content": [call]});
@@ -990,24 +993,32 @@ mod tests {
             (vec![tool(1), end(2), tool(3)], vec![0, 2], 2),
             (vec![end(1), tool(2)], vec![1], 1),
         ];
-        for (lines, led, seeds) in recordings {
+        for (lines, led, registrations) in recordings {
             for merged in drive.merges(&[], &lines).expect("omp merges") {
-                let registered = (led_by_a_start(&merged), merged.driven.seeds.len());
-                assert_eq!(registered, (led.clone(), seeds), "{:?}", merged.steps);
+                let registered = (
+                    led_by_a_start(&merged),
+                    merged.driven.registration_events.len(),
+                );
+                assert_eq!(
+                    registered,
+                    (led.clone(), registrations),
+                    "{:?}",
+                    merged.steps
+                );
             }
         }
     }
 
-    /// Only a seeded drive leads its merges with the watcher's registration:
+    /// Only a registering drive leads its merges with the watcher's registration:
     /// a transcript that carries its own start would get a duplicate.
     #[test]
-    fn an_unseeded_drives_merges_carry_no_seed() {
-        let unseeded = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
+    fn a_bare_drives_merges_carry_no_registration() {
+        let bare = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000)]);
-        for merged in unseeded.merges(&hooks, &lines).expect("codex merges") {
-            let seeds = (merged.steps.iter())
+        for merged in bare.merges(&hooks, &lines).expect("codex merges") {
+            let starts = (merged.steps.iter())
                 .filter(|s| s.transport == J && matches!(s.event, AgentEvent::SessionStart { .. }));
-            assert_eq!(seeds.count(), 0, "{:?}", merged.steps);
+            assert_eq!(starts.count(), 0, "{:?}", merged.steps);
         }
     }
 

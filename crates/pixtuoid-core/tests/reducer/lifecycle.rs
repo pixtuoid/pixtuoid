@@ -959,7 +959,7 @@ fn duplicate_session_start_with_real_cwd_heals_an_unknown_cwd_ghost() {
     );
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd);
-    assert_eq!(&*slot.label, "cx#1");
+    assert_eq!(&*slot.label, "cx");
 
     r.apply(
         &mut scene,
@@ -1007,15 +1007,15 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
     assert_eq!(&*slot.label, "cc·repo-a");
 }
 
-/// A desk its folder named goes by the new one, or by a number where that names
-/// nothing, and a rename stays, even one that spells the old folder's name.
+/// A desk its folder named goes by the new one, or by its CLI's bare prefix where
+/// that names nothing, and a rename stays, even one that spells the old folder's name.
 #[test]
 fn a_new_folder_renames_only_a_desk_its_folder_named() {
     for (name, to, want) in [
         (None, "/Users/me/repo-b", "cc·repo-b"),
         (Some("cc·repo-a"), "/Users/me/repo-b", "cc·repo-a"),
         (Some("fix login"), "/Users/me/repo-b", "fix login"),
-        (None, "/", "cc#1"),
+        (None, "/", "cc"),
         (Some("fix login"), "/", "fix login"),
     ] {
         let mut scene = SceneState::uniform(4);
@@ -1082,7 +1082,7 @@ fn a_desk_in_the_root_folder_stays_there_when_a_start_or_a_hook_names_another() 
         r.apply(&mut scene, later.clone(), t0, Transport::Hook);
         let slot = &scene.agents[&id];
         assert_eq!(&*slot.cwd, std::path::Path::new("/"), "{later:?}");
-        assert_eq!(&*slot.label, "cx#1", "{later:?}");
+        assert_eq!(&*slot.label, "cx", "{later:?}");
     }
 }
 
@@ -1108,7 +1108,7 @@ fn a_ghost_told_it_is_in_the_root_folder_leaves_the_unknown_cwd_reap() {
     let slot = &scene.agents[&id];
     assert_eq!(&*slot.cwd, std::path::Path::new("/"));
     assert!(!slot.unknown_cwd, "its folder is known");
-    assert_eq!(&*slot.label, "cx#1", "it keeps its number");
+    assert_eq!(&*slot.label, "cx", "neither folder names it");
 }
 
 #[test]
@@ -1193,7 +1193,7 @@ fn two_step_backfill_a_cwd_less_start_then_a_cwd_still_upgrades_the_label() {
         Transport::Hook,
     );
     let slot = scene.agents.get(&id).unwrap();
-    assert_eq!(&*slot.label, "cc#1", "no cwd yet — label unchanged");
+    assert_eq!(&*slot.label, "cc", "no cwd yet — label unchanged");
 
     r.apply(
         &mut scene,
@@ -1844,7 +1844,7 @@ fn hook_identity_registers_unknown_id_with_real_identity() {
         .expect("hook Identity must register the slot");
     assert_eq!(
         &*slot.label, "cc·repo",
-        "the normal minted label, NOT a blank #N ordinal"
+        "the normal minted label, NOT the bare prefix"
     );
     assert_eq!(&*slot.source, "claude-code");
     assert_eq!(&*slot.session_id, "gated-sess");
@@ -1882,7 +1882,7 @@ fn hook_identity_without_cwd_registers_reap_exempt_blank_cwd() {
     );
 
     let slot = scene.agents.get(&id).expect("registered");
-    assert_eq!(&*slot.label, "cx#1", "no cwd → ordinal label");
+    assert_eq!(&*slot.label, "cx", "no cwd → bare prefix");
     assert_eq!(&*slot.source, "codex", "source still lands");
     assert_eq!(&*slot.session_id, "cx-sess", "session_id still lands");
     assert!(!slot.unknown_cwd, "process-proven — reap-exempt");
