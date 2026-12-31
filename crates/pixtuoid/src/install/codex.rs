@@ -107,7 +107,10 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Codex always
     // embeds the absolute path, so the flag changes nothing here.
     let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, pixtuoid_core::source::codex::SOURCE_NAME)
+    Ok(crate::install::hook_cmd::shell_hook_command(
+        p,
+        pixtuoid_core::source::codex::SOURCE_NAME,
+    ))
 }
 
 /// SECONDS, one value for every event: Codex lowers a `SessionEnd` that asks for more,

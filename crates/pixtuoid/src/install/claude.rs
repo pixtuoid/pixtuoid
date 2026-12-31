@@ -225,10 +225,10 @@ pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
         } else {
             io::HOOK_BIN
         };
-        crate::install::hook_cmd::shell_hook_command(
+        Ok(crate::install::hook_cmd::shell_hook_command(
             p,
             pixtuoid_core::source::claude_code::SOURCE_NAME,
-        )
+        ))
     }
     #[cfg(windows)]
     {

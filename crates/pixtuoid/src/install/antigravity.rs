@@ -82,7 +82,7 @@ pub(crate) fn detect_installed() -> bool {
 /// [`crate::install::hook_cmd::shell_hook_command`]'s.
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
+    Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {

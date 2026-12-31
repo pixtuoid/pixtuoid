@@ -136,7 +136,7 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
         // whose quotes Rust escapes
         // (<https://doc.rust-lang.org/std/os/windows/process/trait.CommandExt.html#tymethod.raw_arg>),
         // so no quoted path runs there: the accepted residual.
-        crate::install::hook_cmd::windows_word(path)
+        Ok(crate::install::hook_cmd::windows_word(path))
     }
 }
 
