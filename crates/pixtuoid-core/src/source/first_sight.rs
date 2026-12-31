@@ -77,9 +77,9 @@ pub(crate) struct Registration {
     pub(crate) start: SessionStart,
     /// Whether `start`'s folder is not known to hold the session: it is the
     /// harness's stand-in, a read has left out lines since the one that named it,
-    /// or the claim was made after the session's own end or past lines no claim
-    /// took in, and no `Cwd` has been decoded since. It still names a desk with no folder, and moves no
-    /// other.
+    /// only lines before the claiming read named it, or the claim was made after
+    /// the session's own end, and no `Cwd` has been decoded since. It still names
+    /// a desk with no folder, and moves no other.
     pub(crate) folder_unconfirmed: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
@@ -318,7 +318,8 @@ pub(crate) fn extract_head_fields(
 }
 
 /// What a first sight reads off a transcript's head, or off a revived file's
-/// new bytes, its folder then the last the lines between name.
+/// new bytes. Where a read starts past the head, the last folder the lines
+/// between name replaces the head's.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,

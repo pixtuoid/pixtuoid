@@ -2974,14 +2974,14 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         serde_json::json!({"toolCallId": "t", "toolName": "view"}),
     );
     let past_the_window = "\n".repeat(super::walk::SKIP_RESCAN_BYTES as usize);
-    let recent = Duration::from_secs(3600);
-    for (case, before, window, next) in [
-        ("ended", format!("{moved}{shutdown}"), recent, call.clone()),
-        ("idle", moved.clone(), Duration::ZERO, call.clone()),
+    let window = Duration::from_secs(60);
+    for (case, before, idle, next) in [
+        ("ended", format!("{moved}{shutdown}"), false, call.clone()),
+        ("idle", moved.clone(), true, call.clone()),
         (
             "a long read",
             moved,
-            Duration::ZERO,
+            true,
             format!("{past_the_window}{call}"),
         ),
     ] {
@@ -2989,6 +2989,9 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         let path = dir.path().join("sid").join("events.jsonl");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, before).unwrap();
+        if idle {
+            backdate_one_hour(&path);
+        }
         let (cursors, seen) = Default::default();
         let gated = walk_decoded(&path, window, decoders, &cursors, &seen).await;
         assert!(gated.is_empty(), "premise, {case}: {gated:?}");

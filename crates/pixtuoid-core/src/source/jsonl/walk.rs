@@ -788,8 +788,8 @@ async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// How far back a walk looks for what lines it never sent said: from EOF, an
-/// oversized skip's; from its cursor, a gated session's last folder.
+/// How far back a walk looks: from EOF, for what an oversized skip buried; from
+/// its cursor, for the last folder of a session no claim holds.
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span for what the skip buried: its IN-FLIGHT
