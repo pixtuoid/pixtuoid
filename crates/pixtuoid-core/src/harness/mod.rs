@@ -2137,7 +2137,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_payload_registers_itself_with_no_registration() {
+    fn a_hook_payload_makes_its_slot_with_no_registration() {
         let payload = serde_json::json!({
             "_pixtuoid_source": "claude-code",
             "hook_event_name": "SessionStart",
