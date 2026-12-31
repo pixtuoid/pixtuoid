@@ -59,13 +59,12 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
 /**
  * @param {string} from
  * @param {string} pkgDir
- * @param {(file: string) => boolean} [filter]
  */
-function copyNotices(from, pkgDir, filter) {
+function copyNotices(from, pkgDir) {
   for (const notice of NOTICES) {
     const src = join(from, notice);
     if (!existsSync(src)) throw new Error(`missing ${notice} in ${from}`);
-    cpSync(src, join(pkgDir, notice), { recursive: true, filter });
+    cpSync(src, join(pkgDir, notice), { recursive: true });
   }
 }
 
@@ -84,8 +83,10 @@ launcher.description = workspacePackageField(cargoToml, "description");
 launcher.homepage = workspacePackageField(cargoToml, "homepage");
 const repository = workspacePackageField(cargoToml, "repository");
 launcher.repository = { type: "git", url: `git+${repository}.git` };
+launcher.license = workspacePackageField(cargoToml, "license");
+// The binary's: it holds the fonts too, which the launcher doesn't.
 const crateToml = readFileSync(join(ROOT, "crates", "pixtuoid", "Cargo.toml"), "utf8");
-launcher.license = tableField(crateToml, "package", "license");
+const binaryLicense = tableField(crateToml, "package", "license");
 
 for (const t of TARGETS) {
   const pkgName = packageName(t.os, t.cpu);
@@ -113,7 +114,7 @@ for (const t of TARGETS) {
     name: pkgName,
     version,
     description: `pixtuoid prebuilt binaries for ${t.os}-${t.cpu}`,
-    license: launcher.license,
+    license: binaryLicense,
     repository: launcher.repository,
     homepage: launcher.homepage,
     os: [t.os],
@@ -125,17 +126,11 @@ for (const t of TARGETS) {
   console.log(`generated ${pkgName}@${version} (${files.join(", ")})`);
 }
 
-// The launcher ships no binary, so the crates' notice and Rust's, the files at the
-// top of `licenses`, stay out. The fonts' go in: its license field names them.
-const archive = join(artifacts, TARGETS[0].rust);
-copyNotices(
-  archive,
-  dirname(launcherPath),
-  (file) => dirname(file) !== join(archive, "licenses") || statSync(file).isDirectory(),
-);
 // npm shows a package's own README on its page
 // (https://docs.npmjs.com/about-package-readme-files).
-copyFileSync(join(ROOT, "README.md"), join(dirname(launcherPath), "README.md"));
+for (const file of ["LICENSE", "README.md"]) {
+  copyFileSync(join(ROOT, file), join(dirname(launcherPath), file));
+}
 launcher.version = version;
 writeFileSync(launcherPath, JSON.stringify(launcher, null, 2) + "\n");
 console.log(`stamped launcher pixtuoid@${version} (${TARGETS.length} optionalDependencies)`);

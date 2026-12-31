@@ -15,8 +15,6 @@
     "pixtuoid-hook": "bin/pixtuoid-hook.js"
   },
   "files": [
-    "bin/",
-    "LICENSE",
-    "licenses/"
+    "bin/"
   ]
 }

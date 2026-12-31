@@ -148,11 +148,10 @@ test("stamps launcher + every platform package", (t) => {
     { type: "git", url: `git+${repository}.git` },
     "the launcher's repository is the workspace's",
   );
-  const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
   assert.equal(
     launcher.license,
-    tableField(crateToml, "package", "license"),
-    "the launcher's license is the pixtuoid crate's",
+    workspacePackageField(cargoToml, "license"),
+    "the launcher's license is the workspace's",
   );
   assert.deepEqual(
     Object.keys(launcher.optionalDependencies).sort(),
@@ -167,6 +166,8 @@ test("stamps launcher + every platform package", (t) => {
     );
   }
 
+  const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
+  const binaryLicense = tableField(crateToml, "package", "license");
   for (const tg of TARGETS) {
     const name = `@pixtuoid/cli-${tg.pkg}`;
     assert.equal(launcher.optionalDependencies[name], "1.2.3", `${name} pinned in launcher`);
@@ -177,7 +178,7 @@ test("stamps launcher + every platform package", (t) => {
     assert.equal(pkg.version, "1.2.3");
     assert.equal(pkg.homepage, homepage);
     assert.deepEqual(pkg.repository, launcher.repository);
-    assert.equal(pkg.license, launcher.license);
+    assert.equal(pkg.license, binaryLicense, `${name}'s license is the pixtuoid crate's`);
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 
@@ -195,13 +196,10 @@ test("stamps launcher + every platform package", (t) => {
       `${name} carries its archive's licenses`,
     );
   }
-  assert.ok(existsSync(join(npmDir, "pixtuoid", "LICENSE")), "launcher carries LICENSE");
   assert.deepEqual(
-    filesIn(join(npmDir, "pixtuoid", "licenses")),
-    filesIn(join(artifacts, TARGETS[0].rust, "licenses")).filter(
-      ([f]) => !COMPILED_NOTICES.includes(f),
-    ),
-    "the launcher carries the fonts' licenses, and has no binary for a compiled notice",
+    readdirSync(join(npmDir, "pixtuoid")).sort(),
+    ["LICENSE", "README.md", "package.json"],
+    "the launcher ships no binary, so none of a binary's notices",
   );
   assert.equal(
     readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
@@ -215,13 +213,6 @@ test("throws when a target's archive lacks the notices", (t) => {
   const r = run(npmDir, artifacts, "1.2.3");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /missing LICENSE in .*x86_64-pc-windows-msvc/);
-});
-
-test("the launcher publishes the notices it is given", () => {
-  const launcher = JSON.parse(
-    readFileSync(join(dirname(SCRIPT), "pixtuoid", "package.json"), "utf8"),
-  );
-  assert.ok(launcher.files.includes("LICENSE") && launcher.files.includes("licenses/"));
 });
 
 test("accepts a prerelease semver", (t) => {
