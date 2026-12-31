@@ -97,9 +97,9 @@ struct CutawayArgs {
     logical: Option<(u16, u16)>,
     #[command(flatten)]
     clock: pixtuoid::dev::ClockArgs,
-    /// The sky otherwise cycles its weather with the clock, so an hour alone
-    /// does not say what the room looks like.
-    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::parse_weather)]
+    /// Force this weather: the sky otherwise cycles it with the clock, so an hour
+    /// alone does not say what the room looks like.
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::weather_parser())]
     weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
     #[arg(long, value_delimiter = ',', default_values_t = pixtuoid_scene::DEMO_REPOS[..pixtuoid_scene::DEMO_TEAMS].iter().map(|r| r.to_string()))]
     repos: Vec<String>,

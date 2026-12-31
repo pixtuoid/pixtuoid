@@ -533,10 +533,11 @@ impl HostCli {
     }
 }
 
-/// How long a check's run may take, a shim's, a CLI's `--version`, its plugin
-/// list or a window server's answer to a click: far past the shim's own send bound, whose clock starts only once it runs,
-/// since a first launch can stall in the OS before that.
-pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
+/// How long a child that only answers a question or raises a window may run: a
+/// shim's check, a CLI's `--version` or plugin list, a window server's or `ps`'s
+/// answer to a click. Far past the shim's own send bound, whose clock starts only
+/// once it runs, since a first launch can stall in the OS before that.
+pub(crate) const SHORT_RUN_LIMIT: Duration = Duration::from_secs(5);
 
 /// How long each run of a host CLI may take in a change to its plugins: two of
 /// Claude Code's own marketplace git timeouts, a refresh and the re-clone that

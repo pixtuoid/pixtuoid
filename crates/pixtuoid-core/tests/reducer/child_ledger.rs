@@ -545,6 +545,7 @@ fn a_readmitted_childs_next_end_gates_from_that_end() {
     assert!(scene.agents.contains_key(&child), "re-admitted");
 
     let dispatch = back + CHILD_END_GATE_TTL;
+    sweep_through(&mut r, &mut scene, back, dispatch);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -807,12 +808,9 @@ fn a_grok_childs_tool_hook_past_the_end_gate_registers_under_its_remembered_pare
     let (parent, child_sess, child, end) = ended_grok_child(&mut r, &mut scene);
     let mut tool = grok_hook("pre_tool_use", child_sess);
     tool["toolName"] = "read_file".into();
-    apply_hook_payload(
-        &mut r,
-        &mut scene,
-        tool,
-        end + CHILD_END_GATE_TTL + Duration::from_secs(1),
-    );
+    let past = end + CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, end, past);
+    apply_hook_payload(&mut r, &mut scene, tool, past);
     assert_eq!(
         scene.agents.get(&child).map(|s| s.parent_id),
         Some(Some(parent)),
@@ -1321,7 +1319,7 @@ fn a_revived_subagent_keeps_its_parent_memory_past_the_old_ends_ttl() {
     cc.notice(&mut r, &mut scene, noticed);
     cc.start(&mut r, &mut scene, noticed + Duration::from_millis(37));
     let later = noticed + CHILD_END_RELINK_TTL + Duration::from_secs(1);
-    r.tick(&mut scene, later);
+    sweep_through(&mut r, &mut scene, noticed, later);
     cc.notice(&mut r, &mut scene, later);
     r.tick(
         &mut scene,
@@ -2252,6 +2250,7 @@ fn a_codex_child_comes_back_by_no_attempt_under_a_root_that_walks_out_or_left() 
                 Transport::Hook,
             );
             let at = end + after;
+            sweep_through(&mut r, &mut scene, end + ROOT_LAG, at);
             r.tick(&mut scene, at);
             assert!(!scene.agents.contains_key(&cx.child), "its walkout ended");
             assert_eq!(

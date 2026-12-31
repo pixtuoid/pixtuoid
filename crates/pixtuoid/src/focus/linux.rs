@@ -240,7 +240,7 @@ mod tests {
                 focus_slot(&pixtuoid_core::SceneState::uniform(1), &slot);
                 assert!(!asked().contains(&raise), "the click waited: {}", asked());
                 std::fs::write(&gate, "").expect("the gate opens");
-                let deadline = std::time::Instant::now() + crate::install::io::CHECK_LIMIT;
+                let deadline = std::time::Instant::now() + crate::install::io::SHORT_RUN_LIMIT;
                 while !asked().contains(&raise) {
                     assert!(std::time::Instant::now() < deadline, "{}", asked());
                     std::thread::sleep(std::time::Duration::from_millis(10));

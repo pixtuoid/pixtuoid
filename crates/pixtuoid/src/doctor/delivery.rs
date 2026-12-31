@@ -20,7 +20,7 @@ use super::{
     CONT_INDENT, Category, CategoryStatus, DETAIL_INDENT, DoctorSourceRow, Ink, SOURCE_W,
     ShownPath, sanitize,
 };
-use crate::install::io::{CHECK_LIMIT, HOOK_BIN};
+use crate::install::io::{HOOK_BIN, SHORT_RUN_LIMIT};
 use crate::install::target::{Target, by_source};
 use crate::install::verify::ShimRef;
 use crate::panels::widgets::fmt_age;
@@ -164,7 +164,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let shims = named
         .into_iter()
         .map(|(path, named_by)| ProbedShim {
-            probed: runtime.block_on(probe(&path, &endpoint, CHECK_LIMIT)),
+            probed: runtime.block_on(probe(&path, &endpoint, SHORT_RUN_LIMIT)),
             path: ShownPath::new(path),
             named_by,
         })
@@ -857,7 +857,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), "exit 3"),
             &beside(dir.path()),
-            CHECK_LIMIT,
+            SHORT_RUN_LIMIT,
         )
         .await;
         assert!(
@@ -875,7 +875,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), &body),
             &beside(dir.path()),
-            CHECK_LIMIT,
+            SHORT_RUN_LIMIT,
         )
         .await;
         assert!(
@@ -912,7 +912,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = stand_in(dir.path(), "exit 0");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
+        let verdict = probe(&path, &beside(dir.path()), SHORT_RUN_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"
@@ -923,7 +923,7 @@ mod tests {
     async fn a_shim_that_is_gone_fails() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(crate::install::io::hook_sibling_name());
-        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
+        let verdict = probe(&path, &beside(dir.path()), SHORT_RUN_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"

@@ -274,7 +274,7 @@ pub(crate) fn footer_band(fit: PixelFit) -> u16 {
 /// The smallest window, in logical px, whose office lays out on every screen of
 /// `scale_factors`: [`min_layout_size`](pixtuoid_scene::layout::min_layout_size)
 /// at the pack's `density`, which [`window_geometry`] never draws below, and its
-/// `footer_band`, on a display that gives a logical px one physical px or fewer.
+/// `footer_band`, at the smallest of those factors, or at 1x where none is under it.
 pub(crate) fn min_window(
     density: Density,
     scale_factors: impl IntoIterator<Item = f64>,

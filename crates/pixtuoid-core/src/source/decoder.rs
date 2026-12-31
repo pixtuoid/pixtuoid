@@ -1123,6 +1123,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parsed_tail_lines_yields_only_parseable_lines() {
+        // Any bytes: a torn leading line, CRLF terminators, and empty or torn
+        // segments.
+        let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";
+        let kinds: Vec<String> = parsed_tail_lines(tail)
+            .filter_map(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+            .collect();
+        assert_eq!(
+            kinds,
+            ["a", "b", "c"],
+            "an unterminated last line parses too"
+        );
+        assert_eq!(
+            parsed_tail_lines(b"").count(),
+            0,
+            "empty tail yields nothing"
+        );
+        assert_eq!(
+            parsed_tail_lines(b"not json at all\n").count(),
+            0,
+            "non-JSON lines are skipped, never panic",
+        );
+    }
+
+    #[test]
     fn detect_parent_id_derives_grandparent_transcript_key() {
         let parent: PathBuf = ["projects", "x", "abc123"].iter().collect();
         let p = parent.join("subagents").join("agent-1.jsonl");

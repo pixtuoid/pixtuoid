@@ -7,7 +7,7 @@
 //! its write, or for a line with none, the stamped lines around it do. By the
 //! same stamps, [`calls_after_child_end`], a corpus rule, folds a recorded
 //! run's every file to list the calls a child makes once the reducer ended it,
-//! and [`write_windows`] dates a capture's bytes.
+//! and [`write_days`] dates a capture by its bytes.
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};

@@ -748,7 +748,7 @@ pub(crate) fn anim_scene(
 
     // Which home desk to stage. `--anim-facing` picks one seated that way, so
     // the back-turned pose is reachable at all; desk 0 is always viewer-facing.
-    let desk_idx = if target == "desk" {
+    let desk_idx = if target_kind.is_none() {
         let pick = l
             .home_desks
             .iter()
@@ -773,7 +773,7 @@ pub(crate) fn anim_scene(
     };
     // `desk` resolved above against `home_desks` and aborts there on no-match;
     // it has no waypoint, so falling into the arms below reads as unmatched.
-    if target != "desk" {
+    if target_kind.is_some() {
         if let Some(&i) = target_idxs.first() {
             let p = l.waypoints[i].pos;
             eprintln!(
@@ -799,7 +799,7 @@ pub(crate) fn anim_scene(
             let id = AgentId::from_transcript_path(p);
             takes_trip(id, 0)
                 && !is_aimless_cycle(id, 0)
-                && (target == "desk"
+                && (target_kind.is_none()
                     || (n > 0 && target_idxs.contains(&waypoint_index_for_cycle(id, 0, n))))
         })
         .unwrap_or_else(|| {
@@ -810,7 +810,7 @@ pub(crate) fn anim_scene(
     // The agent's ACTUAL cycle-0 target — NOT the first matching waypoint above,
     // which misleads when several seats match: the agent may sit on a different
     // one, so cropping to that pos shows an empty seat.
-    if target != "desk" && n > 0 {
+    if target_kind.is_some() && n > 0 {
         let wi = waypoint_index_for_cycle(id, 0, n);
         let wp = l.waypoints[wi];
         eprintln!(
@@ -824,7 +824,7 @@ pub(crate) fn anim_scene(
     // just before the walk-out. At `dwell - 1s` the desk clip spent 29% of its
     // frames seated and the rest on an agent standing in an aisle.
     let dwell = seated_dwell_ms(id);
-    let skip_ms = if target == "desk" {
+    let skip_ms = if target_kind.is_none() {
         dwell / 2
     } else {
         dwell.saturating_sub(1_000)
@@ -994,13 +994,15 @@ mod vocabulary_tests {
     #[test]
     fn anim_scene_stages_every_target_it_advertises() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        // Every target `--anim` advertises, at the tool's own default size — a
-        // sample of two was the coverage when this PR moved DESK_H and
-        // INTRA_POD_GAP_Y under every waypoint. A FACING is not swept: a size
+        // Every target `--anim` advertises, at the tool's own default size: a
+        // change to DESK_H or INTRA_POD_GAP_Y moves every waypoint. A FACING is not swept: a size
         // legitimately need not host a south-facing couch, and the staging
         // panics loudly there by design.
-        let desk = PIECES[0];
-        assert_eq!(desk.1, None);
+        let desk = PIECES
+            .iter()
+            .copied()
+            .find(|(_, kind)| kind.is_none())
+            .expect("a desk");
         for (piece, facing) in (PIECES.iter().map(|&piece| (piece, None)))
             .chain([(desk, Some("north")), (desk, Some("south"))])
         {

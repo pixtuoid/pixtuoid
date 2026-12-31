@@ -157,7 +157,7 @@ struct SnapshotArgs {
     clock: pixtuoid::dev::ClockArgs,
 
     /// Force a specific weather, bypassing the clock-based 10-minute cycle.
-    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::parse_weather)]
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::weather_parser())]
     weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
 
     /// Force the keyboard help overlay open (for screenshots).

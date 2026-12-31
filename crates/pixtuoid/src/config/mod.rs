@@ -61,7 +61,7 @@ pub(crate) struct AppConfig {
 }
 
 /// Default `pixtuoid floating` window size (logical px); the window's own
-/// minimum is the pack's (`floating::geometry::min_window`).
+/// minimum is the pack's on the coarsest screen (`floating::geometry::min_window`).
 pub const FLOATING_DEFAULT_W: u32 = 720;
 pub const FLOATING_DEFAULT_H: u32 = 500;
 

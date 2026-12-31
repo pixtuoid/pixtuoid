@@ -137,7 +137,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 fn is_registered(_config: &Path) -> Result<bool> {
     let list = [PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()];
     // A launch asks before it draws.
-    let listed = CLI.run_within(&list, crate::install::io::CHECK_LIMIT)?;
+    let listed = CLI.run_within(&list, crate::install::io::SHORT_RUN_LIMIT)?;
     let plugins: Vec<Value> =
         serde_json::from_str(&listed).context("parsing `agy plugin list --json`")?;
     Ok(plugins

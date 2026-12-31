@@ -247,7 +247,8 @@ async fn a_rename_of_an_ended_omp_session_registers_nothing() {
     let (root, path) = stage(&transcript, &dir, &text(&lines));
     let (tx, mut rx) = mpsc::channel(64);
     let handle = spawn_source("omp", root.path().to_path_buf(), tx);
-    // Its start comes after the boot scan, which parks the ended file.
+    // Its rename is read by a walk of its own, past the boot scan that parks the
+    // ended file.
     let marker = root.path().join("2026-12-31T00-00-00-000Z_marker.jsonl");
     append(
         &marker,
@@ -255,14 +256,19 @@ async fn a_rename_of_an_ended_omp_session_registers_nothing() {
     );
     let boot = collect_until(&mut rx, "the marker", |e| start_id(e).is_some()).await;
     let marked = boot.iter().find_map(|(_, e)| start_id(e));
+    append(
+        &marker,
+        "{\"type\":\"message\",\"message\":{\"role\":\"user\"}}\n{\"type\":\"title_change\",\"title\":\"marker\"}\n",
+    );
+    let is_rename = |e: &AgentEvent| matches!(e, AgentEvent::Rename { .. });
+    collect_until(&mut rx, "the marker's walk", is_rename).await;
 
     let stamps = r#""id":"50cb7c56","parentId":"f7bc6a0b","timestamp":"2026-12-31T00:52:38.525Z""#;
     append(
         &path,
         &format!("{{\"type\":\"title_change\",{stamps},\"title\":\"zed\",\"source\":\"user\"}}\n"),
     );
-    let renamed = |e: &AgentEvent| matches!(e, AgentEvent::Rename { .. });
-    let named = collect_until(&mut rx, "its new name", renamed).await;
+    let named = collect_until(&mut rx, "its new name", is_rename).await;
     let started = |events: &[(Transport, AgentEvent)]| {
         (events.iter().filter_map(|(_, e)| start_id(e))).find(|id| Some(*id) != marked)
     };

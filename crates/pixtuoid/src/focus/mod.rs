@@ -173,15 +173,15 @@ pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
 }
 
 /// What `cmd` says, `None` when it doesn't run or finish within
-/// [`CHECK_LIMIT`](crate::install::io::CHECK_LIMIT). No stream of it is the
+/// [`SHORT_RUN_LIMIT`](crate::install::io::SHORT_RUN_LIMIT). No stream of it is the
 /// terminal: a child that inherits them paints into the TUI's alternate screen,
 /// where ratatui's diffed redraw leaves it, and reads the TUI's keys.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn child_output(cmd: &str, args: &[&str]) -> Option<std::process::Output> {
-    use crate::install::io::{CHECK_LIMIT, output_within};
+    use crate::install::io::{SHORT_RUN_LIMIT, output_within};
     let mut command = std::process::Command::new(cmd);
     command.args(args);
-    output_within(command, CHECK_LIMIT).ok()?
+    output_within(command, SHORT_RUN_LIMIT).ok()?
 }
 
 /// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests

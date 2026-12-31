@@ -1,5 +1,5 @@
-//! The flags the snapshot examples share, so each reads a clock, a size or a
-//! pet the same way. Mechanism for `examples/`, not a contract.
+//! The flags the snapshot examples share, so each reads a clock, a size, a pet
+//! or a weather the same way. Mechanism for `examples/`, not a contract.
 
 use std::time::{Duration, SystemTime};
 
@@ -77,7 +77,7 @@ pub fn parse_size(s: &str) -> Result<(u16, u16), String> {
 }
 
 /// One of `all` by its `name`, which clap's help and error list as the
-/// possible values: [`pet_parser`]'s, the classic snapshot's looks.
+/// possible values.
 pub fn named_parser<T: Copy + Send + Sync + 'static>(
     all: &'static [T],
     name: fn(T) -> &'static str,
@@ -98,13 +98,14 @@ pub fn pet_parser() -> impl clap::builder::TypedValueParser<Value = PetKind> {
     named_parser(PetKind::ALL, PetKind::config_name)
 }
 
-/// `--weather`, by the name [`WeatherPolicy::from_name`] reads.
-///
-/// # Errors
-///
-/// When `s` names no weather; the message lists them all.
-pub fn parse_weather(s: &str) -> Result<WeatherPolicy, String> {
-    WeatherPolicy::from_name(Some(s)).map_err(|valid| format!("valid: {}", valid.join(" | ")))
+/// `--weather`, by the names [`WeatherPolicy::from_name`] gives when asked for
+/// one there is none of.
+pub fn weather_parser() -> impl clap::builder::TypedValueParser<Value = WeatherPolicy> {
+    use clap::builder::TypedValueParser as _;
+    let names = WeatherPolicy::from_name(Some("")).err().unwrap_or_default();
+    clap::builder::PossibleValuesParser::new(names).try_map(|name| {
+        WeatherPolicy::from_name(Some(&name)).map_err(|_| "each possible value is one of them")
+    })
 }
 
 #[cfg(test)]

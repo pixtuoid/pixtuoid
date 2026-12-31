@@ -3369,7 +3369,7 @@ fn antigravity_gives_up_on_an_agy_that_never_answers() {
     with_fake_hosts(|fake| {
         std::fs::write(fake.join("agy"), "#!/bin/sh\nexec sleep 600\n").unwrap();
         let e = (ANTIGRAVITY.host().unwrap().is_registered)(fake).unwrap_err();
-        let limit = format!("did not finish within {:?}", io::CHECK_LIMIT);
+        let limit = format!("did not finish within {:?}", io::SHORT_RUN_LIMIT);
         assert!(format!("{e:#}").contains(&limit), "{e:#}");
     });
 }
