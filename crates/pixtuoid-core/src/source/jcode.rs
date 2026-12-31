@@ -60,7 +60,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // It mints no `Task`, so no slot ever delegates.
             delegations_are_hook_silent: false,
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:410-413`,
             // `:432-436`), and each observer is a detached process
             // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.

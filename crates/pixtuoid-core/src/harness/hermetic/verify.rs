@@ -743,14 +743,14 @@ fn judge(
         let body = WireBody::unchecked(std::fs::read(&file)?);
         files.push((file, body));
     }
-    // A seeded transcript's drive reads its meta file itself.
+    // A registering drive reads its meta file itself.
     for (t, body) in &files {
         let Some(drive) = Drive::for_file(p.source, t)
             .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
         else {
             continue;
         };
-        let driven = drive.seeded().body(body);
+        let driven = drive.registering().body(body);
         cut_off.extend(calls_cut_off(&driven.events));
         absorb(&t.display().to_string(), driven, findings);
     }
@@ -1289,7 +1289,7 @@ fn delegated(
         }
     }
     // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
-    // child, unless its parent said the child runs on past it. Order-free,
+    // child, unless a `ParentLink` says it is not its end. Order-free,
     // where the reducer and `merge::calls_after_child_end` read that word only
     // ahead of the end: `events` are the hook payloads and then each
     // transcript, so a word a transcript states after a hook's end may have come

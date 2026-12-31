@@ -85,7 +85,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/core/src/tool/plugin/subagent.ts:216-217` at v2.4.1),
             // and a session ends only by `session.deleted`.
             child_end_inference: ChildEndInference::Durable,
-            child_hooks_unnamed: false,
             brackets_turns: true,
             asking_calls_run_alone: false,
         },

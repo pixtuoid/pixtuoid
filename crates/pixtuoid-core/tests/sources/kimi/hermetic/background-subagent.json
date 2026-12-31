@@ -1,0 +1,25 @@
+{
+  "fixtures": [
+    {
+      "match": { "systemMessage": "You are a subagent", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "Read", "arguments": { "path": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "systemMessage": "You are a subagent", "toolResultContains": "{note}" },
+      "response": { "content": "{note}" },
+      "latency": 1000
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "Agent", "arguments": { "description": "Read the note", "prompt": "Read NOTE.txt and report its text.", "run_in_background": true } } ] }
+    },
+    {
+      "match": { "userMessage": "Background agent completed" },
+      "response": { "content": "done" }
+    },
+    {
+      "match": { "hasToolResult": true },
+      "response": { "content": "pong" }
+    }
+  ]
+}

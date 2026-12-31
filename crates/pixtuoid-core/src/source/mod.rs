@@ -23,9 +23,7 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one
 ///   on the transport that raised it, its call's first there or one naming no
-///   call;
-/// - whether an unnamed child's activity under its parent's key is dropped:
-///   only a hook's is.
+///   call.
 ///
 /// A call's facts merge on its record whatever transport carries them. Lives
 /// on the source side because every `Source` implementor must tag its own
@@ -291,11 +289,11 @@ pub enum AgentEvent {
         /// The folder, which can be the one it was in.
         cwd: PathBuf,
     },
-    /// A parent's word that `agent_id` is its child and runs on past the
-    /// dispatch that names it: that call's end is not its end, and a slot it
-    /// registers later links under the parent. It links an unlinked
-    /// slot and never registers one, since the parent's event is no proof the
-    /// child lives.
+    /// The CLI's word that `agent_id` is a child of `parent_id` and that the end
+    /// of the call that dispatched it is not its end: a CC run that goes on past
+    /// its call, or a Kimi subagent, which its own turn's end ends. A slot the
+    /// child registers later links under the parent; the word links an unlinked
+    /// slot and never registers one, since it is no proof the child lives.
     ParentLink {
         /// The child.
         agent_id: AgentId,
@@ -305,8 +303,8 @@ pub enum AgentEvent {
     /// The call of its parent's that runs `agent_id` and returns once the
     /// child does, whatever the outcome (its return, a throw, the user's
     /// interrupt): that call's end ends the child, unless a
-    /// [`ParentLink`](Self::ParentLink) says the child runs on past it. It
-    /// registers no slot.
+    /// [`ParentLink`](Self::ParentLink) says it is not its end. It registers no
+    /// slot.
     Dispatched {
         /// The child.
         agent_id: AgentId,
@@ -320,15 +318,15 @@ pub enum AgentEvent {
         /// The ending agent.
         agent_id: AgentId,
         /// True ONLY when this end's SUBJECT is a CHILD agent ending *as a
-        /// child*, on a record its CLI writes once every hook has decided:
-        /// never on a stop a hook can veto, which the child outlives (CC's and
+        /// child*, on a record its CLI writes once the child's turn is over:
+        /// never on a stop whose hook can keep that turn going (CC's and
         /// codex's `SubagentStop`); `captures::no_child_calls_after_its_own_end`
-        /// fails a recorded run whose child works past one. Every other
-        /// constructor stamps `false` on a root end. The reducer's lifecycle
-        /// record keys on the stamp: `true`, or any end of a child it already
-        /// knows, starts the child's gate on a late transcript re-registration,
-        /// and any other `false` from a hook makes only a hook start revive the
-        /// root for the straggler window.
+        /// fails a recorded run whose child calls a tool past one before its
+        /// next start. Every other constructor stamps `false` on a root end.
+        /// The reducer's lifecycle record keys on the stamp: `true`, or any end
+        /// of a child it already knows, starts the child's gate on a late
+        /// transcript re-registration, and any other `false` from a hook makes
+        /// only a hook start revive the root for the straggler window.
         as_child: bool,
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
@@ -355,7 +353,7 @@ pub enum AgentEvent {
         /// The CLI's own session identifier.
         session_id: String,
         /// `None` when the payload carries no usable cwd — the registration is
-        /// then label-ordinal but still reap-exempt.
+        /// then labelled by its bare prefix, and still reap-exempt.
         cwd: Option<PathBuf>,
         /// The agent process's pid (+ recycle marker), stamped from the
         /// payload's `_pid` only where the source's focus channel is a shim or
@@ -899,11 +897,11 @@ pub mod antigravity;
 #[cfg(feature = "native")]
 pub(crate) mod cc_probe;
 
-/// Read a first-party file, bounded to `cap` bytes — the one spelling for every
-/// probe/registry read in `source/`. These files are re-read on every probe
-/// refresh, so an unbounded read lets a junk or runaway file balloon a per-scan
-/// allocation; truncated bytes just fail the caller's parse. The CAP stays at
-/// the call site, where its sizing rationale lives.
+/// Read a regular file's first `cap` bytes, fewer only where it ends: the one
+/// spelling for every capped read of a file's start in `source/`. Probes re-read
+/// theirs on every refresh, so an unbounded read lets a junk or runaway file
+/// balloon a per-scan allocation; a file cut at `cap` is the caller's to judge.
+/// The CAP stays at the call site, where its sizing rationale lives.
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_bounded_bytes(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;

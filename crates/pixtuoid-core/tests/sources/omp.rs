@@ -231,7 +231,7 @@ fn a_task_child_works_on_past_the_dispatch_that_spawned_it() {
         .map(|t| {
             Drive::transcript_at(SRC, t)
                 .expect("omp has a line decoder")
-                .seeded()
+                .registering()
         })
         .collect();
     // Each line by the stamp omp wrote it at; the stampless title slot heads
@@ -359,12 +359,12 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
 }
 
 /// The transcript `scenario` recorded, as the watcher reads it: its drive,
-/// seeded as first sight is, and its lines.
+/// registering as first sight does, and its lines.
 fn transcript_of(scenario: &str) -> (Drive, Vec<WireLine>) {
     let t = transcript(scenario);
     let drive = Drive::transcript_at("omp", &t)
         .expect("omp has a line decoder")
-        .seeded();
+        .registering();
     (drive, super::captures::fixture_lines(&t))
 }
 
@@ -535,7 +535,7 @@ fn a_rewritten_sessions_re_read_counts_no_reading_twice() {
         );
         let d = Drive::transcript_at("omp", &t)
             .expect("omp has a line decoder")
-            .seeded()
+            .registering()
             .lines(lines.iter().chain(&lines));
         let meter: u64 = d.scene.agents.values().map(|a| a.tokens_used).sum();
         assert_eq!(meter, expected, "{scenario}");

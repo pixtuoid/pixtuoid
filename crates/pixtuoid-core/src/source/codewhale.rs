@@ -117,7 +117,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `agent start` returns at dispatch, its child running on until its
             // own `subagent_complete` (the same recording).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

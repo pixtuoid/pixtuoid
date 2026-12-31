@@ -229,7 +229,7 @@ mod tests {
         vec![
             // <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>,
             // and Node's for Kimi's `shell: true`
-            // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>,
+            // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>,
             // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>).
             ("Reasonix, Kimi", cmd(format!("/d /s /c \"{command}\""))),
             // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>;

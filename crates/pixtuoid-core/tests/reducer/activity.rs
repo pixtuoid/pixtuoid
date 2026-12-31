@@ -6,8 +6,8 @@ use pixtuoid_core::state::reducer::Reducer;
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, start_as_at, start_at, tool_use_end, tool_use_start,
-    turn_end, user_action_request,
+    HOOK_AND_TRANSCRIPT, start_as_at, start_at, tool_use_end, tool_use_start, turn_end,
+    user_action_request,
 };
 
 #[test]
@@ -490,10 +490,10 @@ fn a_hook_tool_end_naming_no_call_resolves_a_wait_naming_none() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
-// kimi kills a still-running PostToolUse(Failure) hook when its turn ends, so a
-// call may never get its own End; the turn's Stop must still settle the slot.
+// A background dispatch's own end trails its turn's
+// (`kimi/fixtures/background-subagent-hermetic`).
 #[test]
-fn a_turn_end_settles_a_call_whose_own_end_never_came() {
+fn a_turn_end_settles_a_call_still_open() {
     use crate::user_action_request_for;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     for requested in [false, true] {
@@ -929,70 +929,6 @@ fn parallel_approvals_resolve_on_the_last_member() {
         slot.tool_call_count, 2,
         "two logical calls, each counted once"
     );
-}
-
-/// A delegating parent's own approval round, its hooks under the parent's key
-/// while a Task is in flight (#951): its pre-use and start are dropped as the
-/// child's on either side of its gate, so the round ends alike whichever lands
-/// first, and its end, a member's, still answers the wait.
-#[test]
-fn a_delegating_parents_own_approval_round_ends_alike_in_either_order() {
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut ends = Vec::new();
-    for gate_first in [false, true] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "f");
-        start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
-        // A Task in flight arms `suppress_subagent_leak` for this id.
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            id,
-            Some("task-1"),
-            Some("Agent"),
-            t0,
-            Transport::Hook,
-        );
-        let start = |r: &mut Reducer, scene: &mut SceneState| {
-            let pending = AgentEvent::ToolUsePending {
-                agent_id: id,
-                tool_use_id: "x1".into(),
-                tool_name: Some("bash".into()),
-                turn: None,
-            };
-            r.apply(scene, pending, t0, Transport::Hook);
-            tool_use_start(
-                r,
-                scene,
-                id,
-                Some("x1"),
-                Some("bash: rm"),
-                t0,
-                Transport::Hook,
-            );
-        };
-        let gate = |r: &mut Reducer, scene: &mut SceneState| {
-            user_action_request_for(r, scene, id, "bash", Some("x1"), t0, Transport::Hook);
-        };
-        if gate_first {
-            gate(&mut r, &mut scene);
-            start(&mut r, &mut scene);
-        } else {
-            start(&mut r, &mut scene);
-            gate(&mut r, &mut scene);
-        }
-        assert!(requires_action(&scene, id), "gate first: {gate_first}");
-        let ended = t0 + Duration::from_secs(5);
-        tool_use_end(&mut r, &mut scene, id, Some("x1"), ended, Transport::Hook);
-        assert!(
-            !requires_action(&scene, id),
-            "gate first: {gate_first}: the member's end was dropped as the child's"
-        );
-        let slot = &scene.agents[&id];
-        ends.push((slot.state.clone(), slot.tool_call_count));
-    }
-    assert_eq!(ends[0], ends[1]);
 }
 
 #[test]
@@ -2881,100 +2817,6 @@ fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
         ActivityState::Running { item: None },
         "m's own call answers it, inside m"
     );
-}
-
-/// One kimi hook payload, decoded by the real decoder.
-fn kimi_hook(event: &str, tool: &str, call: &str) -> Vec<AgentEvent> {
-    pixtuoid_core::source::decoder::decode_hook_payload(serde_json::json!({
-        "hook_event_name": event, "session_id": "sess-k", "cwd": "/repo",
-        "tool_name": tool, "tool_input": {"command": "ls"}, "tool_call_id": call,
-        "_pixtuoid_source": UNNAMED_CHILD_HOOKS}))
-    .expect("decodes")
-}
-
-/// kimi's subagent fires its hooks under its parent's key: its pre-use is the
-/// child's, so it must not become a call the parent's prompt binds when the
-/// prompt names its tool with no call.
-#[test]
-fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for child_call in [true, false] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
-        start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
-        feed(
-            &mut r,
-            &mut scene,
-            kimi_hook("PreToolUse", "Agent", "T"),
-            t0,
-        );
-        if child_call {
-            feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "C"), t0);
-            feed(
-                &mut r,
-                &mut scene,
-                kimi_hook("PostToolUse", "Bash", "C"),
-                t0,
-            );
-        }
-        feed(
-            &mut r,
-            &mut scene,
-            kimi_hook("PostToolUse", "Agent", "T"),
-            t0,
-        );
-        feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "D"), t0);
-        feed(
-            &mut r,
-            &mut scene,
-            kimi_hook("PermissionRequest", "Bash", ""),
-            t0,
-        );
-        assert!(requires_action(&scene, id), "child call {child_call}");
-        feed(
-            &mut r,
-            &mut scene,
-            kimi_hook("PostToolUse", "Bash", "D"),
-            t0,
-        );
-        assert!(
-            !requires_action(&scene, id),
-            "child call {child_call}: the parent's own call ended, got {:?}",
-            scene.agents[&id].state
-        );
-    }
-}
-
-/// kimi's parent call that ends while its Task runs: the end is dropped as
-/// possibly the child's, yet the call still ended.
-#[test]
-fn a_parents_call_ending_while_its_task_runs_is_not_shown_after_the_drain() {
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
-    start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
-    feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "P"), t0);
-    feed(
-        &mut r,
-        &mut scene,
-        kimi_hook("PreToolUse", "Agent", "T"),
-        t0,
-    );
-    feed(
-        &mut r,
-        &mut scene,
-        kimi_hook("PostToolUse", "Bash", "P"),
-        t0,
-    );
-    feed(
-        &mut r,
-        &mut scene,
-        kimi_hook("PostToolUse", "Agent", "T"),
-        t0,
-    );
-    assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
 /// After an oversized skip or a late attach no turn is open, so the rollout's

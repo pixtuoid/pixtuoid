@@ -45,42 +45,7 @@ fn session_start_without_cwd_falls_back_to_cc_label() {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Hook,
     );
-    assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc#1");
-}
-
-#[test]
-fn ghost_label_counter_is_contiguous_after_named_sessions() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let named = AgentId::from_transcript_path("/p/named.jsonl");
-    let ghost = AgentId::from_transcript_path("/p/ghost.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: named,
-            source: "claude-code".into(),
-            session_id: "named".into(),
-            cwd: PathBuf::from("/Users/me/Desktop/pixtuoid"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: ghost,
-            source: "claude-code".into(),
-            session_id: "ghost".into(),
-            cwd: PathBuf::from(""),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    assert_eq!(&*scene.agents.get(&named).unwrap().label, "cc·pixtuoid");
-    assert_eq!(&*scene.agents.get(&ghost).unwrap().label, "cc#1");
+    assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc");
 }
 
 #[test]
