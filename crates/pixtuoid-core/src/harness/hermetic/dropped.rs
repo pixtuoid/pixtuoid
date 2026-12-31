@@ -235,20 +235,26 @@ mod tests {
         );
     }
 
-    /// A recording leaves out a type inside a line no decoder names, as a run does.
+    /// A recording, as a run does, lists no type only an unread container held.
+    /// The last line's `message` is as blank, but a decoder names its line.
     #[test]
-    fn a_recording_leaves_out_a_type_inside_a_line_no_decoder_names() {
+    fn a_recording_leaves_out_a_type_inside_an_unread_container_of_an_unnamed_line() {
+        let line = |ty, content| json!({"type": ty, "message": {"content": [{"type": content}]}});
         let raw = vec![
-            json!({"type": "assistant", "message": {"content": [{"type": "tool_use"}]}}),
-            json!({"type": "api-request-blob", "message": {"content": [{"type": "thinking"}]}}),
+            line("assistant", "tool_use"),
+            line("api-request-blob", "thinking"),
+            line("assistant", "redacted"),
         ];
-        let kept = vec![raw[0].clone(), json!({"type": ""})];
+        let kept = vec![
+            raw[0].clone(),
+            json!({"type": ""}),
+            json!({"type": "assistant", "message": {}}),
+        ];
         let d = Dropped::of("claude-code", &[(raw, kept)]).expect("parse");
         assert!(d.at["/type"].contains("api-request-blob"), "{d:?}");
-        assert!(
-            !d.at["/message/content/*/type"].contains("thinking"),
-            "{d:?}"
-        );
+        let content = &d.at["/message/content/*/type"];
+        assert!(!content.contains("thinking"), "{d:?}");
+        assert!(content.contains("redacted"), "{d:?}");
     }
 
     /// A pointer that holds a tool's name, `spawn_subagent` a literal of grok's
