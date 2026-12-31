@@ -21,12 +21,9 @@ function packageName(platform, arch) {
   return "@pixtuoid/cli-" + platform + "-" + arch;
 }
 
-/**
- * @param {string} bin
- * @param {string} [platform]
- */
-function exeName(bin, platform = process.platform) {
-  return bin + (platform === "win32" ? ".exe" : "");
+/** @param {string} bin */
+function exeName(bin) {
+  return bin + (process.platform === "win32" ? ".exe" : "");
 }
 
 // Returns null when no binary resolves — callers decide how to handle that
@@ -95,4 +92,4 @@ function become(file, args) {
   }
 }
 
-module.exports = { become, binaryPath, exeName, isShipped, packageName };
+module.exports = { become, binaryPath, isShipped, packageName };
