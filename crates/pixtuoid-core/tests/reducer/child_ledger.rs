@@ -8,8 +8,9 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, identity, keyed_turn_end_event, proof_of_life,
-    sess_end, start_as_at, start_at, tool_use_end, tool_use_start, turn_end, turn_start_event,
+    HOOK_AND_TRANSCRIPT, apply_hook_payload, cc_notice, delegating_pair, identity,
+    keyed_turn_end_event, proof_of_life, sess_end, start_as_at, start_at, tool_use_end,
+    tool_use_start, turn_end, turn_start_event,
 };
 
 #[test]
@@ -167,17 +168,6 @@ fn a_parentless_session_start_inside_the_straggler_window_still_registers() {
         "a parentless SessionStart must register straight through a fresh \
          straggler window (the Reasonix resurrect)"
     );
-}
-
-fn apply_hook_payload(
-    r: &mut Reducer,
-    scene: &mut SceneState,
-    payload: serde_json::Value,
-    now: SystemTime,
-) {
-    for ev in pixtuoid_core::source::decoder::decode_hook_payload(payload).expect("decodes") {
-        r.apply(scene, ev, now, Transport::Hook);
-    }
 }
 
 const OMP_ROOT_FILE: &str = "/h/.omp/agent/sessions/-repo/2026-08-30T01-00-00-000Z_01a00000-0000-7000-8000-0000000000aa.jsonl";
