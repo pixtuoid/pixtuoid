@@ -357,9 +357,10 @@ the reply that resolves it, and the reply starts with its state:
 | RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: split it off into #N. | `RE-SCOPED → #N: …` |
 | FOLLOW-UP → #N | Real and reachable at the base, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
 
-- **Reachable first.** Before adding code for a finding, establish that its
-  case is reachable. When a test or sweep shows it isn't, that test is the
-  mechanism, and no defensive code lands.
+- **Shown first.** Before adding code for a finding, establish that its case is
+  met, as the [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
+  Proportion lens counts it. When a test or sweep shows it can't be, that test
+  is the mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
 - **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
   pulls in no new must-run item. A breach of a written rule in code this
