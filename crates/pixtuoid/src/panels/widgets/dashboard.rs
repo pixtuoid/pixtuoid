@@ -4,7 +4,6 @@
 
 use std::time::SystemTime;
 
-use pixtuoid_core::source::registry::descriptor_for;
 use pixtuoid_core::state::{ActivityState, MAX_FLOORS, ToolUse};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -15,6 +14,7 @@ use super::{
     up_down,
 };
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
+use pixtuoid_scene::badge::source_letters;
 use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::text::{cells, one_line};
 use pixtuoid_scene::footer::{FooterTone, RungKind};
@@ -158,9 +158,8 @@ fn dashboard_line(
     let floor = row
         .floor
         .map_or_else(|| UNSEATED.to_owned(), |f| format!("{FLOOR_MARK}{}", f + 1));
-    let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
-    let [marker, letters] = source_tag(label_prefix, theme);
+    let [marker, letters] = source_tag(source_letters(&row.source), theme);
     Line::from(vec![
         marker,
         letters,

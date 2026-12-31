@@ -255,11 +255,11 @@ const SOURCE_TAG_W: usize = 1 + "cc".len();
 /// A row's source: a [`BADGE_MARKER`] in the source's hue, which may fall
 /// below text contrast, then its two letters in the panel's text ink. Never
 /// REVERSED on a selected row, so the marker keeps the ground it reads on.
-fn source_tag(prefix: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
+fn source_tag(letters: &'static str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
     let ink = |rgb| Style::default().fg(to_color(rgb));
     [
-        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(prefix))),
-        ratatui::text::Span::styled(format!("{prefix:<2}"), ink(theme.ui.tooltip_text)),
+        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(letters))),
+        ratatui::text::Span::styled(letters, ink(theme.ui.tooltip_text)),
     ]
 }
 

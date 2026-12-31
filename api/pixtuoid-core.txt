@@ -1514,6 +1514,7 @@ pub pixtuoid_core::state::AgentSlot::ultracode: bool
 pub pixtuoid_core::state::AgentSlot::unknown_cwd: bool
 impl pixtuoid_core::state::AgentSlot
 pub fn pixtuoid_core::state::AgentSlot::claims_a_desk(&self) -> bool
+pub fn pixtuoid_core::state::AgentSlot::running_ms_at(&self, std::time::SystemTime) -> u64
 impl core::clone::Clone for pixtuoid_core::state::AgentSlot
 pub fn pixtuoid_core::state::AgentSlot::clone(&self) -> Self
 impl core::cmp::PartialEq for pixtuoid_core::state::AgentSlot
@@ -2106,6 +2107,7 @@ pub pixtuoid_core::AgentSlot::ultracode: bool
 pub pixtuoid_core::AgentSlot::unknown_cwd: bool
 impl pixtuoid_core::state::AgentSlot
 pub fn pixtuoid_core::state::AgentSlot::claims_a_desk(&self) -> bool
+pub fn pixtuoid_core::state::AgentSlot::running_ms_at(&self, std::time::SystemTime) -> u64
 impl core::clone::Clone for pixtuoid_core::state::AgentSlot
 pub fn pixtuoid_core::state::AgentSlot::clone(&self) -> Self
 impl core::cmp::PartialEq for pixtuoid_core::state::AgentSlot
