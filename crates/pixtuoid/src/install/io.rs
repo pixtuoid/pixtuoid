@@ -554,6 +554,7 @@ const EXIT_POLL: Duration = Duration::from_millis(20);
 /// [`SHORT_RUN_LIMIT`]. No stream of it is the terminal: a child that inherits
 /// them paints into the TUI's alternate screen, where ratatui's diffed redraw
 /// leaves it, and reads the TUI's keys.
+#[cfg(unix)]
 pub(crate) fn child_output(cmd: &str, args: &[&str]) -> Option<std::process::Output> {
     let mut command = std::process::Command::new(cmd);
     command.args(args);
