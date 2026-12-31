@@ -16,7 +16,7 @@
 //! [`Corroboration`](crate::source::registry::Corroboration) is `OnceViaShell`; a
 //! pid the source stamped itself arms on sight.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use crate::AgentId;
@@ -31,15 +31,20 @@ pub(crate) struct HookPidWatch {
     bindings: Arc<Mutex<Bindings>>,
 }
 
-/// One agent's pid sighting. An agent is armed on AT MOST ONE pid, which is why
-/// this is an enum and not a pair of maps: "armed on two pids at once" was
-/// reachable when the two states lived in separate collections.
+/// One agent's pid sighting: an enum and not a pair of maps, since a candidate
+/// beside an armed pid armed non-consecutively when the two states lived in
+/// separate collections.
 #[derive(Debug)]
 enum Sighting {
     /// A shim GUESS seen once — armed only if the next sighting repeats it.
     Candidate(i32),
-    /// Watched: its death ends this agent.
-    Armed(i32),
+    /// Watched: the last one's death ends this agent. A guess arms alone; a pid
+    /// the source stamped joins the ones there, since two live processes can
+    /// have one session open: omp's `/resume` opens one another omp still writes
+    /// (observed on the 19.9.0 linux-x64 binary), and forks it only at its own
+    /// next write
+    /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1721-L1727>).
+    Armed(HashSet<i32>),
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +96,12 @@ impl HookPidWatch {
         if self.lock().sight(pid, agent_id, corroborate) {
             self.exit.watch(pid);
         }
+    }
+
+    /// `pid` said `agent_id` ended, so its later death says nothing of a life
+    /// another process gives it.
+    pub(crate) fn leave(&self, pid: i32, agent_id: AgentId) {
+        self.lock().leave(pid, agent_id);
     }
 
     fn take(&self, pid: i32) -> Vec<AgentId> {
@@ -157,11 +168,14 @@ impl Bindings {
     /// `corroborate` asks for a second, consecutive sighting before arming —
     /// right for a shim-resolved pid, which is a guess about which ancestor is
     /// the CLI, and wrong for a source that stamps its OWN `process.pid`: that
-    /// is a fact, and a session may report it only once. A different pid demotes
-    /// an armed agent back to a candidate.
+    /// is a fact, and a session may report it only once. A different guess
+    /// demotes an armed agent back to a candidate.
     fn sight(&mut self, pid: i32, agent_id: AgentId, corroborate: bool) -> bool {
-        match self.by_agent.get(&agent_id) {
-            Some(Sighting::Armed(p)) if *p == pid => return true,
+        match self.by_agent.get_mut(&agent_id) {
+            Some(Sighting::Armed(pids)) if !corroborate || pids.contains(&pid) => {
+                pids.insert(pid);
+                return true;
+            }
             Some(Sighting::Candidate(p)) if *p == pid => {}
             _ if corroborate => {
                 self.by_agent.insert(agent_id, Sighting::Candidate(pid));
@@ -169,22 +183,29 @@ impl Bindings {
             }
             _ => {}
         }
-        self.by_agent.insert(agent_id, Sighting::Armed(pid));
+        self.by_agent
+            .insert(agent_id, Sighting::Armed(HashSet::from([pid])));
         true
     }
 
-    /// Remove and return the agents armed on `pid` — the ones its death ends.
-    fn take(&mut self, pid: i32) -> Vec<AgentId> {
-        let dead: Vec<AgentId> = self
-            .by_agent
-            .iter()
-            .filter(|(_, s)| matches!(s, Sighting::Armed(p) if *p == pid))
-            .map(|(agent, _)| *agent)
-            .collect();
-        for agent in &dead {
-            self.by_agent.remove(agent);
+    /// Whether `agent_id` was armed on `pid` alone, and so is no more.
+    fn leave(&mut self, pid: i32, agent_id: AgentId) -> bool {
+        let Some(Sighting::Armed(pids)) = self.by_agent.get_mut(&agent_id) else {
+            return false;
+        };
+        let last = pids.remove(&pid) && pids.is_empty();
+        if last {
+            self.by_agent.remove(&agent_id);
         }
-        dead
+        last
+    }
+
+    /// Remove `pid` and return the agents armed on it alone, the ones its death ends.
+    fn take(&mut self, pid: i32) -> Vec<AgentId> {
+        let agents: Vec<AgentId> = self.by_agent.keys().copied().collect();
+        (agents.into_iter())
+            .filter(|&agent| self.leave(pid, agent))
+            .collect()
     }
 }
 
@@ -248,6 +269,18 @@ mod tests {
             "a stamped pid needs no corroboration"
         );
         assert_eq!(b.take(4242), vec![a]);
+    }
+
+    #[test]
+    fn a_session_two_processes_stamped_ends_with_the_last_one() {
+        let session = AgentId::from_parts("omp", "shared");
+        for (first, last) in [(1, 2), (2, 1)] {
+            let mut b = Bindings::default();
+            b.sight(1, session, FACT);
+            b.sight(2, session, FACT);
+            assert!(b.take(first).is_empty(), "{last} still holds it");
+            assert_eq!(b.take(last), [session]);
+        }
     }
 
     /// #896: a per-invocation wrapper reports a FRESH pid each hook, so no

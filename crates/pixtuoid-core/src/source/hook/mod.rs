@@ -288,11 +288,10 @@ impl Drop for UndeliveredEvents {
 }
 
 /// Every agent a payload of `source`'s names, each bound once to the
-/// connection's `_pid` for the abrupt-exit watch. The payload is a sighting of
-/// that pid whatever it decodes to: registering a slot is the reducer's
-/// business, and an end still says which process sent it. Binding an agent with
-/// no slot, or an ended one, is harmless, since its exit `SessionEnd` is a
-/// reducer no-op. At most one target per agent: a payload must not corroborate
+/// connection's `_pid` for the abrupt-exit watch, or unbound where the payload
+/// ends it. The payload is a sighting of that pid whatever it decodes to:
+/// registering a slot is the reducer's business. Binding an agent with no slot
+/// is harmless, since its exit `SessionEnd` is a reducer no-op. At most one target per agent: a payload must not corroborate
 /// its own pid, and omp pairs `SessionStart` + `Identity` in one batch.
 ///
 /// Dispatches on the same `FocusChannel` as [`patch_identity_pids`], which
@@ -428,7 +427,12 @@ async fn handle_conn(
                             (pid, pid_watch.as_ref(), source)
                         {
                             for (agent_id, corroborate) in bind_targets(source, &evs) {
-                                watch.note(pid, agent_id, corroborate);
+                                let last = evs.iter().rfind(|ev| ev.agent_id() == agent_id);
+                                if matches!(last, Some(AgentEvent::SessionEnd { .. })) {
+                                    watch.leave(pid, agent_id);
+                                } else {
+                                    watch.note(pid, agent_id, corroborate);
+                                }
                             }
                         }
                         let mut evs = evs;
@@ -474,6 +478,7 @@ mod tests {
     use crate::AgentId;
     use crate::source::AgentEvent;
     use crate::source::decoder::{SOURCE_STAMP, test_decode};
+    use crate::source::omp::omp_id_from_path;
     use tokio::io::AsyncWriteExt;
 
     #[test]
@@ -647,6 +652,52 @@ mod tests {
             [false, false],
             "one trusted sighting per id, the ended one's included"
         );
+    }
+
+    /// omp's `/resume` opens a session another omp is still writing, and its `/new`
+    /// leaves one (each observed on the 19.9.0 linux-x64 binary): a kill of the
+    /// process that only opened it ends nothing, and a process that left it holds
+    /// nothing.
+    #[tokio::test]
+    async fn a_session_ends_with_the_last_process_that_holds_it() {
+        let pid_of = |child: &std::process::Child| i32::try_from(child.id()).expect("a pid");
+        let session = |n: u8| format!("/h/sessions/-r/2026-12-31T00-00-00-000Z_{n}.jsonl");
+        let id = |n: u8| AgentId::from_parts("omp", &omp_id_from_path(session(n).as_ref()));
+        for leaves in [false, true] {
+            let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+            let Some(watch) = HookPidWatch::spawn(tx.clone()) else {
+                return; // no exit-watch backend on this platform — nothing to assert
+            };
+            let [mut writer, mut opener] = [(); 2].map(|()| crate::test_child::sleeper());
+            let omp = |event: &str, pid, now, was: Option<u8>| {
+                serde_json::json!({
+                    SOURCE_STAMP: "omp", "type": event, "cwd": "/r", "_pid": pid,
+                    "sessionFile": session(now), "previousSessionFile": was.map(session),
+                })
+            };
+            let mut wire = vec![
+                omp("session_start", pid_of(&writer), 1, None),
+                omp("session_start", pid_of(&opener), 2, None),
+                omp("session_switch", pid_of(&opener), 1, Some(2)),
+            ];
+            if leaves {
+                wire.push(omp("session_switch", pid_of(&writer), 3, Some(1)));
+            }
+            let wire = wire.iter().map(|v| format!("{v}\n")).collect::<String>();
+            handle_conn(wire.as_bytes(), tx, Some(watch.clone()), None, None).await;
+            while rx.try_recv().is_ok() {}
+
+            let witness = AgentId::from_parts("omp", "witness");
+            watch.note(pid_of(&opener), witness, pid_watch::FACT);
+            opener.kill().expect("kill the opener");
+            let _ = opener.wait();
+            let ended = pid_watch::ended_through(&mut rx, witness).await;
+            assert_eq!(ended.contains(&id(1)), leaves, "leaves {leaves}: {ended:?}");
+            writer.kill().expect("kill the writer");
+            let _ = writer.wait();
+            let last = id(if leaves { 3 } else { 1 });
+            assert_eq!(pid_watch::ended_through(&mut rx, last).await, [last]);
+        }
     }
 
     #[test]
