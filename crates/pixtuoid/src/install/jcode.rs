@@ -46,7 +46,7 @@ const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 /// no install can name that folder.
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
-        // `jcode_dir` reads it with `jcode_env::var`.
+        // `jcode_dir` reads it with `jcode_env::var`, which errs on non-Unicode like `env::var`.
         .filter(|home| home.to_str().is_some())
         // jcode_dir's own fallback, lines 169-170 of the same file.
         .or_else(|| pixtuoid_core::platform::dirs_home_dir().map(|home| home.join(".jcode")))

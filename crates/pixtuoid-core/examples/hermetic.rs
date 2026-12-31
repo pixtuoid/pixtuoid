@@ -2,7 +2,7 @@
 //! install through its lifecycle (`<source> lifecycle`), and a daemon's live
 //! tier beside it, with a headless pixtuoid on the same run, and judge the result.
 //! Profiles, scripts and the judgement: `pixtuoid_core::harness::hermetic`.
-//! Cites of `scripts/install.sh` and `scripts/install.ps1` are jcode's at `v1.12.0`.
+//! A `scripts/install.sh` or `scripts/install.ps1` cite with no release of its own is jcode's at `v1.12.0`.
 //!
 //! `--cli pinned` (the default) installs each CLI at its registry
 //! `verified_version`, a release's end-to-end gate; `--cli latest` installs
