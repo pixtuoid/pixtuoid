@@ -43,10 +43,11 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-`just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
-profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier runs
-it at each `verified_version`; the nightly at each CLI's latest.
+`just hermetic [--cli pinned|latest] [source [scenario]]`, or
+`just hermetic --record [[--cli latest] source]`, runs each profiled CLI
+against a scripted model (aimock), then its install's lifecycle and a daemon's
+live tier, all with a headless pixtuoid. The full tier runs it at each
+`verified_version`; the nightly at each CLI's latest.
 
 ## Releasing
 
