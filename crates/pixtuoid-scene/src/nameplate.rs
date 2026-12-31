@@ -334,8 +334,8 @@ mod tests {
         assert_eq!(name.fit(cells), start);
     }
 
-    /// A list's row cut the same way still shows that it is cut, down from the
-    /// tail's own width, which leaves the label no cell.
+    /// At the tail's own width, which leaves the label no cell, a list's row is
+    /// cut the same way and shows that it is cut.
     #[test]
     fn a_truncate_too_narrow_for_the_tail_marks_the_whole_names_cut() {
         let name = plate("x", true);
