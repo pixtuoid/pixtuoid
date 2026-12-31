@@ -5,8 +5,8 @@ committed images and the site's CI-rendered demos.
 Single source of truth for BOTH surfaces' render media. Every render job lives
 in scripts/media.json; this driver builds the binary once and runs each job,
 writing to docs/images/ and/or site/public/demos/ per the job's `targets`.
-Theme/weather lists are read from site/src/{themes,weather}.json (`@themes.json`
-/ `@weather.json` refs) so they are never duplicated.
+A job's `@themes.json` is site/src/themes.json's ids, so the list is never
+duplicated.
 
   just gen-media           # regenerate everything
   just gen-media --only docs   # docs/images/ only
