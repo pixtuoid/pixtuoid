@@ -27,9 +27,10 @@ its desk.
 ## The whole pipeline
 
 The data flows one way, as in [Redux](https://redux.js.org/tutorials/essentials/part-1-overview-concepts):
-one task folds the agents' events and the gateways' status into one state, and
-the painters only read it. A painter sends back two things: how many desks each
-floor has room for, and which agent CLIs its Sources panel connects.
+one task folds the agents' events and the gateways' status into one state, which
+the terminal and the desktop window only read. They send back two things: how
+many desks each floor has room for, and which agents and gateways their Sources
+panel connects.
 
 ```mermaid
 flowchart TB
