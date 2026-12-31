@@ -3441,11 +3441,14 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
   for (const { selector, name } of stops) await ringClears(page, selector, `${label} ${name}`);
 }
 
+/** A phone's width, where the nav folds into its burger and links wrap. */
+const PHONE_WIDTH = 360;
+
 /** The plates a click opens on the home page, whose focusables are not shown at rest. */
 const OPENED_PLATES = [
   { open: '#docs-btn', plate: '#docs-menu', width: 1280 },
   { open: '[data-floor-toggle]', plate: '.sl__floors', width: 1280 },
-  { open: '#nav-burger', plate: '.nav', width: 360 },
+  { open: '#nav-burger', plate: '.nav', width: PHONE_WIDTH },
 ];
 
 for (const theme of VALID_THEMES) {
@@ -3467,7 +3470,7 @@ for (const theme of VALID_THEMES) {
         await sweepRings(page, plate, `${theme} ${path}`);
         await page.keyboard.press('Escape');
       }
-      // The last width, a phone's, wraps links.
+      await page.setViewportSize({ width: PHONE_WIDTH, height: 800 });
       await sweepRings(page, 'body', `${theme} ${path} at a phone's width`);
     });
   }
