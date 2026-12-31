@@ -10,7 +10,7 @@
 //! and [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
@@ -212,7 +212,7 @@ impl Stamp {
 /// # Errors
 ///
 /// If `file` can't be read.
-pub fn write_windows(
+fn write_windows(
     source: &str,
     file: &std::path::Path,
 ) -> std::io::Result<Vec<RangeInclusive<SystemTime>>> {
@@ -226,6 +226,36 @@ pub fn write_windows(
             at..=at + within
         })
         .collect())
+}
+
+/// The UTC days a `source` capture's `files` could have been written on, by the
+/// stamps their units carry, each an [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6)
+/// `full-date`: its record's `captured` is one of them.
+///
+/// # Errors
+///
+/// If a file can't be read, or a stamp is past the last instant a date names.
+pub fn write_days(
+    source: &str,
+    files: &[impl AsRef<std::path::Path>],
+) -> std::io::Result<BTreeSet<String>> {
+    let mut days = BTreeSet::new();
+    for file in files {
+        for window in write_windows(source, file.as_ref())? {
+            for at in [*window.start(), *window.end()] {
+                days.insert(utc_day(at)?);
+            }
+        }
+    }
+    Ok(days)
+}
+
+fn utc_day(at: SystemTime) -> std::io::Result<String> {
+    let at = jiff::Timestamp::try_from(at).map_err(std::io::Error::other)?;
+    Ok(at
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date()
+        .to_string())
 }
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
