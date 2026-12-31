@@ -80,15 +80,8 @@ const TUI_PLAN: tui::Tui = tui::Tui {
     ..TUI
 };
 
-/// The one model `models.yml` declares, which both turns run. A macro, as
-/// `concat!` takes literals alone.
-macro_rules! model_id {
-    () => {
-        "gpt-4.1"
-    };
-}
-
-const MODEL: &str = concat!("{provider}/", model_id!());
+/// The model both turns run, `models.yml`'s one.
+const MODEL: &str = "{provider}/gpt-4.1";
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::omp::SOURCE_NAME,
@@ -145,21 +138,17 @@ pub(crate) const PROFILE: Profile = Profile {
         ConfigFile {
             home: "PI_CODING_AGENT_DIR",
             path: "models.yml",
-            template: concat!(
-                r#"providers:
+            template: r#"providers:
   {provider}:
     baseUrl: http://127.0.0.1:{port}/v1
     apiKey: "{key}"
     api: openai-completions
     models:
-      - id: "#,
-                model_id!(),
-                r#"
+      - id: gpt-4.1
         reasoning: true
         compat:
           thinkingFormat: openai
-"#
-            ),
+"#,
         },
         // A headless prompt is refused, and `always-ask` prompts for every
         // tool but a read (`docs/approval-mode.md:18-24`), so only the spawn
@@ -332,3 +321,18 @@ startup:
     server_stop: None,
     turn_exits: &[],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omps_model_is_the_one_its_models_yml_declares() {
+        let (_, id) = MODEL.split_once('/').expect("provider/model");
+        let file = (PROFILE.config.iter())
+            .find(|c| c.path == "models.yml")
+            .expect("a models.yml");
+        let row = format!("- id: {id}\n");
+        assert!(file.template.contains(&row), "no {row:?}");
+    }
+}
