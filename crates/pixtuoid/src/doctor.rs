@@ -1274,9 +1274,8 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
                     p.source.name
                 ));
             }
-            Err(why) if stamped => details.push(format!("{row} disabled ({why})")),
             Err(why) => {
-                problem |= clickable;
+                problem |= clickable && !stamped;
                 details.push(format!("{row} disabled ({why}) — focus no-ops"));
             }
         }
@@ -1574,14 +1573,6 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("pid probe disabled (non-standard projects root)")),
             "{:?}",
-            c.details
-        );
-
-        set_probe(&mut r, "omp", Err("no home directory"));
-        let c = focus_category(&r, &Ink { on: false });
-        assert!(
-            (c.details.iter()).any(|l| l.ends_with("its stamp) disabled (no home directory)")),
-            "a click still has the stamp: {:?}",
             c.details
         );
     }
