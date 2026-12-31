@@ -115,6 +115,50 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
+      // Calls `light` with the index of the section being read, -1 above the first, each time it
+      // changes. `sections` are what the page's links scroll to, in page order. It takes only the
+      // "selected position" step of CSS's example algorithm for `:target-current`, so the two can
+      // differ (https://www.w3.org/TR/css-overflow-5/#active-scroll-marker); only Chromium has the
+      // selector
+      // (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:target-current#browser_compatibility).
+      window.__pixScrollspy = function (sections, light) {
+        if (!sections.length) return;
+        const root = document.documentElement;
+        // A scroll stops on a device pixel and the page's height is rounded, so each can be this far off.
+        const SLACK_PX = 2;
+        let lit;
+        function sync() {
+          const padding = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+          // How far the page has yet to scroll to where a link to each section lands.
+          const ahead = sections.map(function (s) {
+            const margin = parseFloat(getComputedStyle(s).scrollMarginTop);
+            return s.getBoundingClientRect().top - margin - padding;
+          });
+          const landed = ahead.findLastIndex(function (px) {
+            return px < SLACK_PX;
+          });
+          let current = landed;
+          // The next section takes over early from one over half a viewport gone.
+          const half = root.clientHeight / 2;
+          if (ahead[landed + 1] < half && !(ahead[landed] >= -half)) current = landed + 1;
+          // At the page's end no section after `landed` can land: light the one of them linked to, else the last.
+          if (root.scrollHeight - root.clientHeight - window.scrollY < SLACK_PX) {
+            const linked = sections.findIndex(function (s) {
+              return s.matches(':target');
+            });
+            current = linked > landed ? linked : sections.length - 1;
+          }
+          if (current === lit) return;
+          lit = current;
+          light(current);
+        }
+        // straight from the scroll event: it already fires at the frame rate
+        // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
+        window.addEventListener('scroll', sync, { passive: true });
+        window.addEventListener('resize', sync);
+        window.addEventListener('hashchange', sync); // at the page's end a link may scroll nothing
+        sync();
+      };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
       let keysOn = true;
