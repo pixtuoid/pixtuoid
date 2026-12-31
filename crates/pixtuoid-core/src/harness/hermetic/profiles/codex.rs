@@ -104,7 +104,7 @@ const TUI_CODE_MODE_APPROVE: tui::Tui = tui::Tui {
 /// `request_user_input` only under this feature
 /// (`codex-rs/tools/src/tool_config.rs:6-15`), and Enter submits a lone question
 /// (`codex-rs/tui/src/bottom_pane/request_user_input/mod.rs:625-632`), all at
-/// `rust-v0.179.0`.
+/// `rust-v0.180.0`.
 const TUI_ASK: tui::Tui = tui::Tui {
     args: &{
         let [bypass, ask, policy] = TUI_ARGS;

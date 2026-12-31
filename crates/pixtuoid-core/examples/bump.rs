@@ -21,7 +21,7 @@ use std::process::Command;
 use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
 use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
-use pixtuoid_core::harness::read_json;
+use pixtuoid_core::harness::{read_json, z_fields};
 use semver::Version;
 use serde::Deserialize;
 
@@ -102,10 +102,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>, String> {
 
 /// The paths in git's `-z` output.
 fn paths(z: &[u8]) -> Vec<PathBuf> {
-    z.split(|&b| b == 0)
-        .filter(|n| !n.is_empty())
-        .map(|n| PathBuf::from(String::from_utf8_lossy(n).into_owned()))
-        .collect()
+    z_fields(z).into_iter().map(PathBuf::from).collect()
 }
 
 /// What the tree changed against HEAD, once each untracked file `marks` is in
