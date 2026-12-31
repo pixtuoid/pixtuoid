@@ -117,13 +117,13 @@ impl FocusPaths {
 /// The pid a click walks up from. Precedence: the slot's cached pid (hook-family
 /// sources) → the transcript-family point queries (CC registry / Codex fd probe)
 /// → None. An EXITING slot refuses outright (its process is going or gone). A
-/// cached start marker must match the kernel's CURRENT marker for that pid, or
-/// the point query is asked instead, since another process can hold the session
-/// on: a mismatch means the pid was recycled after an abrupt death (a missing
-/// read means gone on unix; a Windows marker outlives the process while a handle
-/// is open,
-/// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
-/// A cache stamped WITHOUT a marker skips the check — an unguarded pid.
+/// cached start marker must match the kernel's CURRENT marker for that pid. A
+/// mismatch means the pid is gone, or was recycled after an abrupt death (a
+/// missing read means gone on unix; a Windows marker outlives the process while a
+/// handle is open,
+/// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>),
+/// and the point query is asked instead, since another process can still hold the
+/// session. A cache stamped WITHOUT a marker skips the check — an unguarded pid.
 pub(crate) fn resolve_pid(
     slot: &AgentSlot,
     paths: &FocusPaths,

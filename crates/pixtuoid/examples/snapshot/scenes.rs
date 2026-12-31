@@ -688,11 +688,11 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
     s
 }
 
-/// A piece `--anim` or `--crop-furniture` names, and where an agent uses it:
+/// A target `--anim` or `--crop-furniture` names, and where an agent uses it:
 /// `None` is a home desk, which is no waypoint.
-pub(crate) type Piece = (&'static str, Option<pixtuoid_scene::layout::WaypointKind>);
+pub(crate) type Target = (&'static str, Option<pixtuoid_scene::layout::WaypointKind>);
 
-pub(crate) const PIECES: &[Piece] = {
+pub(crate) const TARGETS: &[Target] = {
     use pixtuoid_scene::layout::WaypointKind as K;
     &[
         ("desk", None),
@@ -719,7 +719,7 @@ pub(crate) fn facing_name(facing: Facing) -> &'static str {
 
 pub(crate) fn anim_scene(
     now: SystemTime,
-    (target, target_kind): Piece,
+    (target, target_kind): Target,
     cols: u16,
     rows: u16,
     want_facing: Option<Facing>,
@@ -1002,19 +1002,19 @@ mod vocabulary_tests {
         // change to DESK_H or INTRA_POD_GAP_Y moves every waypoint. A FACING is not swept: a size
         // legitimately need not host a south-facing couch, and the staging
         // panics loudly there by design.
-        let desk = PIECES
+        let desk = TARGETS
             .iter()
             .copied()
             .find(|(_, kind)| kind.is_none())
             .expect("a desk");
-        for (piece, facing) in (PIECES.iter().map(|&piece| (piece, None)))
+        for (target, facing) in (TARGETS.iter().map(|&target| (target, None)))
             .chain([(desk, Some(Facing::North)), (desk, Some(Facing::South))])
         {
-            let (scene, _) = anim_scene(now, piece, 192, 80, facing);
+            let (scene, _) = anim_scene(now, target, crate::COLS, crate::ROWS, facing);
             assert!(
                 !scene.agents.is_empty(),
                 "--anim {}{} staged no agent",
-                piece.0,
+                target.0,
                 facing.map_or(String::new(), |f| format!(
                     " --anim-facing {}",
                     facing_name(f)
@@ -1026,10 +1026,10 @@ mod vocabulary_tests {
     /// A phone booth and a standing desk are used where they stand, so neither
     /// has an approach to film or crop to.
     #[test]
-    fn every_other_wander_destination_is_a_piece() {
+    fn every_waypoint_kind_but_two_is_a_target() {
         use pixtuoid_scene::layout::WaypointKind as K;
         for &kind in K::ALL {
-            let named = PIECES.iter().filter(|(_, k)| *k == Some(kind)).count();
+            let named = TARGETS.iter().filter(|(_, k)| *k == Some(kind)).count();
             let left_out = matches!(kind, K::PhoneBooth | K::StandingDesk);
             assert_eq!(named, usize::from(!left_out), "{kind:?}");
         }

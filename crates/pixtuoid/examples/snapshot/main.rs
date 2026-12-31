@@ -34,7 +34,7 @@ use crate::encode::{
 };
 use crate::pixel::PixelOffice;
 use crate::scenes::{
-    GatewayState, PIECES, Piece, anim_scene, capture_live_scene, dashboard_scene, facing_name,
+    GatewayState, TARGETS, Target, anim_scene, capture_live_scene, dashboard_scene, facing_name,
     inject_openclaw_presence, meeting_scene, sample_scene,
 };
 
@@ -216,8 +216,8 @@ struct SnapshotArgs {
     /// Animation-verification mode: render ONE agent walking to + settling at a
     /// chosen furniture. Forces `--gif`; the agent is back-dated so its walk-out
     /// starts at frame 0.
-    #[arg(long, value_name = "PIECE", value_parser = piece_parser())]
-    anim: Option<Piece>,
+    #[arg(long, value_name = "PIECE", value_parser = target_parser())]
+    anim: Option<Target>,
 
     /// Override the `--anim` pre-roll skip (ms). The default skips to the
     /// walk-out (settle/sit follow); set a LARGER value to start the capture at
@@ -269,8 +269,8 @@ struct SnapshotArgs {
 
     /// Crop the generated PNG (and text preview) to the fixed crop window
     /// centered on a furniture piece. Static-PNG path only.
-    #[arg(long, value_name = "PIECE", conflicts_with_all = ["gif", "anim"], value_parser = piece_parser())]
-    crop_furniture: Option<Piece>,
+    #[arg(long, value_name = "PIECE", conflicts_with_all = ["gif", "anim"], value_parser = target_parser())]
+    crop_furniture: Option<Target>,
 
     /// Crop the generated PNG to the fixed crop window centered on the gateway
     /// lobster mascot `--openclaw` stages. Static-PNG path only.
@@ -329,8 +329,8 @@ fn pixel_look() -> impl clap::builder::TypedValueParser<Value = LookKind> {
     pixtuoid::dev::named_parser(LookKind::ALL, LookKind::name)
 }
 
-fn piece_parser() -> impl clap::builder::TypedValueParser<Value = Piece> {
-    pixtuoid::dev::named_parser(PIECES, |(name, _)| name)
+fn target_parser() -> impl clap::builder::TypedValueParser<Value = Target> {
+    pixtuoid::dev::named_parser(TARGETS, |(name, _)| name)
 }
 
 fn facing_parser() -> impl clap::builder::TypedValueParser<Value = Facing> {
@@ -393,8 +393,8 @@ fn main() -> Result<()> {
     let cols = args.cols.unwrap_or(COLS);
     let rows = args.rows.unwrap_or(ROWS);
     let mut skip_ms = 0u64;
-    let scene = if let Some(piece) = args.anim {
-        let (s, skip) = anim_scene(now, piece, cols, rows, args.anim_facing);
+    let scene = if let Some(target) = args.anim {
+        let (s, skip) = anim_scene(now, target, cols, rows, args.anim_facing);
         skip_ms = args.anim_skip_ms.unwrap_or(skip);
         eprintln!("ANIM pre-roll skip = {skip_ms}ms (default {skip}ms)");
         s
@@ -1040,6 +1040,12 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_facing_is_refused_without_an_agent_to_turn() {
+        let facing = ["snapshot", "--anim-facing", "north"];
+        assert!(SnapshotArgs::try_parse_from(facing).is_err());
     }
 
     /// The renderer path (`--pets` / `--navigate-at`) encodes from t=0, so clap
