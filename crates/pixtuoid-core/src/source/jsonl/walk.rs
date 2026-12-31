@@ -736,8 +736,8 @@ async fn head_before(
         decoders.head_label,
         parent_extractor_for(source),
     );
-    // The lines between can have moved it. The read's own folder still wins:
-    // `emit_registration` takes it in after.
+    // The last `LOOK_BACK_BYTES` before `from` can have moved the session's folder.
+    // The read's own folder still wins: `emit_registration` takes it in after.
     let between = read_before(path, from, LOOK_BACK_BYTES).await;
     let between = decode_window(&between.unwrap_or_default(), path, source, decoders);
     let moved = last_folder(&between, own_agent(path, source, decoders));

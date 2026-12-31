@@ -2947,8 +2947,8 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
 }
 
 /// A session gated at first sight, ended or idle past the window, comes back in
-/// the last folder its transcript named before, not the one it opens with,
-/// however much its next read holds.
+/// the last folder its transcript names, not the one it opens with, however much
+/// its next read holds, unless it was named past the look-back.
 #[tokio::test]
 async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let decoders = SourceDecoders {
@@ -2962,10 +2962,11 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
     };
     let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
-    let moved = line(
+    let start = line(
         "session.start",
         serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    ) + &changed("/work/b");
+    );
+    let moved = changed("/work/b");
     let shutdown = line("session.shutdown", serde_json::json!({}));
     let call = line(
         "tool.execution_start",
@@ -2974,26 +2975,41 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
     let skipped = "\n".repeat(MAX_PENDING);
     let window = Duration::from_secs(60);
-    let (b, c) = (Path::new("/work/b"), Path::new("/work/c"));
+    let [a, b, c] = ["/work/a", "/work/b", "/work/c"].map(Path::new);
     let again = changed("/work/c");
-    for (case, ended, next, want) in [
-        ("ended", true, call.clone(), vec![b]),
-        ("idle", false, call.clone(), vec![b]),
-        ("a long read", false, format!("{padding}{call}"), vec![b]),
-        ("a skipped read", false, format!("{skipped}{call}"), vec![b]),
+    // How much can follow the move for the look-back to still hold its line, and the
+    // line break ahead of it, without which the line reads as cut.
+    let reach = padding.len() - moved.len() - "\n".len();
+    let idle = String::new();
+    for (case, then, next, want) in [
+        ("ended", &shutdown, call.clone(), vec![b]),
+        ("idle", &idle, call.clone(), vec![b]),
+        ("a long read", &idle, format!("{padding}{call}"), vec![b]),
+        ("a skipped read", &idle, format!("{skipped}{call}"), vec![b]),
         (
             "a move a skip buried",
-            false,
+            &idle,
             format!("{skipped}{again}{call}"),
             vec![c; 3],
+        ),
+        (
+            "a move the look-back just reaches",
+            &"\n".repeat(reach),
+            call.clone(),
+            vec![b],
+        ),
+        (
+            "a move one byte past the look-back",
+            &"\n".repeat(reach + 1),
+            call.clone(),
+            vec![a],
         ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sid").join("events.jsonl");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let end = if ended { &shutdown } else { "" };
-        std::fs::write(&path, format!("{moved}{end}")).unwrap();
-        if !ended {
+        std::fs::write(&path, format!("{start}{moved}{then}")).unwrap();
+        if *then != shutdown {
             backdate_one_hour(&path);
         }
         let (cursors, seen) = Default::default();
