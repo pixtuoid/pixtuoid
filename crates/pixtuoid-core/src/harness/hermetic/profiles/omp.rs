@@ -307,7 +307,8 @@ startup:
         },
     ],
     script_vars: &[],
-    not_yet: &["session_branch"],
+    // A prompt is forwarded only once a second live omp made its session move.
+    not_yet: &["session_branch", "agent_start"],
     event_name: type_field,
     not_yet_fields: &[],
     not_yet_literals: &[],

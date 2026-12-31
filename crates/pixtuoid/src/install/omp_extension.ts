@@ -22,6 +22,7 @@
 // with a removed-marker stub. A running omp session picks this up on a restart
 // or a `/reload`.
 import type {
+  AgentStartEvent,
   ExtensionAPI,
   ExtensionContext,
   ExtensionFactory,
@@ -37,6 +38,7 @@ import type { Fields } from "./plugin-types.js"
 const HOOK_PATH: string = "{{HOOK_PATH_JSON}}"
 
 type Observed = Fields<
+  | AgentStartEvent
   | SessionStartEvent
   | SessionSwitchEvent
   | SessionBranchEvent
@@ -46,6 +48,8 @@ type Observed = Fields<
 >
 
 export default ((pi: ExtensionAPI) => {
+  // The file the last payload named.
+  let named: string | undefined
   const forward = async (type: string, ev: Observed, ctx: ExtensionContext) => {
     try {
       const payload: Record<string, unknown> = { type }
@@ -54,6 +58,8 @@ export default ((pi: ExtensionAPI) => {
       try {
         payload.sessionFile = ctx.sessionManager.getSessionFile()
       } catch {}
+      if (type === "agent_start" && payload.sessionFile === named) return
+      named = payload.sessionFile as string | undefined
       try {
         payload.sessionId = ctx.sessionManager.getSessionId()
       } catch {}
@@ -87,6 +93,14 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
+  // omp moves a session another omp is writing to a file of its own at its first write
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1870-L1909),
+  // which a `/resume` makes after the `session_switch` that names it
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18655-L18659,
+  // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799).
+  // It tells an extension of no move, so the next prompt's is the first event whose context names
+  // the new file: one killed before it is unstamped.
+  observe(() => pi.on("agent_start", (ev, ctx) => forward("agent_start", ev, ctx)))
   // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).
   observe(() =>

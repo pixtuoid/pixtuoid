@@ -79,7 +79,8 @@ test("each event reaches the shim as its own type, with only the allowlist", { s
     planContent: "SECRET_PLAN",
   };
   for (const name of Object.keys(handlers)) {
-    await handlers[name](
+    // Its own instance: a prompt is forwarded only where no earlier event named its session.
+    await load(module)[name](
       { ...secret, type: name, previousSessionFile: "/h/.omp/p.jsonl", reviewId: "r1", toolCallId: "c1", toolName: "bash", reason: "why", approved: true },
       ctx,
     );
@@ -94,6 +95,24 @@ test("each event reaches the shim as its own type, with only the allowlist", { s
     assert.deepEqual(p, { type: p.type, ...at, previousSessionFile: "/h/.omp/p.jsonl", reviewId: "r1" });
   }
   await assertShimContract(SOURCE, argvFile, payloads);
+});
+
+test("a prompt names its session only once omp has moved it to another file", { skip: !POSIX }, async (t) => {
+  const { module, outFile } = await render(t, SOURCE);
+  const { session_switch, agent_start } = load(module);
+  const moved = {
+    ...ctx,
+    sessionManager: { getSessionFile: () => "/h/.omp/fork.jsonl", getSessionId: () => "f" },
+  };
+  await session_switch({ type: "session_switch", previousSessionFile: "/h/.omp/p.jsonl" }, ctx);
+  for (const at of [ctx, moved, moved]) await agent_start({ type: "agent_start" }, at);
+  assert.deepEqual(
+    (await recorded(outFile)).map((p) => [p.type, p.sessionFile]),
+    [
+      ["session_switch", "/h/.omp/s.jsonl"],
+      ["agent_start", "/h/.omp/fork.jsonl"],
+    ],
+  );
 });
 
 test("a reload's shutdown is not the session's end", { skip: !POSIX }, async (t) => {

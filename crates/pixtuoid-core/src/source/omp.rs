@@ -1056,6 +1056,7 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
 const HOOK_SESSION_BRANCH: &str = "session_branch";
+const HOOK_AGENT_START: &str = "agent_start";
 const HOOK_SESSION_SHUTDOWN: &str = "session_shutdown";
 const HOOK_PLAN_REVIEW_REQUESTED: &str = "plan_review_requested";
 const HOOK_PLAN_REVIEW_RESOLVED: &str = "plan_review_resolved";
@@ -1069,6 +1070,7 @@ pub const DECODED_HOOK_EVENTS: &[&str] = &[
     HOOK_SESSION_START,
     HOOK_SESSION_SWITCH,
     HOOK_SESSION_BRANCH,
+    HOOK_AGENT_START,
     HOOK_SESSION_SHUTDOWN,
     HOOK_PLAN_REVIEW_REQUESTED,
     HOOK_PLAN_REVIEW_RESOLVED,
@@ -1144,7 +1146,9 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     Ok(Some(match ty {
         // The trailing `identity()` is the focus-pid carrier (the declaration
         // doc owns the story).
-        HOOK_SESSION_START => vec![session_start(), identity()],
+        // A prompt's comes only from a session omp moved to (`install/omp_extension.ts`), and the
+        // one it left goes on in the omp that writes it.
+        HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start(), identity()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -3153,6 +3157,22 @@ mod tests {
                 [AgentEvent::SessionStart { .. }, AgentEvent::Identity { .. }]
             ),
             "same-path branch must not End: {evs:?}"
+        );
+    }
+
+    /// Its last named session is one another omp writes.
+    #[test]
+    fn a_prompt_in_a_session_omp_moved_to_starts_it_and_ends_no_other() {
+        let evs = hook(serde_json::json!({
+            "type": "agent_start", "sessionFile": HOOK_ROOT,
+            "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
+        }));
+        assert!(
+            matches!(&evs[..], [
+                AgentEvent::SessionStart { agent_id: started, .. },
+                AgentEvent::Identity { agent_id: stamped, .. },
+            ] if *started == hook_id(HOOK_ROOT) && stamped == started),
+            "{evs:?}"
         );
     }
 
