@@ -12,7 +12,8 @@ import {
   showToast,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { BinaryNotFoundError, getSources, SourceStatus, toggleSource } from "./pixtuoid";
+import { type Change, offeredChange } from "./offer";
+import { BinaryNotFoundError, changeSource, getSources, SourceStatus } from "./pixtuoid";
 
 const REPO_URL = "https://github.com/pixtuoid/pixtuoid";
 const INSTALL_URL = "https://pixtuoid.dev/#install";
@@ -24,8 +25,8 @@ export default function ManageSources() {
     return <ErrorView error={error} onRetry={revalidate} />;
   }
 
-  async function toggle(item: SourceStatus) {
-    if (item.connected) {
+  async function apply(change: Change, item: SourceStatus) {
+    if (change === "disconnect") {
       const confirmed = await confirmAlert({
         title: `Disconnect ${item.display_name}?`,
         message: "Removes any hooks or plugin pixtuoid installed for that CLI. You can reconnect anytime.",
@@ -36,10 +37,10 @@ export default function ManageSources() {
 
     const toast = await showToast({
       style: Toast.Style.Animated,
-      title: item.connected ? `Disconnecting ${item.display_name}…` : `Connecting ${item.display_name}…`,
+      title: `${change === "disconnect" ? "Disconnecting" : "Connecting"} ${item.display_name}…`,
     });
     try {
-      const row = await toggleSource(item.id, item.connected);
+      const row = await changeSource(item.id, change);
       if (row.outcome === "failed") {
         toast.style = Toast.Style.Failure;
         toast.title = `${item.display_name}: failed`;
@@ -63,37 +64,42 @@ export default function ManageSources() {
       {/* Raycast shows an EmptyView while loading once the search bar has text, where its own would read as no
           match (https://developers.raycast.com/api-reference/user-interface/list#list.emptyview). */}
       {data === undefined && <List.EmptyView icon={Icon.Plug} title="Loading sources…" />}
-      {(data ?? []).map((s) => (
-        <List.Item
-          key={s.id}
-          icon={iconFor(s)}
-          title={s.display_name}
-          subtitle={s.id}
-          accessories={accessoriesFor(s)}
-          actions={
-            <ActionPanel>
-              <Action
-                title={s.connected ? "Disconnect" : "Connect"}
-                icon={s.connected ? Icon.XMarkCircle : Icon.PlusCircle}
-                onAction={() => toggle(s)}
-              />
-              <Action
-                title="Refresh"
-                icon={Icon.ArrowClockwise}
-                shortcut={Keyboard.Shortcut.Common.Refresh}
-                onAction={() => revalidate()}
-              />
-              <Action.OpenInBrowser icon={Icon.Globe} title="Open Pixtuoid on GitHub" url={REPO_URL} />
-              <Action
-                title="Open Extension Preferences"
-                icon={Icon.Gear}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "," }}
-                onAction={openExtensionPreferences}
-              />
-            </ActionPanel>
-          }
-        />
-      ))}
+      {(data ?? []).map((s) => {
+        const change = offeredChange(s);
+        return (
+          <List.Item
+            key={s.id}
+            icon={iconFor(s)}
+            title={s.display_name}
+            subtitle={s.id}
+            accessories={accessoriesFor(s)}
+            actions={
+              <ActionPanel>
+                {change && (
+                  <Action
+                    title={change === "disconnect" ? "Disconnect" : "Connect"}
+                    icon={change === "disconnect" ? Icon.XMarkCircle : Icon.PlusCircle}
+                    onAction={() => apply(change, s)}
+                  />
+                )}
+                <Action
+                  title="Refresh"
+                  icon={Icon.ArrowClockwise}
+                  shortcut={Keyboard.Shortcut.Common.Refresh}
+                  onAction={() => revalidate()}
+                />
+                <Action.OpenInBrowser icon={Icon.Globe} title="Open Pixtuoid on GitHub" url={REPO_URL} />
+                <Action
+                  title="Open Extension Preferences"
+                  icon={Icon.Gear}
+                  shortcut={{ modifiers: ["cmd", "shift"], key: "," }}
+                  onAction={openExtensionPreferences}
+                />
+              </ActionPanel>
+            }
+          />
+        );
+      })}
     </List>
   );
 }
