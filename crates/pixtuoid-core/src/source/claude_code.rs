@@ -210,8 +210,8 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // A turn's own `Stop`, `StopFailure` or `Interrupt` claims no session, so
-        // this notice is what brings a swept one back.
+        // A turn's end claims no session (`shared_hook_arms`), so this notice
+        // is what brings a swept one back.
         "idle_prompt" => vec![identity()],
         "auth_success"
         | "auth_storage_failure"
