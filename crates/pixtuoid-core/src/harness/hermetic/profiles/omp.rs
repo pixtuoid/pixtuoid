@@ -306,6 +306,19 @@ startup:
                 ..Turn::PROFILE
             },
         },
+        // `/move`, a TUI builtin too (`src/slash-commands/builtin-lifecycle.ts:895-923`
+        // at `v19.9.0`). Its seed is the folder the session moves to.
+        Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["session_start", "agent_start", "session_shutdown"],
+            turn: Turn {
+                second: Some(Second::Prompt("/move moved")),
+                seed: Some("move"),
+                ..Turn::PROFILE
+            },
+        },
     ],
     script_vars: &[],
     not_yet: &["session_branch"],

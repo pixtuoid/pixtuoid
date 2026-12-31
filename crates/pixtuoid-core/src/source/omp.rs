@@ -9,8 +9,7 @@
 //! agent dir's `extensions/`) whose payloads `decode_omp_hook_payload` claims
 //! (#951). It forwards what the transcript can never carry: pre-persist
 //! presence, empty-session shutdown, a plan review waiting on the user
-//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`; and a
-//! `/move`'s folder, which omp writes over a header the watcher has read. Both
+//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`. Both
 //! transports key on the sessionFile stem chain ([`omp_id_from_path`]), so they
 //! mint ONE AgentId per session, as grok's do; under `omp --no-extensions`, or
 //! with the bridge broken, the transcript alone carries the session. Wire shape:
@@ -706,6 +705,18 @@ const MODEL_USAGE: &str = "model_usage";
 /// `tool_use_id` would double-count `tool_call_count`.
 const CUSTOM: &str = "custom";
 
+/// A line of omp's own to the model.
+const CUSTOM_MESSAGE: &str = "custom_message";
+
+/// The `customType` of the line a `/move` or `/wt` writes once the session is in
+/// its new folder, which its `details` name
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-move-notice.ts#L48-L55>).
+/// The header alone would not do: omp
+/// [renames the file](https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L3699)
+/// before it [rewrites it](https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L3798),
+/// so the new path's first sight can read the folder left.
+const SESSION_MOVE: &str = "session-move";
+
 /// A `--thinking` pin change, forwarded RAW: the dossier shows the wire's own
 /// word, so translating would be a second vocabulary to
 /// keep in sync. Its `configured` field is the user's PIN, not the turn's level.
@@ -955,6 +966,17 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
             }
             _ => vec![],
         },
+        CUSTOM_MESSAGE if obj.get("customType").and_then(|c| c.as_str()) == Some(SESSION_MOVE) => {
+            required(source, SESSION_MOVE, "cwd", |k| {
+                non_empty(obj.get("details")?.as_object()?, k)
+            })
+            .map(|cwd| AgentEvent::Cwd {
+                agent_id: acting,
+                cwd: cwd.into(),
+            })
+            .into_iter()
+            .collect()
+        }
         THINKING_LEVEL_CHANGE => AgentEvent::model_info(
             acting,
             None,
@@ -1143,13 +1165,9 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        HOOK_SESSION_START => vec![session_start()],
-        // The first event after omp moved its session (`install/omp_extension.ts`), it ends no
-        // other session: the file a fork left is another omp's, and a `/move` keeps the id. The
-        // folder rides a `Cwd` of its own, since a start moves no desk that has one.
-        HOOK_AGENT_START => std::iter::once(session_start())
-            .chain(cwd().map(|cwd| AgentEvent::Cwd { agent_id, cwd }))
-            .collect(),
+        // A prompt can be a fork's first word (`install/omp_extension.ts`). It ends no other
+        // session: the one that fork left is still another omp's.
+        HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -3017,28 +3035,30 @@ mod tests {
 
     #[test]
     fn hook_session_start_registers_with_path_keyed_identity() {
-        let evs = hook(serde_json::json!({
-            "type": "session_start", "sessionFile": HOOK_ROOT,
-            "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
-        }));
-        match &evs[..] {
-            [
-                AgentEvent::SessionStart {
-                    agent_id,
-                    source,
-                    session_id,
-                    cwd,
-                    parent_id,
-                },
-                AgentEvent::Identity { pid: None, .. },
-            ] => {
-                assert_eq!(*agent_id, hook_id(HOOK_ROOT));
-                assert_eq!(source, "omp");
-                assert_eq!(session_id, &hook_key(HOOK_ROOT));
-                assert_eq!(cwd, &std::path::PathBuf::from("/repo"));
-                assert_eq!(*parent_id, None);
+        for ty in [HOOK_SESSION_START, HOOK_AGENT_START] {
+            let evs = hook(serde_json::json!({
+                "type": ty, "sessionFile": HOOK_ROOT,
+                "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
+            }));
+            match &evs[..] {
+                [
+                    AgentEvent::SessionStart {
+                        agent_id,
+                        source,
+                        session_id,
+                        cwd,
+                        parent_id,
+                    },
+                    AgentEvent::Identity { pid: None, .. },
+                ] => {
+                    assert_eq!(*agent_id, hook_id(HOOK_ROOT));
+                    assert_eq!(source, "omp");
+                    assert_eq!(session_id, &hook_key(HOOK_ROOT));
+                    assert_eq!(cwd, &std::path::PathBuf::from("/repo"));
+                    assert_eq!(*parent_id, None);
+                }
+                other => panic!("{ty}: unexpected: {other:?}"),
             }
-            other => panic!("unexpected: {other:?}"),
         }
     }
 
@@ -3157,24 +3177,6 @@ mod tests {
                 [AgentEvent::SessionStart { .. }, AgentEvent::Identity { .. }]
             ),
             "same-path branch must not End: {evs:?}"
-        );
-    }
-
-    /// The session a fork left is one another omp still writes.
-    #[test]
-    fn a_prompt_starts_its_session_in_its_folder_and_ends_no_other() {
-        let evs = hook(serde_json::json!({
-            "type": "agent_start", "sessionFile": HOOK_ROOT,
-            "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
-        }));
-        assert!(
-            matches!(&evs[..], [
-                AgentEvent::SessionStart { agent_id: started, .. },
-                AgentEvent::Identity { agent_id: stamped, .. },
-                AgentEvent::Cwd { agent_id: moved, cwd },
-            ] if *started == hook_id(HOOK_ROOT) && stamped == started && moved == started
-                && cwd == Path::new("/repo")),
-            "{evs:?}"
         );
     }
 

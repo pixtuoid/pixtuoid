@@ -1,0 +1,22 @@
+
+                                            ████████████
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                               ▒▒  ██                  █
+                                                   ██       v19.9.0
+
+                           Tip: Type `/` at the start of your prompt to browse every command
+
+                                                                                                                        
+ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                     
+                                                                                                                        
+
+ ✓ Read NOTE.txt
+
+ pong
+ ⏱ 2.9s · 23K tok · $0.05 this turn
+
+                                                                                                                Hermetic
+ π > ◒ gpt-4.1 > 🗑 …xtuoid-run-x8pObA/pixtuoid-capture/proj > ⑂ master > $0.10 ▶─1%────────────────────╎┃────────────1M─
+╰─
+
