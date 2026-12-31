@@ -2,16 +2,16 @@
 //!
 //! Session transcripts DO exist (`<KIMI_CODE_HOME>/sessions/<workDirKey>/
 //! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`:
-//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L21>)
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/guides/sessions.md?plain=1#L7-L21>)
 //! but the wire format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
 //! `metadata` record from a `wire/migration/` module
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/wire/record.ts#L6-L10>,
-//! `#L60-L67`, `#L80-L87`), docs saying *"do not manually edit files inside
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/wire/record.ts#L7-L11>,
+//! `#L66-L73`, `#L86-L93`), docs saying *"do not manually edit files inside
 //! `sessions/`"*
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L28>),
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/guides/sessions.md?plain=1#L7-L28>),
 //! and undocumented version-specific op `type` strings. So pixtuoid does NOT
 //! tail it. The seam is **hooks** (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`:
-//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
 //! CLAUDE-CODE-SHAPED: snake_case
 //! `hook_event_name`/`session_id`/`cwd`/`tool_name`/`tool_input` with PascalCase
 //! event VALUES — **except the per-call id, which Kimi spells `tool_call_id`**
@@ -21,17 +21,20 @@
 //! would silently stop tracking whatever they learn next.
 //!
 //! So every CC-shaped event rides the SHARED arms
-//! (`decoder::decode_hook_payload`), keyed on `session_id`;
-//! `decode_kimi_hook_custom` claims only what Kimi needs read unlike CC and
-//! DECLINES (`Ok(None)`) for everything else.
+//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames the turn
+//! events Kimi names unlike CC, and decodes a subagent's end and
+//! `PermissionResult`, which no shared arm reads.
 //!
-//! **Subagents** (Kimi's "agent swarm") are deliberately NOT modeled: the
-//! `SubagentStart`/`SubagentStop` payload shape is uncaptured, so sessions render
-//! FLAT until a byte-real capture can add nesting.
+//! **Subagents**: an event an agent fires names it in `agent_id` beside the
+//! session's `session_id`, the session's own agent too
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L84>),
+//! so each subagent is a session of its own (`kimi/fixtures/subagent-hermetic`).
+//! `SubagentStart` and `SubagentStop` stay unregistered: they name no `agent_id`
+//! (the same line).
 
 use crate::source::decoder::{
-    DecodeResult as Result, Hook, TargetKey, Tools, hook_identity, refuse_unknown_event,
-    shared_hook_arms,
+    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_identity,
+    hook_tool_id_key, non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
 };
 
 use crate::AgentId;
@@ -44,14 +47,14 @@ use crate::source::{AgentEvent, registry};
 /// The Kimi CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "kimi";
 
-/// <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>.
+/// <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.12.0/docs/en/reference/tools.md>.
 const TOOLS: Tools = Tools {
     // The call awaits its answer, and no approval precedes it
-    // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
+    // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:162`,
     // `packages/agent-core-v2/src/agent/permissionPolicy/policies/default-tool-approve.ts:22`).
     // `ExitPlanMode` asks through an approval, a `PermissionRequest`
-    // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:34`), all at
-    // `@moonshot-ai/kimi-code@2.10.1`.
+    // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:32`), all at
+    // `@moonshot-ai/kimi-code@2.12.0`.
     asking: &["AskUserQuestion"],
     edit: &["Edit", "Write"],
     read: &["Read"],
@@ -70,7 +73,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Kimi Code CLI",
     label_prefix: "km",
-    verified_version: "2.10.1",
+    verified_version: "2.12.0",
     version_probe: Some(&["kimi", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
@@ -86,28 +89,20 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // but never under `-p` (`tool-run-hermetic`); either exit, and a kill,
             // ends through `hook::HookPidWatch` on the pid it arms on sight.
             exits_can_go_unseen: false,
-            // A TUI turn's end carries an `Identity` (`decode_kimi_hook_custom`), but
-            // `-p` can dispose its agent before `Stop` (`kimi/fixtures/tool-run-hermetic`
-            // has none), so a tool-less `-p` turn can re-register nothing.
-            re_registers_each_turn: false,
-            // Consumed via the `Agent` tool, which `make_tool_detail` mints Task by
-            // name. `AgentSwarm`'s `subagent_type` is optional and defaulted only
-            // as it runs
-            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/features/swarm/tools/agent-swarm/agent-swarm.ts#L16-L23),
-            // so a swarm call omitting it mints Generic instead; `true` can only
-            // over-retain a dead slot.
-            delegations_are_hook_silent: true,
-            child_end_inference: ChildEndInference::TaskDrain,
-            // A subagent's tool hooks carry the session's id alone
-            // (kimi-code@2.2.0 `agentExternalHooksService.ts:301-313`).
-            child_hooks_unnamed: true,
+            // `TurnStarted` fires "when a new turn begins"
+            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L136).
+            re_registers_each_turn: true,
+            delegations_are_hook_silent: false,
+            // A hook that blocks a subagent's stop starts it a further turn, which
+            // can follow its dispatch's end (`kimi/fixtures/subagent-stop-hook-hermetic`).
+            child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
-        // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
+        // kimi-code 2.12.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
-        // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
+        // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:54-55`,
         // https://nodejs.org/docs/v26.14.0/api/child_process.html#child_processspawncommand-args-options):
         // re-check both if either changes.
         focus: FocusChannel::ShimStamp(Corroboration::OnceViaShell),
@@ -116,81 +111,187 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: crate::source::registry::Native::NONE,
 };
 
-/// Decode the hook events Kimi needs read unlike CC's, and DECLINE
-/// (`Ok(None)`) for the rest, so the CC-shaped remainder falls through to
-/// `decoder::decode_hook_payload`'s shared arms.
-///
-/// `Stop`, and `StopFailure` and `Interrupt`, a failed and a cancelled turn
-/// end decoded as `Stop` — kimi's only per-turn hooks (`KIMI_EVENTS`), so each
-/// claims its session: a chat-only session running before the office, or
-/// swept since, registers on its next turn end. Claimed here, not in the
-/// shared `Stop` arm, whose CC children an `Identity` would re-create past
-/// their cascade.
+/// The `agent_id` of the session's own agent
+/// (`packages/agent-core-v2/src/session/agentLifecycle/agentLifecycle.ts:15` at
+/// `@moonshot-ai/kimi-code@2.12.0`).
+const MAIN_AGENT: &str = "main";
+
+/// Kimi's events as the shared arms read them, a subagent's under a session of
+/// its own and a turn's under CC's names, except a subagent's turn end, which
+/// ends it, and `PermissionResult`, which they don't read.
 pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
-    match hook.event {
+    // Read under the event's own name, so a missing id breadcrumbs as sent.
+    let session = hook.session()?;
+    // Two sessions can each run an `agent-0`
+    // (`packages/agent-core-v2/src/session/agentLifecycle/agentLifecycleService.ts:76`,
+    // `:186-200` at `@moonshot-ai/kimi-code@2.12.0`).
+    let child_session = |agent: &str| format!("{session}/{agent}");
+    let child = non_empty(hook.obj, SUBAGENT_ID).filter(|agent| *agent != MAIN_AGENT);
+    let root = AgentId::from_parts(SOURCE_NAME, session);
+    let agent_id = child.map_or(root, |c| {
+        AgentId::from_parts(SOURCE_NAME, &child_session(c))
+    });
+    let (event, is_turn_edge) = match hook.event {
+        "PermissionResult" => return approval(hook, agent_id).map(Some),
+        "TurnStarted" => ("UserPromptSubmit", true),
         // A cancelled turn fires `Interrupt` and a failed one `StopFailure` in place
         // of `Stop`
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:423-429`
-        // at `@moonshot-ai/kimi-code@2.8.0`; `kimi/fixtures/model-error-hermetic`).
-        "Stop" | "StopFailure" | "Interrupt" => {}
-        _ => return Ok(None),
-    }
-    // Read under the event's own name, so a missing id breadcrumbs as sent.
-    let session_id = hook.session()?;
-    let agent_id = AgentId::from_parts(SOURCE_NAME, session_id);
-    let mut evs = vec![hook_identity(agent_id, SOURCE_NAME, session_id, hook.obj)];
-    let stop = Hook {
-        event: "Stop",
-        ..*hook
+        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:684-690`
+        // at `@moonshot-ai/kimi-code@2.12.0`; `kimi/fixtures/model-error-hermetic`).
+        "Stop" | "StopFailure" | "Interrupt" => {
+            // A subagent leaves with its turn. A hook that blocks its `Stop`
+            // "starts a new continuation turn"
+            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
+            // whose `TurnStarted` brings it back
+            // (`kimi/fixtures/subagent-stop-hook-hermetic`).
+            if child.is_some() {
+                return Ok(Some(vec![AgentEvent::SessionEnd {
+                    agent_id,
+                    as_child: true,
+                }]));
+            }
+            ("Stop", true)
+        }
+        event => (event, false),
     };
-    let desc = registry::descriptor_for(SOURCE_NAME);
-    evs.extend(shared_hook_arms(&stop, desc)?.ok_or_else(|| refuse_unknown_event(&stop))?);
-    Ok(Some(evs))
+    let shared = Hook { event, ..*hook };
+    if child.is_some() {
+        let evs = subagent_fired(&shared, child_session)?;
+        // Kimi names the session on every event, so a child first heard mid-turn
+        // links too. None names the agent that dispatched it, so a nested one (a
+        // custom agent's `subagents` allowlist) links to the root as well. Last,
+        // once that event has registered it: a sweep between the two drops a link
+        // whose child and parent both hold no slot.
+        let link = AgentEvent::ParentLink {
+            agent_id,
+            parent_id: root,
+        };
+        return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
+    }
+    // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
+    // pid a click focuses and registers a session first heard at a turn's end.
+    let identity = is_turn_edge.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
+    let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
+    Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
+}
+
+/// The answer to a `PermissionRequest`, which an approved call runs on past.
+/// Any other decision ends the call
+/// (`packages/agent-core-v2/src/agent/toolApproval/toolApprovalService.ts:246-250`
+/// at `@moonshot-ai/kimi-code@2.12.0`), whose own end answers the wait.
+fn approval(hook: &Hook<'_>, agent_id: AgentId) -> Result<Vec<AgentEvent>> {
+    let field = |k| non_empty(hook.obj, k);
+    if required(SOURCE_NAME, hook.event, "decision", field) != Some("approved") {
+        return Ok(Vec::new());
+    }
+    let id_key = hook_tool_id_key(registry::descriptor_for(SOURCE_NAME));
+    let call = required_or_err(SOURCE_NAME, Some(hook.event), id_key, field)?.to_owned();
+    Ok(Vec::from_iter(approved(
+        SOURCE_NAME,
+        agent_id,
+        field("tool_name"),
+        call,
+    )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::{test_decode, test_hook};
+    use crate::source::Resolution;
+    use crate::source::decoder::test_decode;
     use serde_json::json;
 
-    /// A failed or a cancelled turn's end decodes as `Stop` does.
+    /// One payload of `agent`'s, or one naming no agent, through the real entry.
+    fn decode(event: &str, agent: Option<&str>) -> Vec<AgentEvent> {
+        let mut v = json!({
+            "hook_event_name": event,
+            "session_id": "s",
+            "cwd": "/repo",
+            "_pixtuoid_source": SOURCE_NAME,
+        });
+        if let Some(agent) = agent {
+            v[SUBAGENT_ID] = agent.into();
+        }
+        crate::source::decoder::decode_hook_payload(v).expect("decodes")
+    }
+
     #[test]
-    fn a_failure_or_cancel_decodes_as_its_shared_arm() {
-        for variant in ["StopFailure", "Interrupt"] {
-            let decode = |event| {
-                crate::source::decoder::decode_hook_payload(json!({
-                    "hook_event_name": event,
-                    "session_id": "s",
-                    "cwd": "/repo",
-                    "_pixtuoid_source": SOURCE_NAME,
-                }))
-                .expect("decodes")
+    fn a_turn_starts_and_ends_as_its_shared_arms_do() {
+        for (kimis, shared, agent) in [
+            ("TurnStarted", "UserPromptSubmit", MAIN_AGENT),
+            ("TurnStarted", "UserPromptSubmit", "agent-0"),
+            ("StopFailure", "Stop", MAIN_AGENT),
+            ("Interrupt", "Stop", MAIN_AGENT),
+        ] {
+            let but_identity = |event| {
+                let mut evs = decode(event, Some(agent));
+                evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
+                evs
             };
-            assert_eq!(decode(variant), decode("Stop"), "{variant}");
+            assert_eq!(
+                but_identity(kimis),
+                but_identity(shared),
+                "{agent}: {kimis}"
+            );
         }
     }
 
     #[test]
-    fn unclaimed_events_decline_to_the_shared_arms() {
-        // SubagentStart is deliberately UNregistered — included to pin that the
-        // custom decoder declines it too.
-        for ev in [
-            "SessionStart",
-            "PreToolUse",
-            "PostToolUse",
-            "PostToolUseFailure",
-            "PermissionRequest",
-            "SessionEnd",
-            "UserPromptSubmit",
-            "SubagentStart",
-        ] {
-            let v = json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo"});
-            let out = decode_kimi_hook_custom(&test_hook(SOURCE_NAME, &v)).expect("decodes");
-            assert!(
-                out.is_none(),
-                "{ev} must be declined (Ok(None)) by the custom decoder, got {out:?}"
+    fn a_subagents_turn_end_ends_it_as_a_child() {
+        for event in ["Stop", "StopFailure", "Interrupt"] {
+            let end = AgentEvent::SessionEnd {
+                agent_id: AgentId::from_parts(SOURCE_NAME, "s/agent-0"),
+                as_child: true,
+            };
+            assert_eq!(decode(event, Some("agent-0")), [end], "{event}");
+        }
+    }
+
+    #[test]
+    fn the_main_agent_is_the_session_itself() {
+        for event in ["TurnStarted", "PreToolUse", "Stop"] {
+            assert_eq!(
+                decode(event, Some(MAIN_AGENT)),
+                decode(event, None),
+                "{event}"
             );
+        }
+    }
+
+    #[test]
+    fn the_main_agents_turn_edges_alone_carry_an_identity() {
+        let identified = |event, agent| {
+            (decode(event, agent).iter()).any(|e| matches!(e, AgentEvent::Identity { .. }))
+        };
+        for event in ["TurnStarted", "Stop", "StopFailure", "Interrupt"] {
+            assert!(identified(event, Some(MAIN_AGENT)), "{event}");
+            assert!(!identified(event, Some("agent-0")), "{event}");
+        }
+    }
+
+    /// Any other decision ends the call, whose own failure ends the wait.
+    #[test]
+    fn an_approval_alone_answers_its_calls_wait() {
+        for decision in ["approved", "rejected", "cancelled", "error"] {
+            for (agent, session) in [(MAIN_AGENT, "s"), ("agent-0", "s/agent-0")] {
+                let evs = crate::source::decoder::decode_hook_payload(json!({
+                    "hook_event_name": "PermissionResult",
+                    "session_id": "s",
+                    "agent_id": agent,
+                    "cwd": "/repo",
+                    "tool_name": "Bash",
+                    "tool_call_id": "call_1",
+                    "decision": decision,
+                    "_pixtuoid_source": SOURCE_NAME,
+                }))
+                .expect("decodes");
+                let answer = AgentEvent::UserActionResolved {
+                    agent_id: AgentId::from_parts(SOURCE_NAME, session),
+                    by: Resolution::Approved("call_1".into()),
+                };
+                let want = (decision == "approved").then_some(answer);
+                assert_eq!(evs, Vec::from_iter(want), "{agent}: {decision}");
+            }
         }
     }
 
@@ -198,7 +299,7 @@ mod tests {
     #[test]
     fn a_claimed_event_without_session_id_errs_and_breadcrumbs() {
         use crate::source::drift::{DriftKind, breadcrumbed};
-        for ev in ["Stop", "StopFailure", "Interrupt"] {
+        for ev in ["TurnStarted", "Stop", "StopFailure", "Interrupt"] {
             for payload in [
                 json!({ "hook_event_name": ev, "cwd": "/repo" }),
                 json!({ "hook_event_name": ev, "session_id": "" }),

@@ -73,7 +73,7 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
     if refused {
         return None;
     }
-    let drive = Drive::transcript_at(source, Path::new(path))?.seeded();
+    let drive = Drive::transcript_at(source, Path::new(path))?.registering();
     let parsed: Vec<Value> = records(body).flatten().collect();
     for line in &parsed {
         let _ = (row.cwd_extractor)(line);

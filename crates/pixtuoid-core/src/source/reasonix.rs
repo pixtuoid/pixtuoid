@@ -94,7 +94,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`internal/assembly/boot/delegation.go:96-108`,
             // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
             child_end_inference: ChildEndInference::AnyTaskEnd,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

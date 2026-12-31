@@ -9,9 +9,8 @@ use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, cc_notice, delegating_pair,
-    delegating_pair_on, start_as_at, start_at, tool_use_end, tool_use_start, turn_end,
-    user_action_request, user_action_request_for,
+    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, start_as_at, start_at,
+    tool_use_end, tool_use_start, turn_end, user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -24,111 +23,6 @@ fn assert_delegating(scene: &SceneState, id: AgentId, msg: &str) {
         }
         other => panic!("expected Running(Delegating), got {other:?} — {msg}"),
     }
-}
-
-#[test]
-fn hook_activity_during_a_task_in_flight_is_suppressed() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "parent");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_as_at(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS, t0);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("subagent-R"),
-        Some("Read: /foo"),
-        t0 + Duration::from_millis(50),
-        Transport::Hook,
-    );
-
-    let slot = scene.agents.get(&parent).unwrap();
-    match &slot.state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => {
-            assert_eq!(*detail, Some(ToolDetail::Task));
-        }
-        other => panic!("expected Running(Delegating), got {other:?}"),
-    }
-
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("subagent-R"),
-        t0 + Duration::from_millis(60),
-        Transport::Hook,
-    );
-    assert_delegating(
-        &scene,
-        parent,
-        "a suppressed subagent End must not settle the parent while its task is in flight",
-    );
-
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        t0 + Duration::from_millis(200),
-        Transport::Hook,
-    );
-    assert_eq!(
-        scene.agents.get(&parent).unwrap().state,
-        ActivityState::Idle
-    );
-}
-
-/// The turn end is the child's, so it must not answer the parent's own prompt.
-#[test]
-fn a_hook_turn_end_during_a_task_is_suppressed() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "parent");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_as_at(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS, t0);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-    user_action_request_for(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission",
-        Some("own-1"),
-        t0 + Duration::from_millis(50),
-        Transport::Hook,
-    );
-    let end = t0 + Duration::from_millis(100);
-    turn_end(&mut r, &mut scene, parent, end, Transport::Hook);
-    assert!(
-        matches!(
-            scene.agents[&parent].state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "got {:?}",
-        scene.agents[&parent].state
-    );
 }
 
 #[test]
@@ -1170,77 +1064,6 @@ fn task_drain_keeps_parallel_ordinary_tool_member() {
 }
 
 #[test]
-fn suppressed_child_event_keeps_parents_own_parallel_tool_member() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, _child) =
-        delegating_pair_on(&mut r, &mut scene, "orch-own-gate", t0, UNNAMED_CHILD_HOOKS);
-    let t1 = t0 + Duration::from_secs(1);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t1,
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("bash-1"),
-        Some("Bash: ls"),
-        t1 + Duration::from_millis(100),
-        Transport::Jsonl,
-    );
-    // Its own call, as omp's and kimi's raises name it: a keyless raise
-    // would bind the sole call pending on the hook, the Task.
-    user_action_request_for(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission",
-        Some("bash-1"),
-        t1 + Duration::from_millis(200),
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("sub-R"),
-        Some("Read: /foo"),
-        t1 + Duration::from_millis(300),
-        Transport::Hook,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "a suppressed child event must not hide the parent's own still-pending permission RequiresAction"
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("bash-1"),
-        t1 + Duration::from_secs(1),
-        Transport::Jsonl,
-    );
-    assert!(
-        !matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "the kept member must let the own tool's END resolve the RequiresAction"
-    );
-}
-
-#[test]
 fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
@@ -1767,176 +1590,6 @@ fn jsonl_task_self_end_drains_when_hook_end_drops() {
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
         "the JSONL Task self-END must drain its Task in flight and fire the b1 cascade (after the #151 grace) — it is the fallback for the dropped hook END"
     );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("b-1"),
-        Some("Bash: ls"),
-        t0 + Duration::from_secs(5),
-        Transport::Hook,
-    );
-    match &scene.agents.get(&parent).unwrap().state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => {
-            assert_eq!(
-                *detail,
-                Some("Bash: ls".into()),
-                "suppression must release once the Task drained via JSONL"
-            );
-        }
-        other => panic!("expected Running(Bash: ls), got {other:?}"),
-    }
-}
-
-#[test]
-fn parent_requires_action_on_subagent_permission_resolves_when_the_subagent_resumes() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "orch");
-    let child = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "/p/orch/subagents/agent-1.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: UNNAMED_CHILD_HOOKS.into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: UNNAMED_CHILD_HOOKS.into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(100),
-        Transport::Jsonl,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    user_action_request(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission?",
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "the parent requires action on the subagent's permission"
-    );
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("sub-bash"),
-        Some("Bash: ls"),
-        t0 + Duration::from_secs(3),
-        Transport::Hook,
-    );
-
-    assert!(
-        matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::Running { .. }
-        ),
-        "parent resumes Running(Delegating) once the subagent works again — no stale RequiresAction"
-    );
-    assert!(scene.agents.get(&child).unwrap().exiting_at.is_none());
-}
-
-#[test]
-fn parent_requires_action_on_subagent_permission_resolves_when_the_subagent_ends_a_tool() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "orch2");
-    let child = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "/p/orch2/subagents/agent-1.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: UNNAMED_CHILD_HOOKS.into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: UNNAMED_CHILD_HOOKS.into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(100),
-        Transport::Jsonl,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    user_action_request(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission?",
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "the parent requires action on the subagent's permission"
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("sub-bash"),
-        t0 + Duration::from_secs(3),
-        Transport::Hook,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&parent).unwrap().state,
-            ActivityState::Running { .. }
-        ),
-        "a suppressed child END must ALSO restore Running(Delegating), not leave a stale RequiresAction"
-    );
 }
 
 #[test]
@@ -2136,42 +1789,6 @@ fn a_child_a_background_word_named_registers_linked_under_its_parent() {
     assert_eq!(scene.agents[&child].parent_id, Some(parent));
 }
 
-/// A source whose subagents' hooks name the subagent drops nothing: with a
-/// Task in flight, the parent's own hook tool shows.
-#[test]
-fn a_named_childs_parent_shows_its_own_tool_during_a_task() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts("claude-code", "parent");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, parent, t0);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-    let own = t0 + Duration::from_secs(1);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("own"),
-        Some("Bash: ls"),
-        own,
-        Transport::Hook,
-    );
-    match &scene.agents[&parent].state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => assert_eq!(*detail, Some("Bash: ls".into())),
-        other => panic!("expected the parent's own tool, got {other:?}"),
-    }
-}
-
 /// A gated Task, raised in the order the `approve-hermetic` recording writes a
 /// gated call: its block, then its approval request, then its outcome, all in
 /// one transcript. The outcome so meets a Task already in flight.
@@ -2296,15 +1913,14 @@ fn fold_hooks(payloads: &[serde_json::Value]) -> (ActivityState, u32) {
 }
 
 /// A gated dispatch whose gate is decoded before its start (#242) ends as the
-/// start-then-gate order does, on kimi (a keyed PermissionRequest, then its
-/// child resuming under the parent's key) and on dsh (`approval_asked`, then
-/// the approval).
+/// start-then-gate order does, on kimi (`PermissionRequest`, then the approval)
+/// and on dsh (`approval_asked`, then the approval).
 #[test]
 fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
     let kimi = |event: &str, call: &str, tool: &str| {
         json!({"hook_event_name": event, "session_id": "s-kimi", "cwd": "/repo",
                "_pixtuoid_source": "kimi", "tool_name": tool, "tool_input": {},
-               "tool_call_id": call})
+               "tool_call_id": call, "decision": "approved"})
     };
     let dsh = |ty: &str, extra: serde_json::Value| {
         let mut v = json!({"type": ty, "sessionId": "s-dsh", "cwd": "/repo",
@@ -2323,7 +1939,7 @@ fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
             kimi("SessionStart", "", ""),
             kimi("PreToolUse", "T", "Agent"),
             kimi("PermissionRequest", "T", "Agent"),
-            kimi("PreToolUse", "c1", "Bash"),
+            kimi("PermissionResult", "T", "Agent"),
         ),
         (
             "dsh",
