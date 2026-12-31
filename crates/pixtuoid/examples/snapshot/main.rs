@@ -253,10 +253,9 @@ struct SnapshotArgs {
     )]
     warmup_secs: Option<f64>,
 
-    /// Restrict `--anim sofa`/`couch`/`chair` to a seat with a given SEATED
-    /// facing: `north` (back-view, `back_couch` sprite — sofa occludes the lower
-    /// body) or `south` (front-view, `seated` sprite). Also picks WHICH home desk
-    /// `--anim desk` stages, so the back-turned seat is reachable at all.
+    /// Stage `--anim`'s piece at a spot whose agent faces this way: `north` is the
+    /// back view, `south` the front, and a `chair` faces only `east` or `west`. For
+    /// `desk` it picks which home desk, so the back-turned seat is reachable at all.
     #[arg(long, value_name = "FACING", requires = "anim", value_parser = facing_parser())]
     anim_facing: Option<Facing>,
 

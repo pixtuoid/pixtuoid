@@ -1050,8 +1050,8 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 // --- extension-bridge hook payloads (#951) ---------------------------------
 
 /// The bridge extension's event names, verbatim from omp's extension API
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>,
-/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1791-L1818>),
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/shared-events.ts#L36-L260>,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/types.ts#L1812-L1834>),
 /// forwarded by `install/omp_extension.ts`.
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
@@ -1114,7 +1114,7 @@ const SESSION_FILE: &str = "sessionFile";
 /// `v19.2.1`) is deliberately dropped — the End+Start pair keys on
 /// `previousSessionFile` alone, identically for all three.
 ///
-/// The start/switch/branch arms trail an [`AgentEvent::Identity`]: the router
+/// Every arm that starts a session trails an [`AgentEvent::Identity`]: the router
 /// stamps pids onto Identity events only, and the focus stamp must arm from
 /// BIRTH to cover a bridge-only (never-persisted) session — the exit watch
 /// needs no help, `SessionStart` is already a bind target.
@@ -1146,8 +1146,9 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     Ok(Some(match ty {
         // The trailing `identity()` is the focus-pid carrier (the declaration
         // doc owns the story).
-        // A prompt's comes only from a session omp moved to (`install/omp_extension.ts`), and the
-        // one it left goes on in the omp that writes it.
+        // A prompt's comes only once omp gave its session another file
+        // (`install/omp_extension.ts`), and it ends no other: a `/move` keeps the id, and the
+        // file a fork left is another omp's.
         HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start(), identity()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
@@ -3160,9 +3161,9 @@ mod tests {
         );
     }
 
-    /// Its last named session is one another omp writes.
+    /// The session it forked from is one another omp still writes.
     #[test]
-    fn a_prompt_in_a_session_omp_moved_to_starts_it_and_ends_no_other() {
+    fn a_prompt_in_a_new_file_starts_its_session_and_ends_no_other() {
         let evs = hook(serde_json::json!({
             "type": "agent_start", "sessionFile": HOOK_ROOT,
             "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",

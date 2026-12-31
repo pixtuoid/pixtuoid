@@ -10,7 +10,8 @@
 //! every channel simply fails there → the caller's silent no-op, per the ONE
 //! failure rule.
 
-use super::{ProcessTable, child_output};
+use super::ProcessTable;
+use crate::install::io::child_output;
 
 const SWAY_ENV: &str = "SWAYSOCK";
 const HYPRLAND_ENV: &str = "HYPRLAND_INSTANCE_SIGNATURE";

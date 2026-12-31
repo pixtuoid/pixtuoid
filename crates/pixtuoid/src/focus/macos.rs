@@ -19,7 +19,8 @@ impl ProcessTable for OsProcessTable {
         // reads any pid via sysctl KERN_PROC; libc doesn't bind kinfo_proc, and a
         // hand-written 600-byte ABI struct for one field is a worse trade than one
         // short-lived child per hop on a click-driven path.
-        let out = super::child_output("/bin/ps", &["-o", "ppid=", "-p", &pid.to_string()])?;
+        let out =
+            crate::install::io::child_output("/bin/ps", &["-o", "ppid=", "-p", &pid.to_string()])?;
         String::from_utf8_lossy(&out.stdout).trim().parse().ok()
     }
 
