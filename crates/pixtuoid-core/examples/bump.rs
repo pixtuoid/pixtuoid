@@ -1,5 +1,6 @@
-//! The nightly's pin bumps, one subcommand per job, whose arguments `USAGE`
-//! names; the rules are `pixtuoid_core::harness::hermetic::bump`'s.
+//! What works on the CLI pins: the nightly's bumps, one subcommand per job, and
+//! `just plugin-types`' package list. `USAGE` names each one's arguments; the rules
+//! are `pixtuoid_core::harness::hermetic::bump`'s.
 //!
 //! - `plan`: the proposals, as JSON, given the titles `gh pr list --json title`
 //!   names, the run's jobs as `gh api --paginate --slurp` lists them and every
