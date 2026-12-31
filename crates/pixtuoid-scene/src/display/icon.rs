@@ -54,8 +54,10 @@ pub enum Icon {
     MeterOff,
     /// The selected row, the hovered badge, or a group to open.
     Pointer,
-    /// An open group, or more rows below.
+    /// An open group.
     Fold,
+    /// More rows below.
+    Below,
     /// Time spent.
     Clock,
     /// Buying the author a coffee.
@@ -94,7 +96,7 @@ impl Icon {
             Self::MeterOn => "meter_on",
             Self::MeterOff => "meter_off",
             Self::Pointer => "pointer",
-            Self::Fold => "fold",
+            Self::Fold | Self::Below => "fold",
             Self::Clock => "clock",
             Self::Coffee => "coffee",
             Self::Sound => "sound",
@@ -135,7 +137,7 @@ impl Icon {
             Self::MeterOn => "\u{25ae}",
             Self::MeterOff => "\u{25af}",
             Self::Pointer => "\u{25b8}",
-            Self::Fold => "\u{25be}",
+            Self::Fold | Self::Below => "\u{25be}",
             Self::Clock => "\u{25f7}",
             Self::Coffee => "\u{2615}",
             Self::Sound => "\u{2669}",

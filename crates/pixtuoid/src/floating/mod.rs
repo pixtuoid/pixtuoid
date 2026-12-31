@@ -13,7 +13,7 @@
 mod cadence;
 pub(crate) mod compose;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 pub(crate) mod geometry;
 mod gpu;
 mod input;

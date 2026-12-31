@@ -433,7 +433,7 @@ impl OverlayLayers {
 #[cfg(test)]
 mod tests {
     use super::super::compose::{XrgbSurface, pack_xrgb};
-    use super::super::fixtures::{density, running_on, scene_with, window_1x};
+    use super::super::fixtures::{density, running_on, scene_with, smallest_window, window_1x};
     use super::super::geometry::{ScaledWindow, Zoom, window_geometry};
     use super::*;
     use pixtuoid_scene::footer::{FooterInputs, build_footer};
@@ -540,9 +540,7 @@ mod tests {
         let scene = scene_with(vec![agent], 16);
         let tip = pixtuoid_scene::tooltip::agent(&scene, id, std::time::UNIX_EPOCH)
             .expect("the agent's card");
-        let window = ScaledWindow::on_screen(crate::floating::geometry::min_window(density()), 1.0);
-        let at = window_geometry(window, density(), Zoom::default());
-        let window: (u32, u32) = window.physical.into();
+        let (window, at) = smallest_window();
         let placed = PlacedTip::new(&tip, (0.0, 0.0), theme, at, window);
         assert!(placed.card.width() <= panel_cells(window, at).0);
     }

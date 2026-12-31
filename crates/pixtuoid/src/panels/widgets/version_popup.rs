@@ -61,8 +61,7 @@ fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
 /// The popup's title, sized to the panel's real inner width. The dismiss hint
 /// outranks the prose: the title is the ONLY place the modal says how to close
 /// itself, so a narrow panel drops the leading name ("Updated to" or
-/// "pixtuoid"), then the version, rather than cutting mid-word and leaving a
-/// key-swallowing overlay with no exit instruction.
+/// "pixtuoid"), then the version, and cuts the hint only once it stands alone.
 fn version_title(version: &str, upgraded: bool, inner_w: u16) -> String {
     let named = if upgraded { "Updated to" } else { "pixtuoid" };
     let close = "Enter to close";

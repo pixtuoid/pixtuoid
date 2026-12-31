@@ -154,7 +154,7 @@ pub(crate) fn window_range(
 }
 
 pub(crate) fn overflow_cue(hidden: usize) -> String {
-    let [more, below] = [Icon::More, Icon::Fold].map(Icon::terminal);
+    let [more, below] = [Icon::More, Icon::Below].map(Icon::terminal);
     format!("  {more} {hidden} more {below}")
 }
 

@@ -683,9 +683,9 @@ mod tests {
         assert!(card.get(1, 1).is_some_and(|c| c.bold));
     }
 
-    /// A tool detail's and a reason's line breaks and tabs read as spaces on
-    /// the card, whose cells draw no control, so a multi-line command's
-    /// words stay apart.
+    /// A tool's name and target and a reason show their line breaks and tabs
+    /// as spaces on the card, whose cells draw no control, so a multi-line
+    /// command's words stay apart.
     #[test]
     fn a_details_line_breaks_read_as_spaces() {
         let theme = crate::theme::ALL_THEMES[0];
@@ -704,15 +704,14 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some("Bash: cd crates\ncargo\ttest".into()),
+                detail: Some("run\tall: cd crates\ncargo\ttest".into()),
                 kind: ToolKind::Shell,
             }),
         };
         let rows = card_rows(running);
-        assert!(
-            rows.iter().any(|r| r.contains("  cd crates cargo test ")),
-            "{rows:#?}"
-        );
+        for text in [" run all ", "  cd crates cargo test "] {
+            assert!(rows.iter().any(|r| r.contains(text)), "{rows:#?}");
+        }
         let asking = ActivityState::RequiresAction {
             reason: Some("allow\r\nthis".into()),
         };

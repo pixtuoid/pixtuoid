@@ -5,7 +5,7 @@
 use std::time::SystemTime;
 
 use pixtuoid_core::source::registry::descriptor_for;
-use pixtuoid_core::state::{ActivityState, ToolUse};
+use pixtuoid_core::state::{ActivityState, MAX_FLOORS, ToolUse};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -23,8 +23,8 @@ use pixtuoid_scene::theme::Theme;
 /// The floor cell of an unseated agent, on no floor yet.
 const UNSEATED: &str = "—";
 const POPUP_W: u16 = 76;
-/// The floor cell, as wide as the top floor's.
-const FLOOR_W: usize = "F10".len();
+/// The floor cell, as wide as the top floor's: `F` and [`MAX_FLOORS`]'s digits.
+const FLOOR_W: usize = "F".len() + MAX_FLOORS.ilog10() as usize + 1;
 /// A row's cells beside its two texts, which halve the rest: the source's tag
 /// with its gap, the floor cell between two, and the state's sign with its gap.
 const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " ".len() + FLOOR_W + " ".len() + "x ".len();
