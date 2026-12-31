@@ -49,8 +49,6 @@ type Observed = Fields<
 >
 
 export default ((pi: ExtensionAPI) => {
-  // The file the last payload named.
-  let named: unknown
   const forward = async (type: string, ev: Observed, ctx: ExtensionContext) => {
     try {
       const payload: Record<string, unknown> = { type }
@@ -59,8 +57,6 @@ export default ((pi: ExtensionAPI) => {
       try {
         payload.sessionFile = ctx.sessionManager.getSessionFile()
       } catch {}
-      if (type === "agent_start" && payload.sessionFile === named) return
-      named = payload.sessionFile
       try {
         payload.sessionId = ctx.sessionManager.getSessionId()
       } catch {}
@@ -94,14 +90,14 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
-  // omp gives a session another file and tells no extension: `/move` renames it
+  // omp moves a session and tells no extension: `/move` gives it another folder and renames its file
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L3581),
   // and one another omp is writing goes on in a file of its own from its first write
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1870-L1909),
   // which a `/resume` makes after the `session_switch` that names the other's
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18655-L18659,
   // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799).
-  // The next prompt is the first event to name the new file, so an omp killed before it leaves its
+  // The next prompt is the first event to name the new place, so an omp killed before it leaves its
   // fork unstamped.
   observe(() => pi.on("agent_start", (ev, ctx) => forward("agent_start", ev, ctx)))
   // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`

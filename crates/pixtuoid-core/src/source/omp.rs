@@ -1144,10 +1144,9 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
 
     Ok(Some(match ty {
         HOOK_SESSION_START => vec![session_start()],
-        // The bridge forwards a prompt's start only once omp gave its session another file
-        // (`install/omp_extension.ts`), and it ends no other session: the file a fork left is
-        // another omp's, and a `/move` keeps the id. The folder rides a `Cwd` of its own,
-        // since a registration moves no desk that has one.
+        // The first event after omp moved its session (`install/omp_extension.ts`), it ends no
+        // other session: the file a fork left is another omp's, and a `/move` keeps the id. The
+        // folder rides a `Cwd` of its own, since a start moves no desk that has one.
         HOOK_AGENT_START => std::iter::once(session_start())
             .chain(cwd().map(|cwd| AgentEvent::Cwd { agent_id, cwd }))
             .collect(),
@@ -3161,9 +3160,9 @@ mod tests {
         );
     }
 
-    /// The session it forked from is one another omp still writes.
+    /// The session a fork left is one another omp still writes.
     #[test]
-    fn a_prompt_in_a_new_file_starts_its_session_and_ends_no_other() {
+    fn a_prompt_starts_its_session_in_its_folder_and_ends_no_other() {
         let evs = hook(serde_json::json!({
             "type": "agent_start", "sessionFile": HOOK_ROOT,
             "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",

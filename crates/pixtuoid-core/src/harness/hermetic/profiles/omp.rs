@@ -183,14 +183,14 @@ startup:
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         Scenario {
             name: "permission",
             shape: Shape::Permission,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // A TUI session's first prompt asks the model for a carded title, and
@@ -208,7 +208,7 @@ startup:
             name: "approve",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_APPROVE },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // bash hands a Codex-style `apply_patch` to the edit tool under its
@@ -221,7 +221,7 @@ startup:
             name: "re-ask",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_RE_ASK },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn {
                 seed: Some("re-ask"),
                 ..Turn::PROFILE
@@ -234,7 +234,7 @@ startup:
             name: "nested-approve",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_NESTED },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // omp's question is a tool the model calls, which only a UI answers
@@ -243,7 +243,7 @@ startup:
             name: "ask",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_ASK },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // The seed's `plan.defaultOnStartup` opens the session in plan mode, whose
@@ -256,6 +256,7 @@ startup:
             surface: Surface::Tui { row: &TUI_PLAN },
             expects: &[
                 "session_start",
+                "agent_start",
                 "plan_review_requested",
                 "plan_review_resolved",
                 "session_shutdown",
@@ -269,7 +270,7 @@ startup:
             name: "resume",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn {
                 second: Some(Second::Prompt("Say done.")),
                 ..Turn::PROFILE
@@ -288,7 +289,7 @@ startup:
             name: "subagent",
             shape: Shape::Subagent,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // `/new` is a TUI builtin, which `-p` never runs
@@ -307,9 +308,7 @@ startup:
         },
     ],
     script_vars: &[],
-    // A prompt is forwarded only once omp gave its session another file, which no scenario
-    // does.
-    not_yet: &["session_branch", "agent_start"],
+    not_yet: &["session_branch"],
     event_name: type_field,
     not_yet_fields: &[],
     not_yet_literals: &[],
