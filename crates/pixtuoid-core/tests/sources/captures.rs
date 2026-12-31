@@ -78,8 +78,7 @@ pub(crate) fn saves_transcript(source: &str, dir: &Path) -> bool {
         .is_none_or(|s| s.turn.saves_transcript)
 }
 
-/// A fixture's JSONL payload as its non-empty lines — this binary's one line
-/// reader, over [`WireLine::read_recorded`].
+/// A fixture file's units — this binary's one reader of them, over [`WireLine::read_recorded`].
 pub(crate) fn fixture_lines(path: &Path) -> Vec<WireLine> {
     WireLine::read_recorded(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
@@ -371,20 +370,19 @@ fn no_identity_key_holds_a_value() {
 
     for c in every_capture() {
         for wire in c.claimed() {
-            let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
-            let units = pixtuoid_core::harness::wire_units(&c.source, &wire, &body);
-            for (i, unit) in units.into_iter().enumerate() {
+            for (i, unit) in fixture_lines(&wire).iter().enumerate() {
                 // A unit that will not parse is the input `strip_unread` declines a
                 // whole file for, so skipping it here would leave those bytes both
                 // unstripped and unchecked. Loud instead: fix the unit.
-                let v: serde_json::Value = serde_json::from_str(unit).unwrap_or_else(|e| {
-                    panic!(
-                        "{} unit {}: not JSON ({e}), so the strip skipped this whole file",
-                        wire.display(),
-                        i + 1
-                    )
-                });
+                let v: serde_json::Value =
+                    serde_json::from_str(unit.as_str()).unwrap_or_else(|e| {
+                        panic!(
+                            "{} unit {}: not JSON ({e}), so the strip skipped this whole file",
+                            wire.display(),
+                            i + 1
+                        )
+                    });
                 filled_identity_keys(&v, &mut found);
             }
             assert!(
@@ -494,9 +492,7 @@ fn a_recorded_capture_that_was_edited_says_so() {
             })
         });
         let edited = c.claimed().iter().any(|p| {
-            std::fs::read_to_string(p)
-                .map(|b| sentinels.iter().any(|s| hit(&b, s)))
-                .unwrap_or(false)
+            (fixture_lines(p).iter()).any(|unit| sentinels.iter().any(|s| hit(unit.as_str(), s)))
         });
         if edited && !declares {
             silent.push(c.label());
