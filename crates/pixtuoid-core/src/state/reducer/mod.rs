@@ -931,8 +931,9 @@ impl Reducer {
     }
 
     /// The `TurnEnd` arm: the agent's work ends, unless the ledger finds the
-    /// end [`End::Stale`]; it ends a child as [`ChildEndInference::OwnTurnEnd`]
-    /// says.
+    /// end [`End::Stale`], and the agent itself, where it is a child, ends as
+    /// [`ChildEndInference::OwnTurnEnd`] says. What becomes of its calls, and of
+    /// the children they ran, is [`close_turn`](Self::close_turn)'s.
     fn apply_turn_end(
         &mut self,
         scene: &mut SceneState,

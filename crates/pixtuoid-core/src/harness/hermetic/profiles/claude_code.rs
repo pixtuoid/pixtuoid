@@ -259,8 +259,10 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
-        // Esc while a foreground child streams its reply: no hook names the
-        // child, and the call that ran it ends.
+        // Esc while a foreground child streams its reply: no hook pixtuoid
+        // registers reports the child's stop, so the child ends with the call
+        // that ran it, at the turn's `Interrupt` or the call's result, whichever
+        // lands first.
         Scenario {
             name: "subagent-interrupt",
             shape: Shape::ChildCancel,

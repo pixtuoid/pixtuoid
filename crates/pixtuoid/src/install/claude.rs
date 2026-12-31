@@ -27,10 +27,12 @@ pub(crate) const EVENTS: &[&str] = &[
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
-    // A turn's end, one of the three however it ended
+    // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
-    // the calls the turn left open. A `Stop` another hook blocks ends only a turn
-    // that goes on, whose next call shows it working.
+    // the calls the turn left open. An interrupt by queued messages, or as Claude
+    // Code exits, fires no `Interrupt`
+    // (https://code.claude.com/docs/en/hooks#interrupt). A `Stop` another hook
+    // blocks ends only a turn that goes on, whose next call shows it working.
     "Stop",
     "StopFailure",
     "Interrupt",

@@ -478,8 +478,8 @@ impl CallLedger {
         }
     }
 
-    /// The turns of `agent`'s that `closes` names ended, and their pending
-    /// calls, which it returns, with them, a Task's too.
+    /// Ends `agent`'s pending calls that `closes` selects by their turns, a
+    /// Task's too, and returns them.
     pub(crate) fn end_turn(
         &mut self,
         agent: &AgentId,
