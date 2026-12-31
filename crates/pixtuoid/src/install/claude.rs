@@ -29,10 +29,8 @@ pub(crate) const EVENTS: &[&str] = &[
     "PostModelSwitch",
     // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
-    // the calls the turn left open. An interrupt by queued messages, or as Claude
-    // Code exits, fires no `Interrupt`
-    // (https://code.claude.com/docs/en/hooks#interrupt). A `Stop` another hook
-    // blocks reads as an end too: the turn goes on, and its next call shows it working.
+    // the calls the turn left open. A `Stop` another hook blocks reads as an end
+    // too: the turn goes on, and its next call shows it working.
     "Stop",
     "StopFailure",
     "Interrupt",

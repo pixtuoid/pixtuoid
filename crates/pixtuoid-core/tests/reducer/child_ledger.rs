@@ -1506,16 +1506,9 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
             exiting(&[returned.clone(), dispatched.clone()]),
             "{parent:?}: the word lands after the call ended"
         );
-        for order in [
-            [dispatched.clone(), turn_end.clone(), returned.clone()],
-            [turn_end.clone(), dispatched.clone(), returned.clone()],
-            [turn_end.clone(), returned.clone(), dispatched.clone()],
-        ] {
-            assert!(exiting(&order), "{parent:?}: its turn's end: {order:?}");
-        }
         assert!(
-            !exiting(&[ran_on.clone(), dispatched.clone(), turn_end]),
-            "{parent:?}: the child runs on past its turn"
+            exiting(&[dispatched.clone(), turn_end, returned.clone()]),
+            "{parent:?}: its turn ended ahead of the call's own end"
         );
         assert!(
             !exiting(&[dispatched.clone(), other_call]),

@@ -210,9 +210,8 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // The turn's own hook ended it a minute before; this brings a swept
-        // session back, and ends a wait raised since.
-        "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
+        // The turn's own hook ended it a minute before, and claims no session.
+        "idle_prompt" => vec![identity()],
         "auth_success"
         | "auth_storage_failure"
         | "elicitation_complete"
