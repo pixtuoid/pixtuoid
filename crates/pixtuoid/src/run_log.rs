@@ -152,7 +152,9 @@ fn open_private_append_vetted(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
+        // `O_NONBLOCK` as in `read_log`: a FIFO with no reader refuses the open,
+        // which would otherwise hold a run's start, or a crash's terminal restore.
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts.open(path)?;
     // `O_CREAT` leaves a file already there as its maker made it (POSIX `open`,
@@ -532,16 +534,21 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_named_log_that_is_a_fifo_is_unreadable_and_never_waited_on() {
+    fn a_log_that_is_a_fifo_is_never_waited_on() {
         let tmp = tempfile::tempdir().unwrap();
         let fifo = tmp.path().join("log");
         let at = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         // SAFETY: mkfifo only reads the NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "mkfifo");
-        let (sent, read) = std::sync::mpsc::channel();
-        std::thread::spawn(move || sent.send(read_log(&fifo, LOG_READ_BYTES)));
-        let (text, warning) = (read.recv_timeout(std::time::Duration::from_secs(20)))
-            .expect("the read returns with no writer");
+        let (sent, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // The write first: a reader still open would let it through.
+            let written = open_private_append(&fifo, OpenOptions::new());
+            sent.send((written, read_log(&fifo, LOG_READ_BYTES)))
+        });
+        let (written, (text, warning)) = (done.recv_timeout(std::time::Duration::from_secs(20)))
+            .expect("neither open waits for the other end");
+        assert!(written.is_err(), "no reader");
         assert!(text.is_empty() && warning.is_some_and(|w| w.contains("log unreadable")));
     }
 

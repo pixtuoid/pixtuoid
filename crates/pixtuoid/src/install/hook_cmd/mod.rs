@@ -64,10 +64,12 @@ pub(crate) fn invokes_shim(command: &str) -> bool {
 /// cmd couldn't take unquoted as its 8.3 alias, which `--source` and a registered name,
 /// the shim's own argument contract, tell from any other program's.
 fn windows_form_runs_shim(command: &str) -> bool {
-    let program = windows_program(command.trim_ascii_start());
-    if assigned_name(&program).is_some() {
+    let command = command.trim_ascii_start();
+    // Asked while the quotes are there: a word quoted from its start sets nothing.
+    if assigned_name(command).is_some() {
         return false;
     }
+    let program = windows_program(command);
     is_shim(&program)
         || (is_short_alias(last_segment(&program))
             && command
@@ -179,6 +181,7 @@ mod tests {
             r#""C:\Program Files\pixtuoid\pixtuoid-hook.exe""#,
             r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",
             "PIXTUOID_SOURCE=codex '/opt/shims/pxhook'",
+            r#""tools=local/pixtuoid-hook""#,
             r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
             r" C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
             r"C:\TOOLS\PIXTUOID-HOOK.EXE --source codex",
