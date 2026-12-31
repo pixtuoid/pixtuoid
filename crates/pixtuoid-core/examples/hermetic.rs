@@ -986,8 +986,8 @@ mod run {
     }
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
-    /// failed, if it did: an HTTP error is a failure though curl exits 0, as it
-    /// does without `--fail`.
+    /// failed, if it did: an HTTP error, which curl exits 0 over without
+    /// `--fail`, or no response code at all.
     fn curl_answer(
         url: &str,
         status: ExitStatus,
@@ -3891,8 +3891,8 @@ mod run {
 
         const BODY: &str = "whole";
 
-        /// `BODY` promised, and `sent` of it sent.
-        fn answer(status: &str, sent: &str) -> String {
+        /// An HTTP response promising [`BODY`] and sending `sent` of it.
+        fn response(status: &str, sent: &str) -> String {
             let len = BODY.len();
             format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\n\r\n{sent}")
         }
@@ -3906,10 +3906,10 @@ mod run {
             let (asked, requests) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut open = Vec::new();
-                for answer in [first, answer("200 OK", BODY)] {
+                for reply in [first, response("200 OK", BODY)] {
                     let (mut client, _) = server.accept().expect("a request");
                     assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
-                    client.write_all(answer.as_bytes()).expect("answer");
+                    client.write_all(reply.as_bytes()).expect("reply");
                     if held {
                         open.push(client);
                     }
@@ -3936,7 +3936,7 @@ mod run {
         #[test]
         fn a_transfer_that_stalls_or_drops_is_retried() {
             for held in [true, false] {
-                let (url, requests) = serve(answer("200 OK", ""), held);
+                let (url, requests) = serve(response("200 OK", ""), held);
                 let dir = tempfile::tempdir().expect("tempdir");
                 let mut curl = curl_alone(&url, dir.path()).spawn().expect("curl runs");
                 for request in ["the first", "the retry"] {
@@ -3954,7 +3954,7 @@ mod run {
 
         #[test]
         fn a_file_that_is_not_there_is_asked_for_once() {
-            let (url, requests) = serve(answer("404 Not Found", BODY), false);
+            let (url, requests) = serve(response("404 Not Found", BODY), false);
             let dir = tempfile::tempdir().expect("tempdir");
             let out = curl_alone(&url, dir.path()).output().expect("curl runs");
             let why =

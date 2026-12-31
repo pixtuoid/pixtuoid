@@ -6,7 +6,7 @@
 //! line, since the watcher reads a file in order. A line's write stamp dates
 //! its write, or for a line with none, the stamped lines around it do. By the
 //! same stamps, [`child_ends`] folds a recorded run's every file to say which
-//! children the reducer ended and which worked on after it, and
+//! children ended and which made calls after the reducer ended them, and
 //! [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
