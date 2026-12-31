@@ -606,7 +606,6 @@ const FEED_ROTATE_MS = 6000;
     const clock = bar.querySelector('[data-sl-clock]');
     const onair = bar.querySelector('[data-sl-onair]');
     function tickClock() {
-      if (!clock) return;
       const d = new Date();
       const hh = String(d.getHours()).padStart(2, '0');
       const mm = String(d.getMinutes()).padStart(2, '0');
@@ -614,8 +613,10 @@ const FEED_ROTATE_MS = 6000;
       const night = window.__pixNight();
       clock.textContent = hh + ':' + mm + ' ' + (night ? 'night' : 'day');
     }
-    tickClock();
-    setInterval(tickClock, 60000);
+    if (clock) {
+      tickClock();
+      setInterval(tickClock, 60000);
+    }
     if (lights) {
       function tickLights() {
         // reduced motion pins the dimmer at the resting level while
