@@ -568,6 +568,9 @@ fn is_drive_relative(p: &std::path::Path) -> bool {
 /// resolve against the CLI's cwd at hook time and hooks would never fire.
 fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
     let origin = io::HOOK_OVERRIDE_ENV;
+    if cfg!(windows) {
+        hook_cmd::refuse_unnameable(&p.to_string_lossy())?;
+    }
     if is_drive_relative(&p) {
         bail!(
             "{origin} {} is drive-relative (a drive prefix with no root, like C:foo.exe) \

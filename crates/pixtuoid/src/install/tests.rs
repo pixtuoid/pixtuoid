@@ -261,6 +261,22 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn resolve_hook_binary_refuses_the_quotes_cmds_set_keeps() {
+    for t in [&CODEX, &CLAUDE_FILE] {
+        let quoted = PathBuf::from(r#""C:\Jane Doe\pixtuoid-hook.exe""#);
+        let refused = resolve_hook_binary_from(t.binary_strategy, Some(quoted), || {
+            unreachable!("the env override must win")
+        });
+        let msg = format!("{:#}", refused.unwrap_err());
+        assert!(
+            msg.contains("PIXTUOID_HOOK") && msg.contains(r#"contains '"'"#),
+            "{msg}"
+        );
+    }
+}
+
 #[test]
 fn has_hooks_unreadable_config_is_true() {
     let dir = fake_dir_config_path();
@@ -3885,15 +3901,14 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     });
 }
 
-/// A connect bakes an override that names nothing yet, and cmd's
-/// `set PIXTUOID_HOOK="C:\..."` leaves its quotes in the value
-/// (<https://ss64.com/nt/set.html>), which no Windows file name can have.
+/// A connect bakes an override that names nothing yet, one no file can have
+/// included.
 #[test]
 fn converge_re_points_a_path_no_file_can_have() {
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = plugin_hooks_path(tmp.path());
     let too_long = format!("/{}", "x".repeat(300));
-    let bad_name = abs_fixture(&too_long, r#""C:\Jane Doe\pixtuoid-hook.exe""#);
+    let bad_name = abs_fixture(&too_long, r"C:\Jane|Doe\pixtuoid-hook.exe");
     let a_file = tmp.path().join("pixtuoid");
     std::fs::write(&a_file, "").unwrap();
     let files = CLAUDE_FILE.primary.owned_files().unwrap();

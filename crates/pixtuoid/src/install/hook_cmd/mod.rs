@@ -5,7 +5,7 @@ use anyhow::Result;
 use serde_json::Value;
 
 mod windows;
-pub(crate) use windows::{is_windows_hook_command, windows_program};
+pub(crate) use windows::{is_windows_hook_command, refuse_unnameable, windows_program};
 #[cfg(windows)]
 pub(crate) use windows::{windows_short_path, windows_word};
 

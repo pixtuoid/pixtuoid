@@ -57,10 +57,23 @@ fn is_absolute(path: &str) -> bool {
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
 ///   and cmd would take any escape of one as part of the path.
 pub(crate) fn windows_word(path: &str) -> Result<String> {
-    // No file has one
-    // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
-    // but an override can name a missing file, and one of these would end the quoted
-    // path or the line.
+    refuse_unnameable(path)?;
+    let mut rest = path.chars();
+    Ok(match rest.next() {
+        Some(first) if !path.chars().all(reads_literally) => {
+            format!("{first}\"{}\"", rest.as_str())
+        }
+        _ => path.to_string(),
+    })
+}
+
+/// Refuse a `path` that holds a `"` or a control character, which no Windows file
+/// name can
+/// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>)
+/// but an override can: cmd's `set PIXTUOID_HOOK="C:\..."` keeps its quotes
+/// (<https://ss64.com/nt/set.html>). One would end [`windows_word`]'s quoted path or
+/// the line, and a path that starts with a quote is relative.
+pub(crate) fn refuse_unnameable(path: &str) -> Result<()> {
     if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
         anyhow::bail!(
             "the hook binary path {} contains {bad:?}, which no Windows file name can; \
@@ -69,13 +82,7 @@ pub(crate) fn windows_word(path: &str) -> Result<String> {
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
-    let mut rest = path.chars();
-    Ok(match rest.next() {
-        Some(first) if !path.chars().all(reads_literally) => {
-            format!("{first}\"{}\"", rest.as_str())
-        }
-        _ => path.to_string(),
-    })
+    Ok(())
 }
 
 /// Whether cmd and PowerShell both take `c` as itself inside an unquoted path. An
@@ -142,6 +149,15 @@ mod tests {
     use super::*;
     use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
     use crate::install::verify::{ShimRef, shell_shim_ref};
+
+    #[test]
+    fn a_path_no_windows_file_can_have_is_refused_by_the_setting_that_gave_it() {
+        for bad in [r#""C:\Jane Doe\pixtuoid-hook.exe""#, "C:\\a\n\\hook.exe"] {
+            let refused = refuse_unnameable(bad).unwrap_err().to_string();
+            assert!(refused.contains("PIXTUOID_HOOK"), "{refused}");
+        }
+        refuse_unnameable(r"C:\Jane Doe\pixtuoid-hook.exe").unwrap();
+    }
 
     #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
