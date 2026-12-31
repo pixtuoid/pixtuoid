@@ -2259,7 +2259,7 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
         .collect();
     assert_eq!(
         ids,
-        crate::sky::weather_names(),
+        crate::sky::Weather::ALL.map(|w| w.name()),
         "site/src/weather.json ids must match Weather::ALL names in order — \
          update the manifest when the enum changes"
     );

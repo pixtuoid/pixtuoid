@@ -2111,8 +2111,6 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::sky::Weather
 pub enum pixtuoid_scene::sky::WeatherPolicy
 pub pixtuoid_scene::sky::WeatherPolicy::Clock
 pub pixtuoid_scene::sky::WeatherPolicy::Forced(pixtuoid_scene::sky::Weather)
-impl pixtuoid_scene::sky::WeatherPolicy
-pub fn pixtuoid_scene::sky::WeatherPolicy::from_name(core::option::Option<&str>) -> core::result::Result<Self, alloc::vec::Vec<&'static str>>
 impl core::clone::Clone for pixtuoid_scene::sky::WeatherPolicy
 pub fn pixtuoid_scene::sky::WeatherPolicy::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::WeatherPolicy

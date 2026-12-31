@@ -9,7 +9,8 @@
 //! agent dir's `extensions/`) whose payloads `decode_omp_hook_payload` claims
 //! (#951). It forwards what the transcript can never carry: pre-persist
 //! presence, empty-session shutdown, a plan review waiting on the user
-//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`. Both
+//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`; and a
+//! `/move`'s folder, which omp writes over a header the watcher has read. Both
 //! transports key on the sessionFile stem chain ([`omp_id_from_path`]), so they
 //! mint ONE AgentId per session, as grok's do; under `omp --no-extensions`, or
 //! with the bridge broken, the transcript alone carries the session. Wire shape:
@@ -97,10 +98,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // the bridge never stamped rides the open-fd probe, which enumerates
             // nothing off macOS/Linux (`fd_probe`).
             exits_can_go_unseen: true,
-            // A user message and a text reply decode to no life (the `MESSAGE`
-            // arm), and the bridge's `session_start` fires only at a start, a
-            // `--resume` (`omp/fixtures/resume-hermetic`) or a `/reload`, so
-            // within a turn only a tool call's line re-registers a swept session.
+            // The bridge's `agent_start` re-registers a swept session at each
+            // prompt, but under `--no-extensions`, or in a session older than the
+            // install, only the transcript is heard, whose user message and text
+            // reply decode to no life (the `MESSAGE` arm): there only a tool
+            // call's line does.
             re_registers_each_turn: false,
             // The `task` dispatch emits a toolCall/toolResult pair on the parent
             // AND the child persists its own parent-linked transcript
@@ -120,12 +122,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
-        // click-time compare refuses a recycled pid (#527). The flip also
-        // puts omp on `HookPidWatch` (prompt exits) and makes a bridge-only,
-        // never-persisted session focusable from birth. Stamp-less shapes —
-        // `--no-extensions`, a session predating the bridge install — still
-        // focus through its `NATIVE` focus probe, which `resolve_pid` reads
-        // with no channel gate.
+        // click-time compare refuses a recycled pid (#527). The stamp also
+        // puts omp on `HookPidWatch` (prompt exits). A click asks the `NATIVE`
+        // focus probe first, and takes the stamp where that finds no process
+        // holding the session's file, as for a bridge-only, never-persisted one.
         focus: FocusChannel::PluginStamp,
     },
     #[cfg(feature = "native")]
