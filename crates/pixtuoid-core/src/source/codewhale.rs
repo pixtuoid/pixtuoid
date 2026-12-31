@@ -32,14 +32,14 @@
 //!   (`docs/HOOKS.md:252`). An ABRUPT exit fires none — the shim resolves
 //!   CodeWhale's pid by walking past the runner's shell (`sh -c`, or `cmd /C` on
 //!   Windows: `crates/engine/src/hooks/executor.rs:1662-1677`; #528) and
-//!   `hook::HookPidWatch` ends the sprite when that pid dies. A desktop or web
-//!   thread fires only engine events, none at its end (`docs/HOOKS.md:26-36`), and
-//!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
-//!   outlives it. An editor's ACP session and `codewhale exec --hooks` fire
-//!   `tool_call_before` and no tool end (`docs/HOOKS.md:39`, `:35`), so their last
-//!   tool shows until the next, the stale sweep or their process's exit, which
-//!   [`Corroboration::Twice`](crate::source::registry::Corroboration::Twice) sees
-//!   only after a second hook: a run of one call stays until the sweep.
+//!   `hook::HookPidWatch` ends the sprite when that pid dies, once two hooks in a
+//!   row have named it ([`Corroboration::Twice`]). A desktop or web thread fires
+//!   only engine events, none at its end (`docs/HOOKS.md:26-36`), and runs in the
+//!   `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which outlives it. An
+//!   editor's ACP session and `codewhale exec --hooks` fire `tool_call_before` and
+//!   no tool end (`docs/HOOKS.md:39`, `:35`), so their last tool shows until the
+//!   next, their process's exit or the stale sweep, and a run of one call shows it
+//!   until the sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
