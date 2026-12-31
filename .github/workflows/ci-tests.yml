@@ -57,9 +57,9 @@ jobs:
       - name: Clippy
         if: runner.os != 'Linux'
         run: just clippy
-      # npm ships packages for macOS and Windows alone, and ci-lint runs these on
-      # Linux. The exported `errexit` in npm/launcher.test.mjs reaches the hook
-      # launcher's shell only where `/bin/sh` is bash, as on macOS
+      # ci-lint runs these on Linux, and npm's packages install on these OSes. The
+      # exported `errexit` in npm/launcher.test.mjs reaches the hook launcher's
+      # shell only where `/bin/sh` is bash, as on macOS
       # (https://developer.apple.com/library/archive/documentation/OpenSource/Conceptual/ShellScripting/PortingScriptstoMacOSX/PortingScriptstoMacOSX.html).
       # On ci-lint's Linux runner it is dash
       # (https://manpages.ubuntu.com/manpages/resolute/en/man1/dash.1.html).
