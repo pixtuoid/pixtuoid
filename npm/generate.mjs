@@ -84,8 +84,8 @@ launcher.homepage = workspacePackageField(cargoToml, "homepage");
 const repository = workspacePackageField(cargoToml, "repository");
 launcher.repository = { type: "git", url: `git+${repository}.git` };
 launcher.license = workspacePackageField(cargoToml, "license");
-// The binary's: it holds the fonts too, which the launcher doesn't.
 const crateToml = readFileSync(join(ROOT, "crates", "pixtuoid", "Cargo.toml"), "utf8");
+// Not the launcher's: only the binary holds the fonts.
 const binaryLicense = tableField(crateToml, "package", "license");
 
 for (const t of TARGETS) {

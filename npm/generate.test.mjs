@@ -199,7 +199,7 @@ test("stamps launcher + every platform package", (t) => {
   assert.deepEqual(
     readdirSync(join(npmDir, "pixtuoid")).sort(),
     ["LICENSE", "README.md", "package.json"],
-    "the launcher ships no binary, so none of a binary's notices",
+    "the launcher carries LICENSE and README.md, and no licenses/: it ships no binary",
   );
   assert.equal(
     readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
