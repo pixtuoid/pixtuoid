@@ -813,11 +813,7 @@ fn unknown_cwd_agent_reaps_faster() {
     }
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd, "empty cwd should set unknown_cwd");
-    let label = slot.label.clone();
-    assert!(
-        label.contains('#'),
-        "empty cwd should produce source#N label, got {label}"
-    );
+    assert_eq!(&*slot.label, "cx", "no folder names it");
 
     sweep_through(
         &mut reducer,

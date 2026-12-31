@@ -126,8 +126,9 @@ pub struct Namesakes<'a>(HashMap<&'a str, usize>);
 
 impl<'a> Namesakes<'a> {
     /// `agents`' labels, counted: the agents a frame draws together, as its
-    /// badges count them, agents it does not draw included. A list of a whole
-    /// multi-floor office counts each floor with [`FloorNamesakes`].
+    /// badges count them, agents it does not draw included. A list that names each
+    /// agent as its floor's badges do counts with [`FloorNamesakes`]; one that must
+    /// tell every agent in the office apart counts them all here.
     pub fn of(agents: impl IntoIterator<Item = &'a AgentSlot>) -> Self {
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for agent in agents {
@@ -259,35 +260,46 @@ mod tests {
         }
     }
 
-    /// A device names each namesake as its host does.
+    /// A device names each namesake as its host does, those whose folder names
+    /// nothing too.
     #[test]
     fn a_device_reads_its_hosts_nameplates() {
-        use pixtuoid_core::remote::{RemoteOffice, encode};
+        use pixtuoid_core::remote::{Machine, Os, RemoteOffice, encode};
         use pixtuoid_core::state::MAX_FLOORS;
+        use pixtuoid_core::{AgentEvent, Reducer, Transport};
         let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        let mut host = pixtuoid_core::SceneState::uniform(4);
-        for key in ["a", "b"] {
-            let mut a = agent("cc\u{b7}api", key);
-            a.cwd = std::sync::Arc::from(std::path::Path::new("/work/api"));
-            a.session_id = format!("host-session-{key}").into();
-            host.agents.insert(a.agent_id, a);
-        }
-        let machine =
-            pixtuoid_core::remote::Machine::new("host", pixtuoid_core::remote::Os::here());
-        let line = encode(&host, &machine, now).expect("a scene encodes");
-        let mut device = RemoteOffice::new([4; MAX_FLOORS]);
-        device.apply(line.as_bytes(), now).expect("it applies");
-        let (on_host, on_device) = (
-            Namesakes::of(host.agents.values()),
-            Namesakes::of(device.scene().agents.values()),
-        );
-        for agent in host.agents.values() {
-            let named = on_host.nameplate(agent);
-            assert!(named.suffix().is_some(), "premise: {named:?}");
-            assert_eq!(
-                on_device.nameplate(&device.scene().agents[&agent.agent_id]),
-                named
+        for cwd in ["/work/api", "/", ""] {
+            let mut host = pixtuoid_core::SceneState::uniform(4);
+            let mut reducer = Reducer::new();
+            for key in ["a", "b"] {
+                let start = AgentEvent::SessionStart {
+                    agent_id: AgentId::from_parts("claude-code", key),
+                    source: "claude-code".into(),
+                    session_id: key.into(),
+                    cwd: cwd.into(),
+                    parent_id: None,
+                };
+                reducer.apply(&mut host, start, now, Transport::Hook);
+            }
+            let line = encode(&host, &Machine::new("host", Os::here()), now);
+            let mut device = RemoteOffice::new([4; MAX_FLOORS]);
+            device
+                .apply(line.expect("a scene encodes").as_bytes(), now)
+                .expect("it applies");
+            let (on_host, on_device) = (
+                Namesakes::of(host.agents.values()),
+                Namesakes::of(device.scene().agents.values()),
             );
+            assert_eq!(host.agents.len(), 2, "premise: {cwd:?}");
+            for agent in host.agents.values() {
+                let named = on_host.nameplate(agent);
+                assert!(named.suffix().is_some(), "{cwd:?}: {named:?}");
+                assert_eq!(
+                    on_device.nameplate(&device.scene().agents[&agent.agent_id]),
+                    named,
+                    "{cwd:?}"
+                );
+            }
         }
     }
 

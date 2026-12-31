@@ -1,4 +1,4 @@
-use super::label_prefix_for;
+use crate::source::decoder::label_prefix_for;
 use crate::source::registry;
 
 #[test]
@@ -1998,16 +1998,11 @@ fn reducers_that_differ_in_one_field_do_not_fold_alike() {
     use crate::AgentId;
     use std::time::SystemTime;
     let id = AgentId::from_parts("claude-code", "s");
-    let (mut recalls, mut armed, mut numbered) = (Reducer::new(), Reducer::new(), Reducer::new());
+    let (mut recalls, mut armed) = (Reducer::new(), Reducer::new());
     recalls.corr.caught_up.insert(id);
     armed.pending_b1_cascades.insert(id, SystemTime::UNIX_EPOCH);
-    numbered.next_label_n += 1;
     assert!(Reducer::new().folds_alike(&Reducer::new()));
-    for (field, other) in [
-        ("corr", recalls),
-        ("pending_b1_cascades", armed),
-        ("next_label_n", numbered),
-    ] {
+    for (field, other) in [("corr", recalls), ("pending_b1_cascades", armed)] {
         assert!(!Reducer::new().folds_alike(&other), "{field}");
     }
 }

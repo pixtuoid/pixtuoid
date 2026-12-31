@@ -1805,7 +1805,7 @@ mod tests {
             let driven = if crate::harness::reads::is_hook_payloads(&file) {
                 crate::harness::Drive::hooks().body(&body)
             } else if let Some(drive) = crate::harness::Drive::transcript_at(source, &file) {
-                drive.seeded().body(&body)
+                drive.registering().body(&body)
             } else {
                 continue;
             };
