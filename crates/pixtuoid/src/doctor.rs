@@ -779,9 +779,9 @@ fn collect_roots() -> Vec<RootStatus> {
                 let decides = if d.name == omp::SOURCE_NAME {
                     omp::omp_agent_dir_is_overridden()
                 } else {
-                    // The SAME `path_env` the resolvers use, or the two disagree: `env::var`
-                    // reads a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS
-                    // wrong (#172).
+                    // Agrees with each resolver on what is set (hermes's `path_env_trimmed`
+                    // too): `env::var` reads a non-UTF-8 override as UNSET, silencing the ⚠
+                    // when the root IS wrong (#172).
                     pixtuoid_core::platform::path_env(v).is_some()
                 };
                 (v, decides)
