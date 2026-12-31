@@ -149,9 +149,7 @@ test('every floor is reachable from the floor popover, and the statusline digit 
   }
 });
 
-test('a floor shorter than a tall window keeps the statusline digit it was ridden to', async ({
-  page,
-}) => {
+test('in a tall window the statusline digit stays on the floor it rode to', async ({ page }) => {
   // Each ride is one jump, so the digit never passes through its floor on the way to another.
   await page.emulateMedia(SYNC_MOTION);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));

@@ -115,17 +115,20 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // Calls `light` with the index of the section being read, -1 above the first, each time it
-      // changes. `sections` are what the page's links scroll to, in page order. It takes only the
-      // "selected position" step of CSS's example algorithm for `:target-current`, so the two can
-      // differ (https://www.w3.org/TR/css-overflow-5/#active-scroll-marker); only Chromium has the
-      // selector
+      // Calls `light` with the index of the section being read each time it changes, or -1 while the
+      // first is still half a viewport or more ahead. `sections` are what the page's links scroll to,
+      // in page order. It follows the "selected position" step of CSS's example algorithm for
+      // `:target-current` (https://www.w3.org/TR/css-overflow-5/#active-scroll-marker), but where that
+      // falls back to the first section it gives -1, and it handles the page's end its own way. Only
+      // Chromium has the selector
       // (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:target-current#browser_compatibility).
       window.__pixScrollspy = function (sections, light) {
         if (!sections.length) return;
         const root = document.documentElement;
-        // A scroll stops on a device pixel and the page's height is rounded, so each can be this far off.
-        const SLACK_PX = 2;
+        // A finished scroll can read just short of its place: `scrollY` keeps fractions of a pixel,
+        // while `scrollHeight` is rounded
+        // (https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollHeight#determine_if_an_element_has_been_totally_scrolled).
+        const SLACK_PX = 1;
         let lit;
         function sync() {
           const padding = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
@@ -135,14 +138,16 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             return s.getBoundingClientRect().top - margin - padding;
           });
           const landed = ahead.findLastIndex(function (px) {
-            return px < SLACK_PX;
+            return px <= SLACK_PX;
           });
           let current = landed;
-          // The next section takes over early from one over half a viewport gone.
+          // The next section takes over early when none has landed, or the landed one is over half a viewport gone.
           const half = root.clientHeight / 2;
           if (ahead[landed + 1] < half && !(ahead[landed] >= -half)) current = landed + 1;
           // At the page's end no section after `landed` can land: light the one of them linked to, else the last.
-          if (root.scrollHeight - root.clientHeight - window.scrollY < SLACK_PX) {
+          // `innerHeight`, since `clientHeight` stays short once a phone hides its URL bar
+          // (https://developer.chrome.com/blog/url-bar-resizing).
+          if (root.scrollHeight - window.innerHeight - window.scrollY <= SLACK_PX) {
             const linked = sections.findIndex(function (s) {
               return s.matches(':target');
             });

@@ -786,9 +786,10 @@ test('the statusline names the digit keys the floors have, and the next digit ri
   await context.close();
 });
 
-test('scrolled to the true page bottom, the statusline clamps to the last floor', async ({
+test("scrolled to the true page bottom, the statusline reads the last floor, though it can't land", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 2400 });
   await gotoLive(page);
   // Retried, since a page still growing under the jump leaves it short of the bottom.
   await expect(async () => {
@@ -797,6 +798,9 @@ test('scrolled to the true page bottom, the statusline clamps to the last floor'
     );
     await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 500 });
   }).toPass({ timeout: 10_000 });
+  expect((await page.locator('[data-floor="1F"]').boundingBox())!.y, '1F landed').toBeGreaterThan(
+    1
+  );
 });
 
 test('the dimmer darkens statements and releases in office gaps', async ({ page }) => {
@@ -3244,11 +3248,11 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
-    // Its colours measure under the floor by day and in dracula, so this reds once they pass.
+    // Its colours measure under the floor in the day and dracula themes, so this also reds once they pass.
     const hl = await paintedContrast(page, '.hero .hl');
     expect(
       hl >= AA_LARGE_TEXT,
-      `${theme} ${moment} .hero .hl: WCAG AA floor is ${AA_LARGE_TEXT}:1, cleared only at night; measured ${hl.toFixed(2)}:1`
+      `${theme} ${moment} .hero .hl: WCAG AA floor is ${AA_LARGE_TEXT}:1, cleared only in the night theme; measured ${hl.toFixed(2)}:1`
     ).toBe(theme === 'night');
     // In the page's order: the hero's copy fades out once scrolled past.
     for (const selector of [
