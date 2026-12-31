@@ -58,8 +58,8 @@ Notes no gate carries:
   Pinned by `smoke.spec.ts` "crisp AA captions overlay the live office".
 - **Contrast has FOUR populations**, each swept: bare-over-office, over the live
   office ("bare text over the office clears WCAG AA…", a list) and its still poster
-  ("bare text over the still poster clears WCAG AA…", every bare text of the page, so
-  one the list lacks fails there), where `officeGrounds` scrolls the
+  ("bare text over the still poster clears WCAG AA…", every bare text of the page; one
+  the list lacks is graded there alone, so add it), where `officeGrounds` scrolls the
   element in AND asserts the read hit painted office, else `getImageData` grades
   "dimmer over black"; opaque plates + translucent `--screen` chips ("plate and chip
   text clears WCAG AA…"); a wing's callout window; a wing's diagrams (each its own sweep). `paintedContrast` composites ancestor backgrounds

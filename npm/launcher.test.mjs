@@ -58,26 +58,36 @@ test("pixtuoid-hook exits 0 and prints nothing when no binary resolves", (t) => 
   }
 });
 
-test("pixtuoid-hook exits 0 and prints nothing when the native shim cannot start or is killed", (t) => {
+/**
+ * The hook launcher over a native shim of `script` stays quiet and exits 0.
+ * @param {import("node:test").TestContext} t
+ * @param {string} script
+ * @param {number} mode
+ */
+function hookStaysQuiet(t, script, mode) {
   const dir = launcher(t);
   const bin = join(dir, HOOK);
-  /** @type {[string, number][]} */
-  const shims = [
-    // Found by the override, but no program, so starting it fails.
-    ["not a program", 0o644],
-  ];
-  // Starts, and is killed.
-  if (POSIX) shims.push(["#!/bin/sh\nkill -9 $$\n", 0o755]);
-  for (const [script, mode] of shims) {
-    writeFileSync(bin, script);
-    chmodSync(bin, mode);
-    // An exported `errexit` reaches the launcher's shell too, where that is bash
-    // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
-    const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
-    assert.equal(r.status, 0, script);
-    assert.equal(r.stdout + r.stderr, "", script);
-  }
+  writeFileSync(bin, script);
+  chmodSync(bin, mode);
+  // An exported `errexit` reaches the launcher's shell too, where that is bash
+  // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
+  const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout + r.stderr, "");
+}
+
+test("pixtuoid-hook exits 0 and prints nothing when the native shim cannot start", (t) => {
+  // Found by the override, but no program.
+  hookStaysQuiet(t, "not a program", 0o644);
 });
+
+test(
+  "pixtuoid-hook exits 0 and prints nothing when the native shim is killed",
+  { skip: !POSIX && "the shim that kills itself is a shell script" },
+  (t) => {
+    hookStaysQuiet(t, "#!/bin/sh\nkill -9 $$\n", 0o755);
+  },
+);
 
 test("a relative PIXTUOID_BINARY resolves to an absolute path", (t) => {
   const dir = launcher(t);

@@ -56,7 +56,7 @@ function parseRgb(css: string): [number, number, number, number] {
   throw new Error(`unparseable color: ${css}`);
 }
 
-/** Colours a gradient passes through between two stops, enough that none it skips is far from one graded. */
+/** The equal steps a two-stop gradient is graded in, so no colour it skips is far from a graded one. */
 const GRADIENT_STEPS = 16;
 
 /** The colours a two-stop `linear-gradient()` paints, its stops and the steps between. */
@@ -91,16 +91,14 @@ async function settleReveals(page: Page): Promise<void> {
   );
 }
 
-/** Every finite CSS animation/transition has ended (the hero's `rise` entrance, a typed reveal); a cancelled one counts as ended. */
+/** Ends every finite CSS animation and transition (the hero's `rise` entrance, a typed reveal) instead of waiting it out. */
 async function settleAnimations(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(r));
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined))
-    );
+    document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .forEach((a) => a.finish());
   });
 }
 
@@ -2604,6 +2602,7 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
 });
 
 test('install: the method switcher is APG tabs — one tab stop, arrows select', async ({ page }) => {
+  const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   const tabs = page.locator('.install__tabs[role="tablist"] [role="tab"]');
@@ -2616,6 +2615,12 @@ test('install: the method switcher is APG tabs — one tab stop, arrows select',
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
   await expect(tabs.first()).toHaveAttribute('tabindex', '-1');
+  // Every tab list of the page, the demo dial's too.
+  for (const tab of await page.locator('[role="tab"]').all())
+    await expect(tab).toHaveCSS(
+      'text-decoration-line',
+      (await tab.getAttribute('aria-selected')) === 'true' ? 'underline' : 'none'
+    );
   const panel = await tabs.nth(1).getAttribute('aria-controls');
   await expect(page.locator(`#${panel}[role="tabpanel"]`)).toBeVisible();
   await page.keyboard.press('ArrowLeft');
@@ -2623,6 +2628,8 @@ test('install: the method switcher is APG tabs — one tab stop, arrows select',
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // Each press while the last one's view transition runs skips that one.
+  expect(errors()).toEqual([]);
 });
 
 test('install: tabs swap panels and both clipboard branches deliver', async ({ page, context }) => {
@@ -3294,71 +3301,75 @@ const BARE_OVER_OFFICE = [
   '.pantry__cite a',
 ];
 
-/**
- * Every shown text of the page with no plate under it, each marked so that it has a selector, and its WCAG floor: large
- * is 18pt, or 14pt bold (https://www.w3.org/TR/WCAG22/#dfn-large-scale).
- */
-async function bareTexts(page: Page): Promise<{ selector: string; name: string; floor: number }[]> {
-  return page.evaluate(
-    ([large, text]) => {
-      const bare = [...document.body.querySelectorAll<HTMLElement>('*')].filter((el) => {
-        const box = el.getBoundingClientRect();
-        if (
-          ![...el.childNodes].some((n) => n instanceof Text && n.data.trim() !== '') ||
-          !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
-          box.width <= 1
-        )
-          return false;
-        for (let n: Element | null = el; n && n !== document.body; n = n.parentElement) {
-          const { backgroundColor, backgroundImage, backgroundClip } = getComputedStyle(n);
-          const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(backgroundColor);
-          if (!alpha || parseFloat(alpha[1]) === 1) return false;
-          if (backgroundImage !== 'none' && backgroundClip !== 'text') return false;
-        }
-        return true;
-      });
-      return bare.map((el, i) => {
-        el.dataset.bare = `${i}`;
-        const { fontSize, fontWeight } = getComputedStyle(el);
-        const pt = parseFloat(fontSize) * 0.75;
-        return {
-          selector: `[data-bare='${i}']`,
-          name: `${el.tagName.toLowerCase()}.${el.className} "${el.textContent!.trim().slice(0, 30)}"`,
-          floor: pt >= 18 || (pt >= 14 && parseInt(fontWeight) >= 700) ? large : text,
-        };
-      });
-    },
-    [AA_LARGE_TEXT, AA_TEXT] as const
-  );
+/** The WCAG AA floor of `selector`'s first match: large text is 18pt, or 14pt bold (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
+async function textFloor(page: Page, selector: string): Promise<number> {
+  const large = await page
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const { fontSize, fontWeight } = getComputedStyle(el);
+      const pt = parseFloat(fontSize) * 0.75;
+      return pt >= 18 || (pt >= 14 && parseInt(fontWeight) >= 700);
+    });
+  return large ? AA_LARGE_TEXT : AA_TEXT;
+}
+
+/** Every shown text of the page with no opaque ground or background image under it, each marked so that it has a selector. */
+async function bareTexts(page: Page): Promise<{ selector: string; name: string }[]> {
+  return page.evaluate(() => {
+    const bare = [...document.body.querySelectorAll<HTMLElement>('*')].filter((el) => {
+      const box = el.getBoundingClientRect();
+      if (
+        ![...el.childNodes].some((n) => n instanceof Text && n.data.trim() !== '') ||
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+        box.width <= 1
+      )
+        return false;
+      for (let n: Element | null = el; n && n !== document.body; n = n.parentElement) {
+        const { backgroundColor, backgroundImage, backgroundClip } = getComputedStyle(n);
+        // Only a see-through colour serializes with an alpha (https://drafts.csswg.org/css-color-4/#serializing-color-values).
+        if (!/^rgba\(|\/ /.test(backgroundColor)) return false;
+        if (backgroundImage !== 'none' && backgroundClip !== 'text') return false;
+      }
+      return true;
+    });
+    return bare.map((el, i) => {
+      el.dataset.bare = `${i}`;
+      return {
+        selector: `[data-bare='${i}']`,
+        name: `${el.tagName.toLowerCase()}.${el.className} "${el.textContent!.trim().slice(0, 30)}"`,
+      };
+    });
+  });
 }
 
 for (const path of ['./', './404.html'])
   // https://www.w3.org/TR/WCAG22/#pause-stop-hide
-  test(`motion that starts itself stops within five seconds, and reduced motion starts none: ${path}`, async ({
+  test(`a CSS animation that starts itself ends within five seconds, and reduced motion runs none: ${path}`, async ({
     page,
   }) => {
-    const running = (over: number) =>
+    const outlasting = (ms: number) =>
       page.evaluate(
-        (over) =>
+        (ms) =>
           document
             .getAnimations()
             .filter(
               (a): a is CSSAnimation =>
                 a instanceof CSSAnimation &&
-                Number(a.effect!.getComputedTiming().endTime) > over &&
-                // hover alone shows it
-                !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name')
+                Number(a.effect!.getComputedTiming().endTime) > ms &&
+                // hover alone shows it, so only its length is exempt
+                (ms === 0 || !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
             )
             .map((a) => a.animationName),
-        over
+        ms
       );
     await page.goto(path);
     const headline = page.locator('.hl');
     await expect(headline).toHaveCSS('animation-name', 'shimmer');
-    expect(await running(5000)).toEqual([]);
+    expect(await outlasting(5000)).toEqual([]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();
-    expect(await running(0)).toEqual([]);
+    expect(await outlasting(0)).toEqual([]);
     await expect(headline).toHaveCSS('animation-name', 'none');
   });
 
@@ -3373,7 +3384,8 @@ for (const theme of VALID_THEMES) {
     const texts = await bareTexts(page);
     expect(texts.length, 'the page has no bare text').toBeGreaterThan(0);
     const under: string[] = [];
-    for (const { selector, name, floor } of texts) {
+    for (const { selector, name } of texts) {
+      const floor = await textFloor(page, selector);
       const ratio = await paintedContrast(page, selector);
       if (ratio < floor) under.push(`${name}: ${ratio.toFixed(2)}:1, under ${floor}:1`);
     }
@@ -3393,7 +3405,7 @@ atOfficeMoments(
     await settleAnimations(page);
 
     for (const selector of BARE_OVER_OFFICE) {
-      const floor = / \.(statement|hl|how__n)$/.test(` ${selector}`) ? AA_LARGE_TEXT : AA_TEXT;
+      const floor = await textFloor(page, selector);
       const ratio = await paintedContrast(page, selector);
       expect(
         ratio,
@@ -4563,6 +4575,7 @@ test('a printed page shows what waits to be revealed, and the hero copy the ligh
     .evaluateAll((els) => els.filter((el) => getComputedStyle(el).opacity !== '1').length);
   expect(await page.locator('.reveal:not(.in)').count()).toBeGreaterThan(0);
   expect(hidden).toBe(0);
+  await expect(page.locator('.hero .hl')).toHaveCSS('print-color-adjust', 'exact');
 
   const hero = page.locator('.hero__copy');
   await page.emulateMedia({ media: 'screen' });

@@ -395,8 +395,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         syncVideos();
         syncCanvas();
       }
-      if (!mq.matches && document.startViewTransition) document.startViewTransition(swap);
-      else swap();
+      window.__pixTransition(swap);
       if (!silent) history.replaceState(null, '', '#showcase-' + id);
     }
     // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select

@@ -115,6 +115,17 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
+      // Runs `swap` under a view transition where there is one. A second one skips the first, whose `ready` then
+      // rejects (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap`
+      // throws still surfaces, through `updateCallbackDone`.
+      window.__pixTransition = function (swap) {
+        if (
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+          !document.startViewTransition
+        )
+          swap();
+        else document.startViewTransition(swap).ready.catch(function () {});
+      };
       // Calls `light` with the index of the section being read each time it changes, or -1 while the
       // first is still half a viewport or more ahead. `sections` are what the page's links scroll to,
       // in page order. It follows the "selected position" step of CSS's example algorithm for
@@ -142,7 +153,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             return px <= SLACK_PX;
           });
           let current = landed;
-          // The next section takes over early when none has landed, or the landed one is over half a viewport gone.
+          // The next section takes over once it is under half a viewport ahead, provided none has landed or the
+          // landed one is over half a viewport gone.
           const half = root.clientHeight / 2;
           if (ahead[landed + 1] < half && !(ahead[landed] >= -half)) current = landed + 1;
           // At the page's end no section after `landed` can land: light the one of them linked to, else the last.

@@ -266,6 +266,16 @@ a {
   color: var(--coral);
 }
 
+/* The picked tab's ink and the others' differ in hue alone
+   (WCAG 1.4.1, https://www.w3.org/TR/WCAG22/#use-of-color). Longhands, since Safari
+   before 26.2 drops the shorthand with a thickness
+   (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-decoration#browser_compatibility). */
+[role='tab'][aria-selected='true'] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}
+
 /* Visible keyboard focus on every interactive control (WCAG 2.4.7,
    https://www.w3.org/TR/WCAG22/#focus-visible). */
 :focus-visible {
@@ -352,6 +362,8 @@ h3 {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* Printed without backgrounds the word would be blank. */
+  print-color-adjust: exact;
   animation: shimmer 4.5s ease-in-out;
 }
 @keyframes shimmer {
@@ -386,6 +398,10 @@ h3 {
 .hero__badge-name > span::after {
   content: '';
   animation-iteration-count: infinite;
+}
+/* The boot splash hides them (#119), so both start once it is gone. */
+:root[data-booting='1'] :is(.hl, .cursor) {
+  animation-play-state: paused;
 }
 @keyframes blink {
   50% {
@@ -729,13 +745,10 @@ code {
   .hl {
     animation: none;
   }
-  .crt.crt-on .terminal__screen {
-    animation: none;
-  }
 }
 
 /* ============================================================
-   FX layer — tasteful flair, all reduced-motion-safe above
+   FX layer — tasteful flair
    ============================================================ */
 
 /* CRT power-on when a terminal scrolls into view */
