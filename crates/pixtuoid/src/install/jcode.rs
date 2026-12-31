@@ -203,9 +203,9 @@ fn override_env(event: &str) -> String {
     format!("JCODE_HOOK_{}", event.to_ascii_uppercase())
 }
 
-/// Whether the override `value` still runs our command: a TOML array holds commands,
-/// anything else is one.
-fn override_keeps_ours(value: &str) -> bool {
+/// Whether the override `value` still runs the config's `shim`: a TOML array of strings
+/// holds commands, anything else is one.
+fn override_keeps_ours(value: &str, shim: &ShimRef) -> bool {
     let value = value.trim();
     toml::from_str::<BTreeMap<String, Vec<String>>>(&format!("commands = {value}"))
         .map_or_else(
@@ -213,12 +213,13 @@ fn override_keeps_ours(value: &str) -> bool {
             |mut parsed| parsed.remove("commands").unwrap_or_default(),
         )
         .iter()
-        .any(|command| managed_path(command.trim()).is_some())
+        .filter_map(|command| managed_path(command.trim()))
+        .any(|path| ShimRef::Absolute(path) == *shim)
 }
 
-/// What in this process's environment keeps Jcode from running our hooks: notes, since
-/// the Jcode that runs may have started from another.
-fn env_notes() -> Vec<String> {
+/// What in this process's environment keeps Jcode from running the hooks that name `shim`:
+/// notes, since the Jcode that runs may have started from another.
+fn env_notes(shim: &ShimRef) -> Vec<String> {
     let mut notes = Vec::new();
     // Jcode asks only whether it is there
     // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L357-L359).
@@ -234,7 +235,7 @@ fn env_notes() -> Vec<String> {
             // Not `text_env`, which reads the empty value that turns a hook off as unset.
             std::env::var_os(var)
                 .and_then(|value| value.into_string().ok())
-                .is_some_and(|value| !override_keeps_ours(&value))
+                .is_some_and(|value| !override_keeps_ours(&value, shim))
         })
         .collect();
     if !displaced.is_empty() {
@@ -269,7 +270,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         }
     }
     SchemaParse {
-        notes: env_notes(),
+        notes: env_notes(&shim),
         ..assemble(&missing, shim, vec![])
     }
 }
@@ -321,7 +322,19 @@ mod tests {
         };
 
         assert!(sets(&[]).is_empty());
-        for replaced in ["notify", "", " ", "[]", "['notify']", "[7]"] {
+        let another_shim =
+            hook_command(&std::env::temp_dir().join("old/pixtuoid-hook"), true).unwrap();
+        let ours_beside_a_number = format!("[{}, 7]", Value::String(command.clone()));
+        for replaced in [
+            "notify",
+            "",
+            " ",
+            "[]",
+            "['notify']",
+            "[7]",
+            &ours_beside_a_number,
+            &another_shim,
+        ] {
             assert_eq!(
                 sets(&[("JCODE_HOOK_TURN_START", replaced)]),
                 displaced("JCODE_HOOK_TURN_START"),
@@ -363,7 +376,7 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let unreadable = std::ffi::OsStr::from_bytes(b"\xff");
         temp_env::with_var("JCODE_HOOK_TURN_START", Some(unreadable), || {
-            let notes = env_notes().join("; ");
+            let notes = env_notes(&ShimRef::Unknown).join("; ");
             assert!(!notes.contains("JCODE_HOOK_TURN_START"), "{notes}");
         });
     }
