@@ -205,7 +205,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         window.addEventListener('scroll', sync, { passive: true });
         window.addEventListener('resize', sync);
         window.addEventListener('hashchange', sync); // at the page's end a link may scroll nothing
-        sync();
+        // A panel that opens or a late image moves the sections with no scroll. It fires on starting too
+        // (https://drafts.csswg.org/resize-observer/#intro), the first `sync`.
+        new ResizeObserver(sync).observe(document.body);
       };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).

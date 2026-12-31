@@ -2970,6 +2970,32 @@ test('a resize, with no scroll, clears the lit entry when no section is in view'
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
+test('a panel opened above a heading, with no scroll, lights the entry before it', async ({
+  page,
+}) => {
+  await gotoJourney(page);
+  const lit = page.locator('.wing__toc [aria-current]');
+  const heading = page.locator('.fig--journey ~ h2').first();
+  // Low in the viewport, so its section lights only just.
+  await heading.evaluate((h) => {
+    const { top } = h.getBoundingClientRect();
+    scrollTo({ top: top + scrollY - innerHeight * 0.55, behavior: 'instant' });
+  });
+  await expect(lit).toHaveAttribute('data-toc-link', (await heading.getAttribute('id'))!);
+  // Clicked in the page: Playwright's own click may scroll.
+  const scrolled = await page
+    .locator('.fig-journey__why summary')
+    .last()
+    .evaluate(async (summary: HTMLElement) => {
+      const parked = scrollY;
+      summary.click();
+      await new Promise(requestAnimationFrame);
+      return scrollY - parked;
+    });
+  expect(scrolled).toBe(0);
+  await expect(lit).toHaveAttribute('data-toc-link', 'one-hook-five-stops');
+});
+
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);
   await page.goto('./config/#themes'); // arrival-by-hash: the rail lights unscrolled
