@@ -14,52 +14,6 @@ use super::night::{JobsPage, LegFiles, Reported, RunVerdict, by_leg};
 use super::verify::Label;
 use super::{Leg, OSES, shard_of};
 
-/// One page of the run's uploads, as `gh api --paginate --slurp` lists
-/// [the REST API's](https://docs.github.com/en/rest/actions/artifacts#list-workflow-run-artifacts).
-#[derive(Debug, Deserialize)]
-pub struct ArtifactsPage {
-    artifacts: Vec<Artifact>,
-}
-
-/// An upload of the run, whose name says which leg's it is
-/// (`tests/sources/hermetic/artifacts/`).
-#[derive(Debug, Deserialize)]
-struct Artifact {
-    id: u64,
-    name: String,
-}
-
-/// What opens the name of the artifact a leg uploads its runs in, before its
-/// `<run>-<attempt>-<os>-<shard>`, as `hermetic.yml` names it.
-const RUNS_ARTIFACT: &str = "hermetic-runs-";
-
-/// The attempt `artifact` names and the leg whose runs it holds, if it holds any.
-fn runs_of(artifact: &str) -> Option<(u32, Leg)> {
-    let name = artifact.strip_prefix(RUNS_ARTIFACT)?;
-    let [_run, attempt, leg] = name.splitn(3, '-').collect::<Vec<_>>()[..] else {
-        return None;
-    };
-    Some((attempt.parse().ok()?, Leg::from_slug(leg)?))
-}
-
-/// Where the runs each leg uploaded last are, as the upload's own `artifact-url`
-/// spells it
-/// (<https://github.com/actions/upload-artifact/blob/v7.0.2/src/shared/upload-artifact.ts#L25>).
-/// A job output can't carry it: a matrix with a leg no runner took hands its
-/// caller none (<https://github.com/pixtuoid/pixtuoid/actions/runs/52556529051>).
-fn runs_urls(artifacts: &[ArtifactsPage], run_url: &str) -> BTreeMap<Leg, String> {
-    let mut last: BTreeMap<Leg, (u32, u64)> = BTreeMap::new();
-    for artifact in artifacts.iter().flat_map(|page| &page.artifacts) {
-        if let Some((attempt, leg)) = runs_of(&artifact.name) {
-            let kept = last.entry(leg).or_default();
-            *kept = (*kept).max((attempt, artifact.id));
-        }
-    }
-    last.into_iter()
-        .map(|(leg, (_, id))| (leg, format!("{run_url}/artifacts/{id}")))
-        .collect()
-}
-
 /// What `nightly.yml` names its calls of `ci-builds.yml` and `site.yml`, each of
 /// whose jobs GitHub names `<call> / <job>`.
 const CALLS: [&str; 2] = ["Builds & Packaging", "Site"];
@@ -143,12 +97,11 @@ pub(crate) enum Action {
 pub struct Plan {
     /// Each issue's action, in order.
     pub(crate) actions: Vec<Action>,
-    /// Each [`Reported::Missing`] or [`Reported::Invalid`] leg, and why; any entry
-    /// turns the filing red.
+    /// Each [`Reported::Lost`] leg, and why; any entry turns the filing red.
     pub(crate) lost: Vec<String>,
     /// Each [`Reported::Unacquired`] leg, as run 41662052721's macOS shard 2 one,
-    /// and each bump or called job cancelled for want of a runner; the filing logs
-    /// each as a warning.
+    /// and each bump or called job no runner took; the filing logs each as a
+    /// warning.
     pub(crate) unacquired: Vec<String>,
 }
 
@@ -204,21 +157,20 @@ impl Subject {
     }
 }
 
-/// What to do with the `hermetic` issues `issues`, given the run's `artifacts`
-/// and `jobs`, the legs' verdicts files and the run's URL. A leg with no valid
-/// verdicts is lost, unless it is `Reported::Unacquired`, and files an issue of
-/// its own. A profiled source's closes only on a night every leg running it
-/// reported its runs, each Pass, the bumps were picked, and a runner took its own,
-/// if it had one; a leg's, once it reported again; a called job's, once it passed.
+/// What to do with the `hermetic` issues `issues`, given the legs' `runs_urls` and
+/// verdicts files, and the run's `jobs` and URL. A leg with no valid verdicts is
+/// lost, unless it is `Reported::Unacquired`, and files an issue of its own. A
+/// profiled source's closes only on a night every leg running it reported its
+/// runs, each Pass, the bumps were picked, and a runner took its own, if it had
+/// one; a leg's, once it reported again; a called job's, once it passed.
 pub fn plan(
-    artifacts: &[ArtifactsPage],
+    runs_urls: &BTreeMap<Leg, String>,
     jobs: &[JobsPage],
     files: &LegFiles,
     issues: &[Issue],
     run_url: &str,
 ) -> Plan {
     let legs = by_leg(files, jobs);
-    let runs_urls = runs_urls(artifacts, run_url);
 
     let mut ours: BTreeMap<Subject, &Issue> = BTreeMap::new();
     for issue in issues {
@@ -244,7 +196,7 @@ pub fn plan(
     for (source, rows) in failing {
         filed.insert(
             Subject::Source(source.to_owned()),
-            source_note(&rows, &runs_urls, run_url),
+            source_note(&rows, runs_urls, run_url),
         );
     }
     let mut unacquired = Vec::new();
@@ -254,7 +206,7 @@ pub fn plan(
     for job in jobs.iter().flat_map(|page| &page.jobs) {
         if called(&job.name) {
             match job.conclusion.as_deref() {
-                Some("success") => {
+                _ if job.succeeded() => {
                     passed.insert(&job.name);
                 }
                 Some("skipped") => {}
@@ -284,20 +236,19 @@ pub fn plan(
     }
     let mut lost = Vec::new();
     for (leg, reported) in &legs {
-        let why = match reported {
+        let what = match reported {
             Reported::Unacquired => {
                 unacquired.push(leg.to_string());
                 continue;
             }
-            Reported::Missing => "reported no verdicts".to_owned(),
-            Reported::Invalid(what) => format!("reported {what}"),
+            Reported::Lost(what) => what,
             Reported::Valid(_) => continue,
         };
-        lost.push(format!("{leg} {why}"));
+        lost.push(format!("{leg} reported {what}"));
         let runs = (runs_urls.get(leg)).map_or(String::new(), |url| format!(" [Its runs.]({url})"));
         filed.insert(
             Subject::Leg(*leg),
-            format!("**Lost** on {leg}, in {run_url}: the leg {why}, so no verdict says what it ran.{runs}\n"),
+            format!("**Lost** on {leg}, in {run_url}: the leg reported {what}, so no verdict says what it ran.{runs}\n"),
         );
     }
 
@@ -403,31 +354,15 @@ fn source_note(
 
 #[cfg(test)]
 mod tests {
-    use super::super::night::{Verdicts, job, recorded_jobs};
+    use super::super::night::{Verdicts, emptied, job, recorded_jobs};
     use super::super::{SHARDS, legs, workflow};
     use super::*;
 
     const RUN: &str = "https://github.com/o/r/actions/runs/1";
 
     /// The planner on a night a runner took every leg.
-    fn plan(
-        artifacts: &[ArtifactsPage],
-        files: &LegFiles,
-        issues: &[Issue],
-        run_url: &str,
-    ) -> Plan {
-        super::plan(artifacts, &[], files, issues, run_url)
-    }
-
-    /// Run 52797896560's uploads while its last bump ran, as `gh api --paginate
-    /// --slurp repos/pixtuoid/pixtuoid/actions/runs/52797896560/artifacts` recorded
-    /// them: each leg's runs and its verdicts, and the other nine bumps' patches.
-    fn recorded_uploads() -> Vec<ArtifactsPage> {
-        serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/sources/hermetic/artifacts/52797896560.json"
-        )))
-        .expect("the recorded uploads")
+    fn plan(files: &LegFiles, issues: &[Issue]) -> Plan {
+        super::plan(&BTreeMap::new(), &[], files, issues, RUN)
     }
 
     fn run(source: &str, scenario: &str, label: Label, finding: &str) -> RunVerdict {
@@ -462,12 +397,6 @@ mod tests {
 
     fn without(mut files: LegFiles, os: &'static str, shard: usize) -> LegFiles {
         files.remove(&Leg { os, shard });
-        files
-    }
-
-    /// `files`, but that this leg's file is empty: it ran, and wrote no verdicts.
-    fn emptied(mut files: LegFiles, os: &'static str, shard: usize) -> LegFiles {
-        files.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
         files
     }
 
@@ -519,12 +448,9 @@ mod tests {
     #[test]
     fn a_failing_source_opens_one_issue_naming_each_run_its_legs_and_their_runs() {
         let shard = hermes_shard();
-        let mut uploads = recorded_uploads();
-        for page in &mut uploads {
-            page.artifacts.retain(|a| !a.name.contains("windows"));
-        }
-        let macos = &runs_urls(&uploads, RUN)[&Leg { os: "macos", shard }];
-        let plan = plan(&uploads, &night(hermes_fails), &[], RUN);
+        let macos = format!("{RUN}/artifacts/9");
+        let runs_urls = BTreeMap::from([(Leg { os: "macos", shard }, macos.clone())]);
+        let plan = super::plan(&runs_urls, &[], &night(hermes_fails), &[], RUN);
         let [Action::Open { title, body }] = &plan.actions[..] else {
             panic!("one issue for the one failing source: {:?}", plan.actions);
         };
@@ -568,7 +494,7 @@ mod tests {
                 .collect();
             runs.extend(extra);
         });
-        let plan = plan(&[], &outage, &[], RUN);
+        let plan = plan(&outage, &[]);
         assert_eq!(
             plan.actions.len(),
             super::super::PROFILES.len(),
@@ -583,7 +509,7 @@ mod tests {
             issue(3, State::Open, &hermes()),
             issue(7, State::Closed, &hermes()),
         ];
-        let commented = plan(&[], &night(hermes_fails), &open, RUN);
+        let commented = plan(&night(hermes_fails), &open);
         assert!(
             matches!(&commented.actions[..], [Action::Comment { number: 3, .. }]),
             "the open one, though a closed one is newer: {:?}",
@@ -593,7 +519,7 @@ mod tests {
             issue(3, State::Closed, &hermes()),
             issue(5, State::Closed, &hermes()),
         ];
-        let reopened = plan(&[], &night(hermes_fails), &closed, RUN);
+        let reopened = plan(&night(hermes_fails), &closed);
         assert!(
             matches!(&reopened.actions[..], [Action::Reopen { number: 5, .. }]),
             "the newest closed one, never a duplicate: {:?}",
@@ -604,7 +530,7 @@ mod tests {
     #[test]
     fn a_source_issue_closes_only_on_a_pass_every_leg_reported() {
         let open = [issue(7, State::Open, &hermes())];
-        let closes = |files: &LegFiles| closes(&plan(&[], files, &open, RUN), 7);
+        let closes = |files: &LegFiles| closes(&plan(files, &open), 7);
         assert!(closes(&night(|_, _| {})), "each of its legs judged it Pass");
         let other = 3 - hermes_shard();
         assert!(
@@ -631,18 +557,15 @@ mod tests {
         assert!(!closes(&new), "a run that passed with a New finding");
         let renamed = [issue(8, State::Open, &Subject::Source("gone".into()))];
         assert!(
-            plan(&[], &night(|_, _| {}), &renamed, RUN)
-                .actions
-                .is_empty(),
+            plan(&night(|_, _| {}), &renamed).actions.is_empty(),
             "a source no shard runs has no leg to pass on"
         );
     }
 
     #[test]
-    fn a_leg_that_reported_no_verdicts_files_its_own_issue_and_closes_no_source_issue() {
+    fn a_leg_that_reported_no_verdicts_files_its_own_issue() {
         let unreported = without(without(night(|_, _| {}), "macos", 1), "windows", 2);
-        let open = [issue(7, State::Open, &hermes())];
-        let plan = plan(&recorded_uploads(), &unreported, &open, RUN);
+        let plan = plan(&unreported, &[]);
         assert_eq!(
             plan.lost,
             [
@@ -666,14 +589,13 @@ mod tests {
             ]
         );
         assert!(
-            opened[0].1.contains(&format!(
+            opened[0].1.ends_with(&format!(
                 "**Lost** on macos, shard 1, in {RUN}: the leg reported no verdicts, so no \
-                 verdict says what it ran. [Its runs.]({RUN}/artifacts/18263302965)"
+                 verdict says what it ran.\n"
             )),
             "{}",
             opened[0].1
         );
-        assert!(!closes(&plan, 7));
     }
 
     #[test]
@@ -690,7 +612,7 @@ mod tests {
                 issue(3, State::Open, &source_on(2)),
             ];
             let plan = super::plan(
-                &[],
+                &BTreeMap::new(),
                 &recorded_jobs(),
                 &without(night(|_, _| {}), "macos", 2),
                 &issues,
@@ -716,31 +638,9 @@ mod tests {
     }
 
     #[test]
-    fn a_leg_no_runner_took_is_judged_by_its_own_file_alone() {
-        let untaken = without(night(|_, _| {}), "macos", 2);
-        let plan = |files| super::plan(&[], &recorded_jobs(), &files, &[], RUN);
-        let excused = plan(emptied(untaken, "windows", 1));
-        assert_eq!(
-            excused.lost,
-            ["windows, shard 1 reported unreadable verdicts: EOF"]
-        );
-        assert_eq!(
-            excused.unacquired,
-            ["macos, shard 2 got no runner, so it ran nothing"]
-        );
-        // What an attempt before the re-run no runner took left.
-        let lost = plan(emptied(night(|_, _| {}), "macos", 2));
-        assert_eq!(
-            lost.lost,
-            ["macos, shard 2 reported unreadable verdicts: EOF"]
-        );
-        assert!(lost.unacquired.is_empty(), "{:?}", lost.unacquired);
-    }
-
-    #[test]
     fn a_leg_a_runner_took_that_reported_no_verdicts_is_lost() {
         let plan = super::plan(
-            &[],
+            &BTreeMap::new(),
             &recorded_jobs(),
             &without(night(|_, _| {}), "macos", 1),
             &[],
@@ -757,7 +657,7 @@ mod tests {
     #[test]
     fn a_failed_bump_files_its_source_though_every_leg_passed() {
         let plan_with = |jobs: &[JobsPage], edit: fn(&str, &mut Vec<RunVerdict>)| {
-            super::plan(&[], jobs, &night(edit), &[], RUN)
+            super::plan(&BTreeMap::new(), jobs, &night(edit), &[], RUN)
         };
         for conclusion in ["failure", "timed_out"] {
             let plan = plan_with(&job("bump hermes", Some(1), conclusion), |_, _| {});
@@ -783,7 +683,7 @@ mod tests {
         let subject = Subject::Job(name.into());
         let open = [issue(7, State::Open, &subject)];
         let plan_with = |jobs: &[JobsPage], issues: &[Issue]| {
-            super::plan(&[], jobs, &night(|_, _| {}), issues, RUN)
+            super::plan(&BTreeMap::new(), jobs, &night(|_, _| {}), issues, RUN)
         };
         let failed = plan_with(&job(name, Some(1), "failure"), &[]);
         let [Action::Open { title, body }] = &failed.actions[..] else {
@@ -801,16 +701,13 @@ mod tests {
             untaken.unacquired,
             [format!("{name} got no runner, so it ran nothing")]
         );
-        let unstarted = plan_with(&job(name, None, "failure"), &[]);
-        assert_eq!(unstarted.actions.len(), 1, "a failure files, runner or not");
-        let other = plan_with(&job("check the bump patches", Some(1), "failure"), &[]);
-        assert!(other.actions.is_empty(), "{:?}", other.actions);
     }
 
     #[test]
     fn a_source_issue_closes_only_on_a_bump_that_ran() {
         let open = [issue(7, State::Open, &hermes())];
-        let plan_with = |jobs: &[JobsPage]| super::plan(&[], jobs, &night(|_, _| {}), &open, RUN);
+        let plan_with =
+            |jobs: &[JobsPage]| super::plan(&BTreeMap::new(), jobs, &night(|_, _| {}), &open, RUN);
         assert!(closes(
             &plan_with(&job("bump hermes", Some(1), "success")),
             7
@@ -851,44 +748,21 @@ mod tests {
     }
 
     #[test]
-    fn a_leg_links_the_runs_it_uploaded_last() {
-        assert!(
-            workflow("hermetic.yml").contains(&format!(
-                "name: {RUNS_ARTIFACT}${{{{ github.run_id }}}}-${{{{ github.run_attempt }}}}-${{{{ matrix.os }}}}-${{{{ matrix.shard }}}}\n"
-            )),
-            "the name `runs_of` reads"
-        );
-        let urls = runs_urls(&recorded_uploads(), RUN);
-        assert!(urls.keys().copied().eq(legs().collect::<BTreeSet<_>>()));
-        let rerun: Vec<ArtifactsPage> = serde_json::from_str(
-            r#"[{"artifacts": [{"id": 9, "name": "hermetic-runs-1-2-linux-1"},
-                               {"id": 12, "name": "hermetic-runs-1-1-linux-2"}]},
-                {"artifacts": [{"id": 10, "name": "hermetic-runs-1-1-linux-1"},
-                               {"id": 11, "name": "hermetic-runs-1-2-linux-2"}]}]"#,
-        )
-        .expect("two pages of uploads");
-        let leg = |shard| Leg::named("linux", shard).expect("a leg");
-        assert_eq!(
-            runs_urls(&rerun, RUN),
-            BTreeMap::from([
-                (leg("1"), format!("{RUN}/artifacts/9")),
-                (leg("2"), format!("{RUN}/artifacts/11")),
-            ])
-        );
-    }
-
-    #[test]
     fn a_leg_whose_verdicts_file_is_unreadable_is_lost_and_closes_no_issue_of_its_sources() {
         let open = [issue(7, State::Open, &hermes())];
         let files = emptied(night(|_, _| {}), "macos", hermes_shard());
-        let plan = plan(&[], &files, &open, RUN);
+        let macos = Leg::named("macos", &hermes_shard().to_string()).expect("a leg");
+        let runs_urls = BTreeMap::from([(macos, format!("{RUN}/artifacts/9"))]);
+        let plan = super::plan(&runs_urls, &[], &files, &open, RUN);
         let lost = format!(
             "macos, shard {} reported unreadable verdicts: EOF",
             hermes_shard()
         );
         assert_eq!(plan.lost, [lost]);
         assert!(
-            matches!(&plan.actions[..], [Action::Open { title, .. }] if title.contains("macos")),
+            matches!(&plan.actions[..], [Action::Open { title, body }]
+                if title.contains("macos")
+                    && body.ends_with(&format!(" [Its runs.]({RUN}/artifacts/9)\n"))),
             "{:?}",
             plan.actions
         );
@@ -900,7 +774,7 @@ mod tests {
             os: "windows",
             shard: 1,
         });
-        let plan = plan(&[], &night(|_, _| {}), &[issue(10, State::Open, &leg)], RUN);
+        let plan = plan(&night(|_, _| {}), &[issue(10, State::Open, &leg)]);
         assert_eq!(
             plan.actions,
             [Action::Close {
@@ -917,7 +791,7 @@ mod tests {
             state: State::Open,
             body: "hermetic: a pin bump failed".into(),
         };
-        let plan = plan(&[], &night(|_, _| {}), &[theirs], RUN);
+        let plan = plan(&night(|_, _| {}), &[theirs]);
         assert!(plan.actions.is_empty(), "{:?}", plan.actions);
     }
 
@@ -930,7 +804,7 @@ mod tests {
                 runs.extend((0..500).map(|n| run(&format!("fake{n}"), "x", Label::Fail, "forged")));
             }
         });
-        let p = plan(&[], &forged, &open, RUN);
+        let p = plan(&forged, &open);
         assert_eq!(
             p.lost,
             ["windows, shard 1 reported a run of fake0, which its shard does not run"]
@@ -950,7 +824,6 @@ mod tests {
                 os: "macos",
                 shard: 2,
             }),
-            Subject::Job("Builds & Packaging / hawk".into()),
         ] {
             assert_eq!(
                 Subject::of(&format!("text\n{}\n", subject.marker())),

@@ -1,9 +1,8 @@
 //! The baseline a New finding is judged against: at each discriminator of the
-//! files a source's decoders read, hook payloads aside, the values they dropped,
-//! less those `prune_unread` leaves out.
-//! A hermetic recording writes it into its scenario's provenance ([`Dropped`]);
-//! a run that drops such a value its recording did not is New, a type the CLI
-//! added that no decoder reads.
+//! files a source's decoders read, hook payloads aside, the values they dropped
+//! and none names. A hermetic recording writes it into its scenario's provenance
+//! ([`Dropped`]); a run that drops another such value there is New: a type the
+//! CLI added, or writes on the run's OS and not the recording's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -14,9 +13,7 @@ use super::{Profile, Scenario, literals};
 use crate::harness::PROVENANCE;
 use crate::harness::captures::json_units;
 use crate::harness::provenance::{Dropped, Provenance};
-use crate::harness::reads::{
-    blank_of, child_pointer, is_hook_payloads, string_leaves, strip_units,
-};
+use crate::harness::reads::{is_hook_payloads, string_leaves, strip_units};
 
 /// One file's units, raw and as the strip keeps them.
 pub(crate) type Pair = (Vec<Value>, Vec<Value>);
@@ -41,14 +38,14 @@ impl Dropped {
             .filter(|(p, s)| named.contains(s) && !shown.contains(p))
             .map(|(p, _)| (p, BTreeSet::new()))
             .collect();
-        for (p, v) in blanked(&named, &at, pairs) {
+        for (p, v) in unnamed_at(&named, &at, pairs) {
             at.entry(p).or_default().insert(v);
         }
         Ok(Self { at })
     }
 
-    /// Each `(pointer, value)` [`blanked`] finds in `pairs` at this baseline's
-    /// discriminators that it lacks.
+    /// Each `(pointer, value)` `pairs` drop at this baseline's discriminators
+    /// that it lacks and no decoder of `source` names.
     ///
     /// # Errors
     ///
@@ -62,7 +59,7 @@ impl Dropped {
         // Judged again on the run, so a baseline recorded before a pointer
         // proved to be text names nothing New there.
         let shown = shown_at(&named, pairs);
-        Ok(blanked(&named, &self.at, pairs)
+        Ok(unnamed_at(&named, &self.at, pairs)
             .into_iter()
             .filter(|(p, v)| {
                 !shown.contains(p) && !self.at.get(p).is_some_and(|seen| seen.contains(v))
@@ -106,54 +103,21 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
     Ok(Provenance::read_if_any(&path)?.map(|p| p.dropped().clone()))
 }
 
-/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its
-/// kept unit does not: what the strip blanked there, [`prune_unread`] aside.
-fn blanked(
+/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that no
+/// decoder names; where [`shown_at`] lacks the pointer, the strip blanked it. A
+/// value a decoder names is no type the CLI added, wherever it sits: Claude
+/// Code's `api-request-blob` can hold a copy of a `user` line's `tool_result`.
+fn unnamed_at(
     named: &BTreeSet<String>,
     at: &BTreeMap<String, BTreeSet<String>>,
     pairs: &[Pair],
 ) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for (raw, kept) in pairs {
-        for (r, k) in raw.iter().zip(kept) {
-            let kept = string_set(k);
-            let mut judged = r.clone();
-            prune_unread(named, at, &mut judged, k);
-            out.extend(
-                string_set(&judged)
-                    .into_iter()
-                    .filter(|leaf| at.contains_key(&leaf.0) && !kept.contains(leaf)),
-            );
-        }
-    }
-    out
-}
-
-/// Take out of `unit` each container directly under it that no decoder reads:
-/// `unit` has discriminators of its own, none holding a value a decoder names,
-/// and `kept`, the unit as the strip keeps it, holds nothing at that key. A type
-/// inside one is no New type: Claude Code's `api-request-blob` can hold a copy
-/// of a `user` line's `tool_result`. `kept` is asked too because codex's
-/// decoders read the `payload` of a `session_meta`, a type they never name.
-fn prune_unread(
-    named: &BTreeSet<String>,
-    at: &BTreeMap<String, BTreeSet<String>>,
-    unit: &mut Value,
-    kept: &Value,
-) {
-    let Value::Object(m) = unit else {
-        return;
-    };
-    let types: Vec<&str> = m
+    pairs
         .iter()
-        .filter(|(k, _)| at.contains_key(&child_pointer("", k)))
-        .filter_map(|(_, x)| x.as_str())
-        .collect();
-    if !types.is_empty() && !types.iter().any(|t| named.contains(*t)) {
-        m.retain(|k, x| {
-            !(x.is_object() || x.is_array()) || kept.get(k).and_then(blank_of).is_some()
-        });
-    }
+        .flat_map(|(raw, _)| raw)
+        .flat_map(string_set)
+        .filter(|(p, v)| at.contains_key(p) && !named.contains(v))
+        .collect()
 }
 
 /// Each pointer where `pairs` keep a string no decoder names: text a decoder
@@ -207,20 +171,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_type_kept_blank_for_another_field_is_dropped_too() {
-        let raw = vec![
-            json!({"type": "tool.execution_start"}),
-            json!({"type": "assistant.turn_start", "cwd": "/w"}),
-        ];
-        let kept = vec![
-            json!({"type": "tool.execution_start"}),
-            json!({"type": "", "cwd": "/w"}),
-        ];
-        let d = Dropped::of("copilot", &[(raw, kept)]).expect("parse");
-        assert!(d.at["/type"].contains("assistant.turn_start"), "{d:?}");
-    }
-
     /// claude-code decides on each content block's `type`
     /// (`claude_code.rs`' `tool_use` check), an array element's field.
     #[test]
@@ -233,28 +183,6 @@ mod tests {
             d.at["/message/content/*/type"].contains("thinking"),
             "{d:?}"
         );
-    }
-
-    /// A recording, as a run does, lists no type only an unread container held.
-    /// The last line's `message` is as blank, but a decoder names its line.
-    #[test]
-    fn a_recording_leaves_out_a_type_inside_an_unread_container_of_an_unnamed_line() {
-        let line = |ty, content| json!({"type": ty, "message": {"content": [{"type": content}]}});
-        let raw = vec![
-            line("assistant", "tool_use"),
-            line("api-request-blob", "thinking"),
-            line("assistant", "redacted"),
-        ];
-        let kept = vec![
-            raw[0].clone(),
-            json!({"type": ""}),
-            json!({"type": "assistant", "message": {}}),
-        ];
-        let d = Dropped::of("claude-code", &[(raw, kept)]).expect("parse");
-        assert!(d.at["/type"].contains("api-request-blob"), "{d:?}");
-        let content = &d.at["/message/content/*/type"];
-        assert!(!content.contains("thinking"), "{d:?}");
-        assert!(content.contains("redacted"), "{d:?}");
     }
 
     /// A pointer that holds a tool's name, `spawn_subagent` a literal of grok's
@@ -302,43 +230,6 @@ mod tests {
                 ("/type".to_owned(), "x".to_owned()),
             ]),
             "only at the baseline's pointers: `/data/turnId` is none"
-        );
-    }
-
-    /// `raw` pruned against `kept`, with two of omp's discriminators and one of
-    /// its decoder's names.
-    fn pruned(mut raw: Value, kept: Value) -> Value {
-        let named = BTreeSet::from(["message".to_owned()]);
-        let at = ["/type", "/customType"].map(|p| (p.to_owned(), BTreeSet::new()));
-        prune_unread(&named, &BTreeMap::from(at), &mut raw, &kept);
-        raw
-    }
-
-    #[test]
-    fn a_unit_is_pruned_only_if_it_has_discriminators_and_none_is_named() {
-        let read = json!({"type": "message", "customType": "zz", "message": {"id": "m"}});
-        assert_eq!(pruned(read.clone(), Value::Null), read);
-        assert_eq!(
-            pruned(
-                json!({"type": "yy", "customType": "zz", "message": {"id": "m"}}),
-                Value::Null
-            ),
-            json!({"type": "yy", "customType": "zz"})
-        );
-        let untyped = json!({"message": {"id": "m"}});
-        assert_eq!(pruned(untyped.clone(), Value::Null), untyped);
-    }
-
-    #[test]
-    fn a_container_the_strip_kept_is_judged_whatever_its_units_type() {
-        let raw = json!({"type": "session_meta", "payload": {"cwd": "/w", "x": [{"y": "z"}]}});
-        assert_eq!(
-            pruned(raw.clone(), json!({"type": "", "payload": {"cwd": "/w"}})),
-            raw
-        );
-        assert_eq!(
-            pruned(raw, json!({"type": "", "payload": {}})),
-            json!({"type": "session_meta"})
         );
     }
 

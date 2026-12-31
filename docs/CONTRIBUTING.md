@@ -43,12 +43,13 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-`just hermetic [--cli pinned|latest] [source [scenario]]` runs each profiled CLI
-against a scripted model (aimock), then its install's lifecycle and a daemon's
-live run, all with a headless pixtuoid. [The full tier](#the-ci-tiers) runs it
-at each `verified_version`; the nightly at each CLI's latest.
-`just hermetic --record [[--cli latest] source]` skips the lifecycle and writes
-the scenarios' fixtures.
+`just hermetic [source [scenario]]` runs each profiled CLI against a scripted
+model (aimock), then its install's lifecycle and a daemon's live tier, all with a
+headless pixtuoid. [The full tier](#the-ci-tiers) runs it at each
+`verified_version`; the nightly at each CLI's latest. `--record` skips the
+lifecycle and writes the scenarios' fixtures;
+[the runner's header](../crates/pixtuoid-core/examples/hermetic.rs) has every
+flag.
 
 ## Releasing
 
@@ -293,14 +294,14 @@ dispatch, but for the site's in the full tier.
 
 | Tier | Runs | On |
 | --- | --- | --- |
-| Light | The jobs of `ci.yml`'s groups with no tier `if:` | Every push to a PR |
+| Light | The jobs of `ci.yml`'s groups that no tier's `if:` holds back | Every push to a PR |
 | Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
-| Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`ci.yml`'s `full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
-  files the issues `hermetic::issues` plans. A job cancelled for want of a
-  runner files none, but a leg is judged by the verdicts file an earlier attempt
-  of its run left, if there is one.
+  files the issues `hermetic::issues` plans. A job no runner took files
+  none, but a leg is judged by the verdicts file an earlier attempt of its run
+  left, if there is one.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
   CLI's pinned release shows it. That is why

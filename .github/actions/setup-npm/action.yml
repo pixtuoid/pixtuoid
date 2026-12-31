@@ -19,7 +19,7 @@ runs:
     # unenforced.
     - name: Install pinned npm
       shell: bash
-      run: npm install --global "$(jq -r .packageManager package.json)" # zizmor: ignore[adhoc-packages] exact packageManager bootstrap before the lockfile install
+      run: npm install --global "npm@$(sed -n 's/^npm = "\(.*\)"$/\1/p' mise.toml)" # zizmor: ignore[adhoc-packages] exact pin bootstrapped before the lockfile install
     - name: Install dependencies
       shell: bash
       working-directory: ${{ inputs.directory }}

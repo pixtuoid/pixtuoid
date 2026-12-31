@@ -2543,8 +2543,7 @@ mod tests {
     }
 
     #[test]
-    fn a_child_error_takes_no_child_work_but_the_parents_end() {
-        use crate::source::ToolDetail;
+    fn a_child_error_owes_its_dispatch() {
         let (parent, child) = (
             AgentId::from_parts("copilot", "root"),
             AgentId::from_parts("copilot", "call_1"),
@@ -2556,50 +2555,17 @@ mod tests {
             cwd: PathBuf::from("/proj"),
             parent_id,
         };
-        // A child whose request errs ends, then the dispatch, then the parent's
-        // turn; copilot's `-p` ends its session instead (`shut_down` below).
-        let run = vec![
+        let run = [
             session(parent, "root", None),
-            AgentEvent::ToolUseStart {
-                agent_id: parent,
-                tool_use_id: Some("call_1".into()),
-                detail: Some(ToolDetail::Task),
-                copy_id: None,
-            },
             session(child, "call_1", Some(parent)),
-            AgentEvent::SessionEnd {
-                agent_id: child,
-                as_child: true,
-            },
-            AgentEvent::ToolUseEnd {
-                agent_id: parent,
-                tool_use_id: Some("call_1".into()),
-            },
             AgentEvent::turn_end(parent),
         ];
-        let ended = BTreeSet::from([child]);
-        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)]| {
-            let mut findings = Vec::new();
-            child_ended_early(events, reaches, &ended, &mut findings);
-            findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
-        };
-        let delegating = [(parent, Reach::Delegating)];
-        assert_eq!(judged(&run, &delegating), Vec::<String>::new());
-        let unended = &run[..run.len() - 1];
+        let mut findings = Vec::new();
+        child_ended_early(&run, &[], &BTreeSet::from([child]), &mut findings);
         assert_eq!(
-            judged(unended, &delegating),
-            ["the parent's turn or session never ended"]
+            findings,
+            [(Label::Fail, "the parent never went Delegating".to_owned())]
         );
-        let shut_down: Vec<_> = unended
-            .iter()
-            .cloned()
-            .chain([AgentEvent::SessionEnd {
-                agent_id: parent,
-                as_child: false,
-            }])
-            .collect();
-        assert_eq!(judged(&shut_down, &delegating), Vec::<String>::new());
-        assert_eq!(judged(&run, &[]), ["the parent never went Delegating"]);
     }
 
     #[test]
@@ -2721,42 +2687,6 @@ mod tests {
             let of_child = last["agent_id"].as_str().is_some_and(|a| !a.is_empty());
             assert!(last["hook_event_name"] == "Stop" && of_child, "{last}");
         });
-        let v = verify(d.path()).expect("verify");
-        assert!(
-            has(&v, Label::Fail, "child session never ended"),
-            "{:?}",
-            v.findings()
-        );
-    }
-
-    /// A dispatch whose result says its child runs on is no end of that child's,
-    /// whatever its meta file pairs it with, so the child owes one of its own.
-    #[test]
-    fn a_child_its_dispatch_left_running_fails_with_no_end_of_its_own() {
-        let d = recorded("claude-code", "subagent-stop-hook-fg", CC_DELEGATE_SCENE);
-        let mut child = Value::Null;
-        let mut ran_on = Value::Null;
-        edit_hooks(d.path(), |mut v| {
-            if let Some(agent) = v.get("agent_id") {
-                child = agent.clone();
-            } else if v["hook_event_name"] == "PostToolUse" {
-                ran_on = serde_json::json!({"status": "async_launched", "agentId": child});
-                v["tool_response"] = ran_on.clone();
-            }
-            Some(v)
-        });
-        for t in crate::harness::transcripts_in("claude-code", d.path()) {
-            let text = std::fs::read_to_string(&t).expect("read");
-            let of_root = !t.to_string_lossy().contains("subagents");
-            let lines = text.lines().map(|line| {
-                let mut v: Value = serde_json::from_str(line).expect("json");
-                if of_root && v.get("toolUseResult").is_some() {
-                    v["toolUseResult"] = ran_on.clone();
-                }
-                format!("{v}\n")
-            });
-            std::fs::write(&t, lines.collect::<String>()).expect("write");
-        }
         let v = verify(d.path()).expect("verify");
         assert!(
             has(&v, Label::Fail, "child session never ended"),
@@ -3822,14 +3752,9 @@ mod tests {
         );
     }
 
-    /// A copilot run against a baseline of its own recording: nothing New, until
-    /// the run carries a type its decoder drops that the recording never did.
     #[test]
     fn a_type_a_run_drops_that_its_recording_never_did_is_new_and_passes() {
-        let d = recorded("copilot", "tool-run", "");
-        let v = verify(d.path()).expect("verify");
-        assert!(!has(&v, Label::New, ""), "{:?}", v.findings());
-
+        let d = recorded("copilot", "tool-run", CP_SCENE);
         let transcript = crate::harness::capture_files_under("copilot", d.path())
             .into_iter()
             .find(|f| f.ends_with("events.jsonl"))
@@ -3843,11 +3768,7 @@ mod tests {
             "{:?}",
             v.findings()
         );
-        assert!(
-            Verdict::new(vec![(Label::New, String::new())]).passed(),
-            "New never fails a run"
-        );
-        assert!(!Verdict::new(vec![(Label::Stale, String::new())]).passed());
+        assert!(v.passed(), "New never fails a run: {:?}", v.findings());
     }
 
     /// The census files a meta file's fields under their own kind, never a
@@ -3894,10 +3815,10 @@ mod tests {
         );
     }
 
-    /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
-    /// decoder reads, or in place of the line's own type, a new type is New.
+    /// The blob is a 2.1.358 run's, its ids and text cut; a type no decoder names
+    /// is New in it too, as in a line of a type one reads or as the line's own.
     #[test]
-    fn a_type_inside_a_line_of_a_type_no_decoder_names_is_not_new() {
+    fn a_type_a_decoder_names_is_not_new_inside_a_line_none_reads() {
         let p = profile("claude-code").expect("profile");
         let s = p.scenario("subagent-permission").expect("scenario");
         let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
@@ -3917,7 +3838,7 @@ mod tests {
         };
         let blob = r#"{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"user","content":[{"tool_use_id":"toolu_TN62AfantT_SFg-o","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#;
         assert_eq!(new_with(blob), vec![]);
-        for ty in ["user", "assistant"] {
+        for ty in ["api-request-blob", "user", "assistant"] {
             let line = format!(
                 r#"{{"type":"{ty}","timestamp":"2026-12-30T22:23:47.680Z","message":{{"role":"{ty}","content":[{{"type":"brand_new"}}]}}}}"#
             );

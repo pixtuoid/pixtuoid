@@ -67,9 +67,8 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
     `@raycast/eslint-config`'s peerDependencies ranges; read them before a
     bump.
   - `@types/node`, and `mise.toml`'s `node`, which CI tests the extension on,
-    stay on the major of Raycast's Node runtime
-    ([its changelog](https://developers.raycast.com/misc/changelog)), so
-    `.github/dependabot.yml` ignores `@types/node`'s major updates.
+    stay at or below the major of Raycast's Node: `raycast/test/npm-policy.test.mjs`
+    holds both to it.
   - `@raycast/api`'s exact `@types/node` peer is not a pin the manifest must
     equal: it also lists `@types/node` as a dependency
     (`raycast/package-lock.json`'s `node_modules/@raycast/api` entry, installed
@@ -81,12 +80,12 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
 ## Gates
 
 - CI runs `.github/workflows/raycast.yml`'s `check` job on a Linux runner when
-  a PR changes a path its `scope` job lists, and `ci-gate` judges it. Run its
+  a PR changes a path its `scope` job compares, and `ci-gate` judges it. Run its
   steps locally before calling a change done.
 - The pre-push hook still runs `just preflight` on a change scoped to
   `raycast/`.
 - Install scripts fail closed, as the site's do
   ([its README's Checks](../site/README.md#checks)): `strict-allow-scripts`
   with an exact-version `allowScripts`, enforced in CI by the npm version
-  `setup-npm` installs from the root `package.json`'s `packageManager`. Review
-  them with `npm install-scripts ls`.
+  `setup-npm` installs from `mise.toml`. Review them with
+  `npm install-scripts ls`.

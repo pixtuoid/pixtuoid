@@ -34,13 +34,8 @@ const TARGETS = [
 
 // A release archive's notices as `just stage-notices` lays them out.
 const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
-// Read from the recipe, so one it renames is one generate.mjs must leave out.
-const COMPILED_NOTICES = [
-  ...readFileSync(join(dirname(SCRIPT), "..", "justfile"), "utf8").matchAll(
-    /"\$1\/licenses\/([\w.-]+)"$/gm,
-  ),
-].map(([, name]) => join("licenses", name));
-const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
+const COMPILED_NOTICE = join("licenses", "compiled.txt");
+const NOTICE_FILES = [...LAUNCHER_NOTICES, COMPILED_NOTICE];
 
 const POSIX = process.platform !== "win32";
 
@@ -191,10 +186,10 @@ test("stamps launcher + every platform package", (t) => {
   for (const f of LAUNCHER_NOTICES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
   }
-  assert.notEqual(COMPILED_NOTICES.length, 0, "the recipe stages none");
-  for (const f of COMPILED_NOTICES) {
-    assert.ok(!existsSync(join(npmDir, "pixtuoid", f)), `launcher has no binary for ${f}`);
-  }
+  assert.ok(
+    !existsSync(join(npmDir, "pixtuoid", COMPILED_NOTICE)),
+    "the launcher has no binary for a compiled notice",
+  );
   assert.equal(
     readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
     readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),

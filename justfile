@@ -31,9 +31,9 @@ _cargo_home := env('CARGO_HOME', '')
 # mise.toml's tools, ahead of ~/.cargo/bin (cargo resolves subcommands in PATH
 # order, and stale copies sit there). Directories, not shims: a shim errors
 # outside the repo, and the hermetic sandbox runs CLIs in temp dirs. `--yes`
-# trusts mise.toml, as `mise exec` does unasked
-# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#implicit-trust):
-# a recipe runs this checkout's code already.
+# trusts mise.toml for a `just` that is no mise shim, in a fresh clone (#1863):
+# a recipe runs its code already, as `mise exec` does, which trusts it unasked
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#implicit-trust).
 _mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --yes --paths')
 export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\r?\n', PATH_VAR_SEP) + PATH_VAR_SEP }) + (if _cargo_home == '' { home_directory() / '.cargo' } else { _cargo_home }) / 'bin' + PATH_VAR_SEP + env('PATH')
 
@@ -74,12 +74,9 @@ API_NIGHTLY := "nightly-2026-10-22"
 # api-surface leak check reads: it moves with API_NIGHTLY.
 API_JSON_FORMAT := "61"
 
-# The cargo-hawk `hawk` runs, and the exact rustc it links (its
-# rust-toolchain.toml): hawk refuses any other, so a bump moves both, and the
-# installer's hash with them.
-HAWK_VERSION := "0.1.18"
+# The exact rustc that mise.toml's cargo-hawk links (its rust-toolchain.toml):
+# hawk refuses any other, so a bump moves both.
 HAWK_RUST := "1.100.0"
-HAWK_INSTALLER_SHA256 := "90a1876f18ded618e96210c9a3097019af37bf5c229ade6cae3f9b9fd1fb6cc3"
 
 # The non-linux triples `doc-check` renders, one per OS release.yml ships.
 # rustdoc links nothing, so a triple's std is all it needs while no dependency on
@@ -560,20 +557,8 @@ _nightly:
 [doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the merge tier gates on it); forwards args, e.g. --fix")]
 [group('rust')]
 hawk *args: _hawk-toolchain
-    #!/usr/bin/env bash
-    set -euo pipefail
-    bin="$PWD/target/cargo-hawk-{{ HAWK_VERSION }}"
-    if [ ! -x "$bin/cargo-hawk" ]; then
-        installer="$(mktemp)"
-        trap 'rm -f "$installer"' EXIT
-        curl --proto '=https' --tlsv1.2 -fsSL --speed-time 30 --retry 5 --retry-all-errors -o "$installer" \
-            "https://github.com/astral-sh/hawk/releases/download/{{ HAWK_VERSION }}/cargo-hawk-installer.sh"
-        # The installer pins each archive's hash; this pins the installer.
-        echo "{{ HAWK_INSTALLER_SHA256 }}  $installer" | shasum -a 256 -c - >/dev/null
-        CARGO_HAWK_UNMANAGED_INSTALL="$bin" sh "$installer" >&2
-    fi
     # The `-A`: AGENTS.md's Visibility rule stops at `pub(crate)`, never private.
-    PATH="$bin:$PATH" cargo +{{ HAWK_RUST }} hawk check --target-dir target/hawk \
+    cargo +{{ HAWK_RUST }} hawk check --target-dir target/hawk \
         $(printf -- '--exclude-crate %s ' {{ replace(WASM_CRATES, "-", "_") }}) -D warnings -A hawk::unnecessary_restricted_visibility "$@"
 
 [private]
@@ -934,7 +919,7 @@ gen-media *args:
 gen-icons:
     {{ UV_DEV }} python3 scripts/gen-pix-icons.py
 
-# The output is gitignored; CI builds it through .github/actions/gen-wasm.
+# The output is gitignored; CI builds it.
 [doc("Build the site's wasm crates + JS glue into site/public/wasm/")]
 [group('site')]
 gen-wasm: (_targets "wasm32-unknown-unknown")
@@ -1031,38 +1016,28 @@ workspace-version:
 build-target target:
     cargo build --release -p pixtuoid -p pixtuoid-hook --target "$1"
 
-# Globbed, not listed, so a font embedded later ships its notice too: a font's
-# notice is any .txt under the `fonts/` beside it.
-[doc("Copy LICENSE and the licenses of the fonts, crates (`crate-licenses`' file for the target) and Rust std inside the binary into a release archive's DIR")]
+[doc("Copy LICENSE and the licenses of the fonts, crates (`crate-licenses`' file) and Rust std inside the binary into a release archive's DIR")]
 [group('release')]
 stage-notices dir crates:
     #!/usr/bin/env bash
     set -euo pipefail
     cp LICENSE "$1/"
-    find crates/*/fonts -name '*.txt' | while IFS= read -r notice; do
-        dest="$1/licenses/${notice#crates/}"
-        mkdir -p "$(dirname "$dest")"
-        cp "$notice" "$dest"
-    done
+    scripts/lib/stage-font-notices.sh "$1/licenses"
     cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$1/licenses/rust-std.html"
     cp "$2" "$1/licenses/crates.txt"
 
-[doc("Write the licenses of the crates inside each release target's binary to DIR/<target>.txt; compiles nothing")]
+[doc("Write the licenses of the crates inside any release target's binary to FILE; compiles nothing")]
 [group('release')]
-crate-licenses dir:
+crate-licenses file:
     #!/usr/bin/env bash
     set -euo pipefail
     # release.yml runs it, and a GitHub release that isn't immutable can change under
     # its version
     # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
     if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
-        {
-            echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)"
-            echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  $(command -v yq)"
-        } | sha256sum -c -
+        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
     fi
-    mkdir -p "$1"
-    targets=$(yq -e '.jobs.build.strategy.matrix.include[].target' .github/workflows/release.yml)
+    targets=$(yq -e '.jobs.build.strategy.matrix.include[] | "--target=" + .target' .github/workflows/release.yml)
     config=$(mktemp)
     trap 'rm -f "$config"' EXIT
     yq ea -p toml -o toml '
@@ -1072,35 +1047,20 @@ crate-licenses dir:
             | map({"key": .crate, "value": {"accepted": .allow}}) | from_entries)
     ' about.toml deny.toml >"$config"
     cargo fetch --locked
-    for target in $targets; do
-        crates="$1/$target.txt"
-        # `--frozen`, so that no license text comes from the network
-        # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/README.md#--offline).
-        cargo-about generate --frozen --fail --manifest-path crates/pixtuoid/Cargo.toml \
-            --config "$config" --target "$target" -o "$crates" about.hbs
+    # `--frozen`, so that no license text comes from the network
+    # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/README.md#--offline).
+    cargo-about generate --frozen --fail --manifest-path crates/pixtuoid/Cargo.toml \
+        --config "$config" $targets -o "$1" about.hbs
 
-        # Those are pixtuoid's crates, so one that only pixtuoid-hook uses would be
-        # missing without a word.
-        shipped=$(cargo tree --frozen -p pixtuoid -p pixtuoid-hook --target "$target" \
-            -e normal,no-proc-macro --prefix none --no-dedupe -f '{p}' |
-            awk 'NF == 2 { print $1, substr($2, 2) }' | sort -u)
-        listed=$(sed -nE 's/^- ([^ ]+ [^ ]+).*/\1/p' "$crates" | sort -u)
-        missing=$(comm -23 <(echo "$shipped") <(echo "$listed"))
-        if [[ -n "$missing" ]]; then
-            printf 'no license text for:\n%s\n' "$missing" >&2
+    # `--fail` lets a file cargo-about doesn't recognize pass, and the license's
+    # blank form then stands in for that file's copyright line
+    # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L146).
+    awk '/^====/ { crates = "" } /^- / { crates = crates $2 "-" $3 "\n" }
+        /<year>/ { printf "%s", crates }' "$1" | while IFS= read -r crate; do
+        if compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$crate/LICEN*" >&2; then
+            echo "$crate packs that file, but its text isn't used: add it to about.toml" >&2
             exit 1
         fi
-
-        # `--fail` lets a file cargo-about doesn't recognize pass, and the license's
-        # blank form then stands in for that file's copyright line
-        # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L146).
-        awk '/^====/ { crates = "" } /^- / { crates = crates $2 "-" $3 "\n" }
-            /<year>/ { printf "%s", crates }' "$crates" | while IFS= read -r crate; do
-            if compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$crate/LICEN*" >&2; then
-                echo "$crate packs that file, but its text isn't used: add it to about.toml" >&2
-                exit 1
-            fi
-        done
     done
 
 # The npm packages' tests, their only run before a tag-push, the check on each

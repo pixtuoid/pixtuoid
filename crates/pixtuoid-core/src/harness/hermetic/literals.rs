@@ -209,9 +209,7 @@ fn is_roster_row(ty: &syn::Type) -> bool {
     is_named(ty, "SourceDescriptor")
 }
 
-/// Whether `ty` is a source's `Tools`, whose `asking` and `dispatch` names alone
-/// decide what a line decodes to. The others decide how a call is shown: a rename
-/// shows the default hue or the bare tool.
+/// Whether `ty` is a source's `Tools`.
 fn is_tools(ty: &syn::Type) -> bool {
     is_named(ty, "Tools")
 }
@@ -410,14 +408,16 @@ impl Collect {
         All(self).visit_expr(e);
     }
 
-    /// The names `tools`, an [`is_tools`] const's value, lists that decide what a
-    /// line decodes to.
+    /// The names `tools`, an [`is_tools`] const's value, lists, but for those that
+    /// decide only how a call is shown: a rename shows the default hue or the bare
+    /// tool.
     fn decisive_in(&mut self, tools: &syn::Expr) {
+        const SHOWN_ONLY: [&str; 5] = ["edit", "read", "search", "shell", "targets"];
         let syn::Expr::Struct(tools) = tools else {
             return;
         };
         for f in &tools.fields {
-            if matches!(&f.member, syn::Member::Named(n) if n == "asking" || n == "dispatch") {
+            if !matches!(&f.member, syn::Member::Named(n) if SHOWN_ONLY.iter().any(|s| n == s)) {
                 self.lits_in(&f.expr);
             }
         }

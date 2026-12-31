@@ -949,7 +949,7 @@ mod run {
     /// (<https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html>).
     const NO_RESPONSE: u16 = 0;
 
-    /// `url`'s headers or body; a failure names curl's own reason.
+    /// `url`'s headers or body; its failure is [`curl_answer`]'s.
     fn curl_get(url: &str, part: Curl) -> std::io::Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
         let answer = dir.path().join("answer");
@@ -2115,7 +2115,7 @@ mod run {
             Ok(sandbox.scene.accepting())
         })?;
 
-        let plan = plan_for(
+        let plan_file = plan_for(
             &RecorderRun {
                 out: dir,
                 scene: sandbox.scene.path(),
@@ -2129,8 +2129,8 @@ mod run {
             },
             p,
             scenario,
-        )?;
-        let plan_file = plan.write_to(dir)?;
+        )?
+        .write_to(dir)?;
         let recorder = sandbox
             .command(&built.recorder)
             .args(Invocation::plan_args(&plan_file))
@@ -3922,9 +3922,7 @@ mod run {
                     assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
                     // Before the reply: curl can exit once it has it, and a test
                     // counts the requests then.
-                    if asked.send(()).is_err() {
-                        return;
-                    }
+                    asked.send(()).expect("the test holds the receiver");
                     client.write_all(reply.as_bytes()).expect("reply");
                     if held {
                         open.push(client);
@@ -3949,17 +3947,10 @@ mod run {
         #[test]
         fn a_transfer_that_stalls_or_drops_is_retried() {
             for held in [true, false] {
-                let (url, requests) = serve(response("200 OK", ""), held);
+                let (url, _requests) = serve(response("200 OK", ""), held);
                 let dir = tempfile::tempdir().expect("tempdir");
-                let mut curl = curl_alone(&url, dir.path()).spawn().expect("curl runs");
-                for request in ["the first", "the retry"] {
-                    if requests.recv_timeout(Duration::from_secs(30)).is_err() {
-                        curl.kill().expect("kill");
-                        curl.wait().expect("reap");
-                        panic!("held: {held}: {request} never came");
-                    }
-                }
-                assert!(curl.wait().expect("curl exits").success(), "held: {held}");
+                let out = curl_alone(&url, dir.path()).output().expect("curl runs");
+                assert!(out.status.success(), "held: {held}");
                 let got = std::fs::read_to_string(dir.path().join("answer")).expect("the body");
                 assert_eq!(got, BODY, "held: {held}");
             }

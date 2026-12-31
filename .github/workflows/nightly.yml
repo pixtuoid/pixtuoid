@@ -70,11 +70,10 @@ jobs:
       contents: read
     uses: ./.github/workflows/hermetic.yml
     with:
-      full: true
       cli: latest
 
-  # A release that moved as `bump::plan` asks becomes a bot PR. The legs ran the
-  # CLIs, so what they report and record is untrusted; `bump` holds it to a bump.
+  # A release that moved as `bump::plan` asks becomes a bot PR. The legs and `bump`
+  # run the CLIs, so what they write is untrusted; `check` holds a patch to a bump.
   plan:
     name: plan the pin bumps
     needs: drift
@@ -124,7 +123,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.proposals) }}
-    # `bump::RECORDING_OS`'s.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -238,7 +236,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read # the run's jobs, for whether a runner took each and which bump failed, and its uploads
+      actions: read # the run's jobs: whether a runner took each, and which bump failed
       contents: read
       issues: read
     steps:
@@ -264,11 +262,8 @@ jobs:
             --json number,state,body >"$RUNNER_TEMP/issues.json"
           gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
             >"$RUNNER_TEMP/jobs.json"
-          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
-            >"$RUNNER_TEMP/artifacts.json"
-          target/release/examples/issues plan "$RUNNER_TEMP/artifacts.json" "$RUNNER_TEMP/jobs.json" \
-            "$RUNNER_TEMP/issues.json" "$RUNNER_TEMP/verdicts" "$RUN_URL" \
-            >"$RUNNER_TEMP/plan.json"
+          target/release/examples/issues plan "$RUNNER_TEMP/jobs.json" "$RUNNER_TEMP/issues.json" \
+            "$RUNNER_TEMP/verdicts" "$RUN_URL" >"$RUNNER_TEMP/plan.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-issues
