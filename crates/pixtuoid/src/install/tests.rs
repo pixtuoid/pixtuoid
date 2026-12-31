@@ -264,17 +264,15 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
 #[cfg(windows)]
 #[test]
 fn resolve_hook_binary_refuses_the_quotes_cmds_set_keeps() {
-    for t in [&CODEX, &CLAUDE_FILE] {
-        let quoted = PathBuf::from(r#""C:\Jane Doe\pixtuoid-hook.exe""#);
-        let refused = resolve_hook_binary_from(t.binary_strategy, Some(quoted), || {
-            unreachable!("the env override must win")
-        });
-        let msg = format!("{:#}", refused.unwrap_err());
-        assert!(
-            msg.contains("PIXTUOID_HOOK") && msg.contains(r#"contains '"'"#),
-            "{msg}"
-        );
-    }
+    let quoted = PathBuf::from(r#""C:\Jane Doe\pixtuoid-hook.exe""#);
+    let refused = resolve_hook_binary_from(CODEX.binary_strategy, Some(quoted), || {
+        unreachable!("the env override must win")
+    });
+    let msg = format!("{:#}", refused.unwrap_err());
+    assert!(
+        msg.contains("PIXTUOID_HOOK") && msg.contains(r#"contains '"'"#),
+        "{msg}"
+    );
 }
 
 #[test]

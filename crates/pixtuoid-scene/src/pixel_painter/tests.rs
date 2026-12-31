@@ -5,6 +5,7 @@ use crate::anim::{Motion, epoch_ms};
 use crate::character::test_support::{color_of, make_slot, make_slot_cwd};
 use crate::character::{HAIR_KEY, PANTS_KEY, SHIRT_KEY, SKIN_KEY, work_glow_tint};
 use crate::cutaway::wall::paint_wall;
+use crate::display::compose::tests::empty_frame;
 use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
@@ -1650,15 +1651,6 @@ fn every_hover_size_is_its_painted_sprite_size() {
     }
 }
 
-/// A frame with nobody in it, for `layout`, its lights down as a vacant floor's.
-fn vacant_frame(layout: &SceneLayout) -> SimFrame {
-    SimFrame {
-        indoor_scale: 0.0,
-        neon: crate::floor::NeonLevels::VACANT,
-        ..crate::display::compose::tests::empty_frame(layout)
-    }
-}
-
 /// The classic's queue of `layout`'s fixtures on `frame`.
 fn queued(layout: &SceneLayout, frame: &SimFrame) -> Furnishings<'static> {
     let pack = crate::pack::test_office();
@@ -1783,7 +1775,7 @@ fn drawn_as(kind: &DrawableKind<'_>) -> &'static str {
 fn the_classic_queues_every_fixture_the_roster_yields() {
     use crate::layout::{Depth, Tie};
     for layout in crate::layout::roster::tests::offices() {
-        let q = queued(&layout, &vacant_frame(&layout));
+        let q = queued(&layout, &empty_frame(&layout));
         let got: Vec<(Option<(u16, Layer)>, &str)> = q
             .backdrop
             .iter()
@@ -4039,7 +4031,7 @@ fn the_classic_draws_each_plant_in_its_occasions_art() {
         ] {
             let frame = SimFrame {
                 occasion,
-                ..vacant_frame(&layout)
+                ..empty_frame(&layout)
             };
             let drawn: Vec<Piece> = queued(&layout, &frame)
                 .sorted
@@ -4267,7 +4259,7 @@ fn sim_reports_occupied_waypoints_and_enqueue_marks_them_busy() {
         .expect("the layout places a printer");
     let frame = SimFrame {
         occupied_waypoints: [printer_idx].into(),
-        ..vacant_frame(&layout)
+        ..empty_frame(&layout)
     };
     let busy_flag = queued(&layout, &frame)
         .sorted
@@ -6004,15 +5996,14 @@ fn every_north_facing_desk_enqueues_a_chair_and_no_south_one_does() {
         // Keyed on the FULL position: desks in one pod column share an x, so an
         // x-only key silently folds a wrongly-chaired south desk onto its
         // north neighbour and the assertion cannot see it.
-        let seated: std::collections::BTreeSet<(u16, u16)> =
-            queued(&layout, &vacant_frame(&layout))
-                .sorted
-                .iter()
-                .filter_map(|d| match d.kind {
-                    super::DrawableKind::DeskChair { pos, .. } => Some((pos.x, pos.y)),
-                    _ => None,
-                })
-                .collect();
+        let seated: std::collections::BTreeSet<(u16, u16)> = queued(&layout, &empty_frame(&layout))
+            .sorted
+            .iter()
+            .filter_map(|d| match d.kind {
+                super::DrawableKind::DeskChair { pos, .. } => Some((pos.x, pos.y)),
+                _ => None,
+            })
+            .collect();
         let want: std::collections::BTreeSet<(u16, u16)> = layout
             .home_desks
             .iter()
@@ -6556,11 +6547,12 @@ fn the_classics_dark_carries_past_the_insets() {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
         let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
         let frame = SimFrame {
+            indoor_scale: 0.0,
             neon: crate::floor::NeonLevels {
                 alert: 0.0,
                 power: 0.0,
             },
-            ..vacant_frame(&layout)
+            ..empty_frame(&layout)
         };
         let night = paint_empty_office(&layout, &pack, theme, midnight, &frame);
         let mut day = RgbBuffer::filled(layout.buf_w, layout.buf_h, black);
@@ -6598,10 +6590,7 @@ fn light_and_shadows_fall_on_the_rugs() {
         0,
     )
     .expect("192x160 fits");
-    let frame = SimFrame {
-        indoor_scale: 1.0,
-        ..vacant_frame(&layout)
-    };
+    let frame = empty_frame(&layout);
     let paint = |theme, hour| {
         let now = crate::localclock::at_hour(hour);
         paint_empty_office(&layout, &pack, theme, now, &frame)
@@ -6659,7 +6648,7 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
     let night = crate::localclock::at_hour(23);
     let sky = crate::sky::Sky::at_with(night, crate::sky::Weather::Clear);
     let timing = Motion::Full.timing(night);
-    let frame = vacant_frame(&layout);
+    let frame = empty_frame(&layout);
     let moment = Moment::resolve(sky, theme, frame.floor_place.altitude(), timing);
 
     let mut ground = RgbBuffer::filled(layout.buf_w, layout.buf_h, Rgb { r: 0, g: 0, b: 0 });

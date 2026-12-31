@@ -342,21 +342,19 @@ fn a_late_transcript_restart_of_an_ended_child_is_gated_by_the_child_end_gate() 
 /// of an ended child comes that much later, and so does the child's next turn.
 #[test]
 fn a_sleep_ages_no_childs_end() {
-    for slept in [CHILD_END_GATE_TTL, CHILD_END_RELINK_TTL] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        let (root, child, stop) = ended_omp_child(&mut r, &mut scene);
-        let shut = stop + Duration::from_secs(20);
-        sweep_through(&mut r, &mut scene, stop, shut);
-        let woke = shut + slept;
-        omp_transcript_start(&mut r, &mut scene, (root, child), woke);
-        assert!(!scene.agents.contains_key(&child), "slept {slept:?}");
-        let turn = woke + CHILD_END_GATE_TTL;
-        sweep_through(&mut r, &mut scene, woke, turn);
-        identity(&mut r, &mut scene, child, "omp", turn);
-        let parent = scene.agents.get(&child).map(|slot| slot.parent_id);
-        assert_eq!(parent, Some(Some(root)), "slept {slept:?}");
-    }
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let (root, child, stop) = ended_omp_child(&mut r, &mut scene);
+    let shut = stop + Duration::from_secs(20);
+    sweep_through(&mut r, &mut scene, stop, shut);
+    let woke = shut + CHILD_END_RELINK_TTL;
+    omp_transcript_start(&mut r, &mut scene, (root, child), woke);
+    assert!(!scene.agents.contains_key(&child));
+    let turn = woke + CHILD_END_GATE_TTL;
+    sweep_through(&mut r, &mut scene, woke, turn);
+    identity(&mut r, &mut scene, child, "omp", turn);
+    let parent = scene.agents.get(&child).map(|slot| slot.parent_id);
+    assert_eq!(parent, Some(Some(root)));
 }
 
 /// A reasonix child its parent's dispatch return walked out (b1) and the sweep

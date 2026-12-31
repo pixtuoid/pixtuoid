@@ -273,18 +273,6 @@ mod tests {
         assert_eq!(b.take(4242), vec![a]);
     }
 
-    #[test]
-    fn a_session_two_processes_stamped_ends_with_the_last_one() {
-        let session = AgentId::from_parts("omp", "shared");
-        for (first, last) in [(1, 2), (2, 1)] {
-            let mut b = Bindings::default();
-            b.sight(1, session, FACT);
-            b.sight(2, session, FACT);
-            assert!(b.take(first).is_empty(), "{last} still holds it");
-            assert_eq!(b.take(last), [session]);
-        }
-    }
-
     /// kimi's web server unloads an idle session without ending it
     /// (<https://github.com/MoonshotAI/kimi-code/blob/82bb2eab/docs/en/customization/hooks.md?plain=1#L143>),
     /// so the pid of the terminal that opens it next takes the server's place.

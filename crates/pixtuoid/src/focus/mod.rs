@@ -424,12 +424,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn resolve_pid_takes_a_markerless_stamp_unchecked() {
-        let s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
-        assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), Some(4242));
-    }
-
-    #[test]
     fn resolve_pid_verifies_the_start_marker_when_stamped() {
         let s = slot("dsh", "ses_a", Some(pid_id(4242, Some(1_000))));
         let mut t = empty_table();

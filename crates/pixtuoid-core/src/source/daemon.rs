@@ -520,6 +520,23 @@ mod tests {
     }
 
     #[test]
+    fn pid_exited_never_materializes_a_daemon() {
+        for src in SOURCES {
+            let mut s = SceneState::default();
+            apply(
+                &mut s,
+                src,
+                DaemonPresenceUpdate::PidExited { pid: 100 },
+                ms(1),
+            );
+            assert!(
+                p_opt(&s, src).is_none(),
+                "PidExited on an absent daemon must not create an entry"
+            );
+        }
+    }
+
+    #[test]
     fn session_count_increments_and_saturates_at_zero() {
         for src in SOURCES {
             let mut s = SceneState::default();
@@ -796,8 +813,7 @@ mod tests {
             ] {
                 let mut s = SceneState::default();
                 let behind = format!("{src}: {ending:?}");
-                let exit = PidExited { pid: 7 };
-                for update in [GatewayDown, PidSeen { pid: 7 }, ending, exit] {
+                for update in [GatewayDown, PidSeen { pid: 7 }, ending] {
                     apply(&mut s, src, update, ms(0));
                     assert!(p_opt(&s, src).is_none(), "{behind}");
                 }
