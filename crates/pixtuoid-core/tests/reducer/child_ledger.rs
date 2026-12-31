@@ -1458,7 +1458,8 @@ fn dispatched_in(parent: AgentId, order: &[AgentEvent]) -> (SceneState, AgentId)
 /// A foreground child's end is the end of the call that ran it
 /// (`AgentEvent::Dispatched`), whichever lands first, as the transcript that
 /// writes the call's end and the meta file that names it are read apart;
-/// a subagent's own dispatch is paired the same way, and runs on. A
+/// a subagent's own dispatch is paired the same way, and runs on. The end of
+/// the turn that call ran in, an Esc's, ends the call and so the child. A
 /// background word ahead of that end, a child the user moved to the
 /// background, keeps it.
 #[test]
@@ -1482,6 +1483,10 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
             agent_id: parent,
             tool_use_id: Some("toolu_b".into()),
         };
+        let turn_end = AgentEvent::TurnEnd {
+            agent_id: parent,
+            turn: None,
+        };
         let exiting = |order: &[AgentEvent]| {
             let (scene, child) = dispatched_in(parent, order);
             assert!(scene.agents[&parent].exiting_at.is_none(), "{parent:?}");
@@ -1498,6 +1503,17 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
         assert!(
             exiting(&[returned.clone(), dispatched.clone()]),
             "{parent:?}: the word lands after the call ended"
+        );
+        for order in [
+            [dispatched.clone(), turn_end.clone(), returned.clone()],
+            [turn_end.clone(), dispatched.clone(), returned.clone()],
+            [turn_end.clone(), returned.clone(), dispatched.clone()],
+        ] {
+            assert!(exiting(&order), "{parent:?}: its turn's end: {order:?}");
+        }
+        assert!(
+            !exiting(&[ran_on.clone(), dispatched.clone(), turn_end]),
+            "{parent:?}: the child runs on past its turn"
         );
         assert!(
             !exiting(&[dispatched.clone(), other_call]),

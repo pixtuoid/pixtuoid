@@ -479,14 +479,14 @@ impl CallLedger {
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending
-    /// calls with them, a Task's too: its subagent goes by its own events.
+    /// calls, which it returns, with them, a Task's too.
     pub(crate) fn end_turn(
         &mut self,
         agent: &AgentId,
         closes: impl Fn(Option<&CallTurns>) -> bool,
-    ) {
+    ) -> Vec<Arc<str>> {
         let Some(calls) = self.calls.get_mut(agent) else {
-            return;
+            return Vec::new();
         };
         let closed: Vec<Arc<str>> = (calls.pending.iter())
             .filter(|call| {
@@ -494,9 +494,10 @@ impl CallLedger {
             })
             .cloned()
             .collect();
-        for call in closed {
-            calls.end(&call);
+        for call in &closed {
+            calls.end(call);
         }
+        closed
     }
 
     /// `agent`'s slot revived: every call its dead life left open ended with
@@ -935,7 +936,8 @@ mod tests {
             calls.sort();
             calls
         };
-        ledger.end_turn(&agent(), |t| t == Some(&CallTurns::of(&t1)));
+        let closed = ledger.end_turn(&agent(), |t| t == Some(&CallTurns::of(&t1)));
+        assert_eq!(closed, ["a", "task"].map(Arc::from));
         assert_eq!(pending(&ledger), ["b", "c"]);
         for call in ["a", "task"] {
             assert!(!observe(&mut ledger, call, Fact::End).rose, "{call} ended");

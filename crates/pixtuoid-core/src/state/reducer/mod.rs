@@ -473,7 +473,7 @@ impl Reducer {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
-                self.apply_turn_end(scene, agent_id, turn, now);
+                self.apply_turn_end(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -629,9 +629,21 @@ impl Reducer {
                 }
             }
         }
-        if let Some((parent, call)) = ended_call
-            && let Some(child) = self.corr.dispatched.remove(&(parent, Arc::from(call)))
-        {
+        if let Some((parent, call)) = ended_call {
+            self.end_run_of(scene, parent, Arc::from(call), from, now);
+        }
+    }
+
+    /// `parent`'s `call` ended, and the child it ran with it.
+    fn end_run_of(
+        &mut self,
+        scene: &mut SceneState,
+        parent: AgentId,
+        call: Arc<str>,
+        from: Transport,
+        now: SystemTime,
+    ) {
+        if let Some(child) = self.corr.dispatched.remove(&(parent, call)) {
             self.end_dispatched(scene, child, parent, from, now);
         }
     }
@@ -910,7 +922,7 @@ impl Reducer {
             return;
         };
         if let Some(open) = superseded {
-            let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
+            let resolved = self.close_turn(scene, agent_id, Some(&open), End::Applied, from, now);
             self.end_item(scene, agent_id, resolved, true, now);
         }
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
@@ -926,6 +938,7 @@ impl Reducer {
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: Option<TurnKey>,
+        from: Transport,
         now: SystemTime,
     ) {
         let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
@@ -938,7 +951,7 @@ impl Reducer {
             return;
         };
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
-        let resolved = self.close_turn(agent_id, turn.as_ref(), end);
+        let resolved = self.close_turn(scene, agent_id, turn.as_ref(), end, from, now);
         let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
@@ -952,14 +965,24 @@ impl Reducer {
         }
     }
 
-    /// The `end` of `turn`: it ends the calls of the turns it closes, and returns
-    /// whether it answers the last standing request.
-    fn close_turn(&mut self, agent_id: AgentId, turn: Option<&TurnKey>, end: End) -> bool {
+    /// The `end` of `turn`: it ends the calls of the turns it closes, each with
+    /// the child it ran, and returns whether it answers the last standing request.
+    fn close_turn(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        turn: Option<&TurnKey>,
+        end: End,
+        from: Transport,
+        now: SystemTime,
+    ) -> bool {
         let closing = self.corr.turns.closing(&agent_id, turn, end);
-        self.corr
-            .calls
-            .end_turn(&agent_id, |turns| closing.closes(turns));
-        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(closing))
+        let closed = (self.corr.calls).end_turn(&agent_id, |turns| closing.closes(turns));
+        let resolved = (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(closing));
+        for call in closed {
+            self.end_run_of(scene, agent_id, call, from, now);
+        }
+        resolved
     }
 
     /// Settle the slot when the last of its requests was answered or the call it
