@@ -903,16 +903,6 @@ mod run {
         c
     }
 
-    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
-    /// writes there too, any bytes it likes.
-    fn last_line(log: &[u8]) -> String {
-        String::from_utf8_lossy(log)
-            .lines()
-            .rfind(|l| !l.trim().is_empty())
-            .unwrap_or_default()
-            .to_owned()
-    }
-
     /// How many times curl retries a transient failure.
     const CURL_RETRIES: &str = "3";
 
@@ -2033,6 +2023,16 @@ mod run {
             serde_json::to_string_pretty(&records)?,
         )?;
         turn(ctx, p, scenario, run, dir)
+    }
+
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// `scenario`'s turn in `run`'s sandbox, connected or not: the scripted
