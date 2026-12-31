@@ -982,8 +982,8 @@ pub(crate) const UNNAMED_TOOL: &str = "?";
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
 /// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
 /// tool emitting `subagent_type: null` is still caught AND still breadcrumbs the
-/// drift. The reducer keys Delegating and Task-drain completion on `is_task()`,
-/// so a missed dispatch silently disables them.
+/// drift. The reducer keys Delegating on `is_task()`, so a missed dispatch
+/// silently disables it.
 pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
     let has_subagent_type = input.and_then(|v| v.get("subagent_type")).is_some();
     let known_name = tool_name == DISPATCH_TOOL;

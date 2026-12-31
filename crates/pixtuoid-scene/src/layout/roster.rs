@@ -66,7 +66,7 @@ impl Fixture {
             | FixtureKind::Clock => false,
         };
         let v = self.visual;
-        stands.then(|| crate::ground::Contact::under(v.x, v.width, v.y + v.height))
+        stands.then(|| crate::ground::Contact::under(v.x, v.width, v.bottom()))
     }
 }
 
@@ -602,7 +602,7 @@ impl SceneLayout {
             kind,
             at,
             visual,
-            depth: Depth::sorted(visual.y + visual.height - 1),
+            depth: Depth::sorted(visual.bottom() - 1),
         };
         let floor_end = self.inner.bottom();
         std::iter::once(backdrop(FixtureKind::NeonSign, self.board_panel()))
@@ -765,7 +765,7 @@ impl SceneLayout {
                 kind: FixtureKind::Door,
                 at: top_left(visual),
                 visual,
-                depth: Depth::sorted(visual.y + visual.height),
+                depth: Depth::sorted(visual.bottom()),
             }))
             .chain(
                 wall_decor
@@ -832,7 +832,7 @@ impl SceneLayout {
             let spaced = board.widened(NOTICE_BOARD_GAP);
             taken.iter().all(|v| !spaced.overlaps(*v))
         };
-        let (lo, hi) = (b.x + 1, (b.x + b.width).saturating_sub(1));
+        let (lo, hi) = (b.x + 1, b.right().saturating_sub(1));
         let middle = b.x + b.width / 2;
         self.window_bays()
             .flat_map(WindowBay::panes)
@@ -858,7 +858,7 @@ impl SceneLayout {
         let panel = self.board_panel();
         super::window_posts(span)
             .map(|post| u16::midpoint(post.start, post.end))
-            .filter(|&centre| centre - CLOCK.w / 2 >= panel.x + panel.width)
+            .filter(|&centre| centre - CLOCK.w / 2 >= panel.right())
             .min_by_key(|centre| centre.abs_diff(middle))
             .map(|centre| Point {
                 x: centre - CLOCK.w / 2,
@@ -940,9 +940,7 @@ impl SceneLayout {
         );
         // Inside the room's columns, or none: past them it lies under the wall.
         let b = p.bounds;
-        let last_x = (b.x + b.width)
-            .checked_sub(mat.width)
-            .filter(|&x| x >= b.x)?;
+        let last_x = b.right().checked_sub(mat.width).filter(|&x| x >= b.x)?;
         mat.x = mat.x.clamp(b.x, last_x);
         // Shifted west off the cooler standing at the room's east edge.
         if let Some(cooler) = p.water_cooler_rect().filter(|c| c.overlaps(mat)) {

@@ -18,7 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::harness::repo_root;
 
 fn cargo(args: &[&str]) -> String {
     let out = Command::new(env!("CARGO"))

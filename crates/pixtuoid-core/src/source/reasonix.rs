@@ -84,16 +84,16 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at v2.61.0), the desktop's included (`:84-86`), and re-emits
             // SessionStart.
             re_registers_each_turn: true,
-            // A subagent's hooks carry its own session id, the parent's
-            // suffixed with its role (`internal/ext/hook/runner.go:57-66` at
-            // v2.61.0), so the parent's slot emits NOTHING until the dispatch
-            // tool's PostToolUse.
-            delegations_are_hook_silent: true,
+            // A subagent fires the session's own hooks
+            // (`internal/ext/hook/runner.go:75-84` at v2.61.0), each naming its
+            // parent (`SUBAGENT_ROLE`), so its calls keep the parent fresh
+            // (`scope::refresh_lineage`).
+            delegations_are_hook_silent: false,
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
             // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
-            child_end_inference: ChildEndInference::AnyTaskEnd,
+            child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -130,7 +130,7 @@ const SKILL_RUNNERS: &[&str] = &["run_skill", "read_only_skill"];
 
 /// A role's hooks carry its parent's session id suffixed `:<role>`
 /// (`internal/ext/hook/runner.go:57-66`), a subagent's `subagent:<call id>`
-/// (`internal/assembly/boot/delegation.go:101-108` @ v2.60.0).
+/// (`internal/assembly/boot/delegation.go:101-108` @ v2.61.0).
 const SUBAGENT_ROLE: &str = ":subagent:";
 /// The planner's and guardian's roles
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/roles.go#L77>,
@@ -139,7 +139,7 @@ const TURN_ROLES: &[&str] = &[":planner", ":guardian"];
 
 /// The agent a session id names, and its parent's id when it is a subagent's:
 /// every role hangs off the session's root runner
-/// (`internal/assembly/boot/delegation.go:96` @ v2.60.0), so a subagent's own
+/// (`internal/assembly/boot/delegation.go:96` @ v2.61.0), so a subagent's own
 /// subagent is the root's too.
 fn session_of(id: &str) -> (&str, Option<&str>) {
     let own = TURN_ROLES

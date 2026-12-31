@@ -8,9 +8,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pixtuoid_core::harness::hermetic::bump::repo_root;
 use pixtuoid_core::harness::merge::write_days;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
+use pixtuoid_core::harness::repo_root;
 pub(crate) use pixtuoid_core::harness::sources_root;
 use pixtuoid_core::harness::z_fields;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};

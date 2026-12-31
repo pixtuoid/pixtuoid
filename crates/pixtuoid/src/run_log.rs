@@ -159,8 +159,9 @@ fn open_private_append_vetted(
         opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts.open(path)?;
-    // For the open alone: a write to a full FIFO or a paused terminal waits, or its
-    // line is lost.
+    // Cleared once open: a write to a full FIFO or a paused terminal then waits,
+    // where a nonblocking one fails with `EAGAIN` and loses its line (POSIX `write`,
+    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html#tag_17_699_03).
     #[cfg(unix)]
     {
         use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};

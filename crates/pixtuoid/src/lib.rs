@@ -324,7 +324,7 @@ pub(crate) mod test_io {
 
     /// The text of the repo file at `path`, which a test pins to the code.
     pub(crate) fn repo_file(path: &str) -> String {
-        std::fs::read_to_string(pixtuoid_core::harness::hermetic::bump::repo_root().join(path))
+        std::fs::read_to_string(pixtuoid_core::harness::repo_root().join(path))
             .unwrap_or_else(|e| panic!("{path} moved or was renamed: {e}"))
     }
 
