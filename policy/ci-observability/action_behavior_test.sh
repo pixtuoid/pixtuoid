@@ -336,10 +336,11 @@ changed() {
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
-[[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
-if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -eo pipefail -c "$changed_script") >/dev/null 2>&1; then
-    fail "path-changed judged a path that exists on neither side"
-fi
+for absent in gone no-such-file; do
+    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -eo pipefail -c "$changed_script") >/dev/null 2>&1; then
+        fail "path-changed judged $absent, which the PR deletes or never had"
+    fi
+done
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
 git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -C "$test_dir/no-parent" add lock &&
     git -C "$test_dir/no-parent" -c user.email=t@t -c user.name=t commit -q -m only
@@ -347,6 +348,51 @@ git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -
     fail "path-changed passed a diff it could not run: $(<"$test_dir/no-parent.err")"
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
+
+# The tracked files stdin names.
+tracked_files() { comm -12 <(grep -oE '[[:alnum:]_./-]+' | sort -u) <(git ls-files | sort); }
+
+# ── ci-lint.yml: a PR that changes no path the `licenses` step compares skips the
+# notices, so those paths cover each file the recipes name and each workspace
+# manifest: Cargo.lock lists a dependency whether or not a feature turns it on
+# (https://doc.rust-lang.org/1.100.0/cargo/reference/resolver.html#features).
+license_paths="$(yq -e -r '.jobs.hygiene.steps[] | select(.id == "licenses") | .with.paths' .github/workflows/ci-lint.yml | tr ' ' '\n')" ||
+    fail "ci-lint.yml has no \`licenses\` step with paths"
+member_manifests="$(yq -e -p toml -o=json '.workspace.members' Cargo.toml | jq -r '.[] + "/Cargo.toml"')" ||
+    fail "Cargo.toml lists no workspace members"
+notice_recipes="$(just --show crate-licenses && just --show stage-notices)" || fail "a notices recipe is gone"
+notice_files="$(tracked_files <<<"$notice_recipes")"
+[[ -n "$notice_files" ]] || fail "the notices recipes name no tracked file"
+unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files") <(sort <<<"$license_paths"))"
+[[ -z "$unlisted_inputs" ]] || fail "ci-lint.yml's \`licenses\` paths lack these inputs of the notices: $unlisted_inputs"
+
+# ── setup-npm: a Node or npm bump must run what installs through it, so a
+# path-changed list that gates a job calling setup-npm, or a step whose recipe
+# needs `_npm`, names setup-npm and each file it reads those versions from.
+npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
+    fail "cannot read the files setup-npm reads Node's and npm's versions from"
+[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
+npm_sources+=$'\n'.github/actions/setup-npm
+npm_recipes="$(just --dump --dump-format json | jq -c '[.recipes[] | select(any(.dependencies[]; .recipe == "_npm")) | .name]')" ||
+    fail "cannot read the recipes that need _npm"
+[[ "$npm_recipes" != '[]' ]] || fail "no recipe needs _npm"
+npm_gates="$(
+    for f in .github/workflows/*.yml; do
+        yq -o=json '.' "$f" | jq -r --arg f "$f" --argjson recipes "$npm_recipes" '
+            .jobs as $jobs | $jobs | to_entries[] | .key as $job | .value.steps[]?
+            | select(.uses == "./.github/actions/path-changed") | . as $gate
+            | select(any($jobs[]; ((.if // "") | contains("needs.\($job).outputs."))
+                                  and any(.steps[]?; .uses == "./.github/actions/setup-npm"))
+                     or any($jobs[$job].steps[]; ((.if // "") | contains("steps.\($gate.id).outputs."))
+                                                 and any((.run // "") | scan("just ([a-z-]+)")[]; IN($recipes[]))))
+            | "\($f) \(.id) \(.with.paths)"' || exit 1
+    done
+)" || fail "cannot read the lists that gate setup-npm"
+[[ -n "$npm_gates" ]] || fail "no path-changed list gates setup-npm"
+while read -r f id paths; do
+    unlisted_sources="$(comm -23 <(sort <<<"$npm_sources") <(tr ' ' '\n' <<<"$paths" | sort))"
+    [[ -z "$unlisted_sources" ]] || fail "$f's \`$id\` paths lack setup-npm or a file it reads Node's or npm's version from: $unlisted_sources"
+done <<<"$npm_gates"
 
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
 file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"

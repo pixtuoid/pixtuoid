@@ -21,6 +21,7 @@ pub mod digest;
 pub mod dropped;
 pub mod issues;
 mod literals;
+pub mod night;
 pub mod pin;
 mod profiles;
 pub mod tui;
@@ -716,7 +717,7 @@ pub const SHARDS: &[&[&str]] = &[
 
 /// One leg of `hermetic.yml`'s matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Leg {
+pub struct Leg {
     pub(crate) os: &'static str,
     /// Counting from 1, as `--shard` does.
     pub(crate) shard: usize,
@@ -729,11 +730,17 @@ impl std::fmt::Display for Leg {
 }
 
 impl Leg {
-    /// The matrix's leg on `os` and `shard`, as a job name or an issue's marker
-    /// spells them.
+    /// The matrix's leg on `os` and `shard`, as its job's name spells them.
     pub(crate) fn named(os: &str, shard: &str) -> Option<Self> {
         let shard: usize = shard.parse().ok()?;
         legs().find(|leg| leg.os == os && leg.shard == shard)
+    }
+
+    /// The matrix's leg `<os>-<shard>` names, as `hermetic.yml`'s uploads and an
+    /// issue's marker spell it.
+    pub(crate) fn from_slug(slug: &str) -> Option<Self> {
+        let (os, shard) = slug.rsplit_once('-')?;
+        Self::named(os, shard)
     }
 }
 
@@ -869,6 +876,12 @@ impl Scenario {
     }
 }
 
+/// The text of the workflow `.github/workflows/<name>`.
+#[cfg(test)]
+fn workflow(name: &str) -> String {
+    std::fs::read_to_string(bump::repo_root().join(".github/workflows").join(name)).expect(name)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -878,48 +891,28 @@ mod tests {
     use crate::harness::provenance::Provenance;
 
     #[test]
-    fn hermetic_yml_reads_the_verdicts_and_names_the_upload_of_every_leg() {
-        let yml = std::fs::read_to_string(bump::repo_root().join(".github/workflows/hermetic.yml"))
-            .expect("hermetic.yml");
+    fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
+        let yml = workflow("hermetic.yml");
         assert!(
-            yml.contains(&format!("runs/{}", issues::VERDICTS)),
+            yml.contains(&format!("runs/{}", night::VERDICTS)),
             "the file the tier writes"
         );
         let new = serde_json::to_value(verify::Label::New).expect("a label");
-        let verdicts = serde_json::to_value(issues::Verdicts {
-            os: "macos".into(),
-            shard: Some(1),
-            runs: vec![issues::RunVerdict {
+        let verdicts = serde_json::to_value(night::Verdicts {
+            runs: vec![night::RunVerdict {
                 source: "codex".into(),
                 key: "codex/tool-run".into(),
                 version: None,
                 label: verify::Label::New,
                 findings: Vec::new(),
             }],
+            moved: Vec::new(),
         })
         .expect("verdicts");
         assert_eq!(verdicts["runs"][0]["label"], new);
         assert!(
             yml.contains(&format!(".runs | any(.label == {new})")),
             "a run that passed with a New finding uploads only as its verdicts read"
-        );
-        for leg in legs() {
-            assert_eq!(
-                yml.matches(&format!("{}:", issues::runs_url_output(leg)))
-                    .count(),
-                2,
-                "{leg}'s uploaded runs, as the job's output and the workflow's"
-            );
-        }
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    #[test]
-    fn the_matrix_names_this_os_as_its_legs_report_it() {
-        let os = std::env::consts::OS;
-        assert!(
-            OSES.contains(&os),
-            "a leg reports {os:?}, which no leg of {OSES:?} is"
         );
     }
 

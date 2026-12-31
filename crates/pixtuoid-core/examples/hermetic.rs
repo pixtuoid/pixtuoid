@@ -33,9 +33,9 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump::{self, Moved};
+    use pixtuoid_core::harness::hermetic::bump;
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
@@ -308,10 +308,9 @@ mod run {
             &not_run(&args, cfg!(windows)),
         );
         std::fs::write(runs.join(REPORT), &report)?;
-        std::fs::write(runs.join(bump::MOVED), serde_json::to_string(&moved)?)?;
         std::fs::write(
-            runs.join(issues::VERDICTS),
-            serde_json::to_string(&verdicts(args.shard.map(|(n, _)| n), &entries))?,
+            runs.join(night::VERDICTS),
+            serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
         Ok(entries.iter().all(|e| e.verdict.passed()))
@@ -693,12 +692,9 @@ mod run {
         }
     }
 
-    /// `entries` as [`issues::VERDICTS`] holds them, from the leg running
-    /// [`SHARDS`]' `shard`th.
-    fn verdicts(shard: Option<usize>, entries: &[Entry]) -> Verdicts {
+    /// `entries` and `moved` as [`night::VERDICTS`] holds them.
+    fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
-            os: std::env::consts::OS.to_owned(),
-            shard,
             runs: entries
                 .iter()
                 .map(|e| RunVerdict {
@@ -709,6 +705,7 @@ mod run {
                     findings: e.verdict.findings().to_vec(),
                 })
                 .collect(),
+            moved,
         }
     }
 
@@ -2718,11 +2715,13 @@ mod run {
                 Some("1.0.0".into()),
                 Verdict::new(vec![(Label::Blocked, "npm view failed".into())]),
             );
+            let moved = vec![Moved {
+                source: "kimi".into(),
+                version: "2.0.0".into(),
+            }];
             assert_eq!(
-                verdicts(Some(2), &[blocked]),
+                verdicts(&[blocked], moved.clone()),
                 Verdicts {
-                    os: std::env::consts::OS.into(),
-                    shard: Some(2),
                     runs: vec![RunVerdict {
                         source: "opencode".into(),
                         key: "opencode/tool-run".into(),
@@ -2730,6 +2729,7 @@ mod run {
                         label: Label::Blocked,
                         findings: vec![(Label::Blocked, "npm view failed".into())],
                     }],
+                    moved,
                 }
             );
         }
