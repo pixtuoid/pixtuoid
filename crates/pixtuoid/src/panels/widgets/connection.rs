@@ -458,8 +458,9 @@ mod tests {
             ..Default::default()
         };
         let mut kept = std::collections::BTreeSet::new();
-        // From a desktop window's narrowest.
-        for cols in 27..=CONNECTION_POPUP_W + 4 {
+        let (window, at) = crate::floating::fixtures::smallest_window();
+        let (narrowest, _) = crate::floating::overlays::panel_cells(window, at);
+        for cols in narrowest..=CONNECTION_POPUP_W + 4 {
             let mut term = Terminal::new(TestBackend::new(cols, 24)).expect("a terminal");
             term.draw(|f| {
                 paint_connection_panel(f, &frame, SystemTime::UNIX_EPOCH, f.area(), &NORMAL);

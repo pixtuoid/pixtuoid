@@ -348,8 +348,9 @@ fn marquee_or_truncate(s: &str, width: usize, selected: bool, now: SystemTime) -
     }
 }
 
-/// `s` padded to `width` cells. `format!`'s `{:<N}` counts chars, and a wide one
-/// takes two cells.
+/// `s` padded to `width` cells. `format!`'s `{:<N}` counts chars
+/// (<https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/fmt/mod.rs#L1930-L1938>),
+/// and a wide one takes two cells.
 fn pad(mut s: String, width: usize) -> String {
     let short = width.saturating_sub(cells(&s).into());
     s.extend(std::iter::repeat_n(' ', short));
