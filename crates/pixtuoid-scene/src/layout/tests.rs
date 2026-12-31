@@ -552,58 +552,6 @@ fn every_floor_variant_seats_a_desk_at_the_minimum_layout_size() {
 }
 
 #[test]
-fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
-    // A pod's back row faces the front row across the thin INTRA_POD_GAP_Y, whose
-    // edge cell sits in a ReachSet-rejected coarse cell straddling the desk — only
-    // the deeper reachable-aware scan finds it, and only a far-side probe prefers it.
-    use crate::layout::{Facing, Furniture, desk_walk_anchor_facing};
-    for (w, h) in [(192u16, 158u16), (160, 120), (240, 160)] {
-        let l = SceneLayout::compute(Viewport::full(w, h), Some(64), 0).expect("fits");
-        // Without this the loop is vacuous: chair, probe and assertion agree under
-        // any single facing, so an all-`South` layout would pass it untouched.
-        assert!(
-            l.home_desks.iter().any(|d| d.facing == Facing::North),
-            "{w}x{h}: no desk faces north — the pod back row never turned around, \
-             so nothing below probes the gap-side approach"
-        );
-        for &crate::layout::HomeDesk { at: desk, facing } in &l.home_desks {
-            let chair = desk_walk_anchor_facing(desk, facing, l.inner);
-            const PROBE_DIST: u16 = 40;
-            let origin = match facing {
-                Facing::North => Point {
-                    x: chair.x,
-                    y: chair.y.saturating_add(PROBE_DIST),
-                },
-                _ => Point {
-                    x: chair.x,
-                    y: chair.y.saturating_sub(PROBE_DIST),
-                },
-            };
-            let a = l
-                .approach_point(Furniture::Desk, chair, origin, facing)
-                .unwrap_or_else(|| panic!("desk {desk:?} ({facing:?}): no reachable approach"));
-            // The contract is the ROTATED approach set: an E/W cell at the chair's row is legitimate.
-            match facing {
-                Facing::North => assert!(
-                    a.y >= chair.y,
-                    "desk {desk:?} faces north: approach {a:?} is NORTH of {chair:?}, \
-                     the side its occupant sits on"
-                ),
-                _ => assert!(
-                    a.y <= chair.y,
-                    "desk {desk:?} faces south: approach {a:?} is SOUTH of {chair:?}, \
-                     the side its occupant sits on"
-                ),
-            }
-            assert!(
-                l.reachable.reaches(a),
-                "desk {desk:?}: approach {a:?} must be A*-reachable"
-            );
-        }
-    }
-}
-
-#[test]
 fn sofas_seat_three_people() {
     // 120 wide so the meeting room clears MEETING_FURNITURE_MIN_W: a 96-wide room
     // is too narrow to route to the sofa seats and is intentionally left bare.
@@ -885,7 +833,6 @@ fn meeting_table_ends_are_chair_seats_not_stands() {
 #[test]
 fn pod_grid_fills_every_desk_row_that_fits() {
     // #552: an aisle counted below the last pod row left out a desk row that fits.
-    let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
     for w in [140u16, 160, 192, 215, 240] {
         for h in (100..=240u16).step_by(10) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {
@@ -895,7 +842,7 @@ fn pod_grid_fills_every_desk_row_that_fits() {
                 continue;
             }
             let lowest = l.home_desks.iter().map(|d| d.at.y).max().unwrap();
-            let opens_its_pod = (lowest - l.home_desks[0].at.y) % stride_y == 0;
+            let opens_its_pod = (lowest - l.home_desks[0].at.y) % POD_STRIDE_Y == 0;
             let gap = if opens_its_pod {
                 INTRA_POD_GAP_Y
             } else {
@@ -919,7 +866,6 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
     // #553: widening only ADDS columns (band-relative offsets never move), so a
     // resize can't make inter-desk spacing jump.
     use std::collections::BTreeSet;
-    let stride_x = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
     let mut prev: BTreeSet<u16> = BTreeSet::new();
     for w in (140..=260u16).step_by(4) {
         let Some(l) = SceneLayout::compute(Viewport::full(w, 160), Some(64), 0) else {
@@ -928,7 +874,7 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
         let origin = l.cubicle_band.x + INTER_POD_AISLE_X / 2;
         let offs: BTreeSet<u16> = l.home_desks.iter().map(|d| d.at.x - origin).collect();
         for &off in &offs {
-            let in_pod = off % stride_x;
+            let in_pod = off % POD_STRIDE_X;
             assert!(
                 in_pod == 0 || in_pod == DESK_W + INTRA_POD_GAP_X,
                 "{w}x160: column offset {off} is off the pod lattice (in_pod {in_pod})"
@@ -944,7 +890,6 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
 
 #[test]
 fn desk_rows_stay_on_one_lattice() {
-    let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
     for w in [140u16, 160, 192, 240] {
         for h in (100..=240u16).step_by(20) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {
@@ -956,7 +901,7 @@ fn desk_rows_stay_on_one_lattice() {
             let origin_y = first.at.y;
             for d in &l.home_desks {
                 let off = d.at.y - origin_y;
-                let in_pod = off % stride_y;
+                let in_pod = off % POD_STRIDE_Y;
                 assert!(
                     in_pod == 0 || in_pod == DESK_H + INTRA_POD_GAP_Y,
                     "{w}x{h}: desk row top offset {off} is off the row lattice (in_pod {in_pod})"

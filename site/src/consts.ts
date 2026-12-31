@@ -86,7 +86,7 @@ interface WeatherShot {
 }
 
 // A chip's `data-weather` is guaranteed to resolve in-canvas by the Rust-side
-// `weather_gallery_manifest_matches_the_weather_enum` set-equality test.
+// `weather_gallery_manifest_matches_the_weather_enum` test.
 const WEATHERS: WeatherShot[] = weatherData as WeatherShot[];
 
 // A chip of the live office, which draws it: it names no asset.

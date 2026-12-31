@@ -32,7 +32,7 @@ const tall = clipPoster('proof-tall');
       data-poster={demo(wide)}
       aria-label="split screen: a Claude Code session types on the left; on the right the pixel office reacts — a sprite walks in, its monitor lights per tool call"
     >
-      <ClipSources clip="proof" deferred />
+      <ClipSources clip="proof" />
     </video>
     <video
       class="proof__video proof__video--tall px"
@@ -45,7 +45,7 @@ const tall = clipPoster('proof-tall');
       data-poster={demo(tall)}
       aria-label="the same replay stacked vertically: the session above, the office below"
     >
-      <ClipSources clip="proof-tall" deferred />
+      <ClipSources clip="proof-tall" />
     </video>
     <noscript>
       <img
@@ -66,9 +66,8 @@ const tall = clipPoster('proof-tall');
 
 <script is:inline>
   // A pix:paused CONSUMER, never a dispatcher — #office-pause is the one
-  // control. Under reduced motion we never hydrate, so the active variant's
-  // poster must be promoted from data-poster in sync() rather than hydrate() —
-  // but only once the section is NEAR (the markup comment owns why).
+  // control. The active variant's poster is promoted from data-poster only
+  // once the section is NEAR (the markup comment owns why).
   (function () {
     const root = document.getElementById('proof');
     const wide = root.querySelector('.proof__video--wide');
@@ -85,16 +84,6 @@ const tall = clipPoster('proof-tall');
         v.removeAttribute('data-poster');
       }
     }
-    function hydrate(v) {
-      const sources = v.querySelectorAll('source[data-src]');
-      if (!sources.length) return;
-      showPoster(v);
-      sources.forEach(function (s) {
-        s.src = s.dataset.src;
-        s.removeAttribute('data-src');
-      });
-      v.load();
-    }
     function sync() {
       wide.hidden = narrow.matches;
       tall.hidden = !narrow.matches;
@@ -105,7 +94,6 @@ const tall = clipPoster('proof-tall');
           return;
         }
         if (!v.hidden && inView && !userPaused) {
-          hydrate(v);
           v.play().catch(function () {});
         } else {
           v.pause();

@@ -32,31 +32,6 @@ pub(crate) fn scene_rect(full: Rect) -> Rect {
     }
 }
 
-/// Clip a widget rect to fit inside `bounds`; `None` when nothing survives.
-/// Prevents ratatui's "index outside of buffer" panic when label/notice widgets
-/// land near the right or bottom edge.
-pub(crate) fn clip_widget_rect(rect: Rect, bounds: Rect) -> Option<Rect> {
-    if rect.x >= bounds.x + bounds.width || rect.y >= bounds.y + bounds.height {
-        return None;
-    }
-    if rect.x + rect.width <= bounds.x || rect.y + rect.height <= bounds.y {
-        return None;
-    }
-    let x = rect.x.max(bounds.x);
-    let y = rect.y.max(bounds.y);
-    let right = (rect.x + rect.width).min(bounds.x + bounds.width);
-    let bot = (rect.y + rect.height).min(bounds.y + bounds.height);
-    if right <= x || bot <= y {
-        return None;
-    }
-    Some(Rect {
-        x,
-        y,
-        width: right - x,
-        height: bot - y,
-    })
-}
-
 /// One frame's open panels, as `paint_overlays` draws them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OverlayFrame<'a> {
@@ -1089,7 +1064,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
             Instant::now(),
             cx.respawn,
         ),
-        KeyAction::ToggleDashboard => cx.ui.toggle_dashboard(cx.snapshot),
+        KeyAction::ToggleDashboard => cx.ui.toggle_dashboard(),
         KeyAction::DashboardClose => cx.ui.close_dashboard(),
         KeyAction::DashboardUp => cx.ui.dashboard_move(cx.snapshot, -1),
         KeyAction::DashboardDown => cx.ui.dashboard_move(cx.snapshot, 1),
@@ -2704,10 +2679,7 @@ mod mouse_tests {
             ("onboarding", ui_with(WelcomeUi::from_ids(&["codex"]))),
             ("version popup", after(UiState::open_version_popup)),
             ("picker", after(UiState::open_appearance)),
-            (
-                "dashboard",
-                after(|ui| ui.toggle_dashboard(&SceneState::uniform(1))),
-            ),
+            ("dashboard", after(UiState::toggle_dashboard)),
             (
                 "Sources panel",
                 after(|ui| ui.open_connection(noted::rows(|_| false))),
@@ -2845,7 +2817,7 @@ mod mouse_tests {
         assert!(!ui.help_open());
     }
 
-    /// The popup swallows a press off its URL, the row above it included.
+    /// The popup swallows a press on the row above its URL.
     #[test]
     fn the_popup_swallows_a_press_off_its_url() {
         let screen = (120, 44);
@@ -2853,12 +2825,10 @@ mod mouse_tests {
         let link = super::widgets::version_popup_url_rect(bounds).expect("a link");
         let mut ui = ui();
         ui.open_version_popup();
-        for off in [(0, 0), (link.x, link.y - 1)] {
-            assert_eq!(
-                modal_mouse(&mut ui, Some(off), || Some(screen), no_open),
-                ModalMouse::Inert,
-                "{off:?}"
-            );
-        }
+        let above = Some((link.x, link.y - 1));
+        assert_eq!(
+            modal_mouse(&mut ui, above, || Some(screen), no_open),
+            ModalMouse::Inert
+        );
     }
 }

@@ -98,6 +98,7 @@ pub(crate) fn apply_gated_presence(
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::Date;
     use pixtuoid_core::harness::WireLine;
 
     use super::*;
@@ -248,13 +249,6 @@ mod tests {
         assert_eq!(event_source(&scene, &empty), Some("claude-code"));
     }
 
-    fn utc_day(now: SystemTime) -> jiff::civil::Date {
-        jiff::Timestamp::try_from(now)
-            .expect("a time inside jiff's range")
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .date()
-    }
-
     /// Through the gate as the tailer sends it, a declaration passing or falling
     /// by its slot's source as any event does.
     #[test]
@@ -291,7 +285,7 @@ mod tests {
         ];
         for (row, events, tokens) in rows {
             let mut scene = SceneState::uniform(8);
-            let mut reducer = Reducer::new().counting(utc_day);
+            let mut reducer = Reducer::new().counting(|_| Date::MIN);
             let mut gate_logged = HashSet::new();
             for (ev, connected) in events {
                 apply_gated_event(
@@ -314,10 +308,9 @@ mod tests {
     fn the_sweep_tick_retires_a_day_that_has_passed() {
         let cs = ConnectedSources::new(HashSet::new());
         let mut scene = SceneState::uniform(8);
-        let mut reducer = Reducer::new().counting(utc_day);
+        let mut reducer = Reducer::new().counting(|_| Date::MAX);
+        scene.today = Some(pixtuoid_core::state::Today::new(Date::MIN, 1, 1));
         let now = SystemTime::now();
-        let yesterday = utc_day(now).yesterday().expect("a date");
-        scene.today = Some(pixtuoid_core::state::Today::new(yesterday, 1, 1));
         reconcile_sweep_tick(&mut reducer, &mut scene, &cs, |_| true, now);
         assert_eq!(scene.today, None);
     }

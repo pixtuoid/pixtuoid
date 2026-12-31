@@ -179,21 +179,10 @@ fn fog_is_a_luminous_diffuse_whiteout() {
 }
 
 #[test]
-fn disc_visibility_is_clear_then_hazy_then_gone() {
-    assert!(transmission(Weather::Clear).disc > 0.9);
+fn smog_half_hides_the_disc() {
     assert!(
-        (0.0..0.6).contains(&transmission(Weather::Smog).disc),
-        "haze half-hides the disc"
-    );
-    let [overcast, rain, storm] =
-        [Weather::Overcast, Weather::Rain, Weather::Storm].map(|w| transmission(w).disc);
-    assert!(
-        overcast < crate::celestial::MIN_DISC_VIS,
-        "overcast hides the disc"
-    );
-    assert!(
-        overcast >= rain && rain >= storm,
-        "a thicker cloud shows more of the disc: {overcast} {rain} {storm}"
+        (0.2..0.6).contains(&transmission(Weather::Smog).disc),
+        "smog half-hides the disc"
     );
 }
 

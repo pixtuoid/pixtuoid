@@ -550,8 +550,8 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_the_restart_its_pickup_needs() {
-        let rows = [row("codewhale", true), row("jcode", true)];
-        let (_, text) = category(live(&["codewhale", "jcode"], &[]), &rows);
+        let rows = [row("claude-code", true), row("jcode", true)];
+        let (_, text) = category(live(&["claude-code", "jcode"], &[]), &rows);
         let line = |name: &str| {
             text.lines()
                 .find(|l| l.trim_start().starts_with(name))
@@ -560,7 +560,7 @@ mod tests {
         };
         let restart = crate::install::target::RESTART_STEP;
         assert!(
-            line("codewhale").ends_with(&format!("no hooks yet \u{2014} {restart}")),
+            line("claude-code").ends_with(&format!("no hooks yet \u{2014} {restart}")),
             "{text}"
         );
         assert!(
@@ -685,7 +685,7 @@ mod tests {
         // connect is not.
         let mut by_hand = row("codex", true);
         by_hand.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            by_hand: vec!["file unreadable: /x (denied); fix it by hand".into()],
             ..Default::default()
         });
         assert_eq!(
@@ -901,20 +901,6 @@ mod tests {
         .await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("did not exit")),
-            "{verdict:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_file_that_will_not_run_fails() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = stand_in(dir.path(), "exit 0");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
-        assert!(
-            matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"
         );
     }

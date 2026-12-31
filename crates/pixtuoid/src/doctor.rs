@@ -134,7 +134,7 @@ pub(crate) fn scan_log_for_source(log: &str, source: &str) -> LogScanResult {
             drift::DriftKind::ShapeDrift => r.shape_drift += 1,
         }
         if let Some(ts) = line.split_whitespace().next() {
-            r.last_ts = Some(sanitize(ts));
+            r.last_ts = r.last_ts.max(Some(sanitize(ts)));
         }
     }
     r
@@ -659,9 +659,8 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, whether it decides the root)` — the override that may explain a
-    /// missing one.
-    env: Option<(&'static str, bool)>,
+    /// The override that is set, which may explain a missing root.
+    env: Option<&'static str>,
 }
 
 impl RootStatus {
@@ -669,10 +668,10 @@ impl RootStatus {
         matches!(self.root, Ok((_, true)))
     }
 
-    /// Whether there is something to mend: a home that resolves to none, or a
-    /// missing root that source's override decides.
+    /// Whether there is something to mend: a home that resolves to none, or a root
+    /// missing WHILE that source's override is set.
     fn alarms(&self) -> bool {
-        self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
+        self.root.is_err() || !self.exists() && self.env.is_some()
     }
 }
 
@@ -769,26 +768,16 @@ fn probe_terminal_caps(
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
 fn collect_roots() -> Vec<RootStatus> {
-    use pixtuoid_core::source::omp;
     registry::REGISTRY
         .iter()
-        .filter(|d| d.has_root())
         .filter_map(|d| {
-            let resolved = pixtuoid_core::source::resolved_source_root(d.name);
-            let env = d.home_env.map(|v| {
-                // Only omp's resolver can drop its override (`omp::resolve_omp_agent_dir_parts`)
-                // or read it from a file (`omp::with_omp_dotenv`).
-                let decides = if d.name == omp::SOURCE_NAME {
-                    omp::omp_agent_dir_is_overridden()
-                } else {
-                    // Agrees with each resolver on what is set (hermes's `path_env_trimmed`
-                    // too): `env::var` reads a non-UTF-8 override as UNSET, silencing the ⚠
-                    // when the root IS wrong (#172).
-                    pixtuoid_core::platform::path_env(v).is_some()
-                };
-                (v, decides)
-            });
-            let root = match resolved {
+            // `path_env`, since `env::var` reads a non-UTF-8 override as UNSET, silencing
+            // the ⚠ when the root IS wrong (#172). omp reads its own from a `.env` too, and
+            // ignores it under a named profile: its row tells neither.
+            let env = d
+                .home_env
+                .filter(|v| pixtuoid_core::platform::path_env(v).is_some());
+            let root = match pixtuoid_core::source::resolved_source_root(d.name) {
                 Some(root) => {
                     let exists = root.is_dir();
                     Ok((ShownPath::new(root), exists))
@@ -1176,9 +1165,9 @@ fn drift_category(r: &DoctorReport, ink: &Ink) -> Category {
 }
 
 /// One row per source with a PRIMARY on-disk root (omp may watch further
-/// profile roots this row does not list). A FACT row, not an alarm — a missing
-/// root is normal for a CLI the user never runs, so only what
-/// [`RootStatus::alarms`] names is an alarm (#880).
+/// profile roots this row does not list), or whose plugin host's home doesn't
+/// resolve. A FACT row, not an alarm — a missing root is normal for a CLI the
+/// user never runs, so only what [`RootStatus::alarms`] names is an alarm (#880).
 fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
     let source = format!("{DETAIL_INDENT}{:<SOURCE_W$}", r.source);
     let (root, exists) = match &r.root {
@@ -1189,26 +1178,20 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         }
     };
     let via = match r.env {
-        Some((var, true)) => format!(" (via ${var})"),
-        _ => String::new(),
+        Some(var) => format!(" (via ${var})"),
+        None => String::new(),
     };
     let mut line = format!("{source} {root}{via}");
     if !exists {
         match r.env {
-            Some((var, true)) => {
+            Some(var) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
-                // Only omp's resolver reads a file for its override (`omp::with_omp_dotenv`).
-                let places = if r.source == pixtuoid_core::source::omp::SOURCE_NAME {
-                    ", in your shell or in the .env of omp's default agent dir, its config dir or your home"
-                } else {
-                    ""
-                };
                 line.push_str(&format!(
-                    "\n{CONT_INDENT}\u{21b3} ${var} decides this root, which does not exist — if this \
-                     source's sprite never appears, check that variable first{places}"
+                    "\n{CONT_INDENT}\u{21b3} ${var} is set but that root does not exist — if this \
+                     source's sprite never appears, that env var is the first thing to check"
                 ));
             }
-            _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
+            None => line.push_str(&format!(" — {}", ink.dim("missing"))),
         }
     }
     line
@@ -1614,7 +1597,7 @@ mod tests {
             if d.is_daemon() {
                 continue;
             }
-            let tag = format!("{}\u{b7}{}", d.label_prefix, d.name);
+            let tag = prefixed_name(d);
             assert!(
                 s.contains(&tag),
                 "{tag} is missing from the focus category:\n{s}"
@@ -2147,50 +2130,9 @@ mod tests {
             || {
                 let roots = collect_roots();
                 let hermes = roots.iter().find(|r| r.source == "hermes").unwrap();
-                assert_eq!(hermes.env, Some(("HERMES_HOME", true)));
+                assert_eq!(hermes.env, Some("HERMES_HOME"));
                 assert!(hermes.alarms());
             },
-        );
-    }
-
-    #[test]
-    fn omps_override_explains_its_root_only_where_omp_reads_it() {
-        let var = "PI_CODING_AGENT_DIR";
-        let home = tempfile::tempdir().unwrap();
-        let home = home.path();
-        let env_of_omp = |dir: Option<&str>, profile: Option<&str>| {
-            temp_env::with_vars(
-                [
-                    ("HOME", Some(home.as_os_str())),
-                    ("USERPROFILE", Some(home.as_os_str())),
-                    (var, dir.map(|d| home.join(d)).as_deref().map(AsRef::as_ref)),
-                    ("OMP_PROFILE", profile.map(std::ffi::OsStr::new)),
-                    ("PI_PROFILE", None),
-                    ("PI_CONFIG_DIR", None),
-                    ("XDG_DATA_HOME", None),
-                ],
-                || {
-                    let roots = collect_roots();
-                    let omp = roots.iter().find(|r| r.source == "omp").unwrap();
-                    (omp.env, omp.alarms())
-                },
-            )
-        };
-        let (moved, unmoved) = ((Some((var, true)), true), (Some((var, false)), false));
-        assert_eq!(env_of_omp(Some("agent"), None), moved);
-        assert_eq!(env_of_omp(None, None), unmoved);
-        assert_eq!(env_of_omp(Some("agent"), Some("work")), unmoved);
-        assert_eq!(
-            env_of_omp(Some(".omp"), Some("work")),
-            unmoved,
-            "an ignored override the profile's own root sits under"
-        );
-        let dotenv = format!("{var}={}\n", home.join("agent").display());
-        std::fs::write(home.join(".env"), dotenv).unwrap();
-        assert_eq!(
-            env_of_omp(None, None),
-            moved,
-            "set in omp's own `.env` alone"
         );
     }
 
@@ -2206,7 +2148,7 @@ mod tests {
             RootStatus {
                 source: "hermes",
                 root: Ok((ShownPath::new("/home/u/.hermes"), false)),
-                env: Some(("HERMES_HOME", true)),
+                env: Some("HERMES_HOME"),
             },
         ];
         let out = render(&r);
@@ -2220,25 +2162,9 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("\n          ↳ $HERMES_HOME decides this root, which does not exist"),
+            out.contains("\n          ↳ $HERMES_HOME is set but that root does not exist"),
             "{out}"
         );
-        assert!(
-            !out.contains(".env"),
-            "only omp's resolver reads one: {out}"
-        );
-
-        r.roots[1].source = pixtuoid_core::source::omp::SOURCE_NAME;
-        r.roots[1].env = Some(("PI_CODING_AGENT_DIR", true));
-        let out = render(&r);
-        assert!(
-            out.contains(
-                "check that variable first, in your shell or in the .env of omp's default \
-                 agent dir, its config dir or your home\n"
-            ),
-            "{out}"
-        );
-        r.roots[1].source = "hermes";
 
         // The same missing root WITHOUT an override is the ordinary
         // never-ran-that-CLI state — a fact, not an alarm.
@@ -2501,7 +2427,7 @@ mod tests {
             env,
         };
 
-        let ok = format_root_row(&root(true, Some(("COPILOT_HOME", true))), &ink);
+        let ok = format_root_row(&root(true, Some("COPILOT_HOME")), &ink);
         assert!(ok.contains("(via $COPILOT_HOME)"), "{ok}");
         assert!(
             !ok.contains("missing"),
@@ -2510,7 +2436,7 @@ mod tests {
 
         // A missing root with NO override is the ordinary "never ran this CLI"
         // case — a fact, not an alarm.
-        let quiet = format_root_row(&root(false, Some(("COPILOT_HOME", false))), &ink);
+        let quiet = format_root_row(&root(false, None), &ink);
         assert!(quiet.contains("— missing"), "{quiet}");
         assert!(!quiet.contains('↳'), "no override set -> no alarm: {quiet}");
         assert!(
@@ -2519,15 +2445,11 @@ mod tests {
         );
 
         // Missing WHILE overridden is the #880 shape.
-        let loud = format_root_row(&root(false, Some(("COPILOT_HOME", true))), &ink);
+        let loud = format_root_row(&root(false, Some("COPILOT_HOME")), &ink);
         assert!(
             loud.contains('↳') && loud.contains("COPILOT_HOME"),
             "{loud}"
         );
-
-        // A source with no override column at all never grows a `via`.
-        let plain = format_root_row(&root(false, None), &ink);
-        assert!(!plain.contains('↳') && !plain.contains("via $"), "{plain}");
     }
 
     /// The row of `source`, whose home resolves to none.
@@ -2544,7 +2466,7 @@ mod tests {
         let file = home.path().join("config.toml");
         std::fs::write(&file, "").unwrap();
         // A missing path, and a file: neither is a directory, and neither holds sessions.
-        for set in [home.path().join("codx"), file] {
+        for set in [home.path().join("\u{1b}codx"), file] {
             let vars = [
                 ("CODEX_HOME", Some(set.as_os_str())),
                 ("HOME", Some(home.path().as_os_str())),
@@ -2574,17 +2496,6 @@ mod tests {
             !row.contains("$HERMES_HOME"),
             "the variable is right: {row}"
         );
-    }
-
-    #[test]
-    fn a_source_with_no_root_has_no_root_row_when_its_home_resolves_to_none() {
-        use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
-        let read: Vec<_> = ["REASONIX_HOME", USER_HOME_VAR]
-            .into_iter()
-            .chain(GO_USER_CONFIG_DIR_VAR)
-            .collect();
-        let roots = temp_env::with_vars_unset(read, collect_roots);
-        assert!(roots.iter().all(|r| r.source != "reasonix"));
     }
 
     #[test]
@@ -2637,7 +2548,11 @@ mod tests {
             r.samples
         );
         assert!(r.samples.contains(&"AgentV3".to_string()));
-        assert!(r.last_ts.is_some());
+        // Of two runs that overlap, the one read last can hold the older line.
+        let newest = r.last_ts.expect("a line opens with its time");
+        let older = log.replace(&newest[..4], "1999");
+        let both = scan_log_for_source(&format!("{log}{older}"), "copilot");
+        assert_eq!(both.last_ts, Some(newest));
         let rc = scan_log_for_source(&log, "codex");
         assert_eq!(rc.unknown_event, 1);
         assert_eq!(rc.missing_field, 0);

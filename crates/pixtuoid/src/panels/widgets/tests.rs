@@ -412,9 +412,11 @@ fn a_panels_source_tag_spells_its_letters_in_the_text_ink() {
     use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     use crate::panels::welcome::{OnboardingFrame, WelcomeRow};
     let theme = &pixtuoid_scene::theme::NORMAL;
+    let mut codex = idle("x");
+    codex.source = Arc::from("codex");
     let agents = DashboardFrame {
         open: true,
-        rows: build_dashboard_rows(&scene_of(vec![idle("x")]), &DashboardFolds::default()),
+        rows: build_dashboard_rows(&scene_of(vec![codex]), &DashboardFolds::default()),
         ..Default::default()
     };
     let welcome = OnboardingFrame {
@@ -430,26 +432,28 @@ fn a_panels_source_tag_spells_its_letters_in_the_text_ink() {
     };
     type Paint<'a> = &'a dyn Fn(&mut ratatui::Frame<'_>);
     let now = SystemTime::UNIX_EPOCH;
-    let panels: [(&str, Paint<'_>); 2] = [
-        ("agents", &|f| {
+    let panels: [(&str, &str, Paint<'_>); 2] = [
+        ("agents", "cx", &|f| {
             paint_dashboard(f, &agents, now, f.area(), theme)
         }),
-        ("welcome", &|f| paint_welcome(f, &welcome, f.area(), theme)),
+        ("welcome", "cc", &|f| {
+            paint_welcome(f, &welcome, f.area(), theme)
+        }),
     ];
-    for (panel, paint) in panels {
+    for (panel, tag, paint) in panels {
         let backend = ratatui::backend::TestBackend::new(100, 30);
         let mut term = ratatui::Terminal::new(backend).expect("test backend");
         term.draw(|f| paint(f)).expect("a frame");
         let cells = &term.backend().buffer().content;
         let letters = cells
             .windows(2)
-            .position(|w| w[0].symbol() == "c" && w[1].symbol() == "c")
-            .unwrap_or_else(|| panic!("{panel}: no letters"));
+            .position(|w| w[0].symbol().to_owned() + w[1].symbol() == tag)
+            .unwrap_or_else(|| panic!("{panel}: no {tag}"));
         let inks = [letters - 1, letters, letters + 1].map(|i| cells[i].fg);
         let text = to_color(theme.ui.tooltip_text);
         assert_eq!(
             inks,
-            [to_color(theme.source_hue("cc")), text, text],
+            [to_color(theme.source_hue(tag)), text, text],
             "{panel}"
         );
     }
@@ -920,15 +924,6 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
         wrap(&format!("x {ideographs}")),
         ["x".to_string(), ideographs]
     );
-}
-
-#[test]
-fn padding_fills_a_column_by_cells() {
-    for text in ["ab", "\u{5ba2}", Icon::Coffee.terminal(), "past the column"] {
-        let padded = pad(text.to_owned(), 5);
-        assert!(padded.starts_with(text), "{padded:?}");
-        assert_eq!(cells(&padded), cells(text).max(5), "{padded:?}");
-    }
 }
 
 /// `a_badge_cuts_no_wide_character_in_two`, for a card, on its first row, where

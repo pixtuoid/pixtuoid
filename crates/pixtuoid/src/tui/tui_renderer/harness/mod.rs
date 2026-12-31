@@ -3,9 +3,7 @@
 use super::*;
 use crate::panels::ui_state::RenderFrames;
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{
-    ActivityState, AgentSlot, CalledTool, FloorDesk, SceneState, ToolKind, ToolUse,
-};
+use pixtuoid_core::state::{ActivityState, AgentSlot, CalledTool, FloorDesk, SceneState, ToolUse};
 use pixtuoid_scene::anim::PAINT_FRAME;
 use pixtuoid_scene::hit::PetHover;
 use pixtuoid_scene::pet::PetKind;

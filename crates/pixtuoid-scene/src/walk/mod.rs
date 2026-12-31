@@ -56,14 +56,36 @@ impl WalkLeg {
             _ => Segment::on_route(&self.path, progress),
         }
     }
+
+    pub(crate) fn end(&self) -> Point {
+        self.path[self.path.len() - 1]
+    }
 }
 
-/// A one-shot leg (entry / exit / snap-back / a pointer's walk home), under way.
+/// A leg under way: an agent's entry, exit, snap-back or walk home from a
+/// pointer's hand, or any of a creature's.
 #[derive(Debug, Clone)]
 pub(crate) struct OneShotLeg {
     /// Wall-clock instant the leg armed.
     pub(crate) started_at: SystemTime,
     pub(crate) leg: WalkLeg,
+}
+
+impl OneShotLeg {
+    pub(crate) fn arrived(&self, now: SystemTime) -> bool {
+        self.leg
+            .arrived(crate::anim::elapsed_ms(now, self.started_at))
+    }
+
+    /// While the elevator is open for this leg in from it.
+    pub(crate) fn way_in(&self) -> DoorWindow {
+        DoorWindow::way_in(self.started_at, self.leg.profile.total_ms())
+    }
+
+    /// While the elevator is open for this leg out to it.
+    pub(crate) fn way_out(&self) -> DoorWindow {
+        DoorWindow::way_out(self.started_at, self.leg.profile.total_ms())
+    }
 }
 
 /// A resolved wander destination: the walkable target cell plus WHAT it is.
@@ -138,8 +160,9 @@ pub struct WanderState {
     /// Wall-clock instant the current phase began, reset every transition.
     /// Sentinel `UNIX_EPOCH` ⇒ a fresh agent `advance_wander` bootstraps.
     pub(crate) phase_started_at: SystemTime,
-    /// The current trip's resolved destination. Set on each new `WalkingOut`;
-    /// its `kind` resets to `Aimless` when a cycle completes.
+    /// The current trip's resolved destination, set on each new `WalkingOut`. Its
+    /// `kind` is `Aimless` whenever `phase` is `Seated`: `spot_claims` reads a
+    /// `Named` one as a spot held.
     pub(crate) target: WanderTarget,
     /// Last `now` at which `advance_wander` performed a transition — idempotency:
     /// `now <= last_advanced_at` ⇒ a no-op on mutable state. Sentinel
@@ -215,15 +238,11 @@ impl WalkState {
     /// While the elevator at `door` is open for the agent's walk through it.
     pub(crate) fn door_window(&self, door: Point) -> Option<DoorWindow> {
         match (&self.exit, &self.entry) {
-            (Some(exit), _) => {
-                let walk_ms = exit.leg.profile.total_ms();
-                Some(DoorWindow::way_out(exit.started_at, walk_ms))
-            }
+            (Some(exit), _) => Some(exit.way_out()),
             (None, Some(entry))
                 if self.lifted.is_none() && entry.leg.path.first() == Some(&door) =>
             {
-                let walk_ms = entry.leg.profile.total_ms();
-                Some(DoorWindow::way_in(entry.started_at, walk_ms))
+                Some(entry.way_in())
             }
             _ => None,
         }
@@ -240,16 +259,14 @@ impl WalkState {
         matches!(self.lifted, Some(Lifted::Held(_)))
     }
 
-    /// In a pointer's hand, its feet at `at`, which ends its trip.
+    /// In a pointer's hand, its feet at `at`.
     pub(crate) fn carry(&mut self, at: Point) {
         self.lifted = Some(Lifted::Held(at));
-        self.wander = WanderState::fresh();
     }
 
-    /// Set down at `at`, to walk home from there.
+    /// Set down at `at`, to walk home from there: its trip is over.
     pub(crate) fn set_down(&mut self, at: Point) {
         self.lifted = Some(Lifted::Dropped(at));
-        // One lifted and set down between two steps was never carried.
         self.wander = WanderState::fresh();
     }
 
@@ -370,6 +387,7 @@ pub(crate) fn advance_wander(
         // machine rush through the partial cycle's already-expired legs one
         // transition per frame — a desk↔waypoint teleport.
         walk.wander.phase = WanderPhase::Seated;
+        walk.wander.target.kind = WanderKind::Aimless;
         walk.wander.cycle_n = elapsed_idle / cycle;
         walk.wander.phase_started_at = now;
     }
@@ -484,16 +502,10 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
 /// What every OTHER agent on this floor out on a named trip claims. Read from the
 /// live wander targets, so it must be built BEFORE the caller takes its own
 /// `&mut WalkState`.
-///
-/// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
-/// actually out" signal: the bootstrap / stale-resume path re-seats an agent
-/// WITHOUT touching its target. One leaving the office keeps its target too, for
-/// the seat it rises off, and claims nothing.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {
-        if *id == exclude || walk.exit.is_some() || matches!(walk.wander.phase, WanderPhase::Seated)
-        {
+        if *id == exclude {
             continue;
         }
         let WanderTarget { dest, kind } = walk.wander.target;

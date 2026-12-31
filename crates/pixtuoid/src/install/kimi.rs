@@ -165,46 +165,19 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 }
 
 /// Install-schema verification: every `KIMI_EVENTS` event still has a managed
-/// `[[hooks]]` entry (detected by [`is_managed_command`], not a sentinel), and the
-/// shim path extracted for `install::verify_target` to stat.
+/// `[[hooks]]` entry ([`is_managed_entry`]), and the shim path extracted for
+/// `install::verify_target` to stat.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-    let Ok(doc) = toml::from_str::<toml::Value>(content) else {
+    use crate::install::verify::{SchemaParse, assemble_toml};
+    let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
-    let entries: Vec<&toml::Value> = doc
-        .get("hooks")
-        .and_then(|h| h.as_array())
-        .map(|a| {
-            a.iter()
-                .filter(|e| {
-                    e.get("command")
-                        .and_then(|c| c.as_str())
-                        .is_some_and(is_managed_command)
-                })
-                .collect()
-        })
+    let entries: Vec<&toml_edit::Table> = doc
+        .get_mut("hooks")
+        .and_then(merge::open_toml_tables)
+        .map(|a| a.iter().filter(|e| is_managed_entry(e)).collect())
         .unwrap_or_default();
-    let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
-    for ev in KIMI_EVENTS {
-        match entries
-            .iter()
-            .find(|e| e.get("event").and_then(|v| v.as_str()) == Some(ev))
-        {
-            Some(e) => {
-                if shim == ShimRef::Unknown {
-                    shim = e
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(*ev),
-        }
-    }
-    assemble(&missing, shim, vec![])
+    assemble_toml(KIMI_EVENTS.iter().copied(), &entries)
 }
 
 #[cfg(test)]

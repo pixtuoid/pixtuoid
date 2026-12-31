@@ -48,7 +48,8 @@ fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
         // `jcode_dir` reads it with `jcode_env::var`, which errs on non-Unicode like `env::var`.
         .filter(|home| home.to_str().is_some())
-        // jcode_dir's own fallback, lines 169-170 of the same file.
+        // `jcode_dir`'s own fallback
+        // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L169-L170).
         .or_else(|| pixtuoid_core::platform::dirs_home_dir().map(|home| home.join(".jcode")))
 }
 
@@ -215,19 +216,19 @@ fn env_notes() -> Vec<String> {
             "this environment sets {HOOKS_OFF_ENV}, which turns every Jcode hook off: unset it"
         ));
     }
-    let displaced: Vec<String> = JCODE_EVENTS
+    let overrides: Vec<String> = JCODE_EVENTS
         .iter()
         .map(|event| override_env(event))
         .filter(|var| {
             // Not `text_env`, which reads the empty value that turns a hook off as unset.
-            std::env::var_os(var).is_some_and(|value| value.to_str().is_some())
+            std::env::var_os(var).is_some()
         })
         .collect();
-    if !displaced.is_empty() {
+    if !overrides.is_empty() {
         notes.push(format!(
-            "this environment sets {}, which Jcode reads in place of config.toml's hooks: \
+            "this environment sets {}, each read in place of config.toml's hook for its event: \
              unset each, and keep any command of your own in config.toml's `[hooks]`",
-            displaced.join(", ")
+            overrides.join(", ")
         ));
     }
     notes
@@ -297,19 +298,19 @@ mod tests {
                 parse.notes
             })
         };
-        let displaced = |vars: &str| {
+        let note = |vars: &str| {
             vec![format!(
-                "this environment sets {vars}, which Jcode reads in place of config.toml's \
-                 hooks: unset each, and keep any command of your own in config.toml's `[hooks]`"
+                "this environment sets {vars}, each read in place of config.toml's hook for its \
+                 event: unset each, and keep any command of your own in config.toml's `[hooks]`"
             )]
         };
 
         assert!(sets(&[]).is_empty());
-        for replaced in ["notify", "", &command] {
+        for value in ["notify", "", &command] {
             assert_eq!(
-                sets(&[("JCODE_HOOK_TURN_START", replaced)]),
-                displaced("JCODE_HOOK_TURN_START"),
-                "{replaced:?}"
+                sets(&[("JCODE_HOOK_TURN_START", value)]),
+                note("JCODE_HOOK_TURN_START"),
+                "{value:?}"
             );
         }
         assert_eq!(
@@ -317,7 +318,7 @@ mod tests {
                 ("JCODE_HOOK_POST_TOOL", "notify"),
                 ("JCODE_HOOK_SESSION_END", "")
             ]),
-            displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
+            note("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
         );
         for present in ["1", ""] {
             assert_eq!(
@@ -328,17 +329,6 @@ mod tests {
                 ]
             );
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn verify_notes_no_override_jcode_cannot_read_as_text() {
-        use std::os::unix::ffi::OsStrExt;
-        let unreadable = std::ffi::OsStr::from_bytes(b"\xff");
-        temp_env::with_var("JCODE_HOOK_TURN_START", Some(unreadable), || {
-            let notes = env_notes().join("; ");
-            assert!(!notes.contains("JCODE_HOOK_TURN_START"), "{notes}");
-        });
     }
 
     #[test]

@@ -490,7 +490,6 @@ fn set_half_block(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panels::clip_widget_rect;
     use crate::tui::geometry::CellArea;
     use std::sync::Arc;
 
@@ -526,104 +525,6 @@ mod tests {
             pixtuoid_scene::floor::Conditions::default(),
         );
         assert!(ctx.footer.gateway.is_some());
-    }
-
-    #[test]
-    fn clip_widget_rect_fully_inside() {
-        let r = Rect {
-            x: 2,
-            y: 2,
-            width: 4,
-            height: 4,
-        };
-        let b = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        assert_eq!(clip_widget_rect(r, b), Some(r));
-    }
-
-    #[test]
-    fn clip_widget_rect_fully_outside_right() {
-        let r = Rect {
-            x: 80,
-            y: 0,
-            width: 10,
-            height: 5,
-        };
-        let b = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        assert_eq!(clip_widget_rect(r, b), None);
-    }
-
-    #[test]
-    fn clip_widget_rect_partially_overflows_right() {
-        let r = Rect {
-            x: 75,
-            y: 0,
-            width: 10,
-            height: 5,
-        };
-        let b = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        let clipped = clip_widget_rect(r, b).unwrap();
-        assert_eq!(clipped.x, 75);
-        assert_eq!(clipped.width, 5);
-    }
-
-    #[test]
-    fn clip_widget_rect_zero_size_returns_none() {
-        let r = Rect {
-            x: 0,
-            y: 0,
-            width: 0,
-            height: 5,
-        };
-        let b = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        assert_eq!(clip_widget_rect(r, b), None);
-    }
-
-    // A zero-HEIGHT rect sits STRICTLY inside both entry guards, so only the final
-    // collapse guard (`bot <= y`) can reject it — unlike the zero-WIDTH rect above,
-    // which exits early.
-    #[test]
-    fn clip_widget_rect_zero_height_inside_bounds_returns_none() {
-        let zero_h = Rect {
-            x: 2,
-            y: 2,
-            width: 4,
-            height: 0,
-        };
-        let b = Rect {
-            x: 0,
-            y: 0,
-            width: 80,
-            height: 24,
-        };
-        assert_eq!(clip_widget_rect(zero_h, b), None);
-
-        let inside = Rect {
-            x: 2,
-            y: 2,
-            width: 4,
-            height: 3,
-        };
-        assert_eq!(clip_widget_rect(inside, b), Some(inside));
     }
 
     fn rgb(r: u8, g: u8, b: u8) -> pixtuoid_scene::sprite::Rgb {

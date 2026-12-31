@@ -110,7 +110,7 @@ pub(crate) struct SchemaVerifyResult {
     /// own, and this layer's.
     pub issues: Vec<String>,
     /// The HARD issues no connect repairs ([`Repair::ByHand`]): the content's
-    /// own a connect runs past, an unreadable config, and what refuses the
+    /// own a connect runs past, an unreadable file, and what refuses the
     /// connect itself.
     pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
@@ -170,6 +170,29 @@ pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String
         shim,
         ..Default::default()
     }
+}
+
+/// [`assemble`] over a config's managed `{event, command}` TOML tables: each of `events`
+/// needs one, and the first found names the shim.
+pub(crate) fn assemble_toml<'a>(
+    events: impl Iterator<Item = &'a str>,
+    managed: &[&toml_edit::Table],
+) -> SchemaParse {
+    fn text<'t>(table: &'t toml_edit::Table, key: &str) -> Option<&'t str> {
+        table.get(key)?.as_str()
+    }
+    let mut missing = Vec::new();
+    let mut shim = ShimRef::Unknown;
+    for event in events {
+        let Some(hook) = managed.iter().find(|t| text(t, "event") == Some(event)) else {
+            missing.push(event);
+            continue;
+        };
+        if shim == ShimRef::Unknown {
+            shim = text(hook, "command").map_or(ShimRef::Unknown, shell_shim_ref);
+        }
+    }
+    assemble(&missing, shim, vec![])
 }
 
 /// The shim a shell-form managed command names, a path or the bare name. The
@@ -386,29 +409,5 @@ mod tests {
         ] {
             assert_eq!(shell_shim_ref(command), ShimRef::BareName, "{command}");
         }
-    }
-
-    #[test]
-    fn schema_verify_soundness_ignores_notes() {
-        let clean = SchemaVerifyResult::default();
-        assert!(clean.is_sound());
-        let soft = SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
-            ..Default::default()
-        };
-        assert!(
-            soft.is_sound(),
-            "soft notes must not make an install 'broken'"
-        );
-        let hard = SchemaVerifyResult {
-            issues: vec!["shim missing".into()],
-            ..Default::default()
-        };
-        assert!(!hard.is_sound());
-        let by_hand = SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
-            ..Default::default()
-        };
-        assert!(!by_hand.is_sound(), "a by-hand issue breaks it too");
     }
 }

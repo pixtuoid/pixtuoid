@@ -60,10 +60,8 @@ fn kind(scene: &SceneState, actor: &Actor) -> Option<ToolKind> {
 
 #[test]
 fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
-    let cx = Actor::new(codex::SOURCE_NAME, "cx", "/work/web");
-    let mut cues = vec![lead().start(ms(0)), cx.start(ms(0))];
+    let mut cues = vec![lead().start(ms(0))];
     cues.extend(lead().spell(ms(1_000), 3, &["Bash: cargo test", "Read: src/lib.rs"]));
-    cues.extend(cx.spell(ms(1_000), 1, &["exec_command"]));
     let mid = |k: u32| ms(1_000) + CALL * k + CALL / 2;
     for (k, want) in [ToolKind::Shell, ToolKind::Read, ToolKind::Shell]
         .into_iter()
@@ -76,10 +74,6 @@ fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
             "call {k}"
         );
     }
-    assert_eq!(
-        kind(&fresh(cues.clone(), mid(0)), &cx),
-        Some(ToolKind::Shell)
-    );
     let after = ms(1_000) + CALL * 3 + ms(1);
     assert_eq!(state(&fresh(cues, after), &lead()), ActivityState::Idle);
 }

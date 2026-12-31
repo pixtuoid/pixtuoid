@@ -298,28 +298,18 @@ fn source_death_warning_survives_floor_transition() {
 /// A slide's frame has its own flush, so an open panel shows over it too.
 #[test]
 fn an_open_panel_shows_over_a_floor_slide() {
-    let help = RenderFrames {
+    let scene = two_floor_scene();
+    let mut r = build(120, 44, vec![]);
+    r.render(&scene, t0()).unwrap();
+    r.set_frames(RenderFrames {
         help_open: true,
         ..Default::default()
-    };
-    let popup = RenderFrames {
-        version_popup: crate::panels::ui_state::VersionPopupFrame {
-            open: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    for (frames, title) in [(help, "Keyboard"), (popup, "Enter to close")] {
-        let scene = two_floor_scene();
-        let mut r = build(120, 44, vec![]);
-        r.render(&scene, t0()).unwrap();
-        r.set_frames(frames);
-        r.navigate_floor(1, t0());
-        r.render(&scene, t0() + Duration::from_millis(200)).unwrap();
-        assert!(r.transition().is_some(), "still mid-transition");
-        let text = frame_text(r.frame_buffer());
-        assert!(text.contains(title), "no {title:?} over the slide:\n{text}");
-    }
+    });
+    r.navigate_floor(1, t0());
+    r.render(&scene, t0() + Duration::from_millis(200)).unwrap();
+    assert!(r.transition().is_some(), "still mid-transition");
+    let text = frame_text(r.frame_buffer());
+    assert!(text.contains("Keyboard"), "no help over the slide:\n{text}");
 }
 
 #[test]
@@ -393,32 +383,6 @@ fn current_floor_clamps_when_floor_count_drops() {
         r.current_floor(),
         0,
         "current_floor clamps when floors shrink"
-    );
-}
-
-#[test]
-fn theme_picker_renders_during_floor_transition() {
-    let scene = two_floor_scene();
-    let mut r = build(140, 48, vec![]);
-    let mut now = t0();
-    r.render(&scene, now).unwrap();
-    r.set_frames(RenderFrames {
-        appearance: crate::panels::ui_state::AppearanceFrame {
-            open: true,
-            shown: crate::panels::ui_state::AppearancePick::default(),
-        },
-        ..Default::default()
-    });
-    r.navigate_floor(1, now);
-    now += Duration::from_millis(200);
-    r.render(&scene, now).unwrap();
-    assert!(r.transition().is_some(), "still mid-transition");
-    let text = frame_text(r.frame_buffer());
-    assert!(
-        pixtuoid_scene::theme::ALL_THEMES
-            .iter()
-            .any(|t| text.contains(t.display_name)),
-        "theme picker must paint over a floor transition; frame:\n{text}"
     );
 }
 

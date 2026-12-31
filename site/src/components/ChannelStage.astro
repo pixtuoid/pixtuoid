@@ -74,7 +74,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
         data-poster={active ? undefined : demo(still!)}
         aria-label={`pixtuoid demo: ${description}`}
       >
-        <ClipSources clip={c.asset!} deferred={!active} />
+        <ClipSources clip={c.asset!} />
       </video>
     ) : isLive ? (
       <>
@@ -184,12 +184,6 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     transition:
       box-shadow 0.45s ease,
       border-color 0.45s ease;
-    /* With reduced motion the clip takes focus, and .terminal's overflow: hidden would cut its ring. */
-    overflow: visible;
-  }
-  /* The frame's inner corners, which overflow: hidden rounds on any other .terminal. */
-  .stage .terminal__bar {
-    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   }
   .stage .terminal__screen {
     width: 100%;

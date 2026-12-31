@@ -149,7 +149,7 @@ fn resolve_config_path(
         // text `:59-64`).
         Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
             "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
-            crate::display_path(&home)
+            home.display()
         ),
         Err(CwHomeUnresolved::NoHome) => {
             let inputs = [
@@ -264,7 +264,7 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 /// gates ALL hooks, so entries present under `enabled = false` is a silent-dead
 /// the other checks miss.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
+    use crate::install::verify::{SchemaParse, assemble_toml};
     let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
@@ -275,26 +275,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         .and_then(merge::open_toml_tables)
         .map(|a| a.iter().filter(|e| merge::is_toml_managed(e)).collect())
         .unwrap_or_default();
-    let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
-    for &(ev, _) in CODEWHALE_EVENTS {
-        match entries
-            .iter()
-            .find(|e| e.get("event").and_then(|v| v.as_str()) == Some(ev))
-        {
-            Some(e) => {
-                if shim == ShimRef::Unknown {
-                    shim = e
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(ev),
-        }
-    }
-    let mut parse = assemble(&missing, shim, vec![]);
+    let mut parse = assemble_toml(CODEWHALE_EVENTS.iter().map(|&(event, _)| event), &entries);
     // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))

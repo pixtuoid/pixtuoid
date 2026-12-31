@@ -56,7 +56,7 @@ impl DoorWindow {
             0
         } else if elapsed_ms < half_ms {
             1
-        } else if elapsed_ms < TRANSITION_MS || remaining_ms >= TRANSITION_MS {
+        } else if remaining_ms >= TRANSITION_MS {
             2
         } else {
             usize::from(remaining_ms >= half_ms)

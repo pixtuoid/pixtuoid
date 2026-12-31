@@ -22,8 +22,8 @@ const pExecFile = promisify(execFile);
 /** A row of `pixtuoid sources --json`. */
 export type { SourceStatus };
 
-/** A row of `pixtuoid connect|disconnect <id> --json`. Its `"no_op"` comes only
- *  from `pixtuoid sources set`, which this extension never calls. */
+/** A row of `pixtuoid connect|disconnect <id> --json`. Its `outcome` is never
+ *  `"no_op"`: only `pixtuoid sources set` returns that. */
 export type { OutcomeRow };
 
 /** The UI distinguishes this (offer the preference / install docs) from a

@@ -1,5 +1,5 @@
-//! Crash reporting: the panic hook that restores the terminal, appends a
-//! timestamped backtrace to [`crate::run_log::crash_log_path`], and prints a
+//! Crash reporting: the panic hook that appends a timestamped backtrace to
+//! [`crate::run_log::crash_log_path`], restores the terminal, and prints a
 //! pre-filled GitHub issue URL.
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -345,15 +345,14 @@ mod tests {
             .spawn()
             .unwrap();
         let log = state.path().join("pixtuoid/crash.log");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        let saved = || std::fs::read_to_string(&log).is_ok_and(|t| t.contains("held-stdout probe"));
-        while !saved() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let saved = saved();
+        let saved = pixtuoid_core::harness::wait_until(
+            &format!("a report at {}", log.display()),
+            std::time::Duration::from_secs(20),
+            || Ok(std::fs::read_to_string(&log).is_ok_and(|t| t.contains("held-stdout probe"))),
+        );
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(saved, "no report at {}", log.display());
+        saved.unwrap();
     }
 
     /// The painter runs on while the hook reports another thread's panic.

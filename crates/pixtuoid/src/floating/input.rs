@@ -491,7 +491,8 @@ mod tests {
         assert_eq!(k.ui.connection.selected, 0, "a held Up stopped in Sources");
         k.ui.close_connection();
 
-        k.ui.toggle_dashboard(&k.snapshot);
+        k.ui.toggle_dashboard();
+        k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let top = k.ui.dashboard.selected;
         k.hold(Down);
         assert_ne!(
@@ -528,7 +529,7 @@ mod tests {
     fn a_held_dashboard_fold_repeats_both_ways() {
         use crossterm::event::KeyCode::{Left, Right};
         let mut k = Keys::new();
-        k.ui.toggle_dashboard(&k.snapshot);
+        k.ui.toggle_dashboard();
         let rows = |k: &Keys| {
             crate::panels::dashboard::build_dashboard_rows(&k.snapshot, &k.ui.dashboard.folds).len()
         };

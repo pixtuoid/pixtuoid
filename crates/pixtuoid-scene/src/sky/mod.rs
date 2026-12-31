@@ -205,7 +205,7 @@ const SHIFTING: Stages = Stages {
 
 /// The weather a frame shows: one weather, or, mid-transition, the next
 /// slot's coming in over it, each [`Element`] eased across its own [`Stage`]
-/// by [`Easing::Smoothstep`](crate::anim::Easing::Smoothstep).
+/// by [`smoothstep`](crate::anim::smoothstep).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeatherMix {
     from: Weather,
@@ -256,7 +256,7 @@ impl WeatherMix {
         } else {
             (start, end)
         };
-        crate::anim::Easing::Smoothstep.apply((self.progress - start) / (end - start))
+        crate::anim::smoothstep((self.progress - start) / (end - start))
     }
 
     /// Each weather the frame shows in `element`, with its share; the shares
@@ -366,18 +366,19 @@ pub(crate) struct Transmission {
 }
 
 pub(crate) fn transmission(w: Weather) -> Transmission {
-    // Storm < Rain in BOTH transmission channels (denser cloud), and
-    // Overcast/Rain/Storm share one near-zero disc (below `MIN_DISC_VIS`) so a
-    // thicker cloud never shows MORE of the disc than a thinner one.
+    /// The disc through a closed deck, below `MIN_DISC_VIS`: one value, so a
+    /// thicker cloud never shows MORE of the disc than a thinner one.
+    const DECKED_DISC: f32 = 0.05;
+    // Storm's cloud is denser than Rain's, so less of its light comes through.
     let (direct, diffuse, disc) = match w {
         Weather::Clear => (1.00, 0.55, 1.00),
         Weather::Windy => (0.90, 0.55, 0.95),
         Weather::Snow => (0.25, 0.70, 0.30),
         Weather::Smog => (0.30, 0.45, 0.45),
         Weather::Fog => (0.05, 0.75, 0.10),
-        Weather::Overcast => (0.00, 0.50, 0.05),
-        Weather::Rain => (0.00, 0.40, 0.05),
-        Weather::Storm => (0.00, 0.28, 0.05),
+        Weather::Overcast => (0.00, 0.50, DECKED_DISC),
+        Weather::Rain => (0.00, 0.40, DECKED_DISC),
+        Weather::Storm => (0.00, 0.28, DECKED_DISC),
     };
     debug_assert!(
         [direct, diffuse, disc]

@@ -1,6 +1,6 @@
 use super::*;
 use crate::character::test_support::make_slot;
-use crate::pose::{RouteRig, is_aimless_cycle, resolve_wander_target, waypoint_index_for_cycle};
+use crate::pose::{RouteRig, first_trips_to, is_aimless_cycle, resolve_wander_target};
 use pixtuoid_core::AgentId;
 
 #[test]
@@ -666,6 +666,10 @@ fn stale_resume_resyncs_without_replay() {
         matches!(rig.state().wander.phase, WanderPhase::WalkingOut(_)),
         "precondition: agent should be WalkingOut before the gap"
     );
+    assert!(
+        matches!(rig.state().wander.target.kind, WanderKind::Named { .. }),
+        "precondition: its trip is to a spot"
+    );
 
     // Floor goes off-screen for ~20 cycles: advance_wander is NOT called, and a
     // SINGLE call on return must resync.
@@ -678,6 +682,11 @@ fn stale_resume_resyncs_without_replay() {
         matches!(walk.wander.phase, WanderPhase::Seated),
         "stale resume must resync to Seated (no per-frame replay), got {:?}",
         walk.wander.phase
+    );
+    assert_eq!(
+        walk.wander.target.kind,
+        WanderKind::Aimless,
+        "re-seated, it claims no spot"
     );
     assert!(
         walk.wander.cycle_n >= 18,
@@ -737,13 +746,8 @@ fn a_lone_visitor_goes_to_the_pantrys_side_nearest_its_desk() {
         .iter()
         .position(|w| w.kind == WaypointKind::Pantry)
         .expect("standard floor has a pantry");
-    let id = (0u64..8000)
-        .map(|i| AgentId::from_transcript_path(&format!("/p/mirror_{i}.jsonl")))
-        .find(|&id| {
-            takes_trip(id, 0)
-                && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx
-        })
+    let id = first_trips_to(&l, pantry_idx)
+        .next()
         .expect("an agent lands at the pantry on cycle 0");
 
     let pantry = l.waypoints[pantry_idx];
@@ -880,56 +884,14 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     );
 }
 
-/// The bootstrap / stale-resume path re-seats an agent at its desk WITHOUT
-/// touching its target, so a stale `Named` spot would linger and block it for
-/// everyone — the phase, not the kind, is the honest "out at the spot" signal.
+/// One a pointer lifted and set down is off its trip, so whoever wants the seat
+/// may take it.
 #[test]
-fn spot_claims_ignores_a_seated_agents_stale_target() {
-    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
-    let resumed = AgentId::from_transcript_path("/p/claims-resumed.jsonl");
-    let mut walk = tripping_at(3, WaypointKind::MeetingChair);
-    walk.wander.phase = WanderPhase::Seated; // what the stale-resume bootstrap does
-    let mut walks = HashMap::new();
-    walks.insert(resumed, walk);
-
-    assert!(
-        !spot_claims(&walks, me).holds(3),
-        "an agent re-seated at its desk must not keep holding a meeting seat"
-    );
-}
-
-/// One in a pointer's hand, or set down before a step saw it there, is off its
-/// trip, so whoever wants the seat may take it.
-#[test]
-fn a_lifted_sitter_gives_up_its_seat() {
-    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
-    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
-    for lift in [WalkState::carry, WalkState::set_down] {
-        let mut walks = HashMap::from([(sitter, tripping_at(3, WaypointKind::MeetingChair))]);
-        assert!(spot_claims(&walks, me).holds(3), "premise: it sits there");
-        lift(
-            walks.get_mut(&sitter).expect("inserted"),
-            Point { x: 0, y: 0 },
-        );
-        assert!(!spot_claims(&walks, me).holds(3));
-    }
-}
-
-/// One called out of the office is off its trip for good, so whoever wants the
-/// seat may take it.
-#[test]
-fn a_leaver_gives_up_its_seat() {
+fn a_sitter_set_down_elsewhere_gives_up_its_seat() {
     let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
     let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
     let mut walk = tripping_at(3, WaypointKind::MeetingChair);
-    let at = walk.wander.target.dest;
-    walk.exit = Some(OneShotLeg {
-        started_at: SystemTime::UNIX_EPOCH,
-        leg: WalkLeg {
-            profile: WalkProfile::INSTANT,
-            path: [at, at].into(),
-        },
-    });
+    walk.set_down(Point { x: 0, y: 0 });
     assert!(!spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
 }
 
@@ -991,13 +953,8 @@ fn fill_each_shared_machine(w: u16, h: u16) {
             )
             .expect("a shared machine is a station")
             .visual;
-        let id = (0u64..5000)
-            .map(|i| AgentId::from_transcript_path(&format!("/p/share_{i}.jsonl")))
-            .find(|&id| {
-                takes_trip(id, 0)
-                    && !is_aimless_cycle(id, 0)
-                    && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == machine
-            })
+        let id = first_trips_to(&l, machine)
+            .next()
             .expect("some agent is drawn to it");
         // The side it is come to from follows the desk set off from.
         for &origin in &l.home_desks {

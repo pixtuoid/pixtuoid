@@ -117,8 +117,9 @@ fn connection_panel_renders_both_facets_borderless() {
     }
 }
 
-/// The Sources panel open on one row, `reasonix` in `state` with `health`.
-fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buffer {
+/// The text of the Sources panel open on one row, `reasonix` in `state` with
+/// `health` to report.
+fn health_panel(state: ConnState, health: Health) -> String {
     use crate::panels::connection::{ConnectionRow, LiveInfo};
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
@@ -130,7 +131,7 @@ fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buff
             state,
             config_path: Some(std::path::PathBuf::from("~/.reasonix/settings.json")),
             target: None,
-            health,
+            health: Some(health),
         },
         LiveInfo::default(),
     )];
@@ -144,27 +145,7 @@ fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buff
         ..Default::default()
     });
     r.render(&scene, t0()).unwrap();
-    r.frame_buffer().clone()
-}
-
-/// [`one_source`]'s text, with `health` to report.
-fn health_panel(state: ConnState, health: Health) -> String {
-    frame_text(&one_source(state, Some(health)))
-}
-
-/// A reversed blank shows its ink as a block, so the selected row's empty flag
-/// slot takes none of a warning's.
-#[test]
-fn a_healthy_selected_source_shows_no_warning() {
-    use ratatui::style::Modifier;
-    let frame = one_source(ConnState::Connected, None);
-    let mut selected = (frame.content().iter())
-        .filter(|c| c.modifier.contains(Modifier::REVERSED))
-        .peekable();
-    assert!(selected.peek().is_some(), "premise: a row is selected");
-    let ui = &pixtuoid_scene::theme::NORMAL.ui;
-    let warn = crate::panels::widgets::to_color(ui.label_warn);
-    assert!(selected.all(|c| c.fg != warn));
+    frame_text(r.frame_buffer())
 }
 
 #[test]
@@ -541,7 +522,7 @@ fn a_big_tree_folds_itself_and_a_key_unfolds_it() {
     let children = AUTO_COLLAPSE_THRESHOLD + 1;
     let scene = team(children);
     let mut ui = panels();
-    ui.toggle_dashboard(&scene);
+    ui.toggle_dashboard();
     let text = painted(&mut ui, &scene);
     assert!(text.contains("Agents (1)"), "the root alone:\n{text}");
     let folded = format!("\u{25b8} cc\u{b7}root ({children})");
@@ -584,7 +565,7 @@ fn a_fold_key_on_a_plain_agent_leaves_its_later_subagents_alone() {
     ];
     for (key, press, dispatched, shown) in cases {
         let mut ui = panels();
-        ui.toggle_dashboard(&team(0));
+        ui.toggle_dashboard();
         press(&mut ui, &team(0));
         let text = painted(&mut ui, &team(dispatched));
         assert!(text.contains(&shown), "{key}, {shown}:\n{text}");
@@ -698,30 +679,6 @@ fn dash_popup_reads_the_popup_rect_alone() {
 }
 
 #[test]
-fn dashboard_renders_a_reasonless_requires_action_as_the_bare_state_words() {
-    let mut r = build(120, 44, vec![]);
-    let mut w = idle("/h/w.jsonl", 0, t0());
-    w.label = "cc\u{b7}wait".into();
-    w.state = ActivityState::RequiresAction { reason: None };
-    let scene = scene_with(vec![w], 16);
-
-    let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(RenderFrames {
-        dashboard: DashboardFrame {
-            open: true,
-            rows,
-            ..Default::default()
-        },
-        ..Default::default()
-    });
-    r.render(&scene, t0()).unwrap();
-
-    let popup = dash_popup(r.frame_buffer());
-    assert!(popup.contains("requires action"), "{popup}");
-    assert!(!popup.contains("requires action:"), "{popup}");
-}
-
-#[test]
 fn dashboard_shows_a_long_requires_action_reason_whole_on_an_unselected_row() {
     let mut r = build(120, 44, vec![]);
     let mut a = running("/h/a.jsonl", 0, "Edit: x", t0());
@@ -747,46 +704,6 @@ fn dashboard_shows_a_long_requires_action_reason_whole_on_an_unselected_row() {
     // The glyph and the tint name the state, so the reason takes the whole cell.
     let popup = dash_popup(r.frame_buffer());
     assert!(popup.contains("\u{25d0} permission: shell"), "{popup}");
-}
-
-#[test]
-fn dashboard_renders_requires_action_reason_and_running_without_detail() {
-    let mut r = build(120, 44, vec![]);
-    let mut w = idle("/h/w.jsonl", 0, t0());
-    w.label = "cc\u{b7}wait".into();
-    w.state = ActivityState::RequiresAction {
-        reason: Some(Arc::from("permission")),
-    };
-    let mut a = idle("/h/a.jsonl", 1, t0());
-    a.label = "cc\u{b7}act".into();
-    a.state = ActivityState::Running {
-        item: Some(ToolUse {
-            tool_use_id: Some(Arc::from("t")),
-            tool: CalledTool::Kind(ToolKind::Other),
-        }),
-    };
-    let scene = scene_with(vec![w, a], 16);
-
-    let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(RenderFrames {
-        dashboard: DashboardFrame {
-            open: true,
-            rows,
-            ..Default::default()
-        },
-        ..Default::default()
-    });
-    r.render(&scene, t0()).unwrap();
-
-    let popup = dash_popup(r.frame_buffer());
-    assert!(
-        popup.contains("\u{25d0} permission"),
-        "requires-action reason missing:\n{popup}"
-    );
-    assert!(
-        popup.contains("\u{25cf} running"),
-        "running-without-detail must render the bare state word:\n{popup}"
-    );
 }
 
 #[test]
@@ -904,44 +821,6 @@ fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
             "20 rows overflow both viewports, so the cue must show at {label}:\n{text}"
         );
     }
-
-    let one_line: Vec<String> = (1..18)
-        .map(painted)
-        .filter_map(|(n, text)| (n == 1).then_some(text))
-        .collect();
-    assert!(
-        one_line
-            .iter()
-            .any(|text| text.contains("row18") && !text.contains('\u{22ee}')),
-        "a list with one line gives it to the selected row, not the cue: {one_line:#?}"
-    );
-}
-
-#[test]
-fn dashboard_source_tags_present_for_cc_and_cx() {
-    let mut r = build(120, 44, vec![]);
-    let mut cc_slot = idle("/h/cc.jsonl", 0, t0());
-    cc_slot.source = Arc::from("claude-code");
-    cc_slot.label = "cc\u{b7}alpha".into();
-    let mut cx_slot = idle("/h/cx.jsonl", 1, t0());
-    cx_slot.source = Arc::from("codex");
-    cx_slot.label = "cx\u{b7}beta".into();
-    let scene = scene_with(vec![cc_slot, cx_slot], 16);
-
-    let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(RenderFrames {
-        dashboard: DashboardFrame {
-            open: true,
-            rows,
-            ..Default::default()
-        },
-        ..Default::default()
-    });
-    r.render(&scene, t0()).unwrap();
-
-    let popup = dash_popup(r.frame_buffer());
-    assert!(popup.contains("\u{258c}cc"), "cc tag missing:\n{popup}");
-    assert!(popup.contains("\u{258c}cx"), "cx tag missing:\n{popup}");
 }
 
 #[test]

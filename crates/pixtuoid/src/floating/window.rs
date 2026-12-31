@@ -424,7 +424,6 @@ impl FloatingApp {
         if win_w == 0 || win_h == 0 {
             return; // a 0-area window: nothing to draw
         }
-        // Cloned out: a held `watch::Ref` read-locks the channel, stalling the sender.
         let Some((scene, floor_caps)) = self
             .live
             .as_ref()

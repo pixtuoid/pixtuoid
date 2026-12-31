@@ -199,8 +199,7 @@ fn read_settings(settings: &Path) -> Result<Value> {
     if content.trim().is_empty() {
         return Ok(Value::Null);
     }
-    serde_json::from_str(&content)
-        .with_context(|| format!("parsing {}", crate::display_path(settings)))
+    serde_json::from_str(&content).with_context(|| format!("parsing {}", settings.display()))
 }
 
 fn marketplace_listed(json_out: &str) -> Result<bool> {

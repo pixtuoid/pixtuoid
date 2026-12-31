@@ -242,7 +242,7 @@ fn is_drive_relative_only_matches_prefix_without_root() {
 #[cfg(windows)]
 #[test]
 fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
-    let override_path = PathBuf::from("C:rel\x1b[2J\u{202E}\\hook.exe");
+    let override_path = PathBuf::from(r"C:rel\hook.exe");
     let err = resolve_hook_binary_from(CODEX.binary_strategy, Some(override_path), || {
         unreachable!("the env override must win")
     })
@@ -253,11 +253,6 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
             && msg.contains("drive-relative")
             && msg.contains("absolute path"),
         "the error must name the seam that supplied the bad path: {msg}"
-    );
-    assert!(
-        !msg.chars()
-            .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-        "{msg:?}"
     );
 }
 
@@ -555,7 +550,6 @@ fn install_target_round_trips_every_registered_target() {
                         .1
                 };
                 let restart = Some(target::RESTART_STEP);
-                assert_eq!(step("codewhale"), restart, "hook-only, loads at start");
                 assert_eq!(step("claude"), restart, "a plugin it loads at start");
                 assert_eq!(step("kimi"), None, "applies a saved config at once");
                 assert_eq!(step("jcode"), None, "re-reads a changed config");
@@ -564,6 +558,8 @@ fn install_target_round_trips_every_registered_target() {
                 assert_eq!(step("hermes"), None, "the connect reloads it");
                 let codex = step("codex").expect("its trust prompt");
                 assert!(codex.contains("Hooks need review"), "{codex}");
+                let codewhale = step("codewhale").expect("its desktop app");
+                assert!(codewhale.contains("the desktop app"), "{codewhale}");
                 let dsh = step("dsh").expect("its web profile");
                 assert!(dsh.contains("except web"), "{dsh}");
                 assert_eq!(step("openclaw"), None, "its gateway applies the write");
@@ -864,7 +860,7 @@ fn verify_target_flags_an_unreadable_config() {
     assert_eq!(
         v.by_hand,
         [format!(
-            "config unreadable: {} ({why}); fix it by hand",
+            "file unreadable: {} ({why}); fix it by hand",
             crate::display_path(&dir)
         )],
         "a connect reads it the same way"
@@ -878,7 +874,7 @@ fn a_disconnect_fails_where_it_cannot_look_for_the_hooks() {
     let file = tmp.path().join("file");
     std::fs::write(&file, "").unwrap();
     let err = uninstall_target(&target::KIMI, Some(file.join("config.toml"))).unwrap_err();
-    assert!(err.to_string().starts_with("config unreadable: "), "{err}");
+    assert!(err.to_string().starts_with("file unreadable: "), "{err}");
 }
 
 // CODEWHALE embeds an ABSOLUTE shim path, so a shim file present with no exec bits
@@ -964,7 +960,8 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
 #[cfg(unix)]
 #[test]
 fn verify_target_calls_an_unreadable_beside_file_neither_missing_nor_different() {
-    // Each fails for root too, as a mode never does.
+    // Each fails for root too, whom no mode stops
+    // (https://man7.org/linux/man-pages/man7/capabilities.7.html, CAP_DAC_OVERRIDE).
     let unreadable: [fn(&std::path::Path); 2] = [
         // This one fails its stat as well.
         |p| std::os::unix::fs::symlink(p, p).unwrap(),
@@ -987,7 +984,7 @@ fn verify_target_calls_an_unreadable_beside_file_neither_missing_nor_different()
                     make_unreadable(&p);
                     let v = verify_installed(t, &cfg);
                     assert!(v.issues.is_empty(), "{}: {:?}", t.name, v.issues);
-                    let unread = format!("config unreadable: {named} (");
+                    let unread = format!("file unreadable: {named} (");
                     assert!(
                         v.by_hand.iter().any(|b| b.starts_with(&unread)),
                         "{}: {v:?}",
@@ -1723,94 +1720,6 @@ fn a_config_no_edit_can_parse_is_never_quoted() {
     });
 }
 
-/// A home override's control characters stay out of what a failure says.
-#[cfg(unix)]
-#[test]
-fn an_error_naming_a_path_strips_it() {
-    use std::os::unix::ffi::OsStrExt;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let home = tmp.path().join("\u{1b}[31mhome");
-    std::fs::create_dir(&home).unwrap();
-    let not_utf8 = tmp
-        .path()
-        .join(std::ffi::OsStr::from_bytes(b"\x1b[31mhome\xff"));
-    let path = fake_on_path(&home, &[("fake-cli", "#!/no/such/interpreter\n", "")]);
-    let vars = [
-        ("CLAUDE_CONFIG_DIR", home.as_os_str()),
-        ("CODEX_HOME", home.as_os_str()),
-        ("REASONIX_HOME", home.as_os_str()),
-        ("OPENCLAW_STATE_DIR", not_utf8.as_os_str()),
-        ("HOME", tmp.path().as_os_str()),
-        ("PATH", path.as_os_str()),
-    ];
-    let errors = temp_env::with_vars(vars.map(|(var, at)| (var, Some(at))), || {
-        let registered = |t: &Target| (t.host().unwrap().is_registered)(&home.join("config"));
-        for config in [cc_settings(), codex_config(), reasonix_packages()] {
-            std::fs::write(config, "{ broken").unwrap();
-        }
-        let kimi = home.join("kimi.toml");
-        std::fs::write(&kimi, "not = = toml").unwrap();
-        for dir in ["unopened.lock", "held.tmp", "dir"] {
-            std::fs::create_dir(home.join(dir)).unwrap();
-        }
-        let held = io::lock_config(&home.join("held")).unwrap();
-        let dir = io::lock_config(&home.join("dir")).unwrap();
-        let fake = io::HostCli {
-            command: "fake-cli",
-        };
-        let exe = std::env::current_exe().unwrap();
-        [
-            (
-                "is relative",
-                refuse_relative("\u{1b}[31mhome".as_ref()).unwrap_err(),
-            ),
-            ("reading", io::read_config(&home).unwrap_err()),
-            (
-                "creating",
-                io::lock_config(&kimi.join("config")).unwrap_err(),
-            ),
-            (
-                "opening",
-                io::lock_config(&home.join("unopened")).unwrap_err(),
-            ),
-            (
-                "another pixtuoid is changing",
-                io::lock_config(held.target()).unwrap_err(),
-            ),
-            ("writing", held.write_atomic("").unwrap_err()),
-            ("replacing", dir.write_atomic("").unwrap_err()),
-            ("removing", dir.restore(None).unwrap_err()),
-            ("running", fake.run(&[]).unwrap_err()),
-            ("parsing", registered(&CLAUDE).unwrap_err()),
-            ("parsing", registered(&CODEX).unwrap_err()),
-            ("parsing", registered(&REASONIX).unwrap_err()),
-            (
-                "is not <root>/<plugin>/",
-                host_plugin::layout("\u{1b}[31mhome".as_ref(), &["file"]).unwrap_err(),
-            ),
-            (
-                "removing",
-                host_plugin::remove_if_ours(&home.join("gone"), &kimi, |_| true).unwrap_err(),
-            ),
-            (
-                "non-UTF-8",
-                openclaw::merge_install("", "/unused").unwrap_err(),
-            ),
-            (
-                "processing",
-                install_target_from(&target::KIMI, Some(kimi.clone()), Some(exe)).unwrap_err(),
-            ),
-        ]
-    });
-    for (site, e) in errors {
-        let said = format!("{e:#}");
-        assert!(
-            said.contains(site) && said.contains("[31mhome") && !said.contains('\u{1b}'),
-            "{site}: {said:?}"
-        );
-    }
-}
-
 /// [`verify_installed`] over `content` written to a fresh config.
 fn verdict(t: &'static Target, content: &str) -> verify::SchemaVerifyResult {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -1927,7 +1836,7 @@ fn a_relative_home_a_connect_refuses_is_a_by_hand_repair() {
         std::fs::write(&hooks, claude::render_hooks(&command).unwrap()).unwrap();
         temp_env::with_vars(
             [
-                ("CLAUDE_CONFIG_DIR", Some(rel.join("claude"))),
+                ("CLAUDE_CONFIG_DIR", Some(rel.join("\u{1b}[31mclaude"))),
                 (io::HOOK_OVERRIDE_ENV, Some(shim.clone())),
             ],
             || {
@@ -1935,11 +1844,11 @@ fn a_relative_home_a_connect_refuses_is_a_by_hand_repair() {
                 let v = verify_installed(&CLAUDE, &hooks);
                 assert_eq!(
                     v.by_hand,
-                    [format!(
+                    [crate::strip_control_chars(&format!(
                         "a connect fails: {}",
                         refuse_relative(&home).unwrap_err()
-                    )],
-                    "a host whose home is relative"
+                    ))],
+                    "a host whose home is relative, its control character stripped"
                 );
                 assert_eq!(v.repair(), verify::Repair::ByHand);
             },

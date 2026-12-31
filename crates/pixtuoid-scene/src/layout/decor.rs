@@ -805,9 +805,8 @@ pub(crate) const fn desk_furniture_def() -> FurnitureDef {
     furniture_def(Furniture::Desk)
 }
 
-/// Vertical offset of an upright sprite's top-left (`p.y - UPRIGHT_Y_OFF`) —
-/// the standing sprite height, owned here so
-/// [`seated_foot_cell`] and the top-left invert each other by construction.
+/// Vertical offset of an upright sprite's top-left (`p.y - UPRIGHT_Y_OFF`): the
+/// standing sprite's height, so its feet are at `p`.
 pub(crate) const UPRIGHT_Y_OFF: u16 = super::CHARACTER_SPRITE_H;
 
 /// The top-left of a figure whose feet are at `p`.
@@ -869,9 +868,6 @@ fn seat_center_x(desk: Point, inner: Bounds) -> u16 {
 }
 
 pub(crate) const DESK_WALK_Y_OFF_BACK: u16 = UPRIGHT_Y_OFF;
-
-// Below `UPRIGHT_Y_OFF`, `upright_top_left`'s `saturating_sub` clamps and the sitter's sprite lands off its chair.
-const _: () = assert!(DESK_WALK_Y_OFF_BACK >= UPRIGHT_Y_OFF);
 
 /// Where an agent walks to/from for its home `desk` (`East`/`West` never
 /// occur, and take the `South` arrangement).

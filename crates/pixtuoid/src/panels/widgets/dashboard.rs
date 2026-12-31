@@ -122,9 +122,9 @@ fn dashboard_line(
         row.name.to_string()
     } else {
         // A row the marquee doesn't scroll is cut in its label, so a namesake
-        // keeps the suffix that tells it apart.
+        // keeps the suffix that tells it apart; one with no room keeps the `…`.
         let around = usize::from(cells(&prefix) + cells(&count));
-        row.name.truncate(name_w.saturating_sub(around))
+        row.name.truncate(name_w.saturating_sub(around).max(1))
     };
     let label = format!("{prefix}{shown}{count}");
     let label_cell = pad(
@@ -274,6 +274,23 @@ mod tests {
             tail
         });
         assert_ne!(tails[0], tails[1]);
+    }
+
+    /// A folded lead's name is whole or shows its cut, however narrow the panel.
+    #[test]
+    fn a_folded_row_shows_that_its_name_is_cut() {
+        let lead = DashboardRow {
+            child_count: 6,
+            collapsed: true,
+            ..make_row("cc", ActivityState::Idle, "cc\u{b7}web")
+        };
+        for name_w in 1..=NAME_W {
+            let inner_w = u16::try_from(FIXED_W + 2 * name_w).expect("a panel's");
+            let line = dashboard_line(&lead, false, SystemTime::UNIX_EPOCH, inner_w, &NORMAL);
+            let cell = &line.spans[3].content;
+            let whole = cell.contains("cc\u{b7}web (6)");
+            assert!(whole || cell.contains('\u{2026}'), "{name_w}: {cell:?}");
+        }
     }
 
     /// A row wears its state: the name in its tone, then its sign and, on one
