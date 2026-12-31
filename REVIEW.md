@@ -6,15 +6,9 @@ directory the diff touches. These rules add to generic defect hunting.
 ## Scope
 
 The org's [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
-runs its reviewers over this file, each with its contract's lenses:
-
-- the correctness reviewer applies all of it but [Design](#design);
-- the design reviewer applies all of it but [Correctness](#correctness) and
-  what the upkeep reviewer applies;
-- the upkeep reviewer, and the skeptic that tries to refute what its review
-  lets stand, apply what it says of Proportion and One source.
-
-The workflow finds those sections by their headings, so keep them.
+runs its reviewers over this file, and their prompts say which applies what. They
+name [Correctness](#correctness), [Design](#design), Proportion and One source,
+so keep those names.
 
 The review never attempts a [must-run](#must-run) item, and skipping one is not
 partial coverage.
@@ -163,8 +157,9 @@ concrete attack or invariant-breaking sequence against:
 2. **New data shapes**: name the identity or key space. Consolidate shared
    identity, not shared topic. Verify join keys against real production
    constants, never test fixtures.
-3. **Layering**: a new `pub` seam on a lower layer names why the orchestrator
-   can't own it.
+3. **Layering**: mechanism calls route through the designated orchestrator. A
+   new `pub` seam on a lower layer names why the orchestrator can't own it. Data
+   flows [one way](docs/ARCHITECTURE.md#the-whole-pipeline).
 4. **Depth**: the change deepens a module rather than adding a shallow one, a
    pass-through layer or a parallel path. Deleting it would concentrate
    complexity, not just move it (#1660 closed for a shape no other item asked
@@ -190,7 +185,9 @@ concrete attack or invariant-breaking sequence against:
    - docs elsewhere include `.github/` and `.claude/`;
    - one concept keeps one name across crates and painters (`rg` before
      coining one);
-   - compass words are [screen-space](crates/pixtuoid-scene/AGENTS.md).
+   - compass words are [screen-space](crates/pixtuoid-scene/AGENTS.md);
+   - the naming guidelines are
+     [Rust's](https://rust-lang.github.io/api-guidelines/naming.html).
 8. **Sourced practice** (the contract's lens), here: AGENTS.md's
    [Evidence](AGENTS.md#conventions) bullet.
 9. **A new dependency or workspace edge**: each crate it adds, transitive ones
@@ -198,11 +195,8 @@ concrete attack or invariant-breaking sequence against:
    [AGENTS.md](AGENTS.md#layout)'s crate DAG.
 10. **Rust's idioms**: a new or changed type, trait or signature, `pub(crate)`
     ones too, follows the Rust API Guidelines on
-    [naming](https://rust-lang.github.io/api-guidelines/naming.html),
-    [predictability](https://rust-lang.github.io/api-guidelines/predictability.html),
-    [type safety](https://rust-lang.github.io/api-guidelines/type-safety.html) and
-    [dependability](https://rust-lang.github.io/api-guidelines/dependability.html).
-    Their other chapters serve a library's outside users.
+    [predictability](https://rust-lang.github.io/api-guidelines/predictability.html)
+    and [type safety](https://rust-lang.github.io/api-guidelines/type-safety.html).
 11. **One source** (the contract's lens; AGENTS.md's
     [DRY](AGENTS.md#conventions)), over everything the review reads. A
     maintenance defect's failure scenario is the edit that would leave a copy

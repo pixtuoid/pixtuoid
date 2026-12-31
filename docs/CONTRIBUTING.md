@@ -269,9 +269,10 @@ A PR merges only when, at its final head:
 Two special cases:
 
 - Open a thread for a bot's finding posted only in its review body.
-- A finding answered without a push, by a refutation or a linked PR: resolve its
-  thread with the disposition and re-run the review
-  (`gh run rerun <id> --failed`), whose verifier judges the answer.
+- A CI review finding answered without a push, by a refutation or a linked PR,
+  leaves that review's check red: resolve its thread with the disposition and
+  re-run the review (`gh run rerun <id> --failed`), whose verifier judges the
+  answer.
 
 #### Queueing
 
@@ -352,25 +353,27 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. For a Proportion or One source finding, what shows its case met is that mechanism. | `REFUTED: … — <mechanism>` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is refuted instead by citing what shows the case met, as the review contract counts it, or, for a test, a change to the code that turns that test alone red. | `REFUTED: … — <mechanism>` |
 | RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
-| FOLLOW-UP → #N | Real and reachable at the base, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
+| FOLLOW-UP → #N | `pre-existing`, as the review contract counts it (reachable at the base, in an item this PR's diff doesn't touch), and not fixed in place: fixed at #N's head. | `FOLLOW-UP → #N: …` |
 
-- **Shown first.** Before adding code for a finding, establish that its case is
-  met, as the [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-  Proportion lens counts it. When a test or sweep shows it can't be, that test
-  is the mechanism, and no defensive code lands.
+- **Shown first.** Before a finding's fix adds a mechanism, a test or check that a
+  written rule asks for aside, establish that its case is met, as the
+  [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
+  Proportion lens counts it, or that one more of a kind this PR adds would miss a
+  place in silence. When a test or sweep shows the case can't be met, that test is
+  the mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
 - **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
-  pulls in no new must-run item. A breach of a written rule in code this
-  change touches is fixed in place whatever it pulls in (AGENTS.md's org
-  rules: Refactor).
+  pulls in no new must-run item. A defect in an item this change touches is
+  fixed in place whatever it pulls in (AGENTS.md's org rules: Refactor), unless
+  it is RE-SCOPED.
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
   [the open-PR cap](../AGENTS.md#workflow) with the fix on its branch.
-- **A re-flag** of an already-dispositioned finding replies with the
-  original's disposition, linked.
+- **A re-flag** by the CI review means that the answer didn't hold, so it gets a
+  new one. Another bot's gets the original's disposition, linked.
 - "Acknowledged" and "surfaced" are not states.
 - At the final merge head, sweep every finding for its disposition. Before
   re-litigating a bot's re-flag, check which commit it was raised against.
@@ -399,8 +402,8 @@ but a `pre-existing` one fixed in place gets its own
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's, but for a `pre-existing` one
-    and one whose answer didn't hold.
+    scope), so a fold's findings are the fold's, but for one in the PR's title or
+    body, a `pre-existing` one and an earlier one that the head still has.
   - A fold that breaks what worked stops the loop: revert it and re-land
     smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
