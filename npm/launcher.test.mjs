@@ -4,8 +4,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, dirname, isAbsolute } from "node:path";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 const BIN = join(dirname(fileURLToPath(import.meta.url)), "pixtuoid", "bin");
 
 const POSIX = process.platform !== "win32";
-// The package npm installs on this host, named apart from resolve.js.
+// The package npm installs on this host, named apart from names.js.
 const HOST_PACKAGE = `@pixtuoid/cli-${process.platform}-${process.arch}`;
 
 /**
@@ -41,30 +41,17 @@ function run(dir, env = {}) {
   });
 }
 
-test("a relative PIXTUOID_BINARY resolves to an absolute path", (t) => {
-  const dir = launcher(t);
-  writeFileSync(join(dir, POSIX ? "pixtuoid" : "pixtuoid.exe"), "");
-  const resolve = join(dir, "bin", "resolve.js");
-  for (const override of [".", "pixtuoid"]) {
-    const r = spawnSync(
-      process.execPath,
-      ["-p", `require(${JSON.stringify(resolve)}).binaryPath()`],
-      { cwd: dir, env: { ...process.env, PIXTUOID_BINARY: override }, encoding: "utf8" },
-    );
-    assert.equal(isAbsolute(r.stdout.trim()), true, `${override}: ${r.stdout}${r.stderr}`);
-  }
-});
-
 test(
   "pixtuoid says why its binary cannot start, on a Node that aborts when an execve fails",
   { skip: !POSIX && "an exec bit is a unix permission" },
   (t) => {
     const dir = launcher(t);
-    writeFileSync(join(dir, "pixtuoid"), "#!/bin/sh\n");
-    chmodSync(join(dir, "pixtuoid"), 0o644);
+    const pkg = join(dir, "node_modules", HOST_PACKAGE);
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(pkg, "pixtuoid"), "#!/bin/sh\n", { mode: 0o644 });
     const oldNode = join(dir, "old-node.cjs");
     writeFileSync(oldNode, "process.execve = () => process.abort();\n");
-    const r = run(dir, { PIXTUOID_BINARY: dir, NODE_OPTIONS: `--require ${oldNode}` });
+    const r = run(dir, { NODE_OPTIONS: `--require ${oldNode}` });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /EACCES/);
   },

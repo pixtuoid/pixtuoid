@@ -98,37 +98,33 @@ pub(crate) const SHIM_LOCATE_REMEDY: &str = "install pixtuoid-hook the same way 
 /// The shim's binary name.
 pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 
-/// AUTO-locate `pixtuoid-hook`: PATH, then a sibling of the running exe — both
-/// arms return absolute, verified-existing paths. The [`HOOK_OVERRIDE_ENV`]
-/// override is deliberately NOT read here: [`super::resolve_hook_binary`] absolutizes it
-/// first, since a relative value embedded into a CLI's config would silently never
-/// fire from another cwd.
+/// AUTO-locate `pixtuoid-hook`, by an absolute path that a file is at. The
+/// [`HOOK_OVERRIDE_ENV`] override is deliberately NOT read here:
+/// [`super::resolve_hook_binary`] absolutizes it first, since a relative value embedded
+/// into a CLI's config would silently never fire from another cwd.
 pub(crate) fn default_hook_binary() -> Result<PathBuf> {
-    default_hook_binary_from(|| which::which(HOOK_BIN).ok(), running_exe_dir)
+    default_hook_binary_from(which::which(HOOK_BIN).ok(), &running_exe_dir()?)
 }
 
-/// The resolution ORDER itself, with every environment read injected. PATH first:
-/// Homebrew's link there outlives the versioned folder its exe runs from.
-///
-/// `exe_dir` stays LAZY: `current_exe()` must not be consulted — nor its failure
-/// propagated — when the PATH arm already answered.
-fn default_hook_binary_from(
-    lookup: impl FnOnce() -> Option<PathBuf>,
-    exe_dir: impl FnOnce() -> Result<PathBuf>,
-) -> Result<PathBuf> {
-    if let Some(p) = lookup() {
-        return Ok(p);
-    }
-    let dir = exe_dir()?;
-    let candidate = dir.join(hook_sibling_name());
-    if candidate.exists() {
-        return Ok(candidate);
-    }
-    Err(anyhow!(
-        "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
-         binary at {}); {SHIM_LOCATE_REMEDY}",
-        dir.display()
-    ))
+/// This install's shim, else any on PATH: with one of its own, what PATH finds can be
+/// another install's, of another version or no longer able to start. Its own goes by its
+/// link on PATH where it has one:
+/// [Homebrew's](https://docs.brew.sh/Formula-Cookbook#homebrew-terminology) outlives the
+/// versioned folder the exe runs from.
+fn default_hook_binary_from(on_path: Option<PathBuf>, exe_dir: &Path) -> Result<PathBuf> {
+    let sibling = exe_dir.join(hook_sibling_name());
+    let Ok(own) = sibling.canonicalize() else {
+        return on_path.ok_or_else(|| {
+            anyhow!(
+                "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
+                 binary at {}); {SHIM_LOCATE_REMEDY}",
+                exe_dir.display()
+            )
+        });
+    };
+    Ok(on_path
+        .filter(|hit| hit.canonicalize().is_ok_and(|hit| hit == own))
+        .unwrap_or(sibling))
 }
 
 fn running_exe_dir() -> Result<PathBuf> {
@@ -798,25 +794,36 @@ mod tests {
     }
 
     #[test]
-    fn path_comes_before_the_exe_sibling_and_the_escape_hatch_is_named_without_either() {
+    fn this_installs_shim_comes_before_another_one_on_path() {
         let dir = TempDir::new().unwrap();
-        let exe_dir = || Ok(dir.path().to_path_buf());
-        let e = default_hook_binary_from(|| None, exe_dir)
-            .unwrap_err()
-            .to_string();
+        let find = |on_path| default_hook_binary_from(on_path, dir.path());
+        let e = find(None).unwrap_err().to_string();
         assert!(
             e.contains(HOOK_OVERRIDE_ENV) && e.contains(&dir.path().display().to_string()),
             "got: {e}"
         );
 
+        let other = dir.path().join("another-install");
+        std::fs::write(&other, "").unwrap();
+        assert_eq!(find(Some(other.clone())).unwrap(), other, "the only one");
+
         let sibling = dir.path().join(hook_sibling_name());
         std::fs::write(&sibling, "").unwrap();
-        assert_eq!(default_hook_binary_from(|| None, exe_dir).unwrap(), sibling);
+        assert_eq!(find(Some(other)).unwrap(), sibling);
+        assert_eq!(find(None).unwrap(), sibling);
+    }
 
-        let on_path = PathBuf::from("on-path").join(HOOK_BIN);
+    #[cfg(unix)]
+    #[test]
+    fn this_installs_shim_is_named_by_its_link_on_path() {
+        let cellar = TempDir::new().unwrap();
+        let sibling = cellar.path().join(HOOK_BIN);
+        std::fs::write(&sibling, "").unwrap();
+        let link = cellar.path().join("link");
+        std::os::unix::fs::symlink(&sibling, &link).unwrap();
         assert_eq!(
-            default_hook_binary_from(|| Some(on_path.clone()), exe_dir).unwrap(),
-            on_path
+            default_hook_binary_from(Some(link.clone()), cellar.path()).unwrap(),
+            link
         );
     }
 
