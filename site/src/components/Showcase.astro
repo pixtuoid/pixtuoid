@@ -150,7 +150,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         img.removeAttribute('data-src');
       });
       stage.querySelectorAll('video').forEach(function (v) {
-        // the poster defers too: browsers fetch it even on a [hidden] video
+        // the poster defers too, for ProofSplit.astro's reason
         if (v.dataset.poster) {
           v.poster = v.dataset.poster;
           v.removeAttribute('data-poster');

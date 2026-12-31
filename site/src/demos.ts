@@ -17,7 +17,6 @@ function demoFile(file: string): URL {
   return url;
 }
 
-/** A demo's URL. */
 export function demo(file: string): string {
   demoFile(file);
   return asset(`demos/${file}`);

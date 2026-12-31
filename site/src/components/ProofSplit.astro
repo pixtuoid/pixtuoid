@@ -16,10 +16,11 @@ const tall = clipPoster('proof-tall');
   the aria-label would be dropped. */}
 <div class="proof" id="proof" role="region" aria-label="proof: a real session drives the office">
   <div class="proof__stage hw-panel">
-    {/* Both variants ship [hidden] with a data-poster: a browser fetches a
-      <video poster> even on a hidden element, so an eager `poster=` bills the
-      visitor for a section screens below the fold — a narrow one for BOTH
-      variants. */}
+    {/* Both variants ship [hidden] with a data-poster: a <video poster> is fetched
+      whether or not its element is shown
+      (https://html.spec.whatwg.org/multipage/media.html#attr-video-poster), so an
+      eager `poster=` bills the visitor for a section screens below the fold — a
+      narrow one for BOTH variants. */}
     <video
       class="proof__video proof__video--wide px"
       {...await demoSize(wide)}

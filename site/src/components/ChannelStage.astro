@@ -70,8 +70,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
         loop
         playsinline
         preload={active ? 'metadata' : 'none'}
-        poster={active ? demo(clipPoster(c.asset!)) : undefined}
-        data-poster={active ? undefined : demo(clipPoster(c.asset!))}
+        poster={active ? demo(still!) : undefined}
+        data-poster={active ? undefined : demo(still!)}
         aria-label={`pixtuoid demo: ${description}`}
       >
         <ClipSources clip={c.asset!} deferred={!active} />
@@ -99,8 +99,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       <img
         class="terminal__screen px"
         {...size}
-        src={active ? demo(defVariant!.src) : undefined}
-        data-src={active ? undefined : demo(defVariant!.src)}
+        src={active ? demo(still!) : undefined}
+        data-src={active ? undefined : demo(still!)}
         alt={imgAlt}
         loading="lazy"
       />
