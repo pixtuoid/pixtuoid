@@ -774,7 +774,8 @@ fn collect_roots() -> Vec<RootStatus> {
         .filter_map(|d| {
             let resolved = pixtuoid_core::source::resolved_source_root(d.name);
             let env = d.home_env.map(|v| {
-                // omp alone may ignore its override, or read it from a file of its own.
+                // Only omp's resolver can drop its override (`omp::resolve_omp_agent_dir_parts`)
+                // or read it from a file (`omp::with_omp_dotenv`).
                 let decides = if d.name == omp::SOURCE_NAME {
                     omp::omp_agent_dir_is_overridden()
                 } else {
@@ -1183,9 +1184,9 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
-                // omp alone reads its override from a file of its own (`collect_roots`).
+                // Only omp's resolver reads a file for its override (`omp::with_omp_dotenv`).
                 let places = if r.source == pixtuoid_core::source::omp::SOURCE_NAME {
-                    ", in your shell or in a .env omp reads"
+                    ", in your shell or in the .env of omp's default agent dir, its config dir or your home"
                 } else {
                     ""
                 };
@@ -2214,13 +2215,19 @@ mod tests {
             out.contains("\n          ↳ $HERMES_HOME decides this root, which does not exist"),
             "{out}"
         );
-        assert!(!out.contains(".env"), "omp alone reads one: {out}");
+        assert!(
+            !out.contains(".env"),
+            "only omp's resolver reads one: {out}"
+        );
 
         r.roots[1].source = pixtuoid_core::source::omp::SOURCE_NAME;
         r.roots[1].env = Some(("PI_CODING_AGENT_DIR", true));
         let out = render(&r);
         assert!(
-            out.contains("check that variable first, in your shell or in a .env omp reads\n"),
+            out.contains(
+                "check that variable first, in your shell or in the .env of omp's default \
+                 agent dir, its config dir or your home\n"
+            ),
             "{out}"
         );
         r.roots[1].source = "hermes";
