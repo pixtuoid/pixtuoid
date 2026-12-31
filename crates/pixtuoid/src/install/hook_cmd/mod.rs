@@ -64,10 +64,15 @@ pub(crate) fn invokes_shim(command: &str) -> bool {
 /// cmd couldn't take unquoted as its 8.3 alias, which `--source` and a registered name,
 /// the shim's own argument contract, tell from any other program's.
 fn windows_form_runs_shim(command: &str) -> bool {
-    let program = windows_program(command.trim_ascii_start());
-    if assigned_name(&program).is_some() {
+    let command = command.trim_ascii_start();
+    // Before `windows_program` drops the quotes: `sh` assigns only at an unquoted `=`
+    // (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_10_02>,
+    // rule 7), and a first word quoted from its start is a string to PowerShell, as
+    // `windows::windows_word` cites.
+    if is_assignment(command) {
         return false;
     }
+    let program = windows_program(command);
     is_shim(&program)
         || (is_short_alias(last_segment(&program))
             && command
@@ -84,8 +89,8 @@ fn windows_form_runs_shim(command: &str) -> bool {
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02>,
 /// which `shell_words::split` implements,
 /// <https://github.com/tmiasko/shell-words/blob/v1.1.1/src/lib.rs#L66-L72>; a command
-/// it can't split is no such form): past any leading `NAME=value` assignments the
-/// program is the shim, or one of them is the [`SOURCE_ENV`] stamp only the shim reads,
+/// it can't split is no such form): past any leading [assignments](is_assignment) the
+/// program is the shim, or one is `sh`'s of the [`SOURCE_ENV`] stamp only the shim reads,
 /// which also finds a shim renamed through
 /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
 /// the stamp.
@@ -94,27 +99,33 @@ fn shell_form_runs_shim(command: &str) -> bool {
         return false;
     };
     for word in words {
-        match assigned_name(&word) {
-            Some(SOURCE_ENV) => return true,
-            Some(_) => {}
-            None => return is_shim(&word),
+        if word
+            .split_once('=')
+            .is_some_and(|(name, _)| name == SOURCE_ENV)
+        {
+            return true;
+        }
+        if !is_assignment(&word) {
+            return is_shim(&word);
         }
     }
     false
 }
 
-/// The variable `word` sets, in `sh` (`NAME=value`) or PowerShell
+/// Whether `word` sets a variable, in `sh` (`NAME=value`) or PowerShell
 /// (`$env:NAME=value`, in any case,
 /// <https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-variable-syntax>):
 /// its value is no program.
-fn assigned_name(word: &str) -> Option<&str> {
-    let (name, _) = word.split_once('=')?;
+fn is_assignment(word: &str) -> bool {
+    let Some((name, _)) = word.split_once('=') else {
+        return false;
+    };
     const POWERSHELL: &str = "$env:";
     let name = match name.split_at_checked(POWERSHELL.len()) {
         Some((scope, name)) if scope.eq_ignore_ascii_case(POWERSHELL) => name,
         _ => name,
     };
-    is_env_name(name).then_some(name)
+    is_env_name(name)
 }
 
 /// Whether `path`'s last segment is the shim's binary in any case, as Windows names
@@ -179,6 +190,7 @@ mod tests {
             r#""C:\Program Files\pixtuoid\pixtuoid-hook.exe""#,
             r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",
             "PIXTUOID_SOURCE=codex '/opt/shims/pxhook'",
+            r#""tools=local/pixtuoid-hook""#,
             r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
             r" C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
             r"C:\TOOLS\PIXTUOID-HOOK.EXE --source codex",
@@ -198,6 +210,7 @@ mod tests {
             "FOO=/opt/bin/pixtuoid-hook my-relay",
             r#"$env:X="C:\bin\pixtuoid-hook.exe" ; wrapper"#,
             r#"$Env:X="C:\bin\pixtuoid-hook.exe" ; wrapper"#,
+            r#"$env:PIXTUOID_SOURCE="codex"; C:/tools/relay.exe"#,
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE",
             r"C:\PIXTUO~.EXE --source codex",
             r"C:\PROGRA~1\PIXTUO~1\PIXTUO~2.EXE --source notasource",

@@ -60,7 +60,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cp",
     verified_version: "1.0.129",
     version_probe: Some(&["copilot", "--version"]),
-    home_env: Some("COPILOT_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_copilot_line,
@@ -110,11 +110,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 #[cfg(feature = "native")]
 pub(crate) fn copilot_home() -> Option<PathBuf> {
     resolve_copilot_home(
-        crate::platform::path_env("COPILOT_HOME")
-            .map(|v| crate::platform::warn_if_relative_override("COPILOT_HOME", v)),
+        crate::platform::path_env(HOME_ENV)
+            .map(|v| crate::platform::warn_if_relative_override(HOME_ENV, v)),
         crate::platform::user_home_opt(),
     )
 }
+
+const HOME_ENV: &str = "COPILOT_HOME";
 
 /// Pure precedence core, separated so it's unit-testable without env mutation.
 #[cfg(feature = "native")]
@@ -1047,7 +1049,7 @@ mod tests {
             ("USERPROFILE", Some(home.path().as_os_str())),
         ];
         temp_env::with_vars(pinned, || {
-            temp_env::with_var("COPILOT_HOME", Some("/custom/cp"), || {
+            temp_env::with_var(HOME_ENV, Some("/custom/cp"), || {
                 assert_eq!(
                     copilot_home(),
                     Some(PathBuf::from("/custom/cp")),
@@ -1056,12 +1058,12 @@ mod tests {
             });
 
             for blank in ["", "   "] {
-                temp_env::with_var("COPILOT_HOME", Some(blank), || {
+                temp_env::with_var(HOME_ENV, Some(blank), || {
                     assert_eq!(copilot_home(), fallback, "COPILOT_HOME {blank:?}");
                 });
             }
 
-            temp_env::with_var_unset("COPILOT_HOME", || {
+            temp_env::with_var_unset(HOME_ENV, || {
                 assert_eq!(copilot_home(), fallback, "unset COPILOT_HOME");
             });
         });

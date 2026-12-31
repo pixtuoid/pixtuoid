@@ -28,7 +28,7 @@ kind = "dog"        # name omitted → "Office Dog"
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `theme` | `"normal"` | The color theme. `pixtuoid run --help` lists the built-in themes, and [Themes](#themes) shows how to pick one live. |
-| `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor, and once every floor is full one waits without a desk until one frees. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
+| `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor, and once every floor is full an agent waits without a desk until a desk frees. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
 | `look` | `"auto"` | Which office the TUI draws: see [The look](#the-look). |
 | `motion` | `"auto"` | How much of the office moves: see [Motion](#motion). |
 | `[[pets]]` | every kind, default names | The office's pets: see [Pets](#pets). |

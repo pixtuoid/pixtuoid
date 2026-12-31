@@ -776,8 +776,8 @@ fn collect_roots() -> Vec<RootStatus> {
                 // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
                 // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
                 let set = pixtuoid_core::platform::path_env(v);
-                // omp alone may ignore its override, under a named profile, and it takes one
-                // unexpanded.
+                // omp alone may ignore its override (`omp::resolve_omp_agent_dir_parts`
+                // says when), and it takes one unexpanded.
                 let ignored = |dir: &std::path::PathBuf| {
                     d.name == pixtuoid_core::source::omp::SOURCE_NAME
                         && !resolved.as_ref().is_some_and(|root| root.starts_with(dir))

@@ -316,7 +316,7 @@ mod recorder {
     /// after the tool result (`can1357/oh-my-pi` v19.8.6,
     /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), and
     /// aimock looks for the tool result a script line names only in the last
-    /// message (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`), so past
+    /// message (`CopilotKit/aimock` v1.62.0, `src/router.ts:592-603`), so past
     /// midnight no line of the script matches.
     fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
         const DAY: Duration = Duration::from_hours(24);

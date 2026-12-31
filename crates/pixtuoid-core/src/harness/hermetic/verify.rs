@@ -871,8 +871,8 @@ fn judge(
     Ok(())
 }
 
-/// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New.
+/// Each value [`Dropped::new_in`] finds in a run in `dir` against `baseline`,
+/// its recording's: New.
 fn new_types(
     p: &Profile,
     dir: &Path,
@@ -1652,10 +1652,8 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::hermetic::PROFILES;
-    use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::harness::{CaptureRecord, ProcessExit, ServerStop, capture_workspace_tail};
     use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
-
-    const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
     /// A run directory built from a committed recording of `source`'s tool run,
     /// judged as if the tier had just produced it.
@@ -1709,7 +1707,9 @@ mod tests {
             source: source.into(),
             scenario: "tool-run".into(),
             capture: CaptureRecord {
-                workspace: PathBuf::from(RECORDED_WORKSPACE),
+                // A recording holds this one or macOS's `/private` name for it,
+                // which [`canonical`] folds into it.
+                workspace: Path::new("/tmp").join(capture_workspace_tail()),
                 cli: "test".into(),
                 version: "test".into(),
                 end: ProcessExit::Exited(0),
@@ -1876,8 +1876,8 @@ mod tests {
     fn every_step_outcome_is_a_contract_token() {
         let schema: Value = serde_json::from_str(
             &std::fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../integrations/raycast/contract/outcome-row.schema.json"),
+                crate::harness::hermetic::bump::repo_root()
+                    .join("integrations/raycast/contract/outcome-row.schema.json"),
             )
             .expect("the contract reads"),
         )
@@ -4148,6 +4148,50 @@ mod tests {
         let v = new();
         assert!(
             has(&v, Label::New, "/type: `agent-meta`"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
+    /// decoder reads, or in place of the line's own type, a new type is New.
+    #[test]
+    fn a_type_inside_a_line_of_a_type_no_decoder_names_is_not_new() {
+        let p = profile("claude-code").expect("profile");
+        let s = p.scenario("subagent-permission").expect("scenario");
+        let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
+        let new_with = |line: &str| {
+            let d = recorded("claude-code", "subagent-permission", "");
+            let transcript = crate::harness::transcripts_in("claude-code", d.path())
+                .into_iter()
+                .next()
+                .expect("a transcript");
+            let mut text = std::fs::read_to_string(&transcript).expect("read");
+            text.push_str(line);
+            text.push('\n');
+            std::fs::write(transcript, text).expect("write");
+            let mut findings = Vec::new();
+            new_types(p, d.path(), &baseline, &mut findings).expect("judge");
+            findings
+        };
+        let blob = r#"{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"user","content":[{"tool_use_id":"toolu_TN62AfantT_SFg-o","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#;
+        assert_eq!(new_with(blob), vec![]);
+        for ty in ["user", "assistant"] {
+            let line = format!(
+                r#"{{"type":"{ty}","timestamp":"2026-12-30T22:23:47.680Z","message":{{"role":"{ty}","content":[{{"type":"brand_new"}}]}}}}"#
+            );
+            let v = Verdict::new(new_with(&line));
+            assert!(
+                has(&v, Label::New, "/message/content/*/type: `brand_new`"),
+                "{ty}: {:?}",
+                v.findings()
+            );
+        }
+        let v = Verdict::new(new_with(
+            &blob.replace("api-request-blob", "api-request-new"),
+        ));
+        assert!(
+            has(&v, Label::New, "/type: `api-request-new`"),
             "{:?}",
             v.findings()
         );

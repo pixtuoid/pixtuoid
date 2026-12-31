@@ -258,7 +258,7 @@ pub struct UiColors {
     pub tooltip_title: Rgb,
     /// Tooltip body text.
     pub tooltip_text: Rgb,
-    /// Secondary text on a card and the wall board.
+    /// Secondary text on a card, the wall board and the too-small notice.
     pub tooltip_dim: Rgb,
     /// The neon sign's hue — brand text, tube and wall halo — and the theme-picker
     /// swatch.

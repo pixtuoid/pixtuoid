@@ -62,7 +62,7 @@ pub(crate) const PROFILE: Profile = Profile {
         // The step meter (`CHANGELOG.md:24`) follows each tool result with a
         // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
         // and aimock reads a result only after a request's last user message
-        // (`@copilotkit/aimock` `dist/router.js:58-65`, `:272-281` at 1.49.2),
+        // (`@copilotkit/aimock` `dist/router.js:60-67`, `:279-288` at 1.62.0),
         // so no script line could wait on one.
         ("CODEWHALE_HARNESS_METER", "0"),
     ],

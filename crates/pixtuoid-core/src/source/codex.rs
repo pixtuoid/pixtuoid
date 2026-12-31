@@ -39,7 +39,7 @@ const TOOLS: Tools = Tools {
     // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
     // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
     // rollout leaves out the event that says so
-    // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
+    // (`codex-rs/rollout/src/policy.rs:227-228`), all at rust-v0.180.0.
     asking: &["request_plugin_install", "request_user_input"],
     edit: &["apply_patch"],
     read: &[],
@@ -579,8 +579,10 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// sessions root and the plugin state it reads can never disagree.
 ///
 /// Not mirrored: upstream `canonicalize`s the ENV value (`#L43-L49`; the default
-/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s,
-/// and unobservable for the same reason.
+/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s.
+/// Unobservable for an absolute value, for the same reason; a relative one
+/// resolves against each process's own cwd, which `warn_if_relative_override`
+/// warns of.
 ///
 /// # Errors
 ///
@@ -652,19 +654,6 @@ mod tests {
         assert_eq!(
             resolve_codex_home(Some(tmp.path().to_path_buf()), None),
             Ok(tmp.path().to_path_buf())
-        );
-    }
-
-    #[test]
-    fn a_relative_codex_home_warns_as_every_other_override_does() {
-        let logs = crate::test_capture::capture_logs(|| {
-            temp_env::with_var(HOME_ENV, Some("rel/codex"), || {
-                let _ = codex_home();
-            });
-        });
-        assert!(
-            logs.contains(HOME_ENV) && logs.contains("rel/codex"),
-            "{logs}"
         );
     }
 

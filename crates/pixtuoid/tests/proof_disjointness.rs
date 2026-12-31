@@ -5,21 +5,31 @@
 //! Runtime read of `site/...`, NOT `include_str!`: a published `.crate` tarball
 //! has no sibling `site/` tree.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::source::AgentEvent;
+use pixtuoid_core::source::claude_code::{SOURCE_NAME, decode_cc_line};
 
 const STATUSLINE_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../site/src/components/Statusline.astro"
 );
 
-/// The session the proof clip types, beside its renderer.
+/// The session the proof clip types, as `gen-media.py`'s manifest names it.
 fn proof_session() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("examples/snapshot/proof-session/01000000-0000-7000-8000-0000000000f4.jsonl")
+    let root = repo_root();
+    let manifest =
+        std::fs::read_to_string(root.join("scripts/media.json")).expect("read media.json");
+    let jobs: serde_json::Value = serde_json::from_str(&manifest).expect("media.json is JSON");
+    let job = (jobs.as_array().expect("media.json is an array").iter())
+        .find(|job| job["kind"] == "proof")
+        .expect("media.json renders the proof clip");
+    root.join(job["session"].as_str().expect("the proof job's session"))
 }
 
-/// The same content a viewer reads off the proof panel; JSON syntax and ids
-/// aren't "visible" in that sense and are deliberately excluded.
+/// What the proof panel types of the session: each prompt, and each call's
+/// target as the decoder reads it.
 fn session_visible_strings() -> Vec<String> {
     let path = proof_session();
     let transcript =
@@ -29,23 +39,16 @@ fn session_visible_strings() -> Vec<String> {
     for line in transcript.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("bad json in {}: {e}", path.display()));
-        let content = &v["message"]["content"];
-        if let Some(text) = content.as_str() {
+        if let Some(text) = v["message"]["content"].as_str() {
             out.push(text.to_string());
         }
-        if let Some(blocks) = content.as_array() {
-            for b in blocks {
-                if b["type"] != "tool_use" {
-                    continue;
-                }
-                let Some(input) = b["input"].as_object() else {
-                    continue;
-                };
-                for key in ["file_path", "command", "pattern", "path"] {
-                    if let Some(s) = input.get(key).and_then(|v| v.as_str()) {
-                        out.push(s.to_string());
-                    }
-                }
+        for ev in decode_cc_line(&path.to_string_lossy(), SOURCE_NAME, v) {
+            if let AgentEvent::ToolUseStart {
+                detail: Some(detail),
+                ..
+            } = ev
+            {
+                out.extend(detail.target().map(str::to_owned));
             }
         }
     }
@@ -83,7 +86,7 @@ fn proof_session_story_is_disjoint_from_the_statusline_ticker_corpus() {
     let session_strings = session_visible_strings();
     assert!(
         session_strings.len() >= 4,
-        "expected the task prompt + 3 tool args, got {}: {session_strings:?} — \
+        "expected the task prompt + 3 tool targets, got {}: {session_strings:?} — \
          the proof session's shape changed",
         session_strings.len()
     );

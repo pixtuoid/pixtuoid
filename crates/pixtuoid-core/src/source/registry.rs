@@ -1166,11 +1166,10 @@ mod tests {
         }
     }
 
-    /// A declared var is only worth a column if it REACHES the root production
-    /// watches — a source could read it in the installer and not the watcher.
+    /// Asserts `run` finds no failure among the rows' names and declared
+    /// [`SourceDescriptor::home_env`]s, where nothing set outranks that variable.
     #[cfg(feature = "native")]
-    #[test]
-    fn every_declared_home_env_actually_moves_that_sources_root() {
+    fn over_declared_home_envs(run: impl FnOnce(Vec<(&'static str, &'static str)>) -> Vec<String>) {
         let declared: Vec<_> = REGISTRY
             .iter()
             .filter_map(|d| d.home_env.map(|v| (d.name, v)))
@@ -1190,7 +1189,16 @@ mod tests {
             ("HOME", Some(home.path().as_os_str())),
             ("USERPROFILE", Some(home.path().as_os_str())),
         ];
-        let failures = temp_env::with_vars(vars, || {
+        let failures = temp_env::with_vars(vars, || run(declared));
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// A declared var is only worth a column if it REACHES the root production
+    /// watches — a source could read it in the installer and not the watcher.
+    #[cfg(feature = "native")]
+    #[test]
+    fn every_declared_home_env_actually_moves_that_sources_root() {
+        over_declared_home_envs(|declared| {
             // Collect rather than assert in-loop, so one run names every source
             // that fails.
             let mut failures: Vec<String> = Vec::new();
@@ -1220,8 +1228,24 @@ mod tests {
             }
             failures
         });
+    }
 
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    #[cfg(feature = "native")]
+    #[test]
+    fn every_declared_home_env_warns_when_relative() {
+        over_declared_home_envs(|declared| {
+            let warns = |(name, var): &(&str, &str)| {
+                let logs = crate::test_capture::capture_logs(|| {
+                    temp_env::with_var(var, Some("rel/home"), || {
+                        crate::source::resolved_source_root(name)
+                    });
+                });
+                logs.contains(var) && logs.contains("rel/home")
+            };
+            (declared.iter().filter(|row| !warns(row)))
+                .map(|(name, var)| format!("{name}: a relative ${var} warned of nothing"))
+                .collect()
+        });
     }
 
     /// An override steers its root only while set: pointed at `tmp` the root is
