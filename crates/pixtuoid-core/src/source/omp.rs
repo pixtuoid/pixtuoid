@@ -66,7 +66,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "om",
     verified_version: "19.9.0",
     version_probe: Some(&["omp", "--version"]),
-    home_env: Some("PI_CODING_AGENT_DIR"),
+    home_env: Some(AGENT_DIR_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_omp_line,
@@ -235,6 +235,8 @@ fn overlaid_env() -> OmpEnv {
     )
 }
 
+const AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
+
 /// The process environment omp's resolver reads, injected so every arm — the
 /// Windows one, the XDG one, the profile ones — unit-tests on any host.
 #[derive(Clone)]
@@ -268,7 +270,7 @@ impl OmpEnv {
             omp_profile: std::env::var_os("OMP_PROFILE").map(|v| v.to_string_lossy().into_owned()),
             pi_profile: var("PI_PROFILE"),
             pi_profile_live: var("PI_PROFILE"),
-            agent_dir: crate::platform::path_env("PI_CODING_AGENT_DIR"),
+            agent_dir: crate::platform::path_env(AGENT_DIR_ENV),
             xdg_data_home: crate::platform::path_env("XDG_DATA_HOME"),
         }
     }
@@ -364,7 +366,7 @@ fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<St
     });
     let agent_dir = override_dir.map_or_else(
         || default_agent.clone(),
-        |v| crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
+        |v| crate::platform::warn_if_relative_override(AGENT_DIR_ENV, v),
     );
     let is_default = agent_dir == default_agent;
     Some((agent_dir, is_default, profile))
@@ -529,7 +531,7 @@ fn with_omp_dotenv(
         match &*name_case.fold(&key) {
             "PI_CONFIG_DIR" => fill_name(&mut out.config_dir_name, value),
             "PI_PROFILE" => fill_name(&mut out.pi_profile_live, value),
-            "PI_CODING_AGENT_DIR" => fill_path(&mut out.agent_dir, value),
+            AGENT_DIR_ENV => fill_path(&mut out.agent_dir, value),
             "XDG_DATA_HOME" => fill_path(&mut out.xdg_data_home, value),
             _ => {}
         }
@@ -2903,6 +2905,28 @@ mod tests {
                 assert_eq!(omp_sessions_dir(), fallback);
             });
         });
+    }
+
+    #[test]
+    fn a_relative_agent_dir_warns_by_the_name_it_was_read_from() {
+        let home = tempfile::tempdir().unwrap();
+        let pinned = [
+            ("OMP_PROFILE", None),
+            ("PI_PROFILE", None),
+            ("PI_CONFIG_DIR", None),
+            (AGENT_DIR_ENV, Some(std::ffi::OsStr::new("rel/omp"))),
+            ("HOME", Some(home.path().as_os_str())),
+            ("USERPROFILE", Some(home.path().as_os_str())),
+        ];
+        let logs = crate::test_capture::capture_logs(|| {
+            temp_env::with_vars(pinned, || {
+                let _ = omp_sessions_dir();
+            });
+        });
+        assert!(
+            logs.contains(AGENT_DIR_ENV) && logs.contains("rel/omp"),
+            "{logs}"
+        );
     }
 
     /// [`resolve_profile`]'s empty-`OMP_PROFILE` rule, through the production read.
