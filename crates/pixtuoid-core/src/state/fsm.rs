@@ -54,9 +54,10 @@ pub(crate) fn enter_delegating(
     slot.state_started_at = now;
 }
 
-/// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`. Raised on
-/// a slot that waits already it is a [`reword_wait`]: Claude Code asks twice for
-/// one permission, a `PermissionRequest`, then its `Notification`.
+/// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`. A slot
+/// already waiting is only reworded ([`reword_wait`]): Claude Code asks twice for
+/// one permission, a `PermissionRequest`, then its `Notification`
+/// (`claude_code/fixtures/permission-hermetic/hook-payloads.jsonl:3-4`).
 pub(crate) fn enter_requires_action(
     slot: &mut AgentSlot,
     reason: Option<Arc<str>>,

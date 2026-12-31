@@ -610,9 +610,10 @@
 - id: setup-cargo-just-installs-only-just-by-default
   file: .github/actions/setup-cargo-just/action.yml
   why: >-
-    The default `release-workflows-install-only-just-and-checked-tools-from-mise`
-    relies on, and the other half of its claim: a tool added here would install
-    in every release job.
+    `release-workflows-install-only-just-and-checked-tools-from-mise` lets
+    release-plz.yml's jobs call setup-cargo-just with no `tools:`, so this
+    default is the other half of its claim: a tool added here would install in
+    each of those jobs.
   assert: |
     .inputs.tools.default == "just"
   break:

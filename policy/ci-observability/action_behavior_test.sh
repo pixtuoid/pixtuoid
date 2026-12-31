@@ -6,17 +6,21 @@ fail() {
     exit 1
 }
 
-# Each script below runs under the flags GitHub gives its step: `bash -e` with no
-# `shell:`, `bash -eo pipefail` with `shell: bash`
+# The script of the one step the jq filter `$2` selects in the workflow or action
+# `$1`, behind the flags GitHub runs it under: `bash -e` with no `shell:`,
+# `bash -eo pipefail` with `shell: bash`
 # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+step_script() {
+    yq -o=json '.' "$1" | jq -e -r --arg name "${3:-}" "[$2]"'
+        | if length == 1 then .[0] else error("\(length) steps match") end
+        | ({"null": "set -e", "bash": "set -eo pipefail"}["\(.shell)"] // error("unknown shell: \(.shell)"))
+          + "\n" + (.run // error("the step runs nothing"))'
+}
 workflow_step_script() {
-    local yaml_file="$1"
-    local step_name="$2"
-    STEP_NAME="$step_name" yq -e -r '
-        [.jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .run]
-        | select(length == 1)
-        | .[0]
-    ' "$yaml_file" || fail "$yaml_file has no single step named \"$step_name\""
+    # shellcheck disable=SC2016  # jq variables, not shell ones
+    step_script "$1" '.defaults.run.shell as $all | .jobs[] | (.defaults.run.shell // $all) as $job
+        | .steps[]? | select(.name == $name) | .shell //= $job' "$2" ||
+        fail "$1 has no single step named \"$2\" to run"
 }
 
 test_dir="$(mktemp -d)"
@@ -129,7 +133,7 @@ assert_wait() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.sleeps"
     if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME=full-gate \
         FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token POLL_SECONDS=0 REPOSITORY=owner/repo SHA=abc1234 \
-        bash -e -c "$wait_script" >/dev/null 2>&1; then
+        bash -c "$wait_script" >/dev/null 2>&1; then
         [[ "$expect" == pass ]] || fail "the release wait passed $label"
     else
         [[ "$expect" == fail ]] || fail "the release wait failed $label"
@@ -159,7 +163,7 @@ assert_detect() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.endpoints"
     if ! PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token \
         GITHUB_OUTPUT="$output_file" PR_BRANCH_PREFIX="$detect_prefix" REPOSITORY=owner/repo SHA=abc1234 \
-        bash -e -c "$detect_script" >/dev/null 2>&1; then
+        bash -c "$detect_script" >/dev/null 2>&1; then
         [[ "$expect" == error ]] || fail "the release detection exited non-zero on $label"
         grep -q '^release=true$' "$output_file" && fail "the release detection failed open on $label"
         return 0
@@ -222,7 +226,7 @@ assert_brew() {
     : >"$summary"
     printf '%s\n' "$live" >"$brew_dir/live.rb"
     out="$(PATH="$brew_dir/bin:$PATH" GITHUB_STEP_SUMMARY="$summary" COMMITTED="$brew_committed" \
-        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -e -c "$brew_script" 2>&1)" ||
+        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -c "$brew_script" 2>&1)" ||
         fail "the homebrew step held the release on $label: $out"
     if [[ -n "$out" ]]; then
         lines="$(wc -l <<<"$out" | tr -d ' ')"
@@ -252,7 +256,7 @@ assert_brew "a formula homebrew-core changed" "${bumped/delivered a test event/a
 # action's own bound, and the install never runs under it or after a failed
 # download.
 apt_action=.github/actions/apt-install/action.yml
-apt_script="$(yq -e -r '.runs.steps[0].run' "$apt_action")" || fail "apt-install has no run step"
+apt_script="$(step_script "$apt_action" '.runs.steps[0]')" || fail "apt-install has no run step"
 apt_attempts="$(yq -e -r '.runs.steps[0].env.ATTEMPTS' "$apt_action")" || fail "apt-install sets no ATTEMPTS"
 apt_bound="$(yq -e -r '.runs.steps[0].env.ATTEMPT_TIMEOUT' "$apt_action")" || fail "apt-install sets no ATTEMPT_TIMEOUT"
 ((apt_attempts > 1)) || fail "apt-install allows $apt_attempts attempt(s), so nothing retries"
@@ -283,7 +287,7 @@ run_apt() {
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
     PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -eo pipefail -c "$apt_script" >"$apt_dir/out" 2>&1
+        bash -c "$apt_script" >"$apt_dir/out" 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
@@ -322,7 +326,7 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
-changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
+changed_script="$(step_script .github/actions/path-changed/action.yml '.runs.steps[0]')" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
 git init -q "$repo" && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -331,7 +335,7 @@ git -C "$repo" checkout -qb pr && echo b >"$repo/other" && git -C "$repo" rm -q 
 git -C "$repo" checkout -q - && git -C "$repo" merge -q --no-ff --no-edit pr
 changed() {
     : >"$test_dir/changed-output"
-    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -eo pipefail -c "$changed_script") ||
+    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -c "$changed_script") ||
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
@@ -340,7 +344,7 @@ changed() {
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
 for absent in gone no-such-file; do
-    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -eo pipefail -c "$changed_script") >/dev/null 2>&1; then
+    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -c "$changed_script") >/dev/null 2>&1; then
         fail "path-changed judged $absent, which the PR deletes or never had"
     fi
 done
@@ -425,7 +429,7 @@ file_plan() {
     [[ -z "$1" ]] || printf '%s' "$1" >"$plans/plan.json"
     (cd "$plans" && PATH="$file_bin:$PATH" GH_LOG="$test_dir/gh.log" GH_BODIES="$test_dir/gh.bodies" FAKE_FAIL="$2" \
         HERMETIC_LABEL=hermetic HERMETIC_LIMIT=1000 GH_TOKEN=t GH_REPO=o/r RUNNER_TEMP="$test_dir" \
-        bash -e -c "$file_script") >"$test_dir/file.out" 2>&1
+        bash -c "$file_script") >"$test_dir/file.out" 2>&1
 }
 opened='<!-- hermetic-source: hermes -->\nopened'
 plan='{"actions":[{"do":"open","title":"hermetic: hermes","body":"'"$opened"'"},{"do":"comment","number":7,"body":"commented"},{"do":"reopen","number":5,"body":"reopened"},{"do":"close","number":8,"body":"closed"}],"lost":[],"unacquired":[]}'
@@ -538,7 +542,7 @@ chmod +x "$pw_bin/npx"
 pw_run() {
     : >"$test_dir/pw.out"
     FAKE_REPORT="$1" FAKE_STATUS="$2" GITHUB_OUTPUT="$test_dir/pw.out" PATH="$pw_bin:$PATH" \
-        bash -e -c "$pw_script" >/dev/null 2>&1
+        bash -c "$pw_script" >/dev/null 2>&1
 }
 pw_run 'All system dependencies are installed.' 0 || fail "the Playwright step failed with nothing missing"
 [[ "$(<"$test_dir/pw.out")" == "packages=" ]] || fail "nothing missing still asked apt-install for: $(<"$test_dir/pw.out")"

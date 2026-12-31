@@ -579,8 +579,10 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// sessions root and the plugin state it reads can never disagree.
 ///
 /// Not mirrored: upstream `canonicalize`s the ENV value (`#L43-L49`; the default
-/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s,
-/// and unobservable for the same reason.
+/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s.
+/// Unobservable for an absolute value, for the same reason; a relative one
+/// resolves against each process's own cwd, which `warn_if_relative_override`
+/// warns of.
 ///
 /// # Errors
 ///
