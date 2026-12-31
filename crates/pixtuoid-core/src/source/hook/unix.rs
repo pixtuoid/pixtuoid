@@ -14,7 +14,7 @@ use super::{CONN_TIMEOUT, MAX_CONCURRENT_CONNS};
 
 /// First retry delay after an accept() error. tokio clears readiness only on
 /// EWOULDBLOCK
-/// (<https://github.com/tokio-rs/tokio/blob/tokio-1.55.0/tokio/src/runtime/io/registration.rs#L186-L188>),
+/// (<https://github.com/tokio-rs/tokio/blob/tokio-1.55.0/tokio/src/runtime/io/registration.rs#L236-L238>),
 /// so a persistent accept errno (the EMFILE class) returns
 /// Ready(Err) on every await — an unthrottled retry is a 100% CPU spin.
 const ACCEPT_BACKOFF_FIRST: Duration = Duration::from_millis(100);

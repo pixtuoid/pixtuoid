@@ -91,7 +91,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at `dsh-v0.2.2-rc.5`), and the child's own `session_end` ends it
             // (`dsh/fixtures/subagent-hermetic`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             // The `turn/end` of a turn cut by shutdown (SIGINT) is written as its
             // agent is torn down, when `agentLoop` or the plugin that created the
             // agent unloads (`packages/core/agent-loop/src/index.ts:204`, `:321-344`

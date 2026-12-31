@@ -1,12 +1,12 @@
 //! Hermes Agent (Nous Research) source — HOOK-ONLY, via a bundled Python plugin.
 //!
 //! Hermes runs every local session's turns in one gateway process
-//! (`website/docs/user-guide/features/plugins.md:1098`, `:1158` at v0.23.3),
-//! whose cwd is its own, shared by every session (`:1160`), and a shell hook's
-//! payload names that cwd (`agent/shell_hooks.py:90`, `:103`), so no shell hook
+//! (`apps/docs/content/en/user-guide/features/plugins.md:1239`, `:1299` at v1.1.2),
+//! whose cwd is its own, shared by every session (`:1301`), and a shell hook's
+//! payload names that cwd (`agent/shell_hooks/wire.py:27`, `:40`), so no shell hook
 //! can name a session's workspace. The bundled plugin (`install/hermes_plugin.py`)
 //! runs in that gateway, reads the workspace from `ctx.session_cwd()`
-//! (`plugins.md:1160`), and pipes an allowlisted copy of each event's kwargs into
+//! (`plugins.md:1301`), and pipes an allowlisted copy of each event's kwargs into
 //! the `pixtuoid-hook` shim:
 //!
 //! ```json
@@ -74,14 +74,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         caps: SourceCaps {
             // `on_session_finalize` when the gateway finalizes a session, a killed
-            // viewer's once its orphan grace passes (`gateway/session_viewer_close.py:211-215`
-            // at v0.23.3), else the gateway's death. NOT `on_session_end`, which
+            // viewer's once its orphan grace passes (`gateway/session_viewer_close.py:267-271`
+            // at v1.1.2), else the gateway's death. NOT `on_session_end`, which
             // despite the name is a TURN boundary
-            // (`website/docs/user-guide/features/hooks.md:476-477` at v0.23.3).
+            // (`apps/docs/content/en/user-guide/features/hooks.md:481-482` at v1.1.2).
             exits_can_go_unseen: false,
             // `on_session_end` carries an `Identity` and fires at each turn's
-            // finalization (`website/docs/user-guide/features/hooks.md:476` at
-            // v0.23.3), in the gateway every turn runs in (the module doc).
+            // finalization (`apps/docs/content/en/user-guide/features/hooks.md:481` at
+            // v1.1.2), in the gateway every turn runs in (the module doc).
             re_registers_each_turn: true,
             // A child is parented by its `subagent_start` before it runs, so its
             // own hooks keep the parent fresh (`scope::refresh_lineage`).
@@ -93,7 +93,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // before it runs gets none (`:724-742` there), and idles out unless
             // its parent ends sooner.
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -111,13 +110,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 
 /// The Hermes home dir (`config.yaml` lives directly in it), mirroring hermes's
 /// own `get_process_hermes_home`
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L299-L308>):
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L299-L308>):
 /// `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
 /// by Python's `expanduser(expandvars(..))` — even for a dir that does not
 /// exist, unlike Codex's exists-check — else the PLATFORM-NATIVE default, which is
 /// `%LOCALAPPDATA%\hermes` on Windows and only elsewhere `<user_home>/.hermes`,
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L74-L82>).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L74-L82>).
 ///
 /// Then the profile a bare `hermes` command would run in: a connect both writes
 /// files here and runs such commands.
@@ -158,23 +157,23 @@ pub enum HermesHomeUnresolved {
     NoHome,
     /// The name `hermes profile use` last chose, which no profile has: `hermes` refuses it
     /// too, but for the few commands that recover from it
-    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L406-L434>).
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/main.py#L404-L432>).
     #[error("the chosen profile {0:?} does not exist")]
     NoProfile(String),
 }
 
 /// The home a bare `hermes` command started with `root` runs in: that of the
 /// profile `hermes profile use` last chose, or `root` with none chosen
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
-/// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/main.py#L378-L398>,
+/// <https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/profiles.py#L388-L393>).
 fn active_profile_home(
     root: PathBuf,
     default_home: Option<PathBuf>,
 ) -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     // A `root` inside the default home follows the choice saved in the default home
-    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L135-L143),
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L135-L143),
     // but the profile of that name is looked for in `root`
-    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L2308-L2332).
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/profiles.py#L2301-L2325).
     let holds_root = |home: &PathBuf| {
         let real = (root.canonicalize(), home.canonicalize());
         matches!(real, (Ok(root), Ok(home)) if root.starts_with(&home))
@@ -190,8 +189,8 @@ fn active_profile_home(
     let home = root.join(PROFILES_DIR).join(&name);
     // Two of the checks upstream refuses a profile by. They keep every write inside a profile
     // that exists
-    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L444-L450,
-    // https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L521-L526).
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/profiles.py#L444-L450,
+    // https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L521-L526).
     // The `hermes` command that a connect runs makes upstream's other checks.
     let is_id_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
     if name.bytes().all(is_id_char) && home.is_dir() {
@@ -204,10 +203,10 @@ fn active_profile_home(
 const PROFILES_DIR: &str = "profiles";
 
 /// `path` with each `..` applied as upstream's `_apply_pardir` does
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>):
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L116-L132>):
 /// by name, except that a `..` right after a symlink climbs from the link's target.
 /// Upstream skips this for a path with no `..`
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L159-L163>),
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L159-L163>),
 /// so such a path comes back as it is.
 fn apply_parent_dirs(path: &Path) -> PathBuf {
     if !path.components().any(|part| part == Component::ParentDir) {
@@ -288,12 +287,12 @@ const SUBAGENT_START: &str = "subagent_start";
 const SUBAGENT_STOP: &str = "subagent_stop";
 
 /// The fields a delegation's hooks name its two sessions in, where no
-/// `session_id` rides (`website/docs/user-guide/features/hooks.md:484-485` at
-/// v0.23.3).
+/// `session_id` rides (`apps/docs/content/en/user-guide/features/hooks.md:490-491` at
+/// v1.1.2).
 const PARENT_SESSION_ID: &str = "parent_session_id";
 const CHILD_SESSION_ID: &str = "child_session_id";
 
-/// The subagent dispatch tool (`tools/delegate_tool.py:1000` at v0.23.3).
+/// The subagent dispatch tool (`tools/delegate_task_tool.py:272` at v1.1.2).
 const DISPATCH_TOOL: &str = "delegate_task";
 
 /// The events this decoder turns into events. Pinned to its arms by
@@ -315,10 +314,10 @@ pub const DECODED_EVENTS: &[&str] = &[
 
 /// The events hermes fires once the turn of the session they key on is over,
 /// where `ctx.session_cwd()` names no cwd of that session's
-/// (`website/docs/user-guide/features/plugins.md:1160` at v0.23.3): the gateway
+/// (`apps/docs/content/en/user-guide/features/plugins.md:1301` at v1.1.2): the gateway
 /// finalizes a session at its viewer's close or its own stop, and a child's stop
-/// fires once its run returned (`tools/delegate_tool_dispatch.py:222-242` at
-/// v0.23.3). The plugin sends them no cwd, and no arm reads one:
+/// fires once its run returned (`agent/subagents/batch.py:262-275` at
+/// v1.1.2). The plugin sends them no cwd, and no arm reads one:
 /// `only_an_event_inside_a_turn_reads_the_cwd`.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
@@ -380,7 +379,7 @@ const ENVELOPE: Envelope = Envelope {
 pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
     // "Hermes session id when known, else `""`"
-    // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1679>).
+    // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1683>).
     if matches!(event, ON_HUMAN_INPUT_REQUEST | ON_HUMAN_INPUT_RESOLVED)
         && obj
             .get(ENVELOPE.session_field.field)
@@ -439,9 +438,9 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         ],
         // An MCP form's prompt fires it too, and an approval the auxiliary LLM
         // decides doesn't
-        // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1658-L1666>).
+        // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1662-L1670>).
         // Nor does a secret's or a password manager's, though a person answers it
-        // (`#L1750` there).
+        // (`#L1754` there).
         ON_HUMAN_INPUT_REQUEST => {
             let kind = required(SOURCE_NAME, event, "kind", |k| field(obj, k));
             vec![
@@ -462,17 +461,17 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         ],
         // THE session end, as `on_session_end` is not: `finalize_session` closes the
         // Relay conversation under the same `session_id` (`hermes_cli/lifecycle.py:99-111`
-        // at v0.23.3). The gateway fires it when a session's last viewer closes it
+        // at v1.1.2). The gateway fires it when a session's last viewer closes it
         // (`gateway/session_viewer_close.py:1-7`) or it stops mid-turn
-        // (`gateway/run_shutdown.py:1166-1173`, both at v0.23.3); a one-shot
+        // (`gateway/run_shutdown.py:1097-1104`, both at v1.1.2); a one-shot
         // session idle at the stop gets none, and ends with the gateway's pid.
         ON_SESSION_FINALIZE => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: false,
         }],
         // A TURN boundary, not the session's end: it fires "at each turn
-        // finalization" (`website/docs/user-guide/features/hooks.md:476` at v0.23.3). Mapping it
-        // to SessionEnd walked the agent out of the office at every turn.
+        // finalization" (`apps/docs/content/en/user-guide/features/hooks.md:481` at v1.1.2).
+        // Mapping it to SessionEnd walked the agent out of the office at every turn.
         //
         // An ACTIVITY arm, so it takes that class's Identity with it: for a
         // tool-less chat turn this is the ONLY event the session emits, and a
@@ -480,14 +479,14 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         // until the next tool call.
         ON_SESSION_END => vec![identity(), AgentEvent::turn_end(agent_id)],
         // Fired as the child is built, before it runs, on the thread that
-        // dispatched it (`tools/delegate_tool.py:394-402`, `:512` at v0.23.3), so
+        // dispatched it (`agent/subagents/spawn.py:431-438`, `:583` at v1.1.2), so
         // the cwd is the parent's. A fresh child starts in it
-        // (`tools/delegate_tool_child_run.py:886-899`); a continued child resumes
-        // at its own last cwd (`:892-894`) and an isolated one runs in its
-        // worktree (`:461-476`), yet either keeps the parent's for its life: its
+        // (`agent/subagents/child_run.py:1057-1070`); a continued child resumes
+        // at its own last cwd (`:1063-1065`) and an isolated one runs in its
+        // worktree (`:1076-1080`), yet either keeps the parent's for its life: its
         // own hooks name the session cwd its run's context copies from the
-        // parent's turn (`:1021`, `hermes_cli/plugin_session.py:44-51`, all at
-        // v0.23.3), and `backfill_cwd` is first-wins. Accepted, as grok's is.
+        // parent's turn (`:1194`, `hermes_cli/plugin_session.py:204-211`, all at
+        // v1.1.2), and `backfill_cwd` is first-wins. Accepted, as grok's is.
         SUBAGENT_START => vec![start(Some(AgentId::from_parts(
             SOURCE_NAME,
             named(PARENT_SESSION_ID)?,
@@ -498,8 +497,8 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         }],
         _ => return Ok(None),
     };
-    // Only the session events carry it (`website/docs/user-guide/features/hooks.md:474`,
-    // `:476` at v0.23.3), so an event without one must not clear it.
+    // Only the session events carry it (`apps/docs/content/en/user-guide/features/hooks.md:479`,
+    // `:481` at v1.1.2), so an event without one must not clear it.
     evs.extend(AgentEvent::model_info(agent_id, field(obj, "model"), None));
     Ok(Some(evs))
 }
@@ -841,7 +840,7 @@ mod tests {
 
     /// `hermes_home` must read through the TRIMMING twin: upstream applies
     /// `os.environ.get(K, "").strip()`
-    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L307>),
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_constants.py#L307>),
     /// so a padded override IS the stripped path. Nothing else pins that binding: swap
     /// `path_env_trimmed` for `path_env` in `hermes_home()` and every other test still passes.
     #[test]
@@ -888,7 +887,7 @@ mod tests {
         std::fs::create_dir_all(work.join("sub")).unwrap();
         // `hermes profile create --clone-all --clone-from default` copies the default's:
         // none of its exclude lists names the file
-        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L56-L103).
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/hermes_cli/profiles.py#L56-L103).
         std::fs::write(work.join("active_profile"), "coder").unwrap();
         for home in [work.clone(), coder.join("../work"), work.join("sub/..")] {
             assert_eq!(at(&home), home, "a home that is a profile's stands");

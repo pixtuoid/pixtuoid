@@ -78,8 +78,8 @@ pub(crate) struct Gate {
 pub(crate) enum Answer {
     /// Answer each dialog with its gate's `keys` once the scene shows an agent
     /// `shown`: kimi notifies of its dialog without awaiting the notice
-    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:178-183`
-    /// at `@moonshot-ai/kimi-code@2.4.1`), which an answer on sight can
+    /// (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:282-287`
+    /// at `@moonshot-ai/kimi-code@2.12.0`), which an answer on sight can
     /// outrun. The turn is over once its row's every gate is answered and the
     /// screen settles.
     Gate { shown: &'static str },
@@ -300,8 +300,8 @@ impl<'a> Driver<'a> {
         // A blank screen holds no dialog, and a boot may paint nothing for
         // longer than STALL: hermes's banner waits on its gateway's session,
         // whose cold start can take minutes on a loaded host
-        // (`hermes_cli/cli_tui_runtime_mixin.py:328-336`,
-        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.0.4). BUDGET
+        // (`hermes_cli/cli_tui_runtime_mixin.py:351-359`,
+        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.1.2). BUDGET
         // still ends one that never paints.
         let booting = self.phase == Phase::Boot && self.screen.trim().is_empty();
         if !booting && now.duration_since(self.changed_at) >= STALL {
@@ -501,8 +501,8 @@ impl<'a> Driver<'a> {
             Phase::Boot | Phase::Typed => false,
             Phase::Submitted { .. } => self.composer_holds(&self.prompt),
             // kimi refuses `/exit` mid-turn and hands it back
-            // (`apps/kimi-code/src/tui/commands/dispatch.ts:270-276` at
-            // `@moonshot-ai/kimi-code@2.4.1`).
+            // (`apps/kimi-code/src/tui/commands/dispatch.ts:245-249` at
+            // `@moonshot-ai/kimi-code@2.12.0`).
             Phase::Quit => self
                 .tui
                 .quit
@@ -1345,7 +1345,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 42] = [
+        let recorded: [(&str, &str, &str, &[&str]); 43] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1429,6 +1429,12 @@ mod tests {
             (
                 "kimi",
                 "permission",
+                screen!("kimi", "boot"),
+                &[screen!("kimi", "gate")],
+            ),
+            (
+                "kimi",
+                "approve",
                 screen!("kimi", "boot"),
                 &[screen!("kimi", "gate")],
             ),
@@ -1756,7 +1762,8 @@ mod tests {
         );
     }
 
-    /// `exit-refused` is the screen main's run 41550335031 gave up at.
+    /// `exit-refused` is of a kimi stopped mid-turn past [`SETTLE`], its reply slowed,
+    /// to reproduce the freeze main's run 41550335031 met.
     #[test]
     fn a_quit_handed_back_to_the_composer_is_entered_again() {
         let t0 = Instant::now();

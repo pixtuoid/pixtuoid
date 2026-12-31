@@ -139,7 +139,7 @@
   file: .github/workflows/hermetic.yml
   why: >-
     A New finding never fails a run, so a run that passed with one uploads its
-    runs only because its `new` step reads `hermetic::issues::VERDICTS`:
+    runs only because its `new` step reads `hermetic::night::VERDICTS`:
     without them the nightly's issue links no evidence of the new type. A run
     that timed out or
     was cancelled sets no `exit` and uploads only through `always()`, which
@@ -185,21 +185,24 @@
     - .github/workflows/nightly.yml
   expected: hermetic-verdicts-${{ github.run_id }}-
   why: >-
-    A failing leg's runs artifact holds its verdicts.json too, so a triage
-    download wider than the verdicts artifacts files that leg Lost in place
-    of its findings. Both files spell the stem rather than read it from
-    drift's outputs: on a night one leg was never acquired, triage logged
-    `DRIFT: {}` and `pattern: *` (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
+    Both planners fail on a file named for no leg, as the verdicts.json in a
+    failing leg's runs artifact is, so a download wider than the verdicts
+    artifacts files no issue and proposes no bump. Both workflows
+    spell the stem, and plan reads the moved releases from those artifacts, so
+    neither comes from drift's outputs: on a night one leg was never acquired,
+    drift had no outputs, and triage logged `DRIFT: {}` and `pattern: *`
+    (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
   assert: |
-    [(.jobs.run.steps[]? | select(.with.path == "target/hermetic/runs/verdicts.json")
-      | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"),
-     (.jobs.triage.steps[]? | select((.uses // "") | startswith("actions/download-artifact"))
-      | .with.pattern == $expected + "*")]
-    == [true]
+    [.jobs.run.steps[]? | select(.with.path == "target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.json")
+     | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"] as $up
+    | [.jobs | .plan, .triage | [.steps[]? | select((.uses // "") | startswith("actions/download-artifact"))
+       | .with.pattern == $expected + "*"]] as $down
+    | [$up, $down] | IN([[true], [[], []]], [[], [[true], [true]]])
   break:
     - '(.jobs[].steps[]?.with | objects | (.name, .pattern) | strings) |= sub("^hermetic-verdicts-"; "hermetic-verdict-")'
-    - '.jobs.triage.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-verdicts-${{ github.run_id }}-*"}}]'
     - '(.jobs[].steps[]?.with | objects | (.name, .pattern) | strings | select(startswith("hermetic-verdicts-"))) |= "hermetic-verdicts-${{ github.run_id }}-${{ github.run_attempt }}-" + ltrimstr("hermetic-verdicts-${{ github.run_id }}-")'
+    - '.jobs.triage.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-verdicts-${{ github.run_id }}-*"}}]'
+    - '.jobs.plan.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-*-${{ github.run_id }}-*"}}]'
 
 - id: only-main-saves-the-rust-cache
   covers: Swatinem/rust-cache@
@@ -575,7 +578,7 @@
     - '.["cache-mode"] = "read"'
     - '.jobs.release["cache-mode"] = "write"'
 
-- id: release-workflows-install-only-just-from-mise
+- id: release-workflows-install-only-just-and-checked-tools-from-mise
   file:
     - .github/workflows/release.yml
     - .github/workflows/release-plz.yml
@@ -583,16 +586,16 @@
     These jobs build and publish with the release tokens in scope (see
     release-workflows-restore-no-cache), and most of mise.toml's tools are
     unpinned `latest`: past just, setup-cargo-just's default, nothing it
-    downloads runs here. release.yml's `notices` may run cargo-about: that
-    job's token only reads, and its one recipe compiles nothing and checks the
-    binary's sha256 first.
+    downloads runs here. release.yml's `notices` may run yq and cargo-about:
+    that job's token only reads, and its one recipe compiles nothing and checks
+    each binary's sha256 first.
   assert: |
     all(.jobs | to_entries[]; .key as $name | .value as $job
         | all($job.steps[]?;
             if (.uses // "") | test("/setup-tools@") then
               .with.tools == "just"
               or ($name == "notices"
-                  and .with.tools == "just github:EmbarkStudios/cargo-about"
+                  and .with.tools == "just yq github:EmbarkStudios/cargo-about"
                   and $job.permissions == {contents: "read"}
                   and [$job.steps[].run // empty] == ["just crate-licenses notices"])
             elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
@@ -600,16 +603,17 @@
   break:
     - '(.jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
     - 'limit(1; .jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
-    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
-    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
-    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
+    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
 
 - id: setup-cargo-just-installs-only-just-by-default
   file: .github/actions/setup-cargo-just/action.yml
   why: >-
-    The default `release-workflows-install-only-just-from-mise` relies on, and
-    the other half of its claim: a tool added here would install in every
-    release job.
+    `release-workflows-install-only-just-and-checked-tools-from-mise` lets
+    release-plz.yml's jobs call setup-cargo-just with no `tools:`, so this
+    default is the other half of its claim: a tool added here would install in
+    each of those jobs.
   assert: |
     .inputs.tools.default == "just"
   break:

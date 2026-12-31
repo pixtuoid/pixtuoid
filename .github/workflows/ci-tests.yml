@@ -82,7 +82,7 @@ jobs:
           flag: ${{ env.COVERAGE_FLAG }}
 
   # Merge tier only: GitHub cancels a macOS job no runner takes
-  # (`Job::unacquired` in crates/pixtuoid-core/src/harness/hermetic/issues.rs),
+  # (`Job::unacquired` in crates/pixtuoid-core/src/harness/hermetic/night.rs),
   # which reds ci-gate.
   test-macos:
     name: macos-test

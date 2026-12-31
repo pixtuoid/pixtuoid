@@ -853,7 +853,8 @@ mod tests {
         let lines = |n: usize| {
             let out = out.clone();
             tokio::time::timeout(Duration::from_secs(5), async move {
-                while out.text().lines().count() < n {
+                // A line is out once its newline is, a write of its own.
+                while out.text().matches('\n').count() < n {
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
             })

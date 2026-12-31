@@ -9,9 +9,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use pixtuoid_core::harness::hermetic::bump::repo_root;
 use pixtuoid_core::harness::merge::write_windows;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
+use pixtuoid_core::harness::z_fields;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
 use pixtuoid_core::source::decoder::SOURCE_STAMP;
 use pixtuoid_core::source::registry;
@@ -195,7 +197,7 @@ fn the_walk_sees_every_provenance_on_disk() {
 /// file's defects.
 #[test]
 fn what_the_recorder_writes_is_what_is_marked_generated() {
-    let root = pixtuoid_core::harness::hermetic::bump::repo_root();
+    let root = repo_root();
     let no_marks = tempfile::tempdir().expect("a temp dir");
     let init = std::process::Command::new("git")
         .args(["init", "--quiet", "--bare", "--template="])
@@ -227,8 +229,7 @@ fn what_the_recorder_writes_is_what_is_marked_generated() {
     assert!(listed.success(), "git ls-files failed: {listed}");
     assert!(attrs.status.success(), "git check-attr failed: {attrs:?}");
 
-    let attrs = String::from_utf8(attrs.stdout).expect("tracked paths are UTF-8");
-    let fields: Vec<&str> = attrs.split_terminator('\0').collect();
+    let fields = z_fields(&attrs.stdout);
     let (mut tracked, mut marked) = (BTreeSet::new(), BTreeSet::new());
     // Each file's path, the attribute's name and its value
     // (https://git-scm.com/docs/git-check-attr#_output).
@@ -240,7 +241,7 @@ fn what_the_recorder_writes_is_what_is_marked_generated() {
         }
         // The two spellings that the review's `diff` step leaves out: bare, and
         // `=true`.
-        if matches!(*value, "set" | "true") {
+        if matches!(value.as_str(), "set" | "true") {
             marked.insert(path.clone());
         }
         tracked.insert(path);
@@ -426,10 +427,8 @@ fn a_stripped_record_does_not_call_its_bytes_verbatim() {
 fn a_recorded_capture_that_was_edited_says_so() {
     // Placeholders READ from the scanner's own allowlist, never copied: a hand-copy
     // knew only `/Users/dev`, so a `/home/dev` redaction was edited-but-silent here.
-    let allow = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.gitleaks-identity.toml"),
-    )
-    .expect(".gitleaks-identity.toml");
+    let allow = std::fs::read_to_string(repo_root().join(".gitleaks-identity.toml"))
+        .expect(".gitleaks-identity.toml");
     // Both the path rule and the dash-encoded rule carry the placeholder
     // alternation; they must AGREE, or whichever this positional read lands on
     // silently narrows the sentinel set.
@@ -553,11 +552,11 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 }
 
 /// In no recorded run does a child call a tool once the reducer has ended it.
-/// A decoder's end is a record its CLI writes once every hook has decided
-/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop a hook can veto, read as
-/// an end, fails here on the recording whose seed blocks it, as the
-/// continuation calls on; and a row's `child_end_inference` that ends a child
-/// its CLI runs on fails on the recording of that child.
+/// A decoder's end is a record its CLI writes once the child's turn is over
+/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop whose hook can keep that
+/// turn going, read as an end, fails here on the recording whose seed blocks
+/// it, as that turn calls on; and a row's `child_end_inference` that ends a
+/// child its CLI runs on fails on the recording of that child.
 #[test]
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();

@@ -860,6 +860,17 @@ fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
             "20 rows overflow both viewports, so the cue must show at {label}:\n{text}"
         );
     }
+
+    let one_line: Vec<String> = (1..18)
+        .map(painted)
+        .filter_map(|(n, text)| (n == 1).then_some(text))
+        .collect();
+    assert!(
+        one_line
+            .iter()
+            .any(|text| text.contains("row18") && !text.contains('\u{22ee}')),
+        "a list with one line gives it to the selected row, not the cue: {one_line:#?}"
+    );
 }
 
 #[test]

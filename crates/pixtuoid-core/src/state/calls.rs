@@ -469,9 +469,8 @@ impl CallLedger {
         observed
     }
 
-    /// `agent`'s `call` ended by what no record met: an end the suppression of
-    /// its child's hooks dropped, or a later call that proves it over. A call
-    /// the ledger never met stays unrecorded.
+    /// `agent`'s `call` ended by what no record met: a later call that proves it
+    /// over. A call the ledger never met stays unrecorded.
     pub(crate) fn end(&mut self, agent: &AgentId, call: &str) {
         if let Some(calls) = self.calls.get_mut(agent) {
             calls.end(call);
@@ -590,14 +589,6 @@ impl CallLedger {
     pub(crate) fn unanswered(&self, agent: &AgentId) -> Option<Arc<str>> {
         let call = self.calls.get(agent)?.last_started.as_ref()?;
         self.in_flight(agent, call).map(|_| Arc::clone(call))
-    }
-
-    /// Whether `call` is a Task `agent` dispatched that has not ended.
-    pub(crate) fn is_task_in_flight(&self, agent: &AgentId, call: &str) -> bool {
-        self.calls
-            .get(agent)
-            .and_then(|calls| calls.by_id.get(call))
-            .is_some_and(Call::is_task_in_flight)
     }
 
     /// Whether `agent`'s `call` has ended.

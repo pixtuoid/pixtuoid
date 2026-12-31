@@ -29,10 +29,11 @@ tests/
 │   │                    snapshots/, hermetic/ (its aimock scripts and seeds), screens/
 │   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
-│   │                    (delegating runs, two sprites), copilot (refusal endings, a child's
-│   │                    own end, failed or in the background), omp (its transcripts, and
+│   │                    (delegating runs, two sprites), kimi (the same, and a turn end
+│   │                    registers its session), copilot (refusal endings, a child's own
+│   │                    end, failed or in the background), omp (its transcripts, and
 │   │                    bridge rounds whose hook keys go through `normalize_path_key`,
-│   │                    which differs per OS, #951), kimi (a turn end registers its session)
+│   │                    which differs per OS, #951)
 │   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`
 │   │                    for dsh and opencode): copilot, omp, dsh, opencode — one rule, one table
 │   └── hermetic/aimock/ the scripted model's npm lock, shared by every profile
@@ -41,7 +42,7 @@ tests/
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait, the waits shared with native_watch.rs ·
+│                        wait and sealed, shared with native_watch.rs ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real
@@ -81,7 +82,7 @@ which holds every other step.
      `claude`).
    - `conformance.rs` auto-discovers the dir, and `cargo insta review` accepts
      the snapshot.
-   - A transcript-bearing fixture is driven `seeded()`, so a
+   - A transcript-bearing fixture is driven `registering()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
    - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`

@@ -1,0 +1,25 @@
+{
+  "origin": "recorded",
+  "cli": "kimi",
+  "version": "2.12.0",
+  "captured": "2026-12-30",
+  "command": "just hermetic --record kimi",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 52
+  },
+  "aimock": "1.61.0",
+  "script": "tests/sources/kimi/hermetic/background-subagent.json",
+  "dropped": {
+    "at": {}
+  },
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "10:/agent_id",
+      "2:/agent_id",
+      "3:/agent_id",
+      "6:/agent_id",
+      "9:/agent_id"
+    ]
+  }
+}

@@ -242,9 +242,9 @@ pub fn apply_presence(
     // A `PidExited` must NEVER materialize a daemon: a fresh entry has
     // `current_pid == None`, so the arm's `current_pid == Some(pid)` guard fails
     // and the entry is left UP — a phantom live mascot for a dead gateway (the
-    // exit watch races the removal sweep). Nor may the stop of a gateway the
-    // office never showed, or the `PidSeen` that `into_msgs` sends behind it,
-    // which would leave that same phantom.
+    // exit watch races the removal sweep). Nor may the `PidSeen` `into_msgs` sends
+    // behind a stop, which would leave that same phantom, or the stop itself of a
+    // gateway the office never showed, which would list it Down until the sweep.
     let p = if matches!(update, PidExited { .. } | GatewayDown | PidSeen { .. }) {
         let Some(p) = scene.daemons.get_mut(source, instance) else {
             return;

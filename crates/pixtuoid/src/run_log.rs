@@ -152,9 +152,20 @@ fn open_private_append_vetted(
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
+        // `O_NONBLOCK`: a write-only open of a FIFO with no reader fails rather than
+        // waits (POSIX `open`,
+        // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03),
+        // and a wait would hold a run's start, or a crash's terminal restore.
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts.open(path)?;
+    // For the open alone: a write to a full FIFO or a paused terminal waits, or its
+    // line is lost.
+    #[cfg(unix)]
+    {
+        use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+        fcntl_setfl(&file, fcntl_getfl(&file)? - OFlags::NONBLOCK)?;
+    }
     // `O_CREAT` leaves a file already there as its maker made it (POSIX `open`,
     // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03):
     // another user's, or a hard link to one they read, would hand them the log.
@@ -532,17 +543,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_named_log_that_is_a_fifo_is_unreadable_and_never_waited_on() {
+    fn a_log_that_is_a_fifo_is_never_waited_on() {
         let tmp = tempfile::tempdir().unwrap();
         let fifo = tmp.path().join("log");
         let at = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         // SAFETY: mkfifo only reads the NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "mkfifo");
-        let (sent, read) = std::sync::mpsc::channel();
-        std::thread::spawn(move || sent.send(read_log(&fifo, LOG_READ_BYTES)));
-        let (text, warning) = (read.recv_timeout(std::time::Duration::from_secs(20)))
-            .expect("the read returns with no writer");
+        let (sent, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // The write first: a reader still open would let it through.
+            let written = open_private_append(&fifo, OpenOptions::new());
+            sent.send((written, read_log(&fifo, LOG_READ_BYTES)))
+        });
+        let (written, (text, warning)) = (done.recv_timeout(std::time::Duration::from_secs(20)))
+            .expect("neither open waits for the other end");
+        assert!(written.is_err(), "no reader");
         assert!(text.is_empty() && warning.is_some_and(|w| w.contains("log unreadable")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opened_log_waits_on_a_slow_reader_rather_than_lose_a_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = open_private_append(&tmp.path().join("log"), OpenOptions::new()).unwrap();
+        let flags = rustix::fs::fcntl_getfl(&file).unwrap();
+        assert!(!flags.contains(rustix::fs::OFlags::NONBLOCK), "{flags:?}");
     }
 
     /// `PIXTUOID_LOG=/dev/null` throws the log away, as it always did.
