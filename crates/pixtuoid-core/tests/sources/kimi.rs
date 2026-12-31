@@ -1,6 +1,6 @@
 //! kimi's delegating runs, blocking and in the background, and its turn ends,
 //! each of which registers its session. Conformance skips the delegating ones
-//! (`OUTSIDE_CONFORMANCE`): a child is a sprite of its own beside its session's,
+//! (`OUTSIDE_CONFORMANCE`): a child is a sprite of its own beside its root's,
 //! which the conformance harness's one-AgentId rule cannot hold.
 
 use std::time::{Duration, SystemTime};
@@ -93,7 +93,10 @@ fn a_subagent_works_and_leaves_as_a_sprite_of_its_own() {
 fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
     let run = Run::recorded("background-subagent-hermetic");
     let stop = run.at("agent-0", "Stop");
-    assert!(run.at(MAIN, "Stop") < stop, "premise");
+    assert!(
+        run.at(MAIN, "Stop") < stop,
+        "premise: the dispatching turn ends first"
+    );
     let mut fold = Fold::default();
     let child = fed(&mut fold, &run.lines[..stop], run.child()).expect("it registers");
     assert_eq!(child.exiting_at, None, "the child still works");
@@ -101,10 +104,11 @@ fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
     assert!(child.exiting_at.is_some());
 }
 
-/// An office opened while a subagent works hears of it on a tool call, which
-/// starts no session.
+/// An office opened while a subagent works first hears of it on a tool call,
+/// which decodes to no `SessionStart` to carry its parent. Only the decoder's
+/// `ParentLink` joins it to its root.
 #[test]
-fn a_subagent_first_heard_mid_turn_joins_its_session() {
+fn a_subagent_first_heard_mid_turn_joins_its_root() {
     let run = Run::recorded("subagent-hermetic");
     let read = run.at("agent-0", "PreToolUse");
     let mut fold = Fold::default();
@@ -112,10 +116,10 @@ fn a_subagent_first_heard_mid_turn_joins_its_session() {
     assert_eq!(child.parent_id, Some(run.root()));
 }
 
-/// A hook that blocks a subagent's stop starts its next turn, as `Agent`'s
-/// `resume` does
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>),
-/// which no recording holds.
+/// A hook that blocks a subagent's stop starts its next turn, as recorded here.
+/// `Agent`'s `resume`
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>)
+/// does too, and no recording holds one.
 #[test]
 fn a_subagents_next_turn_brings_it_back() {
     let run = Run::recorded("subagent-stop-hook-hermetic");
@@ -144,7 +148,7 @@ fn a_subagent_whose_end_lands_before_its_start_stays_away() {
     assert!(fed(&mut fold, &run.lines[start..=start], run.child()).is_none());
 }
 
-/// A subagent at work keeps its session fresh, so one never heard buys the
+/// A subagent at work keeps its root fresh, so one never heard buys the
 /// dispatch no longer than any other call.
 #[test]
 fn a_dispatch_whose_subagent_is_never_heard_goes_stale_as_a_tool_call() {
