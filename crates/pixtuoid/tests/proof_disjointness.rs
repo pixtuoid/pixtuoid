@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::harness::repo_root;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::claude_code::{SOURCE_NAME, decode_cc_line};
 
@@ -39,7 +39,9 @@ fn session_visible_strings() -> Vec<String> {
     for line in transcript.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line)
             .unwrap_or_else(|e| panic!("bad json in {}: {e}", path.display()));
-        if let Some(text) = v["message"]["content"].as_str() {
+        if v["type"] == "user"
+            && let Some(text) = v["message"]["content"].as_str()
+        {
             out.push(text.to_string());
         }
         for ev in decode_cc_line(&path.to_string_lossy(), SOURCE_NAME, v) {
