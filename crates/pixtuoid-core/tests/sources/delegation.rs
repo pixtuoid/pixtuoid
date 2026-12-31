@@ -1,8 +1,5 @@
-//! The NAME-KEYED delegation family: sources whose subagent dispatch is a
-//! tool literally called `task` — `subagent` for dsh and opencode. They claim
-//! the Task detail by tool NAME and deliberately NOT by the presence of a
-//! `subagent_type` key, so a model-authored argument on an ordinary tool cannot
-//! show its agent Delegating.
+//! The sources whose subagent dispatch is a tool literally called `task` —
+//! `subagent` for dsh and opencode.
 
 use std::path::PathBuf;
 
@@ -85,7 +82,7 @@ fn tasks(evs: &[AgentEvent]) -> usize {
 }
 
 #[test]
-fn every_name_keyed_source_mints_exactly_one_task_from_its_capture() {
+fn each_source_mints_exactly_one_task_from_its_capture() {
     for (cli, evs) in [
         ("copilot", copilot_events()),
         ("omp", omp_events()),

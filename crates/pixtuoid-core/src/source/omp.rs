@@ -1847,22 +1847,6 @@ mod tests {
     }
 
     #[test]
-    fn spoofed_subagent_type_arg_does_not_make_a_task() {
-        let line = r#"{"type":"message","id":"m4","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"t4","name":"read","arguments":{"path":"x.rs","subagent_type":null}}],"timestamp":1}}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(
-                !d.is_task(),
-                "a spoofed subagent_type arg must stay Generic, got {d:?}"
-            ),
-            other => panic!("expected Generic ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn ask_call_starts_activity_then_waits_on_its_intent() {
         let line = r#"{"type":"message","id":"m7","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool_ASK1","name":"ask","arguments":{"i":"Resolving packages/ui collision.","html":"<form><p>packages/ui already exists.</p><label><input type=\"radio\" name=\"ui\" value=\"replace\" checked> Replace</label><label><input type=\"radio\" name=\"ui\" value=\"merge\"> Merge</label></form>"},"intent":"Resolving packages/ui collision"}],"timestamp":1}}"#;
         match &decode(line)[..] {

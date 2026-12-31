@@ -300,10 +300,8 @@ fn decode_cw_subagent(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     }]))
 }
 
-/// CodeWhale-side tool detail: the dispatch is keyed on tool name and action,
-/// because CodeWhale args carry no `subagent_type` for the shared semantic
-/// detection to see. `tool_args` arrives as the raw `DEEPSEEK_TOOL_ARGS` JSON
-/// STRING, so it is parsed first.
+/// CodeWhale-side tool detail. `tool_args` arrives as the raw
+/// `DEEPSEEK_TOOL_ARGS` JSON STRING, so it is parsed first.
 fn cw_tool_detail(tool: &str, raw_args: Option<&Value>) -> ToolDetail {
     let parsed: Option<Value> = raw_args
         .and_then(Value::as_str)

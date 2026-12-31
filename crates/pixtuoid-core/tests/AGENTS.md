@@ -35,8 +35,8 @@ tests/
 │   │                    approval, a task's child outliving its dispatch, a rewritten
 │   │                    session's re-read, and bridge rounds whose hook keys go through
 │   │                    `normalize_path_key`, which differs per OS, #951)
-│   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`
-│   │                    for dsh and opencode): copilot, omp, dsh, opencode — one rule, one table
+│   ├── delegation.rs    the sources whose dispatch is a tool literally called `task`, or `subagent`
+│   │                    for dsh and opencode: copilot, omp, dsh, opencode — one rule, one table
 │   └── hermetic/aimock/ the scripted model's npm lock, shared by every profile
 ├── reducer/main.rs      state-machine behavior; shared builders + apply-DSL in main.rs
 │                        (lifecycle · activity · tasks · liveness · display ·

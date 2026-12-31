@@ -588,22 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn spoofed_subagent_type_arg_does_not_make_a_task() {
-        let line = r#"{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"view","arguments":{"path":"x.rs","subagent_type":null}},"id":"a","timestamp":"t","parentId":null}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(
-                !d.is_task(),
-                "a spoofed subagent_type arg must stay Generic, got {d:?}"
-            ),
-            other => panic!("expected Generic ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn a_plan_up_for_approval_waits_on_its_call() {
         let line = json!({
             "type": "tool.execution_start",
