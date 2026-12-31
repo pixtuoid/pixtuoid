@@ -7,6 +7,7 @@ use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
 
 use super::wire::{self, Answer, Passthrough, Question, Reader, ReportedCell};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv};
+use crate::install::io::{SHORT_RUN_LIMIT, output_within};
 
 /// The capability query's kitty image: kitty's own example's id
 /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
@@ -287,12 +288,11 @@ fn passthrough_off(env: &TermEnv, read: impl FnOnce() -> Option<bool>) -> bool {
 
 /// Our pane's `allow-passthrough`, inherited value included
 /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
-/// say.
+/// say in time.
 fn tmux_passthrough() -> Option<bool> {
-    let out = std::process::Command::new("tmux")
-        .args(["show-options", "-Apv", "allow-passthrough"])
-        .output()
-        .ok()?;
+    let mut tmux = std::process::Command::new("tmux");
+    tmux.args(["show-options", "-Apv", "allow-passthrough"]);
+    let out = output_within(tmux, SHORT_RUN_LIMIT).ok()??;
     if !out.status.success() {
         return None;
     }
@@ -359,6 +359,19 @@ mod tests {
                 Some(CellSize { w, h })
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tmux_that_never_answers_holds_up_no_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let hung = [("tmux", "#!/bin/sh\nexec sleep 10\n", "")];
+        let path = crate::install::tests::fake_on_path(dir.path(), &hung);
+        temp_env::with_var("PATH", Some(path), || {
+            let start = std::time::Instant::now();
+            assert_eq!(tmux_passthrough(), None);
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        });
     }
 
     /// The cell each terminal's tiles are cut for, from its reply to the probe
