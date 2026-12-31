@@ -34,17 +34,18 @@ const TARGETS = [
   { rust: "aarch64-pc-windows-msvc", pkg: "win32-arm64", os: "win32", cpu: "arm64", win: true },
 ];
 
-// A notice as `just stage-notices` puts the crates' and Rust's: at `licenses`' top.
-const COMPILED_NOTICE = "compiled.txt";
+// The crates' and Rust's, which `just stage-notices` puts at `licenses`' top.
+const COMPILED_NOTICES = ["crates.txt", "rust-std.html"];
 
 /**
- * The files under `dir`.
+ * Each file under `dir` with its text.
  * @param {string} dir
  */
 const filesIn = (dir) =>
   readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((f) => statSync(join(dir, f)).isFile())
-    .sort();
+    .sort()
+    .map((f) => [f, readFileSync(join(dir, f), "utf8")]);
 
 const POSIX = process.platform !== "win32";
 
@@ -100,7 +101,7 @@ function scaffold(t, { skip, skipNotices } = {}) {
       encoding: "utf8",
     });
     assert.equal(fonts.status, 0, fonts.stderr);
-    writeFileSync(join(licenses, COMPILED_NOTICE), "");
+    for (const f of COMPILED_NOTICES) writeFileSync(join(licenses, f), `notice ${f}`);
   }
   return { dir, npmDir, artifacts };
 }
@@ -197,7 +198,9 @@ test("stamps launcher + every platform package", (t) => {
   assert.ok(existsSync(join(npmDir, "pixtuoid", "LICENSE")), "launcher carries LICENSE");
   assert.deepEqual(
     filesIn(join(npmDir, "pixtuoid", "licenses")),
-    filesIn(join(artifacts, TARGETS[0].rust, "licenses")).filter((f) => f !== COMPILED_NOTICE),
+    filesIn(join(artifacts, TARGETS[0].rust, "licenses")).filter(
+      ([f]) => !COMPILED_NOTICES.includes(f),
+    ),
     "the launcher carries the fonts' licenses, and has no binary for a compiled notice",
   );
   assert.equal(
