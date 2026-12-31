@@ -322,9 +322,8 @@ fn bind_targets(
 /// batch — the per-source decoders never see the payload's `_pid` key, so this single
 /// patch point IS the whole focus-jump wiring.
 ///
-/// The gate is the registry's [`FocusChannel`](crate::source::registry::FocusChannel) capability. `TranscriptProbe`
-/// sources are skipped: the
-/// shim's resolved pid is the nearest non-shell ancestor, not necessarily the CLI,
+/// The gate is the registry's [`FocusChannel`] capability. `TranscriptProbe`
+/// sources are skipped: the shim's resolved pid is the nearest non-shell ancestor, not necessarily the CLI,
 /// and a stamped stale pid would shadow the probe's recycle guard in
 /// `resolve_pid`. The kernel start marker (#527, so the
 /// click-time guard can refuse a recycled pid) is read LAZILY on the first
@@ -723,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn every_event_binds_its_agent() {
+    fn every_event_makes_its_agent_a_target() {
         let id = AgentId::from_parts("opencode", "ses_x");
         for ev in [
             AgentEvent::SessionStart {
@@ -766,7 +765,7 @@ mod tests {
                     .into_iter()
                     .collect::<Vec<_>>(),
                 [(id, FocusChannel::ServerStamp)],
-                "{ev:?} must bind the pid; opencode's server stamps its own, so no corroboration"
+                "{ev:?} must name its agent as a target; opencode's server stamps its own pid, so no corroboration"
             );
         }
     }

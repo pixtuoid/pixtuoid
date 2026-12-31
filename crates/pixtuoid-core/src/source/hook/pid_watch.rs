@@ -13,7 +13,7 @@
 //! A pid wrong on EVERY hook does not self-heal: acting on the first sighting
 //! walked the sprite out and back in for a whole session (#896). So a
 //! shim-GUESSED pid arms only when an agent reports it twice in a row, unless its
-//! [`Corroboration`](crate::source::registry::Corroboration) is `OnceViaShell`; a
+//! [`Corroboration`] is `OnceViaShell`; a
 //! pid the source stamped itself arms on sight.
 
 use std::collections::{HashMap, HashSet};
@@ -164,11 +164,10 @@ impl Bindings {
     /// failed (`exit_watch.rs`'s `Registered::Failed`), so re-asserting is the
     /// only retry; noting once would strand it.
     ///
-    /// [`Corroboration::Twice`] asks for a second, consecutive sighting before arming —
-    /// right for a shim-resolved pid, which is a guess about which ancestor is
-    /// the CLI, and wrong for a source that stamps its OWN `process.pid`: that
-    /// is a fact, and a session may report it only once. A different guess
-    /// demotes an armed agent back to a candidate.
+    /// [`Corroboration::Twice`] asks for a second, consecutive sighting before
+    /// arming, and a different pid demotes an armed agent back to a candidate. Any
+    /// other pid arms on sight: a source that stamps its OWN `process.pid` states a
+    /// fact, and may report it only once.
     fn sight(&mut self, pid: i32, agent_id: AgentId, channel: FocusChannel) -> bool {
         let corroborate = channel == FocusChannel::ShimStamp(Corroboration::Twice);
         let joins = !matches!(channel, FocusChannel::ShimStamp(_));
