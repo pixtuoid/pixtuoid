@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use pixtuoid_scene::pet::PetKind;
+use pixtuoid_scene::sky::WeatherPolicy;
 
 /// `--now-sec`'s exclusive bound: from it on, a second is the next hour's.
 const HOUR_SECS: u64 = Duration::from_hours(1).as_secs();
@@ -95,6 +96,15 @@ pub fn named_parser<T: Copy + Send + Sync + 'static>(
 /// the floating snapshot's `--pet`.
 pub fn pet_parser() -> impl clap::builder::TypedValueParser<Value = PetKind> {
     named_parser(PetKind::ALL, PetKind::config_name)
+}
+
+/// `--weather`, by the name [`WeatherPolicy::from_name`] reads.
+///
+/// # Errors
+///
+/// When `s` names no weather; the message lists them all.
+pub fn parse_weather(s: &str) -> Result<WeatherPolicy, String> {
+    WeatherPolicy::from_name(Some(s)).map_err(|valid| format!("valid: {}", valid.join(" | ")))
 }
 
 #[cfg(test)]

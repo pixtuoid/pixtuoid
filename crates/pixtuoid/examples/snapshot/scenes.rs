@@ -687,26 +687,28 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
     s
 }
 
-/// The ONE name→waypoint vocabulary shared by `--anim` and `--crop-furniture`
-/// ("desk" stays each caller's special case; "meeting" aliases the sofa).
-pub(crate) fn waypoint_target(name: &str) -> Option<pixtuoid_scene::layout::WaypointKind> {
+/// A piece `--anim` or `--crop-furniture` names, and where an agent uses it:
+/// `None` is a home desk, which is no waypoint.
+pub(crate) type Piece = (&'static str, Option<pixtuoid_scene::layout::WaypointKind>);
+
+pub(crate) const PIECES: &[Piece] = {
     use pixtuoid_scene::layout::WaypointKind as K;
-    match name {
-        "couch" => Some(K::Couch),
-        "meeting" | "sofa" => Some(K::MeetingSofa),
-        "chair" => Some(K::MeetingChair),
-        "pantry" => Some(K::Pantry),
-        "printer" => Some(K::Printer),
-        "vending" => Some(K::VendingMachine),
-        "island" => Some(K::Island),
-        "snackshelf" => Some(K::SnackShelf),
-        _ => None,
-    }
-}
+    &[
+        ("desk", None),
+        ("couch", Some(K::Couch)),
+        ("sofa", Some(K::MeetingSofa)),
+        ("chair", Some(K::MeetingChair)),
+        ("pantry", Some(K::Pantry)),
+        ("printer", Some(K::Printer)),
+        ("vending", Some(K::VendingMachine)),
+        ("island", Some(K::Island)),
+        ("snackshelf", Some(K::SnackShelf)),
+    ]
+};
 
 pub(crate) fn anim_scene(
     now: SystemTime,
-    target: &str,
+    (target, target_kind): Piece,
     cols: u16,
     rows: u16,
     facing: Option<&str>,
@@ -728,9 +730,6 @@ pub(crate) fn anim_scene(
     .expect("anim layout computes");
     let n = l.waypoints.len();
 
-    // "desk" (and any unknown name) resolves None: it is visited via the
-    // return-to-desk leg, not a waypoint.
-    let target_kind = waypoint_target(target);
     let want_facing = match facing {
         Some("north") => Some(Facing::North),
         Some("south") => Some(Facing::South),
@@ -989,29 +988,9 @@ mod tests {
 mod vocabulary_tests {
     use super::*;
 
-    /// Exhaustive-by-construction inverse of `waypoint_target`: a NEW
-    /// `WaypointKind` fails this match until it joins the vocabulary or is
-    /// deliberately excluded (PhoneBooth/StandingDesk are stand-in-place spots
-    /// with no distinct approach to film or crop to).
-    fn canonical_target_name(kind: pixtuoid_scene::layout::WaypointKind) -> Option<&'static str> {
-        use pixtuoid_scene::layout::WaypointKind as K;
-        match kind {
-            K::Couch => Some("couch"),
-            K::MeetingSofa => Some("sofa"),
-            K::MeetingChair => Some("chair"),
-            K::Pantry => Some("pantry"),
-            K::Printer => Some("printer"),
-            K::VendingMachine => Some("vending"),
-            K::Island => Some("island"),
-            K::SnackShelf => Some("snackshelf"),
-            K::PhoneBooth | K::StandingDesk => None,
-        }
-    }
-
-    /// `waypoint_target("desk") == None` above says desk is the callers' special
-    /// case; this DRIVES the caller. Without it the desk arm fell through to the
-    /// no-match `panic!` and every `--anim desk` aborted for a whole branch —
-    /// `--anim` is in neither the justfile nor media.json, so nothing else looks.
+    /// The desk arm once fell through to the no-match `panic!`, and every
+    /// `--anim desk` aborted for a whole branch: `--anim` is in neither the
+    /// justfile nor media.json, so nothing else looks.
     #[test]
     fn anim_scene_stages_every_target_it_advertises() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -1020,47 +999,30 @@ mod vocabulary_tests {
         // INTRA_POD_GAP_Y under every waypoint. A FACING is not swept: a size
         // legitimately need not host a south-facing couch, and the staging
         // panics loudly there by design.
-        for (target, facing) in [
-            "couch",
-            "sofa",
-            "chair",
-            "pantry",
-            "printer",
-            "vending",
-            "island",
-            "snackshelf",
-            "desk",
-        ]
-        .into_iter()
-        .map(|t| (t, None))
-        .chain([("desk", Some("north")), ("desk", Some("south"))])
+        let desk = PIECES[0];
+        assert_eq!(desk.1, None);
+        for (piece, facing) in (PIECES.iter().map(|&piece| (piece, None)))
+            .chain([(desk, Some("north")), (desk, Some("south"))])
         {
-            let (scene, _) = anim_scene(now, target, 192, 80, facing);
+            let (scene, _) = anim_scene(now, piece, 192, 80, facing);
             assert!(
                 !scene.agents.is_empty(),
-                "--anim {target}{} staged no agent",
+                "--anim {}{} staged no agent",
+                piece.0,
                 facing.map_or(String::new(), |f| format!(" --anim-facing {f}"))
             );
         }
     }
 
+    /// A phone booth and a standing desk are used where they stand, so neither
+    /// has an approach to film or crop to.
     #[test]
-    fn anim_and_crop_share_one_waypoint_vocabulary() {
+    fn every_other_wander_destination_is_a_piece() {
         use pixtuoid_scene::layout::WaypointKind as K;
-        for kind in K::ALL.iter().copied() {
-            if let Some(name) = canonical_target_name(kind) {
-                assert_eq!(waypoint_target(name), Some(kind), "{name} round-trips");
-            }
+        for &kind in K::ALL {
+            let named = PIECES.iter().filter(|(_, k)| *k == Some(kind)).count();
+            let left_out = matches!(kind, K::PhoneBooth | K::StandingDesk);
+            assert_eq!(named, usize::from(!left_out), "{kind:?}");
         }
-        assert_eq!(
-            waypoint_target("meeting"),
-            Some(K::MeetingSofa),
-            "meeting aliases the sofa"
-        );
-        assert_eq!(
-            waypoint_target("desk"),
-            None,
-            "desk stays the callers' special case"
-        );
     }
 }

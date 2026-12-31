@@ -33,8 +33,8 @@ use crate::encode::{
 };
 use crate::pixel::PixelOffice;
 use crate::scenes::{
-    GatewayState, anim_scene, capture_live_scene, dashboard_scene, inject_openclaw_presence,
-    meeting_scene, sample_scene,
+    GatewayState, PIECES, Piece, anim_scene, capture_live_scene, dashboard_scene,
+    inject_openclaw_presence, meeting_scene, sample_scene,
 };
 
 const COLS: u16 = 192;
@@ -157,9 +157,8 @@ struct SnapshotArgs {
     clock: pixtuoid::dev::ClockArgs,
 
     /// Force a specific weather, bypassing the clock-based 10-minute cycle.
-    /// One of: clear | rain | storm | snow | fog | overcast | windy | smog.
-    #[arg(long)]
-    weather: Option<String>,
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::parse_weather)]
+    weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
 
     /// Force the keyboard help overlay open (for screenshots).
     #[arg(long, conflicts_with = "animation")]
@@ -214,11 +213,10 @@ struct SnapshotArgs {
     onboarding: bool,
 
     /// Animation-verification mode: render ONE agent walking to + settling at a
-    /// chosen furniture. One of: couch | sofa | chair | pantry |
-    /// printer | vending | island | snackshelf | desk. Forces `--gif`; the
-    /// agent is back-dated so its walk-out starts at frame 0.
-    #[arg(long)]
-    anim: Option<String>,
+    /// chosen furniture. Forces `--gif`; the agent is back-dated so its walk-out
+    /// starts at frame 0.
+    #[arg(long, value_name = "PIECE", value_parser = piece_parser())]
+    anim: Option<Piece>,
 
     /// Override the `--anim` pre-roll skip (ms). The default skips to the
     /// walk-out (settle/sit follow); set a LARGER value to start the capture at
@@ -271,10 +269,8 @@ struct SnapshotArgs {
 
     /// Crop the generated PNG (and text preview) to the fixed crop window
     /// centered on a furniture piece. Static-PNG path only.
-    /// One of: pantry | couch | vending | printer | meeting | sofa | chair |
-    /// island | snackshelf | desk.
-    #[arg(long, conflicts_with_all = ["gif", "anim"])]
-    crop_furniture: Option<String>,
+    #[arg(long, value_name = "PIECE", conflicts_with_all = ["gif", "anim"], value_parser = piece_parser())]
+    crop_furniture: Option<Piece>,
 
     /// Crop the generated PNG to the fixed crop window centered on the gateway
     /// lobster mascot `--openclaw` stages. Static-PNG path only.
@@ -333,6 +329,10 @@ fn pixel_look() -> impl clap::builder::TypedValueParser<Value = LookKind> {
     pixtuoid::dev::named_parser(LookKind::ALL, LookKind::name)
 }
 
+fn piece_parser() -> impl clap::builder::TypedValueParser<Value = Piece> {
+    pixtuoid::dev::named_parser(PIECES, |(name, _)| name)
+}
+
 fn parse_navigations(specs: &[String]) -> Result<Vec<(u64, usize)>> {
     specs
         .iter()
@@ -383,21 +383,13 @@ fn figure_target(
 fn main() -> Result<()> {
     let args = SnapshotArgs::parse();
 
-    let weather = match pixtuoid_scene::sky::WeatherPolicy::from_name(args.weather.as_deref()) {
-        Ok(w) => w,
-        Err(valid) => anyhow::bail!(
-            "unknown --weather {:?}; valid: {}",
-            args.weather.unwrap_or_default(),
-            valid.join(" | ")
-        ),
-    };
-
+    let weather = args.weather.unwrap_or_default();
     let now = args.clock.instant()?.unwrap_or_else(SystemTime::now);
     let cols = args.cols.unwrap_or(COLS);
     let rows = args.rows.unwrap_or(ROWS);
     let mut skip_ms = 0u64;
-    let scene = if let Some(target) = args.anim.as_deref() {
-        let (s, skip) = anim_scene(now, target, cols, rows, args.anim_facing.as_deref());
+    let scene = if let Some(piece) = args.anim {
+        let (s, skip) = anim_scene(now, piece, cols, rows, args.anim_facing.as_deref());
         skip_ms = args.anim_skip_ms.unwrap_or(skip);
         eprintln!("ANIM pre-roll skip = {skip_ms}ms (default {skip}ms)");
         s
@@ -936,11 +928,20 @@ mod tests {
         assert!(furniture_crop(&args, None, 192, 64).unwrap().is_none());
     }
 
+    /// A typo that fell back to the full frame would defeat the flag.
     #[test]
-    fn crop_rect_fails_loudly_on_a_typo() {
-        let typo = crop_args(&["--crop-furniture", "fridge"]);
-        let err = furniture_crop(&typo, None, 192, 64).unwrap_err();
-        assert!(err.to_string().contains("valid: pantry"), "{err}");
+    fn a_mistyped_name_is_refused_with_the_names_there_are() {
+        for (flag, name) in [
+            ("--crop-furniture", "pantry"),
+            ("--anim", "pantry"),
+            ("--weather", "storm"),
+        ] {
+            assert!(SnapshotArgs::try_parse_from(["snapshot", flag, name]).is_ok());
+            let Err(refused) = SnapshotArgs::try_parse_from(["snapshot", flag, "fridge"]) else {
+                panic!("{flag} took a name there is none of");
+            };
+            assert!(refused.to_string().contains(name), "{refused}");
+        }
     }
 
     #[test]

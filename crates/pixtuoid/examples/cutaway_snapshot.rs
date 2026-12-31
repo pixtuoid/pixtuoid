@@ -97,8 +97,10 @@ struct CutawayArgs {
     logical: Option<(u16, u16)>,
     #[command(flatten)]
     clock: pixtuoid::dev::ClockArgs,
-    #[arg(long)]
-    weather: Option<String>,
+    /// The sky otherwise cycles its weather with the clock, so an hour alone
+    /// does not say what the room looks like.
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::parse_weather)]
+    weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
     #[arg(long, value_delimiter = ',', default_values_t = pixtuoid_scene::DEMO_REPOS[..pixtuoid_scene::DEMO_TEAMS].iter().map(|r| r.to_string()))]
     repos: Vec<String>,
     #[arg(long, default_value_t = 0)]
@@ -124,19 +126,10 @@ fn main() -> Result<()> {
     // Defaults to the pack's densest art, the density it was drawn for.
     let scale_n = scale_n.unwrap_or_else(|| pack.max_density_variant().get());
     let scale = RenderScale::new(scale_n).ok_or_else(|| anyhow!("--scale must be nonzero"))?;
-    // The sky otherwise cycles its weather with the clock, so an hour alone
-    // does not say what the room looks like.
-    let policy =
-        pixtuoid_scene::sky::WeatherPolicy::from_name(weather.as_deref()).map_err(|valid| {
-            anyhow!(
-                "unknown --weather {weather:?}; valid: {}",
-                valid.join(" | ")
-            )
-        })?;
     let now = clock
         .instant()?
         .unwrap_or(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
-    let conditions = Conditions::default().with_weather(policy);
+    let conditions = Conditions::default().with_weather(weather.unwrap_or_default());
 
     let desks = pixtuoid::dev::floor_caps_for_buffer(lw, lh);
     let mut scene = SceneState::new(desks);
