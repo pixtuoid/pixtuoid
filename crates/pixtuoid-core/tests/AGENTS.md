@@ -41,7 +41,7 @@ tests/
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait, the waits shared with native_watch.rs ·
+│                        wait and sealed, shared with native_watch.rs ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real

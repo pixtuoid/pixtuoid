@@ -1,7 +1,6 @@
 //! A pairing link opens a page the crate's site serves, for a phone without the
 //! App: its host is the crate's homepage and its path a page in `site/public`.
 
-use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use pixtuoid_core::remote::PairLink;
@@ -20,8 +19,8 @@ fn a_link_opens_a_page_the_site_serves() {
     let path = page
         .strip_prefix(concat!(env!("CARGO_PKG_HOMEPAGE"), "/"))
         .expect("the link is on the site");
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../site/public")
+    let file = pixtuoid_core::harness::hermetic::bump::repo_root()
+        .join("site/public")
         .join(path)
         .join("index.html");
     assert!(file.is_file(), "{file:?}");

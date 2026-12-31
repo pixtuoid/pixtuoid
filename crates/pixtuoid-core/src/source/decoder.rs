@@ -2342,7 +2342,7 @@ mod tests {
             ),
             (
                 // hermes may add kinds
-                // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1666>),
+                // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1670>),
                 // so the reason must route through `ellipsize` too.
                 hermes::SOURCE_NAME,
                 ReasonKind::Wire,

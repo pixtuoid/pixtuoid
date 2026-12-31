@@ -12,8 +12,9 @@ use super::verify::{SchemaParse, ShimRef, assemble};
 use pixtuoid_core::source::jcode::SOURCE_NAME;
 
 /// No `session_start`: each client connection fires one for a provisional
-/// session a resume throws away (`crates/jcode-app-core/src/agent.rs:648`,
-/// `:659` at v0.99.1), so a session registers on its first `turn_start`.
+/// session a resume throws away
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-app-core/src/agent.rs#L542-L553>),
+/// so a session registers on its first `turn_start`.
 pub(crate) const JCODE_EVENTS: &[&str] = &[
     "session_end",
     "turn_start",
@@ -37,12 +38,17 @@ fn home_unresolved() -> anyhow::Error {
 }
 
 const HOME_ENV: &str = "JCODE_HOME";
+const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 
+/// A blank `JCODE_HOME` reads as unset, though Jcode takes it verbatim, relative to the
+/// folder it starts in
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L164-L167>):
+/// no install can name that folder.
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
         // jcode-storage::jcode_dir reads it with `env::var`.
         .filter(|home| home.to_str().is_some())
-        // jcode-storage::jcode_dir's `dirs::home_dir` (`src/lib.rs:163-170` @ v0.99.1).
+        // jcode_dir's own fallback, lines 169-170 of the same file.
         .or_else(|| pixtuoid_core::platform::dirs_home_dir().map(|home| home.join(".jcode")))
 }
 
@@ -52,8 +58,8 @@ pub(crate) fn detect_installed() -> bool {
 
 // Jcode's jcode-terminal-launch::parse_hook_command is POSIX-like on every OS,
 // but executes directly: an env prefix would become the executable name
-// (https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
-// https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
+// (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
+// https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     ensure!(
         resolved.is_absolute(),
@@ -132,9 +138,10 @@ fn retarget(hooks: &mut toml_edit::Table, ours: Option<&str>) {
 
 /// [`retarget`] over an event's list. One an uninstall leaves holding a single
 /// command goes back to that command, the list's comment with it: Jcode reads the
-/// two alike and writes a list of one as its command (`HookCommands`,
-/// jcode-config-types `src/lib.rs:883-912` @ v0.99.1), so that is the form an
-/// install widened it from, and an owner's own list of one reads the same to Jcode.
+/// two alike and writes a list of one as its command
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-config-types/src/lib.rs#L835-L865>),
+/// so that is the form an install widened it from, and an owner's own list of one
+/// reads the same to Jcode.
 fn retarget_list(
     list: &mut toml_edit::Value,
     ours: Option<&str>,
@@ -190,6 +197,42 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
+/// The variable whose value Jcode reads in place of `event`'s config hook, an empty one
+/// turning it off
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config/env_overrides.rs#L535-L570>).
+fn override_env(event: &str) -> String {
+    format!("JCODE_HOOK_{}", event.to_ascii_uppercase())
+}
+
+/// What in this process's environment overrides our hooks: notes, since the Jcode that runs
+/// may have started from another.
+fn env_notes() -> Vec<String> {
+    let mut notes = Vec::new();
+    // Jcode asks only whether it is there
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L357-L359).
+    if std::env::var_os(HOOKS_OFF_ENV).is_some() {
+        notes.push(format!(
+            "this environment sets {HOOKS_OFF_ENV}, which turns every Jcode hook off: unset it"
+        ));
+    }
+    let displaced: Vec<String> = JCODE_EVENTS
+        .iter()
+        .map(|event| override_env(event))
+        .filter(|var| {
+            // Not `text_env`, which reads the empty value that turns a hook off as unset.
+            std::env::var_os(var).is_some_and(|value| value.to_str().is_some())
+        })
+        .collect();
+    if !displaced.is_empty() {
+        notes.push(format!(
+            "this environment sets {}, which Jcode reads in place of config.toml's hooks: \
+             unset each, and keep any command of your own in config.toml's `[hooks]`",
+            displaced.join(", ")
+        ));
+    }
+    notes
+}
+
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = toml::from_str::<Table>(content) else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
@@ -211,7 +254,10 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             None => missing.push(*event),
         }
     }
-    assemble(&missing, shim, vec![])
+    SchemaParse {
+        notes: env_notes(),
+        ..assemble(&missing, shim, vec![])
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +278,67 @@ mod tests {
             true,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn verify_notes_each_environment_override_that_displaces_our_hook() {
+        let command = command();
+        let installed = merge_install("", &command).unwrap().content;
+        let sets = |vars: &[(&str, &str)]| {
+            let ambient = std::iter::once(HOOKS_OFF_ENV.to_owned())
+                .chain(JCODE_EVENTS.iter().map(|event| override_env(event)))
+                .map(|var| {
+                    let value = vars.iter().find(|(name, _)| *name == var);
+                    (var, value.map(|(_, value)| *value))
+                });
+            temp_env::with_vars(ambient.collect::<Vec<_>>(), || {
+                let parse = verify_schema(&installed);
+                assert!(parse.issues.is_empty() && parse.by_hand.is_empty());
+                parse.notes
+            })
+        };
+        let displaced = |vars: &str| {
+            vec![format!(
+                "this environment sets {vars}, which Jcode reads in place of config.toml's \
+                 hooks: unset each, and keep any command of your own in config.toml's `[hooks]`"
+            )]
+        };
+
+        assert!(sets(&[]).is_empty());
+        for replaced in ["notify", "", &command] {
+            assert_eq!(
+                sets(&[("JCODE_HOOK_TURN_START", replaced)]),
+                displaced("JCODE_HOOK_TURN_START"),
+                "{replaced:?}"
+            );
+        }
+        assert_eq!(
+            sets(&[
+                ("JCODE_HOOK_POST_TOOL", "notify"),
+                ("JCODE_HOOK_SESSION_END", "")
+            ]),
+            displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
+        );
+        for present in ["1", ""] {
+            assert_eq!(
+                sets(&[("JCODE_HOOKS_DISABLED", present)]),
+                [
+                    "this environment sets JCODE_HOOKS_DISABLED, which turns every Jcode hook off: \
+                  unset it"
+                ]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verify_notes_no_override_jcode_cannot_read_as_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let unreadable = std::ffi::OsStr::from_bytes(b"\xff");
+        temp_env::with_var("JCODE_HOOK_TURN_START", Some(unreadable), || {
+            let notes = env_notes().join("; ");
+            assert!(!notes.contains("JCODE_HOOK_TURN_START"), "{notes}");
+        });
     }
 
     #[test]

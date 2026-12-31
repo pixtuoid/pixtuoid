@@ -218,19 +218,6 @@ fn capture_date_str(v: &serde_json::Value) -> Result<String> {
     Ok(pieces.date().to_string())
 }
 
-/// First human-meaningful arg of a tool_use input, for the panel line.
-fn tool_arg(input: Option<&serde_json::Value>) -> String {
-    let Some(obj) = input.and_then(|i| i.as_object()) else {
-        return String::new();
-    };
-    for key in ["file_path", "command", "pattern", "path"] {
-        if let Some(s) = obj.get(key).and_then(|v| v.as_str()) {
-            return s.to_string();
-        }
-    }
-    String::new()
-}
-
 pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
     let raw = fs::read_to_string(session)
         .with_context(|| format!("read proof session {}", session.display()))?;
@@ -300,28 +287,28 @@ pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
                 annotation: None,
             });
         }
-        if ty == "assistant"
-            && let Some(blocks) = content.and_then(|c| c.as_array())
-        {
-            for b in blocks {
-                if b.get("type").and_then(|s| s.as_str()) == Some("tool_use") {
-                    let name = b.get("name").and_then(|s| s.as_str()).unwrap_or("?");
-                    let annotation = Some(match tool_idx {
-                        0 => "-- that's you",
-                        1 => "monitor flips",
-                        _ => "monitor flips again",
-                    });
-                    tool_idx += 1;
-                    lines.push(PanelLine {
-                        at_ms: rel,
-                        text: format!("[{name}] {}", tool_arg(b.get("input"))),
-                        prompt: false,
-                        annotation,
-                    });
-                }
-            }
-        }
         for ev in decode_cc_line(&path_str, SOURCE_NAME, v.clone()) {
+            if let AgentEvent::ToolUseStart {
+                detail: Some(detail),
+                ..
+            } = &ev
+            {
+                let annotation = Some(match tool_idx {
+                    0 => "-- that's you",
+                    1 => "monitor flips",
+                    _ => "monitor flips again",
+                });
+                tool_idx += 1;
+                lines.push(PanelLine {
+                    at_ms: rel,
+                    text: match detail.target() {
+                        Some(target) => format!("[{}] {target}", detail.tool()),
+                        None => format!("[{}]", detail.tool()),
+                    },
+                    prompt: false,
+                    annotation,
+                });
+            }
             events.push((rel, ev));
         }
     }
@@ -667,6 +654,34 @@ mod tests {
         assert!(s.lines[6].text.contains("done"));
         assert_eq!(s.lines[2].at_ms, PREAMBLE_MS);
         assert_eq!(s.capture_date, "2026-06-30");
+    }
+
+    #[test]
+    fn a_tool_row_shows_the_decoded_target() {
+        let texts = |s: &ProofScript| s.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            texts(&build_script(&session_path()).unwrap())[3..6],
+            [
+                "[Read] ElevatorShaft.astro",
+                "[Edit] ElevatorShaft.astro",
+                "[Bash] just site-check"
+            ]
+        );
+        let fetch = serde_json::json!({
+            "type": "assistant",
+            "timestamp": "2026-06-30T14:32:09.000Z",
+            "message": { "role": "assistant", "content": [{
+                "type": "tool_use", "id": "t1", "name": "WebFetch",
+                "input": { "url": "https://pixtuoid.dev" }
+            }] }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("s.jsonl");
+        fs::write(&session, fetch.to_string()).unwrap();
+        assert_eq!(
+            texts(&build_script(&session).unwrap())[2],
+            "[WebFetch] https://pixtuoid.dev"
+        );
     }
 
     #[test]
