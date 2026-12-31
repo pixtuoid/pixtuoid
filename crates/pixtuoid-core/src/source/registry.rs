@@ -138,17 +138,11 @@ pub(crate) struct SourceCaps {
     /// (`first_sight::Life::Lives`)? A surface where only a tool call brings it
     /// back makes it false.
     pub(crate) re_registers_each_turn: bool,
-    /// Are subagent delegations invisible on this source's event stream (a
-    /// window in which the PARENT's own stream goes quiet)? When true, a Delegating slot's
-    /// `last_event_at` freezes for the whole delegation, so the reducer gives it
-    /// the `STALE_BLOCKED_TIMEOUT` window instead of sweeping mid-delegation.
+    /// Does a delegating PARENT's own stream go quiet, with no child's events
+    /// counted on to keep it fresh (`scope::refresh_lineage`)?
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does a subagent's hook arrive under its parent's key, naming no child?
-    /// Then while the parent has a Task in flight its hook activity is the
-    /// child's, and the reducer drops it.
-    pub(crate) child_hooks_unnamed: bool,
     /// Does ONE ordered stream carry each turn's start and its end, the end
     /// written on every in-process exit? Then an open turn shows the agent
     /// running between its items; on any other source a start with no sure
@@ -210,7 +204,6 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };

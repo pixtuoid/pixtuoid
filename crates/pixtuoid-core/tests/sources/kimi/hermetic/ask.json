@@ -6,8 +6,11 @@
     },
     {
       "match": { "hasToolResult": true },
-      "response": { "content": "pong" },
-      "latency": 300
+      "response": { "content": "pong" }
+    },
+    {
+      "match": { "userMessage": "[SUGGESTION MODE:" },
+      "response": { "content": "{\"show\":\"no\",\"message\":\"\"}" }
     }
   ]
 }

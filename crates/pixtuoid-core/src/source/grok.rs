@@ -109,7 +109,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`grok/fixtures/background-subagent-hermetic`), and every child
             // ends on its own `session_end` (`10-hooks.md:112`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             // Each hook rides its own connection, served concurrently
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
             // arrive after the next turn's start (`10-hooks.md:684`).

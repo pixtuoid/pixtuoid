@@ -93,7 +93,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // before it runs gets none (`:724-742` there), and idles out unless
             // its parent ends sooner.
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },

@@ -1,0 +1,29 @@
+{
+  "fixtures": [
+    {
+      "match": { "systemMessage": "You are a subagent", "userMessage": "HERMETIC-STOP", "toolResultContains": "{note}", "sequenceIndex": 1 },
+      "response": { "content": "{note}" }
+    },
+    {
+      "match": { "systemMessage": "You are a subagent", "userMessage": "HERMETIC-STOP", "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "Read", "arguments": { "path": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "systemMessage": "You are a subagent", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "Read", "arguments": { "path": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "systemMessage": "You are a subagent", "toolResultContains": "{note}" },
+      "response": { "content": "{note}" }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "Agent", "arguments": { "description": "Read the note", "prompt": "Read NOTE.txt and report its text." } } ] }
+    },
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong" },
+      "latency": 3000
+    }
+  ]
+}

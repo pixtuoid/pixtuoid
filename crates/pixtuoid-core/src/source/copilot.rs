@@ -88,7 +88,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A background dispatch returns as its child starts
             // (`copilot/fixtures/background-subagent-hermetic`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
