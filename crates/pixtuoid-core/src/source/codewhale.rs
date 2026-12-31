@@ -37,7 +37,9 @@
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
 //!   outlives it. An editor's ACP session and `codewhale exec --hooks` fire
 //!   `tool_call_before` and no tool end (`docs/HOOKS.md:39`, `:35`), so their last
-//!   tool shows until the next, their process's exit or the stale sweep.
+//!   tool shows until the next, the stale sweep or their process's exit, which
+//!   [`Corroboration::Twice`](crate::source::registry::Corroboration::Twice) sees
+//!   only after a second hook: a run of one call stays until the sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
