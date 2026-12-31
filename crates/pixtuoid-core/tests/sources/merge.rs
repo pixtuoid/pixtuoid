@@ -457,7 +457,10 @@ fn finals(scene: &SceneState) -> BTreeMap<AgentId, Final> {
         .map(|(&agent, slot)| {
             let state = match &slot.state {
                 ActivityState::Running { item } => ActivityState::Running {
-                    item: item.clone().map(|i| ToolUse { detail: None, ..i }),
+                    item: item.clone().map(|i| ToolUse {
+                        tool: pixtuoid_core::CalledTool::Kind(i.tool.kind()),
+                        ..i
+                    }),
                 },
                 ActivityState::RequiresAction { .. } => {
                     ActivityState::RequiresAction { reason: None }

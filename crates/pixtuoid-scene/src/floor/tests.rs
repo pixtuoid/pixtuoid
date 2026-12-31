@@ -4,7 +4,7 @@ use crate::anim::{Motion, frames_in};
 use crate::character::test_support::make_slot;
 use crate::layout::Viewport;
 use pixtuoid_core::id::AgentId;
-use pixtuoid_core::state::{ActivityState, FloorDesk, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, FloorDesk, ToolUse};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1654,8 +1654,7 @@ fn ambient_office(t0: SystemTime, resting: bool) -> SceneState {
     let typing = || ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Edit,
+            tool: CalledTool::Kind(ToolKind::Edit),
         }),
     };
     let settled = t0 - Duration::from_secs(3_600);
@@ -2254,8 +2253,7 @@ fn settled_typists(t0: SystemTime) -> SceneState {
         slot.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind: pixtuoid_core::state::ToolKind::Edit,
+                tool: CalledTool::Kind(pixtuoid_core::state::ToolKind::Edit),
             }),
         };
     }
@@ -3614,8 +3612,7 @@ fn a_lifted_creature_is_in_front_of_the_room() {
         slot.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind: pixtuoid_core::state::ToolKind::Edit,
+                tool: CalledTool::Kind(pixtuoid_core::state::ToolKind::Edit),
             }),
         };
     }

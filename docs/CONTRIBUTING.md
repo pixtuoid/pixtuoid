@@ -462,7 +462,9 @@ that fails without it.
      edit the reducer.
    - `tools`: what the CLI calls its own tools and their arguments, by its own
      tool list. Its `asking` holds each tool that waits on a person, unless the
-     decoder reads an event of that wait's own.
+     decoder reads an event of that wait's own, and its `dispatch` each tool whose
+     every call dispatches a subagent. The literal census holds both to a
+     recording, as it does a literal in the decoder.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:

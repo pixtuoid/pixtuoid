@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use pixtuoid::dev::{RenderFrames, TuiRenderer};
-use pixtuoid_core::state::{ActivityState, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, SceneState};
 use pixtuoid_scene::pack::OfficeArt;
 use pixtuoid_scene::pack::load_bundled_pack;
@@ -69,8 +69,7 @@ fn tui_renderer_render_paints_a_full_frame() {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(std::sync::Arc::from("t1")),
-                    detail: Some("Write".into()),
-                    kind: pixtuoid_core::state::ToolKind::Edit,
+                    tool: CalledTool::Detail("Write".into()),
                 }),
             },
             now,

@@ -158,7 +158,7 @@ fn a_dispatch_whose_subagent_is_never_heard_goes_stale_as_a_tool_call() {
     let root = fed(&mut fold, &run.lines[..=dispatch], run.root()).expect("it registers");
     assert!(matches!(
         &root.state,
-        ActivityState::Running { item: Some(item) } if item.kind == ToolKind::Task
+        ActivityState::Running { item: Some(item) } if item.tool.kind() == ToolKind::Task
     ));
     let (stale, second) = (t0() + STALE_TOOL_TIMEOUT, Duration::from_secs(1));
     fold.sweep_through(t0(), stale - second);

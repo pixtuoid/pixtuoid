@@ -18,7 +18,9 @@ use crate::sim::seat::{Seat, settle_seat};
 use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_step};
 use crate::sprite::Frame;
 use pixtuoid_core::AgentSlot;
-use pixtuoid_core::state::{ActivityState, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse};
+use pixtuoid_core::state::{
+    ActivityState, CalledTool, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse,
+};
 use std::time::SystemTime;
 use strum::VariantArray as _;
 
@@ -928,8 +930,7 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
     slot.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Edit,
+            tool: CalledTool::Kind(ToolKind::Edit),
         }),
     };
     let coffee = HashMap::new();
@@ -1083,8 +1084,7 @@ fn a_desk_screen_glows_only_for_a_seated_tool_user_facing_north() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind: ToolKind::Edit,
+                tool: CalledTool::Kind(ToolKind::Edit),
             }),
         },
     );
@@ -4508,8 +4508,7 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
     scene.agents.get_mut(&id).expect("slot").state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Other,
+            tool: CalledTool::Kind(ToolKind::Other),
         }),
     };
     scene.agents.get_mut(&id).expect("slot").state_started_at = now;
@@ -6235,8 +6234,7 @@ fn a_pose_is_its_placements_frame_facing_and_glow() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some("Edit: main.rs".into()),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit: main.rs".into()),
             }),
         },
     );

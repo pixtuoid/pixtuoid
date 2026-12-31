@@ -2,7 +2,7 @@ use super::*;
 use crate::character::test_support::make_slot;
 use crate::pack::{Piece, Walk};
 use crate::physics::Segment;
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
 use std::time::Duration;
 
 fn layout() -> SceneLayout {
@@ -13,8 +13,7 @@ fn typing() -> ActivityState {
     ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some("t".into()),
-            detail: Some("Edit".into()),
-            kind: ToolKind::Edit,
+            tool: CalledTool::Detail("Edit".into()),
         }),
     }
 }

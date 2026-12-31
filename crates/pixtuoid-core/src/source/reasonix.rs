@@ -21,7 +21,6 @@
 //! sprite.
 
 use crate::source::decoder::DecodeResult as Result;
-use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
@@ -41,6 +40,16 @@ pub const SOURCE_NAME: &str = "reasonix";
 const TOOLS: Tools = Tools {
     // A question fires `Notification`.
     asking: &[],
+    // `internal/runtime/delegation/spawn.go:15`, `internal/ext/skill/tools.go:413-425`
+    // at v2.60.0.
+    dispatch: &[
+        "spawn_agents",
+        "explore",
+        "locate",
+        "research",
+        "review",
+        "security_review",
+    ],
     edit: &[
         "edit_file",
         "write_file",
@@ -103,18 +112,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     #[cfg(feature = "native")]
     native: crate::source::registry::Native::NONE,
 };
-
-/// Reasonix tools that spawn a subagent, so the slot reads "Delegating" while
-/// it works (`internal/runtime/delegation/spawn.go:15`,
-/// `internal/ext/skill/tools.go:413-425` @ v2.60.0).
-const SUBAGENT_TOOLS: &[&str] = &[
-    "spawn_agents",
-    "explore",
-    "locate",
-    "research",
-    "review",
-    "security_review",
-];
 
 /// Reasonix's skill entry points: a `[subagent]` skill runs as a child through
 /// a subagent runner, an inline one returns as a tool result
@@ -203,7 +200,7 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
-                    detail: Some(rx_tool_detail(tool, obj.get("toolArgs"))),
+                    detail: Some(generic_keyed_detail(SOURCE_NAME, tool, obj.get("toolArgs"))),
                     copy_id: None,
                 },
             ]
@@ -215,7 +212,7 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             // dispatch's return is its child's end: re-stating the Task makes
             // this End close one, whatever the parent started since.
             let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str());
-            if tool.is_some_and(|t| SUBAGENT_TOOLS.contains(&t) || SKILL_RUNNERS.contains(&t)) {
+            if tool.is_some_and(|t| TOOLS.dispatch.contains(&t) || SKILL_RUNNERS.contains(&t)) {
                 events.push(AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
@@ -282,20 +279,11 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     }))
 }
 
-/// Reasonix-side tool detail: the dispatch family is name-keyed because Reasonix
-/// args carry no `subagent_type` for the shared semantic detection to see.
-fn rx_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if SUBAGENT_TOOLS.contains(&tool) {
-        return ToolDetail::Task;
-    }
-    generic_keyed_detail(SOURCE_NAME, tool, args)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::source::decoder::{DecodeError, test_decode};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn decode_all(v: Value) -> Vec<AgentEvent> {
         test_decode(SOURCE_NAME, &v).expect("decodes")
