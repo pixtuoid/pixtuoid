@@ -392,13 +392,6 @@ impl Reducer {
         else {
             return;
         };
-        let ended_call = match &event {
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: Some(call),
-            } if observed.is_some_and(|o| o.rose) => Some((*agent_id, call.clone())),
-            _ => None,
-        };
 
         match event {
             AgentEvent::SessionStart {
@@ -608,33 +601,29 @@ impl Reducer {
                 parent_id,
                 tool_use_id,
             } => {
-                if self.corr.calls.has_ended(&parent_id, &tool_use_id) {
-                    self.end_dispatched(scene, agent_id, parent_id, from, now);
-                } else {
-                    let call = (parent_id, Arc::from(tool_use_id));
-                    self.corr.dispatched.insert(call, agent_id);
-                }
+                let call = (parent_id, Arc::from(tool_use_id));
+                self.corr.dispatched.insert(call, agent_id);
             }
         }
-        if let Some((parent, call)) = ended_call
-            && let Some(child) = self.corr.dispatched.remove(&(parent, Arc::from(call)))
-        {
-            self.end_dispatched(scene, child, parent, from, now);
-        }
+        self.end_finished_runs(scene, from, now);
     }
 
-    /// The end of the call `parent` ran `child` by
-    /// ([`AgentEvent::Dispatched`]): the child's end, unless an
-    /// [`AgentEvent::ParentLink`] said it is not.
-    fn end_dispatched(
-        &mut self,
-        scene: &mut SceneState,
-        child: AgentId,
-        parent: AgentId,
-        from: Transport,
-        now: SystemTime,
-    ) {
-        if self.corr.parent_links.get(&child) != Some(&parent) {
+    /// Ends each dispatched child whose call ([`AgentEvent::Dispatched`]) is
+    /// over, whatever ended it, unless an [`AgentEvent::ParentLink`] said the
+    /// child runs on.
+    fn end_finished_runs(&mut self, scene: &mut SceneState, from: Transport, now: SystemTime) {
+        let Correlation {
+            dispatched,
+            calls,
+            parent_links,
+            ..
+        } = &mut self.corr;
+        let over: Vec<AgentId> = dispatched
+            .extract_if(|(parent, call), _| calls.has_ended(parent, call))
+            .filter(|((parent, _), child)| parent_links.get(child) != Some(parent))
+            .map(|(_, child)| child)
+            .collect();
+        for child in over {
             self.apply_session_end(scene, child, true, from, now);
         }
     }

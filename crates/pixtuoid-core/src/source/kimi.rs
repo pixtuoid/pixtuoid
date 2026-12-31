@@ -20,10 +20,8 @@
 //! tool arms here: the name is the whole difference, and a copy of those arms
 //! would silently stop tracking whatever they learn next.
 //!
-//! So every CC-shaped event rides the SHARED arms
-//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames the turn
-//! events Kimi names unlike CC, and decodes a subagent's end and
-//! `PermissionResult`, which no shared arm reads.
+//! So every CC-shaped event rides the SHARED arms (`shared_hook_arms`), read
+//! as `decode_kimi_hook_custom` says.
 //!
 //! **Subagents**: an event an agent fires names it in `agent_id` beside the
 //! session's `session_id`, the session's own agent too
@@ -33,8 +31,8 @@
 //! (the same line).
 
 use crate::source::decoder::{
-    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_identity,
-    hook_tool_id_key, non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
+    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_tool_id_key,
+    non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
 };
 
 use crate::AgentId;
@@ -118,8 +116,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 const MAIN_AGENT: &str = "main";
 
 /// Kimi's events as the shared arms read them, a subagent's under a session of
-/// its own and a turn's under CC's names, except a subagent's turn end, which
-/// ends it, and `PermissionResult`, which they don't read.
+/// its own and a turn's start under CC's name, except a subagent's turn end,
+/// which ends it, and `PermissionResult`, which they don't read.
 pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     // Read under the event's own name, so a missing id breadcrumbs as sent.
     let session = hook.session()?;
@@ -132,48 +130,39 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let agent_id = child.map_or(root, |c| {
         AgentId::from_parts(SOURCE_NAME, &child_session(c))
     });
-    let (event, is_turn_end) = match hook.event {
+    let event = match hook.event {
         "PermissionResult" => return approval(hook, agent_id).map(Some),
-        "TurnStarted" => ("UserPromptSubmit", false),
-        // A cancelled turn fires `Interrupt` and a failed one `StopFailure` in place
-        // of `Stop`
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:684-690`
-        // at `@moonshot-ai/kimi-code@2.12.0`; `kimi/fixtures/model-error-hermetic`).
-        "Stop" | "StopFailure" | "Interrupt" => {
-            // A subagent leaves with its turn. A hook that blocks its `Stop`
-            // "starts a new continuation turn"
-            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
-            // whose `TurnStarted` brings it back
-            // (`kimi/fixtures/subagent-stop-hook-hermetic`).
-            if child.is_some() {
-                return Ok(Some(vec![AgentEvent::SessionEnd {
-                    agent_id,
-                    as_child: true,
-                }]));
-            }
-            ("Stop", true)
-        }
-        event => (event, false),
+        "TurnStarted" => "UserPromptSubmit",
+        event => event,
     };
     let shared = Hook { event, ..*hook };
     if child.is_some() {
-        let evs = subagent_fired(&shared, child_session)?;
+        let Some(mut evs) = subagent_fired(&shared, child_session)? else {
+            return Ok(None);
+        };
+        // A subagent leaves with its turn. A hook that blocks its `Stop`
+        // "starts a new continuation turn"
+        // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
+        // whose `TurnStarted` brings it back
+        // (`kimi/fixtures/subagent-stop-hook-hermetic`).
+        if let [.., AgentEvent::TurnEnd { .. }] = evs[..] {
+            return Ok(Some(vec![AgentEvent::SessionEnd {
+                agent_id,
+                as_child: true,
+            }]));
+        }
         // Kimi names the session on every event, so a child first heard mid-turn
         // links too. None names the agent that dispatched it, so a nested one (a
         // custom agent's `subagents` allowlist) links to the root as well. Last,
         // once that event has registered it: a sweep between the two drops a link
         // whose child and parent both hold no slot.
-        let link = AgentEvent::ParentLink {
+        evs.push(AgentEvent::ParentLink {
             agent_id,
             parent_id: root,
-        };
-        return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
+        });
+        return Ok(Some(evs));
     }
-    // The shared `Stop` arm carries no `Identity`, which alone registers a session
-    // first heard at a turn's end.
-    let identity = is_turn_end.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
-    let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
-    Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
+    shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))
 }
 
 /// The answer to a `PermissionRequest`, which an approved call runs on past.
@@ -214,27 +203,6 @@ mod tests {
             v[SUBAGENT_ID] = agent.into();
         }
         crate::source::decoder::decode_hook_payload(v).expect("decodes")
-    }
-
-    #[test]
-    fn a_turn_starts_and_ends_as_its_shared_arms_do() {
-        for (kimis, shared, agent) in [
-            ("TurnStarted", "UserPromptSubmit", MAIN_AGENT),
-            ("TurnStarted", "UserPromptSubmit", "agent-0"),
-            ("StopFailure", "Stop", MAIN_AGENT),
-            ("Interrupt", "Stop", MAIN_AGENT),
-        ] {
-            let but_identity = |event| {
-                let mut evs = decode(event, Some(agent));
-                evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
-                evs
-            };
-            assert_eq!(
-                but_identity(kimis),
-                but_identity(shared),
-                "{agent}: {kimis}"
-            );
-        }
     }
 
     #[test]

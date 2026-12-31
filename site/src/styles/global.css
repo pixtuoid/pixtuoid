@@ -29,10 +29,6 @@
   --grad-1: #a13b19; /* deep coral, past --coral-deep: the office behind it is darker than --paper */
   --grad-2: #8f4a00; /* deep amber */
   --grad: linear-gradient(100deg, var(--grad-1), var(--grad-2));
-  /* Focus ring — kept a LITERAL (not `var(--coral-deep)`) and theme-aware, so no
-     retint / theme override can drag the focus affordance below WCAG 1.4.11's
-     3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
-  --focus-ring: #a8431f;
 
   /* Hardware tokens — the office's own screens/LEDs (the statusline + every
      opaque interactive chip sits on --screen regardless of theme). */
@@ -104,11 +100,10 @@
   --chip-bg: color-mix(in srgb, var(--screen) 82%, transparent);
   --chrome-halo: none;
   /* The chip family's ACCENT ink — one branded hue for a chip-borne CTA (the
-     footer's ☕ link). Theme-independent and a LITERAL for the same reason
-     --focus-ring is: a gallery retint can move --coral anywhere, so an accent
-     that inherits the theme token cannot hold the 4.5:1 floor. Night's
-     --coral-deep value, the lightened coral a dark ground wants, rather than a
-     fourth invented orange. */
+     footer's ☕ link). Theme-independent and a LITERAL: a gallery retint can
+     move --coral anywhere, so an accent that inherits the theme token cannot
+     hold the 4.5:1 floor. Night's --coral-deep value, the lightened coral a dark
+     ground wants, rather than a fourth invented orange. */
   --chip-accent: #f0a07f;
 
   /* Bare-over-office ink (no plate/scrim behind it): text read against the office
@@ -129,7 +124,6 @@
   --ok: #788c5d;
   --grad-1: var(--coral-deep);
   --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
-  --focus-ring: #e3845f; /* literal; matches the night --coral (see :root note) */
   --bg: #1d1813;
   --scrim: rgba(29, 24, 19, 0.94);
   --bg-tint: #18130f;
@@ -276,11 +270,22 @@ a {
   text-underline-offset: 0.35em;
 }
 
-/* Visible keyboard focus on every interactive control (WCAG 2.4.7,
-   https://www.w3.org/TR/WCAG22/#focus-visible). */
+/* The one keyboard focus ring (WCAG 2.4.7, https://www.w3.org/TR/WCAG22/#focus-visible).
+   A light band and a dark one at least 9:1 apart, so on any solid ground one of the two clears
+   1.4.11's 3:1 (https://www.w3.org/WAI/WCAG22/Techniques/css/C40). No single colour does over
+   both the dark plates and day's office, and Safari's own ring is a single blue
+   (https://github.com/WebKit/WebKit/blob/WebKit-7626.1.17.10.8/Source/WebCore/rendering/mac/RenderThemeMac.mm#L376-L394).
+   The light band is an outline, not a second shadow, since forced colors drop
+   shadows (https://www.w3.org/TR/css-color-adjust-1/#forced-colors-properties). */
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: 2px solid var(--chip-bright);
+  outline-offset: 0;
+  /* !important: a control's own shadow would replace the dark band. */
+  box-shadow: 0 0 0 4px var(--screen) !important;
+  /* A link that wraps would leave the dark band open at the line break. Safari reads only the prefixed name
+     (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/box-decoration-break#browser_compatibility). */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   border-radius: 3px;
 }
 
@@ -563,6 +568,8 @@ section {
    radial wash so a stalled scroll never shows low-contrast text. */
 [data-lit] {
   position: relative;
+}
+section[data-lit] {
   /* A full-width lit block's wash (::before, inset -8% horizontal) pokes 8% past
      the viewport and widens the page (masked only by body's overflow-x:hidden).
      Clip the horizontal bleed — it's off-screen on a full-bleed section, so zero
@@ -800,7 +807,6 @@ code {
   --ok: #9db87e;
   --grad-1: var(--coral-deep);
   --grad-2: #ff91db; /* light pink, past --amber: the office behind it is lighter than --bg */
-  --focus-ring: #caa6fb; /* literal; matches the dracula --coral-deep (see :root note) */
   --bg: #282a36;
   --scrim: rgba(40, 42, 54, 0.94);
   --bg-tint: #21222c;

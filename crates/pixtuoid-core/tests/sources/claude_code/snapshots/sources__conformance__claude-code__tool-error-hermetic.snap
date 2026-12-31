@@ -3,66 +3,73 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     fresh_tokens: 19
-    reading_id: msg_RTgYKaw2vVo92fEF
-    copy_id: msg_RTgYKaw2vVo92fEF
+    reading_id: msg_zobqTpOaaUK3sRUM
+    copy_id: msg_zobqTpOaaUK3sRUM
 - ToolUseStart:
-    agent_id: 1411672112820874921
-    tool_use_id: toolu_VMJ5kr_h_p1QGLTn
+    agent_id: 12080193181547522742
+    tool_use_id: toolu_McFFotxBsRTJ8glN
     detail:
       Generic:
         tool: Bash
         target: cat MISSING.txt
         kind: Shell
-    copy_id: toolu_VMJ5kr_h_p1QGLTn
+    copy_id: toolu_McFFotxBsRTJ8glN
 - ToolUseEnd:
-    agent_id: 1411672112820874921
-    tool_use_id: toolu_VMJ5kr_h_p1QGLTn
+    agent_id: 12080193181547522742
+    tool_use_id: toolu_McFFotxBsRTJ8glN
 - ModelInfo:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     fresh_tokens: 19
-    reading_id: msg_8LkJ12ZKQ3MJfUKB
-    copy_id: msg_8LkJ12ZKQ3MJfUKB
+    reading_id: msg_IwbUDhoTkVggr-wr
+    copy_id: msg_IwbUDhoTkVggr-wr
 - SessionStart:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     source: claude-code
-    session_id: f30ef015-a6bb-42e1-8f70-62ef28dfdb73
+    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     source: claude-code
-    session_id: f30ef015-a6bb-42e1-8f70-62ef28dfdb73
+    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 1411672112820874921
-    tool_use_id: toolu_VMJ5kr_h_p1QGLTn
+    agent_id: 12080193181547522742
+    tool_use_id: toolu_McFFotxBsRTJ8glN
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 1411672112820874921
-    tool_use_id: toolu_VMJ5kr_h_p1QGLTn
+    agent_id: 12080193181547522742
+    tool_use_id: toolu_McFFotxBsRTJ8glN
     detail:
       Generic:
         tool: Bash
         target: cat MISSING.txt
         kind: Shell
 - Identity:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     source: claude-code
-    session_id: f30ef015-a6bb-42e1-8f70-62ef28dfdb73
+    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1411672112820874921
-    tool_use_id: toolu_VMJ5kr_h_p1QGLTn
+    agent_id: 12080193181547522742
+    tool_use_id: toolu_McFFotxBsRTJ8glN
+- Identity:
+    agent_id: 12080193181547522742
+    source: claude-code
+    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
+    cwd: /tmp/pixtuoid-capture/proj
+- TurnEnd:
+    agent_id: 12080193181547522742
 - SessionEnd:
-    agent_id: 1411672112820874921
+    agent_id: 12080193181547522742
     as_child: false

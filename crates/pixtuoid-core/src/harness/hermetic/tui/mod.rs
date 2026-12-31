@@ -1371,6 +1371,12 @@ mod tests {
                 BOOT,
                 &[screen!("claude_code", "subagent-gate")],
             ),
+            (
+                "claude-code",
+                "model-error",
+                BOOT,
+                &[screen!("claude_code", "model-error")],
+            ),
             ("codex", "permission", CODEX_BOOT, &[CODEX_GATE]),
             ("codex", "cancel", CODEX_BOOT, &[CODEX_CANCEL]),
             (

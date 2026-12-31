@@ -1,0 +1,23 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- SessionStart:
+    agent_id: 11250264994642122795
+    source: claude-code
+    session_id: f97bd194-ce1e-46be-bd2c-722a72886ac8
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- ModelHint:
+    agent_id: 11250264994642122795
+    model: claude-sonnet-5-6
+- Identity:
+    agent_id: 11250264994642122795
+    source: claude-code
+    session_id: f97bd194-ce1e-46be-bd2c-722a72886ac8
+    cwd: /tmp/pixtuoid-capture/proj
+- TurnEnd:
+    agent_id: 11250264994642122795
+- SessionEnd:
+    agent_id: 11250264994642122795
+    as_child: false

@@ -2,14 +2,14 @@
   "origin": "recorded",
   "cli": "claude",
   "version": "2.1.358 (Claude Code)",
-  "captured": "2026-12-30",
+  "captured": "2026-12-31",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 624
+    "blanked": 668
   },
   "seed": "tests/sources/claude_code/hermetic/workflow",
-  "aimock": "1.61.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/workflow.json",
   "dropped": {
     "at": {
@@ -30,18 +30,19 @@
         "launched",
         "queue-operation",
         "started",
+        "system",
         "tools-used",
         "user"
       ]
     }
   },
   "sentinel_reads": {
-    "c7a7ed28-6505-4b54-9c83-625108013e8c.jsonl": [
+    "666eac97-d129-4282-94f1-8c3724930c20.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",
-      "18:/message/usage/cache_creation_input_tokens"
+      "19:/message/usage/cache_creation_input_tokens"
     ],
-    "c7a7ed28-6505-4b54-9c83-625108013e8c/subagents/workflows/wf_abe24af9-558/agent-adaad0ec4f74a1d52.jsonl": [
+    "666eac97-d129-4282-94f1-8c3724930c20/subagents/workflows/wf_538a8b46-f43/agent-aa89fac42e7d948a3.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "13:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",

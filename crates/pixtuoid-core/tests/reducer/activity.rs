@@ -2133,24 +2133,17 @@ fn cc_hook(event: &str, extra: serde_json::Value) -> serde_json::Value {
 }
 
 #[test]
-fn a_cc_notification_waits_only_where_somebody_must_act() {
+fn a_cc_notification_somebody_must_act_on_waits() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for (kind, waits) in [
-        ("permission_prompt", true),
-        ("elicitation_dialog", true),
-        ("elicitation_url_dialog", true),
-        ("agent_needs_input", true),
-        ("quota_auto_resume_stale", true),
-        ("idle_prompt", false),
-    ] {
+    for kind in ["agent_needs_input", "quota_auto_resume_stale"] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts("claude-code", "sess-cc");
         apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
         let notice = json!({"notification_type": kind, "message": "m"});
         apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+        assert!(requires_action(&scene, id), "{kind}");
     }
 }
 
@@ -2202,20 +2195,26 @@ fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
 }
 
 #[test]
-fn a_cc_answer_to_a_form_ends_its_wait() {
+fn a_cc_forms_wait_ends_with_its_answer_or_its_turn() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-    for (kind, waits) in [
-        ("elicitation_dialog", true),
-        ("elicitation_response", false),
+    let notice = |kind: &str| {
+        let extra = json!({"notification_type": kind, "message": "m"});
+        cc_hook("Notification", extra)
+    };
+    for end in [
+        notice("elicitation_response"),
+        cc_hook("Interrupt", json!({})),
     ] {
-        let notice = json!({"notification_type": kind, "message": "m"});
-        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        apply_hook_payload(&mut r, &mut scene, notice("elicitation_dialog"), t0);
+        assert!(requires_action(&scene, id));
+        let case = end.to_string();
+        apply_hook_payload(&mut r, &mut scene, end, t0);
+        assert!(!requires_action(&scene, id), "{case}");
     }
 }
 
@@ -2532,40 +2531,6 @@ fn a_cc_agent_needs_input_registers_no_session() {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
     );
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
-}
-
-#[test]
-fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
-    use serde_json::json;
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("claude-code", "sess-cc");
-    apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-    for (kind, waits) in [("elicitation_dialog", true), ("idle_prompt", false)] {
-        let notice = json!({"notification_type": kind, "message": "m"});
-        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-        assert_eq!(requires_action(&scene, id), waits, "{kind}");
-    }
-}
-
-/// An idle session's slot is swept, and a text reply's line brings none back.
-#[test]
-fn a_cc_idle_prompt_brings_a_swept_session_back() {
-    use serde_json::json;
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut scene = SceneState::uniform(4);
-    let notice = json!({"notification_type": "idle_prompt", "message": "m"});
-    apply_hook_payload(
-        &mut Reducer::new(),
-        &mut scene,
-        cc_hook("Notification", notice),
-        t0,
-    );
-    let slot = scene
-        .agents
-        .get(&AgentId::from_parts("claude-code", "sess-cc"));
-    assert_eq!(slot.map(|s| &s.state), Some(&ActivityState::Idle));
 }
 
 /// CC's prompt names its tool but no call: it holds the call pending under that

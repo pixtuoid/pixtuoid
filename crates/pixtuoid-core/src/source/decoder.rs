@@ -665,14 +665,12 @@ pub(crate) fn hook_identity(
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
-/// The shared tool/permission arms (PreToolUse / PostToolUse / PermissionRequest)
-/// lead with an [`AgentEvent::Identity`] carrying
-/// source/session_id/cwd (#221), the claim an unknown id registers from; the
-/// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
-/// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own. Whichever arm
-/// decodes it, each start of a source whose hooks name its pid gets one more
-/// behind it (`pid_carrier`).
+/// The shared arms lead with an [`AgentEvent::Identity`] carrying
+/// source/session_id/cwd (#221), the claim an unknown id registers from, but
+/// for a start, which carries its own, `PostModelSwitch`, which registers
+/// nothing, and `SessionEnd`, which for an unknown id proves nothing. A source's
+/// own arms set their own. Whichever arm decodes it, each start of a source whose
+/// hooks name its pid gets one more behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -909,12 +907,15 @@ pub(crate) fn shared_hook_arms(
                 },
             ),
         ],
-        // Stop ends a turn, not the session: it fires per turn
-        // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
-        // completed turn's end
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:680-703`
+        // Each ends a turn, not the session: a model error fires `StopFailure`
+        // and a cancel `Interrupt` in place of `Stop`
+        // (https://code.claude.com/docs/en/hooks#hook-lifecycle; kimi's
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:680-703`
         // at `@moonshot-ai/kimi-code@2.12.0`).
-        "Stop" => vec![AgentEvent::turn_end(agent_id)],
+        "Stop" | "StopFailure" | "Interrupt" => vec![
+            hook_identity(agent_id, source, session_id, obj),
+            AgentEvent::turn_end(agent_id),
+        ],
         "SessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: false,
@@ -1707,7 +1708,7 @@ mod tests {
     #[test]
     fn unknown_source_decodes_cc_shaped_under_its_own_namespace() {
         let ev = decode_single(json!({
-            "hook_event_name": "Stop",
+            "hook_event_name": "SessionEnd",
             "session_id": "s-1",
             "_pixtuoid_source": "some-future-cli"
         }));

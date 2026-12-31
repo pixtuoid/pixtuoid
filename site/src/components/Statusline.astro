@@ -215,7 +215,6 @@ const FEED_ROTATE_MS = 6000;
     color: var(--chip-ink);
   }
   .sl__nav {
-    position: relative;
     flex: none;
   }
   .sl__floor {
@@ -226,6 +225,8 @@ const FEED_ROTATE_MS = 6000;
     border: 0;
     padding: 0.2rem 0.3rem;
     font: inherit;
+    /* Leaves the focus ring its room inside the bar. */
+    line-height: 1;
     color: inherit;
     cursor: pointer;
   }
@@ -251,7 +252,6 @@ const FEED_ROTATE_MS = 6000;
     --pop-gap: 0.4rem;
     position: absolute;
     bottom: calc(100% + var(--pop-gap));
-    left: 0;
     display: flex;
     flex-direction: column;
     background: var(--screen);
@@ -397,6 +397,8 @@ const FEED_ROTATE_MS = 6000;
     border: 0;
     padding: 0.2rem 0;
     font: inherit;
+    /* Leaves the focus ring its room inside the bar. */
+    line-height: 1;
     color: var(--chip-ink);
     text-decoration: none;
     cursor: pointer;

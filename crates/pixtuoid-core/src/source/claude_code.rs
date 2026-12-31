@@ -86,10 +86,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
             // a `TranscriptProbe` source's hook pid is never watched.
             exits_can_go_unseen: true,
-            // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
-            // and its line, like a text reply's, decodes to no life
-            // (`decode_cc_line`): a turn without a tool call may re-register no
-            // swept slot.
+            // In a session no hook reaches, a prompt's line, like a text reply's,
+            // decodes to no life (`decode_cc_line`): a turn without a tool call
+            // re-registers no swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -173,6 +172,18 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
     }
 }
 
+/// The `notification_type`s that ask nobody for anything.
+const IGNORED_NOTIFICATIONS: &[&str] = &[
+    "idle_prompt",
+    "auth_success",
+    "auth_storage_failure",
+    "elicitation_complete",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+    "plugin_notification",
+];
+
 /// Only some types ask somebody to act
 /// (<https://code.claude.com/docs/en/hooks#notification>).
 fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
@@ -216,16 +227,7 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
-        // turn is over.
-        "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
-        "auth_success"
-        | "auth_storage_failure"
-        | "elicitation_complete"
-        | "agent_completed"
-        | "quota_auto_resume_fired"
-        | "quota_auto_resume_disabled"
-        | "plugin_notification" => vec![],
+        kind if IGNORED_NOTIFICATIONS.contains(&kind) => vec![],
         other => {
             crate::source::drift::unknown_event(hook.source, &format!("{}:{other}", hook.event));
             vec![]
@@ -880,7 +882,9 @@ mod tests {
                 assert!(evs.is_empty(), "{kind}: {evs:?}");
             })
         };
-        for known in [
+        // Spelled out, as `ACTIVITY_TYPES`' test spells its own.
+        let by_name = [
+            "idle_prompt",
             "auth_success",
             "auth_storage_failure",
             "elicitation_complete",
@@ -888,7 +892,9 @@ mod tests {
             "quota_auto_resume_fired",
             "quota_auto_resume_disabled",
             "plugin_notification",
-        ] {
+        ];
+        assert_eq!(IGNORED_NOTIFICATIONS, by_name);
+        for known in by_name {
             let logs = notify(known);
             assert!(
                 !logs.contains(crate::source::drift::TARGET),

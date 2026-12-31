@@ -184,6 +184,12 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     transition:
       box-shadow 0.45s ease,
       border-color 0.45s ease;
+    /* With reduced motion the clip takes focus, and .terminal's overflow: hidden would cut its ring. */
+    overflow: visible;
+  }
+  /* The frame's inner corners, which overflow: hidden rounds on any other .terminal. */
+  .stage .terminal__bar {
+    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   }
   .stage .terminal__screen {
     width: 100%;
@@ -214,6 +220,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     /* named once — the -webkit- thumb offset derives from these, so a size tweak
        can't drift across the track and thumb sites. */
     --track-h: 16px;
+    --track-border: 1px;
     --thumb-d: 24px;
     /* a dark hairline so the thumb clears WCAG 1.4.11
        (https://www.w3.org/TR/WCAG22/#non-text-contrast) even over the bright noon
@@ -258,21 +265,22 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: var(--track-h);
+    /* The thumb's, not the track's, which would draw the focus ring across the thumb. */
+    height: var(--thumb-d);
     background: transparent;
     cursor: pointer;
   }
   .vibing__time input[type='range']::-webkit-slider-runnable-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
   .vibing__time input[type='range']::-moz-range-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
@@ -281,7 +289,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     appearance: none;
     width: var(--thumb-d);
     height: var(--thumb-d);
-    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2);
+    /* The thumb starts inside the track's border. */
+    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2 - var(--track-border));
     border-radius: 50%;
     border: 1px solid var(--thumb-ring);
     background: var(--thumb-fill);
@@ -289,6 +298,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     transition: box-shadow 0.2s ease;
   }
   .vibing__time input[type='range']::-moz-range-thumb {
+    box-sizing: border-box;
     width: var(--thumb-d);
     height: var(--thumb-d);
     border-radius: 50%;
@@ -300,17 +310,6 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
      overlay the sky gradient's morning half. */
   .vibing__time input[type='range']::-moz-range-progress {
     background: transparent;
-  }
-  .vibing__time input[type='range']:focus-visible::-webkit-slider-thumb {
-    box-shadow:
-      0 0 0 3px var(--bg),
-      0 0 0 5px var(--coral),
-      var(--thumb-glow);
-  }
-  .vibing__time input[type='range']:focus-visible::-moz-range-thumb {
-    box-shadow:
-      0 0 0 3px var(--bg),
-      0 0 0 5px var(--coral);
   }
   .vibing__ticks {
     display: flex;
