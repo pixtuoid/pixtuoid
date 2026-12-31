@@ -145,29 +145,27 @@ fn the_task_detail_lands_on_the_dispatch_call() {
             !dispatch.is_empty(),
             "{cli}: the capture must name a `{name}` call, else this rule is untested"
         );
-        let starts: Vec<(&Option<String>, bool)> = evs
+        let (tasks, ordinary): (Vec<_>, Vec<_>) = evs
             .iter()
             .filter_map(|e| match e {
                 AgentEvent::ToolUseStart {
                     tool_use_id,
                     detail,
                     ..
-                } => Some((tool_use_id, matches!(detail, Some(ToolDetail::Task)))),
+                } => Some((tool_use_id.clone(), detail)),
                 _ => None,
             })
-            .collect();
+            .partition(|(_, detail)| matches!(detail, Some(ToolDetail::Task)));
         assert!(
-            starts.iter().any(|(_, is_task)| !is_task),
+            !ordinary.is_empty(),
             "{cli}: the capture must also hold ordinary tools, else the rule is untested"
         );
-        for (id, is_task) in &starts {
-            let named_task = id.as_deref().is_some_and(|i| dispatch.contains(i));
-            assert_eq!(
-                *is_task, named_task,
-                "{cli}: the Task detail must sit on the dispatch call ({dispatch:?}) and \
-                 on no other — start {id:?} claims Task={is_task}"
-            );
-        }
+        let tasks: Vec<_> = tasks.into_iter().map(|(id, _)| id).collect();
+        assert_eq!(
+            tasks,
+            dispatch.into_iter().map(Some).collect::<Vec<_>>(),
+            "{cli}: each dispatch call starts once with the Task detail, and no other call has it"
+        );
     }
 }
 
