@@ -82,7 +82,12 @@ impl Run {
         end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
     ) {
         let merges = self.merges().expect("its transcript carries a write stamp");
-        assert_ne!(merges.orders(), 0, "{}: no order to merge in", self.name);
+        assert_ne!(
+            merges.order_count(),
+            0,
+            "{}: no order to merge in",
+            self.name
+        );
         merges.walk(step, end);
     }
 
@@ -361,16 +366,18 @@ fn a_codex_request_approved_in_the_tui_stands_until_its_resolution() {
     requests_and_turns_hold(&Run::of("codex", "approve-hermetic"));
 }
 
-/// A nested call has no rollout output, and a refused one no PostToolUse: its
-/// request stands past its cell's own end, until its turn's end.
+/// A nested call has no rollout output: its request stands past its cell's
+/// own end, until its own PostToolUse or its turn's end.
 #[test]
 fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
-    let run = Run::of("codex", "code-mode-gate-hermetic");
-    let requests = codex_requests(&run);
-    run.walk(
-        |asked: &mut Asked, s, order| asked.take(&run, &requests, s, order),
-        |asked, _, order| asked.all_raised(&run, &requests, order),
-    );
+    for scenario in ["code-mode-gate-hermetic", "code-mode-approve-hermetic"] {
+        let run = Run::of("codex", scenario);
+        let requests = codex_requests(&run);
+        run.walk(
+            |asked: &mut Asked, s, order| asked.take(&run, &requests, s, order),
+            |asked, _, order| asked.all_raised(&run, &requests, order),
+        );
+    }
 }
 
 /// The default mode refuses a cell's question, and no line says so: the cell's
@@ -767,8 +774,8 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             continue;
         }
         for run in &runs {
-            let orders = run.merges().map_or(0, |m| m.orders());
-            assert!(orders > 1, "{}: one order", run.name);
+            let count = run.merges().map_or(0, |m| m.order_count());
+            assert!(count > 1, "{}: one order", run.name);
             let mut first = None;
             run.walk(
                 |past: &mut Past, s, order| echoed |= past.take(run, s, order),
@@ -824,8 +831,8 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
     const FEW: usize = 50;
     let (mut ordered, mut reached) = (0, 0);
     for run in two_transport_sources().into_iter().flat_map(runs_of) {
-        let orders = run.merges().map_or(FEW, |m| m.orders());
-        if orders >= FEW {
+        let count = run.merges().map_or(FEW, |m| m.order_count());
+        if count >= FEW {
             continue;
         }
         let (mut apart, mut ends) = (0, BTreeSet::new());
@@ -836,7 +843,7 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
                 ends.insert(format!("{:?}", folded(steps)));
             },
         );
-        assert_eq!(apart, orders, "{}: orders told apart", run.name);
+        assert_eq!(apart, count, "{}: orders told apart", run.name);
         let mut walked = BTreeSet::new();
         run.walk(
             |(): &mut (), _, _| {},
@@ -846,7 +853,7 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
             },
         );
         assert_eq!(walked, ends, "{}", run.name);
-        ordered += orders;
+        ordered += count;
     }
     assert!(
         reached < ordered,

@@ -634,7 +634,7 @@ impl Reducer {
     /// ([`Observed::rose`]), or one naming no call, runs the call, and one the
     /// agent's requests hold back
     /// ([`ActionRequests::start`](crate::state::requests::ActionRequests::start))
-    /// only counts: a RequiresAction slot shows no call. A start that answers the
+    /// only counts, a dispatch aside: a RequiresAction slot shows no call. A start that answers the
     /// last of them shows its call's own item, whether or not it raised it.
     fn apply_tool_use_start(
         &mut self,

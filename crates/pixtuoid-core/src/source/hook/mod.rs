@@ -615,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn a_source_whose_stamp_is_untrusted_binds_nothing() {
+    fn a_source_that_trusts_no_hook_pid_binds_nothing() {
         for source in ["claude-code", "codex", "jcode"] {
             let id = AgentId::from_parts(source, "s");
             let ev = AgentEvent::SessionStart {
@@ -627,7 +627,7 @@ mod tests {
             };
             assert!(
                 bind_targets(source, &[ev]).is_empty(),
-                "{source} declares its shim stamp untrusted; it must not bind"
+                "{source} trusts no hook `_pid`; it must not bind"
             );
         }
     }

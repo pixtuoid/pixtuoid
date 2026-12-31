@@ -18,7 +18,7 @@ fn read(path: &str) -> String {
 
 #[test]
 fn every_shipped_plugin_has_its_contract_row_and_its_selftest() {
-    let tracked = tracked_files(&[]);
+    let tracked = tracked_files();
     let contract: Value =
         serde_json::from_str(&read(&format!("{PLUGIN_DIR}/plugin-contract.json")))
             .expect("the contract");

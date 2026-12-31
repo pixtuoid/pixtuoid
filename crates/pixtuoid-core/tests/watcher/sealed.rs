@@ -1,4 +1,4 @@
-//! A directory no watch covers, shared with `native_watch.rs` by `#[path]`.
+//! A directory no watch covers.
 
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;

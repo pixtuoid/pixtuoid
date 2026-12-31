@@ -1,6 +1,6 @@
-//! Tests that need the NATIVE watch backend. Their own binary, because `cargo test`
-//! runs a binary's tests in one process, where `watcher`'s `fast_watch()` could poll
-//! these roots too and leave the native root watch untested.
+//! Tests that need the NATIVE watch backend, so none calls `fast_watch()`: nextest runs
+//! each test in a process of its own
+//! (<https://nexte.st/docs/design/why-process-per-test/>), which no other test's can reach.
 
 use std::time::Duration;
 
@@ -10,26 +10,15 @@ use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Source, Transport
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
-#[path = "watcher/codex_lines.rs"]
-#[cfg_attr(
-    windows,
-    expect(dead_code, reason = "`codex_work_line` is a Unix test's here")
-)]
-mod codex_lines;
-use codex_lines::codex_meta_line;
-#[path = "watcher/wait.rs"]
-mod wait;
-use wait::{collect_for, collect_until, is_call};
-
+use crate::DEADLINE;
+use crate::codex_meta_line;
+#[cfg(unix)]
+use crate::codex_work_line;
 #[cfg(target_os = "linux")]
-#[path = "watcher/sealed.rs"]
-mod sealed;
-#[cfg(target_os = "linux")]
-use sealed::sealed;
+use crate::sealed::sealed;
+use crate::wait::{collect_for, collect_until, is_call};
 
-/// Past any native watch setup, short of hanging CI: every wait's hang guard. A wait
-/// begun as a source starts is over before that source's first poll.
-const DEADLINE: Duration = Duration::from_secs(30);
+// So a wait begun as a source starts is over before that source's first poll.
 const _: () = assert!(DEADLINE.as_secs() < DEFAULT_POLL_INTERVAL.as_secs());
 
 /// How long a check listens past its positive event: the same read's events
@@ -226,7 +215,7 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
             .append(true)
             .open(dir.join(format!("{uuid}.jsonl")))
             .unwrap(),
-        format!("{}\n", codex_lines::codex_work_line()).as_bytes(),
+        format!("{}\n", codex_work_line()).as_bytes(),
     )
     .unwrap();
     let is_activity = |e: &AgentEvent| is_call(e, &id);
@@ -343,7 +332,7 @@ mod held_open {
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L387-L391>),
 /// and NTFS reports such an append only once some handle on the file closes
 /// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>). A resumed
-/// session's go to a transcript that has ended (`omp/fixtures/resume-hermetic`).
+/// session appends to its ended transcript (`omp/fixtures/resume-hermetic`).
 #[tokio::test]
 async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     use std::io::Write;

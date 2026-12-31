@@ -92,23 +92,17 @@ pub fn z_fields(out: &[u8]) -> Vec<String> {
     out.split_terminator('\0').map(str::to_owned).collect()
 }
 
-/// Every tracked file still on disk that `pathspecs` match, or all of them for an
-/// empty slice, as git spells it. A symlink counts whatever it points at.
+/// Every tracked file still on disk, as git spells it. A symlink counts whatever it
+/// points at.
 ///
 /// # Panics
 ///
 /// If git can't list them.
-pub fn tracked_files(pathspecs: &[&str]) -> Vec<String> {
+pub fn tracked_files() -> Vec<String> {
     let root = repo_root();
     let out = std::process::Command::new("git")
         .current_dir(&root)
-        // An `attr:` pathspec reads the tree's own attributes, not the machine's or
-        // the developer's global ones
-        // (https://git-scm.com/docs/gitattributes#_description).
-        .env("GIT_ATTR_NOSYSTEM", "1")
-        .args(["-c", "core.attributesFile=/dev/null"])
-        .args(["ls-files", "-z", "--"])
-        .args(pathspecs)
+        .args(["ls-files", "-z"])
         .output()
         .expect("git ls-files");
     assert!(out.status.success(), "git ls-files failed: {out:?}");
@@ -818,7 +812,8 @@ impl Drive {
         let fields = extract_head_fields(read, registry::cwd_extractor_for(source), None, parent);
         // The stand-in is no folder its head named, so it moves no desk that has
         // one. A resume that names no folder gets it too, where the watcher's
-        // `head_before` finds the one its last life ended in.
+        // `head_before` takes the last folder named just before the read, else the
+        // last its head names.
         let stands_in = fields.cwd.is_none();
         Some(Registration {
             start: first_sight_start(

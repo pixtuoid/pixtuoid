@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
-use pixtuoid_core::harness::{repo_root, tracked_files};
+use pixtuoid_core::harness::{repo_root, tracked_files, z_fields};
 use pixtuoid_core::source::registry;
 
 /// The capture of `scenario` that `source` recorded.
@@ -193,16 +193,43 @@ fn the_walk_sees_every_provenance_on_disk() {
 #[test]
 fn what_the_recorder_writes_is_what_is_marked_generated() {
     let root = repo_root();
-    let ls_files = |pathspecs: &[&str]| -> BTreeSet<PathBuf> {
-        let files = tracked_files(pathspecs);
-        files.iter().map(|path| root.join(path)).collect()
+    let no_marks = tempfile::tempdir().expect("a temp dir");
+    let git = |args: &[&str], stdin: std::process::Stdio| {
+        let out = std::process::Command::new("git")
+            .current_dir(&root)
+            // The tracked marks alone, without the other three files git reads
+            // (https://github.com/git/git/blob/v2.56.1/attr.c#L910-L948): the
+            // machine's, the developer's, and the clone's `info/attributes`, which
+            // it looks for in this empty repository instead.
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_DIR", no_marks.path())
+            .args(["-c", "core.attributesFile=/dev/null", "--work-tree=."])
+            .args(args)
+            .stdin(stdin)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        out.stdout
     };
-    // The two spellings that the review's `diff` step leaves out.
-    let marked = ls_files(&[
-        ":(attr:linguist-generated)",
-        ":(attr:linguist-generated=true)",
-    ]);
-    let tracked = ls_files(&[]);
+    git(
+        &["init", "--quiet", "--template="],
+        std::process::Stdio::null(),
+    );
+    let files = tracked_files();
+    let list = no_marks.path().join("tracked");
+    std::fs::write(&list, files.join("\0")).expect("the list");
+    let attrs = git(
+        &["check-attr", "-z", "--stdin", "linguist-generated"],
+        std::fs::File::open(&list).expect("the list").into(),
+    );
+    // Each file's path, the attribute's name and its value
+    // (https://git-scm.com/docs/git-check-attr#_output), in the two spellings that
+    // the review's `diff` step leaves out: bare, and `=true`.
+    let marked: BTreeSet<PathBuf> = (z_fields(&attrs).as_chunks().0.iter())
+        .filter(|[_, _, value]| matches!(value.as_str(), "set" | "true"))
+        .map(|[path, _, _]| root.join(path))
+        .collect();
+    let tracked: BTreeSet<PathBuf> = files.iter().map(|path| root.join(path)).collect();
     // Tracked files alone, as `marked` is, so a new recording counts once it is
     // staged.
     let recorded: BTreeSet<PathBuf> = (every_capture().iter())

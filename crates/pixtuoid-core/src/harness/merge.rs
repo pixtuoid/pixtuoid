@@ -270,7 +270,7 @@ impl<S: Clone + PartialEq> Reached<S> {
 
 impl Merges {
     /// How many orders there are.
-    pub fn orders(&self) -> usize {
+    pub fn order_count(&self) -> usize {
         // The orders of the transcript lines so far, by how many hooks came.
         let mut row = vec![0_usize; self.hooks.len() + 1];
         row[0] = 1;
@@ -626,7 +626,7 @@ mod tests {
 
     /// The steps of each order `merges` admits, a transcript line before a hook.
     fn steps(merges: Merges) -> Vec<Vec<Step>> {
-        let (count, mut orders) = (merges.orders(), Vec::new());
+        let (count, mut orders) = (merges.order_count(), Vec::new());
         merges.walk(
             |steps: &mut Vec<Step>, s, _| steps.push(s.clone()),
             |steps, _, _| orders.push(steps.clone()),

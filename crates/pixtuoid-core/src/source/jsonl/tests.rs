@@ -2763,7 +2763,7 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     // line break ahead of it, without which the line reads as cut.
     let reach = padding.len() - again.len() - "\n".len();
     // `again` named past the head, `after` bytes from the end.
-    let past_the_head = |after| format!("{skipped}{again}{}", "\n".repeat(after));
+    let past_the_head = |after| format!("{}{again}{}", "\n".repeat(HEAD_BYTES), "\n".repeat(after));
     let idle = String::new();
     for (case, then, next, want) in [
         ("ended", &shutdown, call.clone(), vec![b]),

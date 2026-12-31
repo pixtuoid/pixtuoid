@@ -1,6 +1,3 @@
-//! The waits every watcher test binary shares, `native_watch.rs` by `#[path]`:
-//! each binary's `crate::DEADLINE` is the hang guard of its own.
-
 use std::time::Duration;
 
 use tokio::sync::mpsc;

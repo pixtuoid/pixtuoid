@@ -43,13 +43,11 @@ tests/
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait, sealed and codex_lines, shared with native_watch.rs ·
+│                        native.rs: tests that need the native watch backend ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real
 │                        `Source::run`, which `harness::Drive`, with no tailer, can't see)
-├── native_watch.rs      tests needing the native watch backend: their own process, so
-│                        `watcher`'s process-wide `fast_watch()` polling can't reach them
 ├── transport/main.rs    relay (both) · #[cfg(unix)] socket / #[cfg(windows)] pipe
 └── socket_path_parity.rs · supported_sources_manifest.rs · pinned_by_claims.rs ·
     lang_gates.rs · shim_stamp_parity.rs · pair_link_site.rs · published_package.rs
