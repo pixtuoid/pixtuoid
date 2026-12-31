@@ -29,8 +29,7 @@ pub struct DashboardFrame {
 #[derive(Debug, Clone)]
 pub struct DashboardRow {
     pub agent_id: AgentId,
-    /// How many leads are over it in the list: 0 for a root, the one row that
-    /// folds.
+    /// How many leads are over it in the list: 0 for a root.
     pub(crate) depth: u8,
     pub(crate) name: Nameplate,
     pub(crate) source: Arc<str>,
@@ -40,6 +39,15 @@ pub struct DashboardRow {
     pub(crate) activity: Option<ActivityState>,
     pub(crate) child_count: usize,
     pub(crate) collapsed: bool,
+}
+
+impl DashboardRow {
+    /// Whether the fold keys act on it: a root with subagents. Acting on one
+    /// without would pin it unseen, and so decide for the subagents it
+    /// dispatches later.
+    pub(crate) fn can_fold(&self) -> bool {
+        self.depth == 0 && self.child_count > 0
+    }
 }
 
 /// Per-session fold state for root agents; persists across open/close.

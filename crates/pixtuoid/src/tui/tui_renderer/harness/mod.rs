@@ -89,6 +89,17 @@ pub(super) fn too_small_terminal() -> (u16, u16) {
     (cols, rows - 1)
 }
 
+/// A run's panels, none open.
+pub(super) fn panels() -> crate::panels::ui_state::UiState {
+    crate::panels::ui_state::UiState::new(
+        normal_theme(),
+        crate::panels::welcome::WelcomeUi::from_detected(&[]),
+        std::path::PathBuf::from("/tmp/sock"),
+        None,
+        crate::doctor::DriftSeen::default(),
+    )
+}
+
 /// Build a renderer with the given pet KINDS, each using its default name.
 pub(super) fn build(cols: u16, rows: u16, kinds: Vec<PetKind>) -> TuiRenderer<TestBackend> {
     build_pets(

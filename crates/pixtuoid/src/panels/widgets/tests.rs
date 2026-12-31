@@ -922,6 +922,15 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
     );
 }
 
+#[test]
+fn padding_fills_a_column_by_cells() {
+    for text in ["ab", "\u{5ba2}", Icon::Coffee.terminal(), "past the column"] {
+        let padded = pad(text.to_owned(), 5);
+        assert!(padded.starts_with(text), "{padded:?}");
+        assert_eq!(cells(&padded), cells(text).max(5), "{padded:?}");
+    }
+}
+
 /// `a_badge_cuts_no_wide_character_in_two`, for a card, on its first row, where
 /// it casts no shadow.
 #[test]

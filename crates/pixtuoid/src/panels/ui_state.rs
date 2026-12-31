@@ -9,7 +9,7 @@
 use std::time::{Instant, SystemTime};
 
 use pixtuoid_core::source::manager::SourceDeath;
-use pixtuoid_core::state::SceneState;
+use pixtuoid_core::state::{SceneState, SlotLabel};
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::theme;
 
@@ -362,16 +362,17 @@ impl UiState {
         if let Some(sel) = self.dashboard.selected
             && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
             && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
+            && root.can_fold()
         {
             self.dashboard.folds.fold_all([root.agent_id]);
         }
     }
 
-    /// `→/l`: only roots are collapsible; expand the selected one.
+    /// `→/l`: expand the selected root.
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
         let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && rows.iter().any(|r| r.agent_id == sel && r.depth == 0)
+            && rows.iter().any(|r| r.agent_id == sel && r.can_fold())
         {
             self.dashboard.folds.unfold_all([sel]);
         }
@@ -381,7 +382,7 @@ impl UiState {
     /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
         let mut roots = self.dashboard_rows(scene);
-        roots.retain(|r| r.depth == 0 && r.child_count > 0);
+        roots.retain(dashboard::DashboardRow::can_fold);
         let any_expanded = roots.iter().any(|r| !r.collapsed);
         let roots = roots.iter().map(|r| r.agent_id);
         if any_expanded {
@@ -533,12 +534,8 @@ impl UiState {
 
         // The HOOK facet (`connection.rows`) is cached — rebuilt on open and
         // after actions, NOT per frame, because it does FS reads. Only the LIVE
-        // facet + socket line recompute here.
+        // facet recomputes here.
         let connection_frame = if self.connection.open {
-            // NOT "(listening)": a second pixtuoid instance subscribes to the
-            // lock-holding owner, so THIS process may own no socket at all.
-            // Don't assert what we haven't checked.
-            let socket_line = format!("socket  {}", self.socket_path.display());
             ConnectionFrame {
                 open: true,
                 rows: connection::live_view(
@@ -551,7 +548,7 @@ impl UiState {
                 selected: self.connection.selected,
                 confirm: self.connection.confirm,
                 result: self.connection.last_result.clone(),
-                socket_line,
+                socket_path: self.socket_path.clone(),
             }
         } else {
             ConnectionFrame::default()
@@ -650,11 +647,11 @@ pub fn footer_warning(
     }
     let prefixes = drifted
         .iter()
-        .map(|p| format!("{p}·"))
+        .map(|p| format!("{p}{}", SlotLabel::SEP))
         .collect::<Vec<_>>()
         .join(" ");
-    // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the
-    // glyph, so embedding one here double-prints it (`⚠ ⚠ decode drift`).
+    // No leading `⚠`: `build_footer` writes `Icon::Warning` before it, so
+    // embedding one here double-prints it (`⚠ ⚠ decode drift`).
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 

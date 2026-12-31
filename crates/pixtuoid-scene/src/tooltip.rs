@@ -10,8 +10,8 @@ use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line, truncate};
-use crate::display::{BADGE_MARKER, GatewayCard};
+use crate::display::text::{cells, one_line, truncate, truncate_row, truncate_start};
+use crate::display::{BADGE_MARKER, GatewayCard, Icon};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
@@ -19,9 +19,6 @@ use crate::hit::{HoverTarget, PetHover};
 use crate::nameplate::{FloorNamesakes, Suffix};
 use crate::pet::PetKind;
 use crate::theme::Theme;
-
-/// The longest tool detail or requires-action reason a tooltip shows, in cells.
-pub const DETAIL_CELLS: usize = 34;
 
 /// How a tooltip run draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +58,16 @@ impl TipTone {
 pub(crate) struct TipSpan {
     pub(crate) text: String,
     pub(crate) tone: TipTone,
+    /// The end it is cut from to keep the rest of its row whole; `None` for a
+    /// run cut only where its row is.
+    gives: Option<End>,
+}
+
+/// An end of a [`TipSpan`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    First,
+    Last,
 }
 
 impl TipSpan {
@@ -68,8 +75,36 @@ impl TipSpan {
         Self {
             text: text.into(),
             tone,
+            gives: None,
         }
     }
+
+    fn giving(self, end: End) -> Self {
+        Self {
+            gives: Some(end),
+            ..self
+        }
+    }
+}
+
+/// The cells `spans` take side by side.
+fn width(spans: &[TipSpan]) -> u16 {
+    (spans.iter()).fold(0, |w, s| w.saturating_add(cells(&s.text)))
+}
+
+/// Cut `spans` to `room` cells: first the run that gives way, then the row's end.
+fn fit(spans: &mut [TipSpan], room: u16) {
+    let over = width(spans).saturating_sub(room);
+    let gives = (spans.iter_mut()).find_map(|s| s.gives.map(|end| (&mut s.text, end)));
+    if let Some((text, end)) = gives.filter(|_| over > 0) {
+        // Its mark is kept with no room left, and the row's end pays the cell.
+        let left = usize::from(cells(text).saturating_sub(over).max(1));
+        *text = match end {
+            End::First => truncate_start(text, left),
+            End::Last => truncate(text, left),
+        };
+    }
+    truncate_row(spans.iter_mut().map(|s| &mut s.text), room.into());
 }
 
 /// One row of a tooltip.
@@ -108,14 +143,27 @@ impl Tooltip {
         }
     }
 
-    /// The card every painter draws: the rows on the tooltip's fill inside a
-    /// cell of padding, a heading's right run flush to the widest body row,
-    /// a rule across, the title bold. An agent's card is at least
-    /// [`MIN_CARD_W`] wide.
-    pub fn card(&self, theme: &Theme) -> CellGrid {
-        let width = |spans: &[TipSpan]| spans.iter().map(|s| cells(&s.text)).sum::<u16>();
-        let body_w = self
-            .rows
+    /// The card every painter draws in an area `area_w` cells wide: the rows
+    /// on the tooltip's fill inside a cell of padding, each cut to the room, a
+    /// heading's right run flush to the widest body row, a rule across, the
+    /// title bold. An agent's card is [`MIN_CARD_W`] to [`MAX_CARD_W`] wide.
+    pub fn card(&self, theme: &Theme, area_w: u16) -> CellGrid {
+        let (min_w, max_w) = match self.anchor {
+            TipAnchor::Below => (MIN_CARD_W, MAX_CARD_W),
+            TipAnchor::Above => (0, u16::MAX),
+        };
+        let room = area_w.clamp(min_w, max_w).saturating_sub(2 * CARD_PAD);
+        let mut rows = self.rows.clone();
+        for row in &mut rows {
+            match row {
+                TipRow::Spans(spans) => fit(spans, room),
+                TipRow::Heading { left, right } => {
+                    fit(left, room.saturating_sub(HEADING_GAP + cells(&right.text)));
+                }
+                TipRow::Rule => {}
+            }
+        }
+        let body_w = rows
             .iter()
             .filter_map(|row| match row {
                 TipRow::Spans(spans) => Some(width(spans)),
@@ -123,26 +171,23 @@ impl Tooltip {
             })
             .max()
             .unwrap_or(0);
-        let content_w = self.rows.iter().fold(body_w, |w, row| match row {
+        let content_w = rows.iter().fold(body_w, |w, row| match row {
             TipRow::Heading { left, right } => {
                 w.max(width(left) + HEADING_GAP + cells(&right.text))
             }
             TipRow::Spans(_) | TipRow::Rule => w,
         });
-        let min_w = match self.anchor {
-            TipAnchor::Below => MIN_CARD_W,
-            TipAnchor::Above => 0,
-        };
-        let rows = u16::try_from(self.rows.len()).unwrap_or(u16::MAX);
         let mut grid = CellGrid::new(
             (content_w + 2 * CARD_PAD).max(min_w),
-            rows.saturating_add(2 * CARD_PAD),
+            u16::try_from(rows.len())
+                .unwrap_or(u16::MAX)
+                .saturating_add(2 * CARD_PAD),
         );
         grid.fill(theme.ui.tooltip_bg);
         let put = |grid: &mut CellGrid, at: (u16, u16), s: &TipSpan| {
             grid.put(at, &s.text, s.tone.rgb(theme), s.tone == TipTone::Title)
         };
-        for (y, row) in (CARD_PAD..).zip(&self.rows) {
+        for (y, row) in (CARD_PAD..).zip(&rows) {
             match row {
                 TipRow::Spans(spans) => {
                     spans
@@ -173,35 +218,37 @@ const CARD_PAD: u16 = 1;
 const HEADING_GAP: u16 = 2;
 /// The narrowest an agent's card is, in cells.
 pub(crate) const MIN_CARD_W: u16 = 20;
+/// The widest an agent's card is, in cells: what the stats row of a week's
+/// session needs (`a_card_holds_its_own_rows_whole`), so a long name makes no
+/// card wider.
+const MAX_CARD_W: u16 = 50;
 /// The line a [`TipRow::Rule`] draws, a cell at a time.
 const RULE: &str = "\u{2500}";
 
-/// Where a card of `card` cells opens by the pointer at `pointer` inside
-/// `area`, all in cells: an agent's card (at least `MIN_CARD_W` wide) below
-/// the pointer, flipping above when it would cross the bottom; a label
-/// above, flipping below when it would cross the top; either just right of
-/// the pointer, flipping left when it would cross the right edge. The card
-/// is at most `area` big; a painter clips what still overflows.
+/// Where a card of `card` cells, [laid out](Tooltip::card) for `area`'s width,
+/// opens by the pointer at `pointer` inside `area`: an agent's card below the
+/// pointer, flipping above when it would cross the bottom; a label above,
+/// flipping below when it would cross the top; either just right of the
+/// pointer, flipping left when it would cross the right edge. The card is at
+/// most `area` tall; a painter clips what still overflows.
 pub fn place(card: CellRect, pointer: (u16, u16), area: CellRect, anchor: TipAnchor) -> CellRect {
     let (mx, my) = pointer;
-    let h = card.h.min(area.h);
-    let (w, y) = match anchor {
+    let (w, h) = (card.w, card.h.min(area.h));
+    let y = match anchor {
         TipAnchor::Below => {
             let below = my.saturating_add(1);
-            let y = if below.saturating_add(h) > area.y + area.h {
+            if below.saturating_add(h) > area.y + area.h {
                 my.saturating_sub(h).max(area.y)
             } else {
                 below
-            };
-            (card.w.min(area.w).max(MIN_CARD_W), y)
+            }
         }
         TipAnchor::Above => {
-            let y = if my < area.y + h {
+            if my < area.y + h {
                 my.saturating_add(1)
             } else {
                 my.saturating_sub(h)
-            };
-            (card.w.min(area.w), y)
+            }
         }
     };
     let right = mx.saturating_add(POINTER_GAP);
@@ -268,15 +315,15 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                 }),
         }) => {
             state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-            state.push(TipSpan::new(d.tool(), TipTone::Tool(d.kind())));
-            detail = d.target().map(detail_line);
+            state.push(TipSpan::new(one_line(d.tool()), TipTone::Tool(d.kind())));
+            detail = d.target().map(one_line);
         }
         Some(ActivityState::RequiresAction {
             reason: Some(reason),
-        }) => detail = Some(format!("?{}", detail_line(reason))),
+        }) => detail = Some(format!("?{}", one_line(reason))),
         _ => {}
     }
-    let dim = |text: String| TipRow::Spans(vec![TipSpan::new(text, TipTone::Dim)]);
+    let dim = |text: String| TipSpan::new(text, TipTone::Dim);
     let prefix = descriptor_for(agent.source.as_ref()).map_or("??", |d| d.label_prefix);
     let mut rows = vec![
         TipRow::Heading {
@@ -296,26 +343,42 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         )]));
     }
     if let Some(parent) = agent.parent_id.and_then(|p| office.agents.get(&p)) {
-        let lead = FloorNamesakes::of(office).nameplate(parent);
-        rows.push(dim(format!("\u{21b3} under {lead}")));
+        let suffix = FloorNamesakes::of(office).nameplate(parent).suffix();
+        rows.push(TipRow::Spans(vec![
+            dim(format!("{} under ", Icon::Child.terminal())),
+            dim(parent.label.to_string()).giving(End::Last),
+            dim(suffix.map(Suffix::tail).unwrap_or_default()),
+        ]));
     }
     // Not `unknown_cwd`, which is false for a subagent whose start names no
     // folder.
     if !agent.cwd.as_os_str().is_empty() {
-        rows.push(dim(format!("\u{25a4} {}", short_cwd(&agent.cwd))));
+        rows.push(TipRow::Spans(vec![
+            dim(format!("{} ", Icon::Folder.terminal())),
+            dim(agent.cwd.to_string_lossy().into_owned()).giving(End::First),
+        ]));
     }
-    let star: Vec<&str> = (agent.model.as_deref().into_iter())
-        .chain(shown_effort(agent, now))
-        .collect();
-    if !star.is_empty() {
-        rows.push(dim(format!("\u{2605} {}", star.join(" \u{b7} "))));
+    let model = agent.model.as_deref().unwrap_or_default();
+    let effort = shown_effort(agent, now).unwrap_or_default();
+    if !(model.is_empty() && effort.is_empty()) {
+        let sep = if model.is_empty() || effort.is_empty() {
+            ""
+        } else {
+            " \u{b7} "
+        };
+        rows.push(TipRow::Spans(vec![
+            dim(format!("{} ", Icon::Star.terminal())),
+            dim(model.to_owned()).giving(End::Last),
+            dim(format!("{sep}{effort}")),
+        ]));
     }
     let session_secs = now
         .duration_since(agent.created_at)
         .unwrap_or_default()
         .as_secs();
     let mut stats = format!(
-        "\u{25f7} {} \u{b7} {} call{}",
+        "{} {} \u{b7} {} call{}",
+        Icon::Clock.terminal(),
         crate::neon_sign::compact_hms(session_secs),
         agent.tool_call_count,
         if agent.tool_call_count == 1 { "" } else { "s" }
@@ -333,10 +396,11 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         let running_ms = agent.running_ms + crate::anim::elapsed_ms(now, agent.state_started_at);
         let pct = ((running_ms / 1000) * 100 / session_secs).min(100);
         let filled = (pct as usize * 5).div_ceil(100).min(5);
-        let meter: String = "\u{25ae}".repeat(filled) + &"\u{25af}".repeat(5 - filled);
+        let meter =
+            Icon::MeterOn.terminal().repeat(filled) + &Icon::MeterOff.terminal().repeat(5 - filled);
         stats.push_str(&format!(" \u{b7} {meter} {pct}%"));
     }
-    rows.push(dim(stats));
+    rows.push(TipRow::Spans(vec![dim(stats)]));
     Some(Tooltip {
         rows,
         anchor: TipAnchor::Below,
@@ -370,30 +434,9 @@ fn shown_effort(slot: &pixtuoid_core::AgentSlot, now: SystemTime) -> Option<&str
     })
 }
 
-/// `text` on one card row ([`one_line`]), cut to [`DETAIL_CELLS`].
-fn detail_line(text: &str) -> String {
-    truncate(&one_line(text), DETAIL_CELLS)
-}
-
-/// A short form of a cwd path: the TAIL (most informative — project dir) with a
-/// leading `…`. Char-sliced, never a byte slice, so a multibyte path can't panic.
-fn short_cwd(cwd: &std::path::Path) -> String {
-    const MAX: usize = 30;
-    let s = cwd.to_string_lossy();
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= MAX {
-        s.into_owned()
-    } else {
-        format!(
-            "\u{2026}{}",
-            chars[chars.len() - (MAX - 1)..].iter().collect::<String>()
-        )
-    }
-}
-
 /// The coffee machine's label.
 pub fn coffee() -> Tooltip {
-    Tooltip::label(" \u{2615} Buy Ivan a coffee ")
+    Tooltip::label(&format!(" {} Buy Ivan a coffee ", Icon::Coffee.terminal()))
 }
 
 /// A pet's label: its reaction while a petting plays, else what it is doing,
@@ -465,6 +508,15 @@ mod tests {
         assert_eq!(shown_effort(&slot, t0), Some("xhigh"));
     }
 
+    /// The body rows of `tip`, uncut.
+    fn texts(tip: &Tooltip) -> Vec<String> {
+        let of = |row: &TipRow| match row {
+            TipRow::Spans(spans) => Some(spans.iter().map(|s| s.text.as_str()).collect()),
+            TipRow::Heading { .. } | TipRow::Rule => None,
+        };
+        tip.rows.iter().filter_map(of).collect()
+    }
+
     /// The card's `★` row shows the effort whether or not a model is known.
     #[test]
     fn the_cards_star_row_shows_the_effort_with_or_without_a_model() {
@@ -479,12 +531,7 @@ mod tests {
             slot.ultracode = ultracode;
             office.agents.insert(id, slot);
             let tip = agent(&office, id, now).expect("the agent's card");
-            tip.rows.into_iter().find_map(|row| match row {
-                TipRow::Spans(spans) => (spans.first())
-                    .map(|span| span.text.clone())
-                    .filter(|text| text.starts_with('\u{2605}')),
-                _ => None,
-            })
+            (texts(&tip).into_iter()).find(|text| text.starts_with('\u{2605}'))
         };
         let row = |model: Option<&str>, ultracode| star_row(model, ultracode).unwrap_or_default();
         assert_eq!(
@@ -495,24 +542,21 @@ mod tests {
         assert_eq!(row(None, true), "\u{2605} ultra");
     }
 
+    /// The `▤` row of the card of an agent in `cwd`.
+    fn folder_row(cwd: &str, unknown_cwd: bool) -> Option<String> {
+        let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
+        slot.unknown_cwd = unknown_cwd;
+        let id = slot.agent_id;
+        let mut office = SceneState::uniform(1);
+        office.agents.insert(id, slot);
+        let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
+        (texts(&tip).into_iter()).find(|text| text.starts_with('\u{25a4}'))
+    }
+
     /// The card's `▤` row is left out while no folder is known, which
     /// `unknown_cwd` does not say of a subagent whose start names none.
     #[test]
     fn the_cards_folder_row_is_left_out_without_a_folder() {
-        let folder_row = |cwd: &str, unknown_cwd: bool| {
-            let mut slot = crate::character::test_support::make_slot_cwd("/tip/folder.jsonl", cwd);
-            slot.unknown_cwd = unknown_cwd;
-            let id = slot.agent_id;
-            let mut office = SceneState::uniform(1);
-            office.agents.insert(id, slot);
-            let tip = agent(&office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
-            tip.rows.into_iter().find_map(|row| match row {
-                TipRow::Spans(spans) => (spans.first())
-                    .map(|span| span.text.clone())
-                    .filter(|text| text.starts_with('\u{25a4}')),
-                _ => None,
-            })
-        };
         assert_eq!(
             folder_row("/repo", false).as_deref(),
             Some("\u{25a4} /repo")
@@ -528,10 +572,7 @@ mod tests {
         let mut office = SceneState::uniform(1);
         office.agents.insert(id, slot);
         let tip = agent(&office, id, now).expect("the agent's card");
-        match tip.rows.last() {
-            Some(TipRow::Spans(spans)) => spans.iter().map(|s| s.text.as_str()).collect(),
-            other => panic!("no stats row: {other:?}"),
-        }
+        texts(&tip).pop().expect("a stats row")
     }
 
     /// Every letter of a card is text, so it holds WCAG AA's text contrast
@@ -548,7 +589,7 @@ mod tests {
             office.agents.insert(id, slot);
             let tip = agent(&office, id, now).expect("the agent's card");
             for theme in crate::theme::ALL_THEMES {
-                let (card, ground) = (tip.card(theme), theme.ui.tooltip_bg.srgb());
+                let (card, ground) = (tip.card(theme, u16::MAX), theme.ui.tooltip_bg.srgb());
                 let cells = (0..card.height())
                     .flat_map(|y| (0..card.width()).map(move |x| (x, y)))
                     .filter_map(|(x, y)| card.get(x, y));
@@ -630,7 +671,7 @@ mod tests {
             ],
             anchor: TipAnchor::Above,
         };
-        let card = tip.card(theme);
+        let card = tip.card(theme, u16::MAX);
         assert_eq!((card.width(), card.height()), (12, 5));
         assert_eq!(row(&card, 1), " ab       z ");
         assert_eq!(row(&card, 2), format!(" {} ", "\u{2500}".repeat(10)));
@@ -642,20 +683,20 @@ mod tests {
         assert!(card.get(1, 1).is_some_and(|c| c.bold));
     }
 
-    /// A tool detail's and a reason's line breaks and tabs read as spaces on
-    /// the card, whose cells draw no control, so a multi-line command's
-    /// words stay apart.
+    /// A tool's name and target and a reason show their line breaks and tabs
+    /// as spaces on the card, whose cells draw no control, so a multi-line
+    /// command's words stay apart.
     #[test]
     fn a_details_line_breaks_read_as_spaces() {
         let theme = crate::theme::ALL_THEMES[0];
         let id = AgentId::from_transcript_path("/tip/detail.jsonl");
-        let card_rows = |state| {
+        let rows_of = |state| {
             let mut office = SceneState::uniform(1);
             let slot = crate::character::test_support::make_slot(id, state);
             office.agents.insert(id, slot);
             let card = agent(&office, id, SystemTime::UNIX_EPOCH)
                 .expect("the agent's card")
-                .card(theme);
+                .card(theme, u16::MAX);
             (0..card.height())
                 .map(|y| row(&card, y))
                 .collect::<Vec<_>>()
@@ -663,21 +704,150 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                tool: CalledTool::Detail("Bash: cd crates\ncargo\ttest".into()),
+                tool: CalledTool::Detail("run\tall: cd crates\ncargo\ttest".into()),
             }),
         };
-        let rows = card_rows(running);
-        assert!(
-            rows.iter().any(|r| r.contains("  cd crates cargo test ")),
-            "{rows:#?}"
-        );
+        let rows = rows_of(running);
+        for text in [" run all ", "  cd crates cargo test "] {
+            assert!(rows.iter().any(|r| r.contains(text)), "{rows:#?}");
+        }
         let asking = ActivityState::RequiresAction {
             reason: Some("allow\r\nthis".into()),
         };
-        let rows = card_rows(asking);
+        let rows = rows_of(asking);
         assert!(
             rows.iter().any(|r| r.contains("  ?allow this ")),
             "{rows:#?}"
+        );
+    }
+
+    /// The painted rows of `tip` in an area `area_w` cells wide, with no
+    /// padding.
+    fn card_rows(tip: &Tooltip, area_w: u16) -> Vec<String> {
+        let card = tip.card(crate::theme::ALL_THEMES[0], area_w);
+        (CARD_PAD..card.height() - CARD_PAD)
+            .map(|y| row(&card, y)[usize::from(CARD_PAD)..].trim_end().to_owned())
+            .collect()
+    }
+
+    /// The card of an agent whose every name is long.
+    fn long_card() -> Tooltip {
+        use pixtuoid_core::state::EffortObservation;
+        let now = SystemTime::UNIX_EPOCH;
+        let mut office = two_floor_office();
+        let long = |of: &str| format!("{of}{}", "\u{65e5}x".repeat(MAX_CARD_W.into()));
+        let lead = seat(&mut office, ("lead", &long("cc\u{b7}lead")), (0, 0), None);
+        seat(&mut office, ("twin", &long("cc\u{b7}lead")), (1, 0), None);
+        let id = seat(
+            &mut office,
+            ("sub", &long("cc\u{b7}sub")),
+            (2, 0),
+            Some(lead),
+        );
+        if let Some(slot) = office.agents.get_mut(&id) {
+            slot.state = ActivityState::Running {
+                item: Some(ToolUse {
+                    tool_use_id: None,
+                    tool: CalledTool::Detail(
+                        format!("{}: {}", long("mcp__"), long("on")).as_str().into(),
+                    ),
+                }),
+            };
+            slot.cwd = std::sync::Arc::from(std::path::Path::new(&format!("{}/app", long("/"))));
+            slot.model = Some(long("model").into());
+            slot.effort = Some(EffortObservation::new("max".into(), now));
+        }
+        agent(&office, id, now).expect("the agent's card")
+    }
+
+    /// The room that just holds the rest of the row is where the run that gives
+    /// way has no cell of its own.
+    #[test]
+    fn a_row_shows_its_cut_at_every_room() {
+        let run = |text: &str| TipSpan::new(text, TipTone::Dim);
+        for end in [End::First, End::Last] {
+            let row = || [run("* "), run("model").giving(end), run(" max")];
+            let whole = width(&row());
+            for room in 1..=whole {
+                let mut spans = row();
+                fit(&mut spans, room);
+                let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+                assert!(cells(&text) <= room, "{end:?} {room}: {text:?}");
+                assert_eq!(
+                    text.contains('\u{2026}'),
+                    room < whole,
+                    "{end:?} {room}: {text:?}"
+                );
+            }
+        }
+    }
+
+    /// A row wider than its card says it was cut, whatever it holds and however
+    /// narrow the area; what a cut would hide is kept: a name's suffix, a
+    /// folder's end, the effort.
+    #[test]
+    fn every_row_of_a_card_fits_it_or_shows_its_cut() {
+        let tip = long_card();
+        let tail = |key: &str| {
+            let id = AgentId::from_transcript_path(&format!("/p/{key}.jsonl"));
+            Suffix::of(id).tail()
+        };
+        for area_w in MIN_CARD_W..=2 * MAX_CARD_W {
+            let card = tip.card(crate::theme::ALL_THEMES[0], area_w);
+            assert_eq!(card.width(), area_w.min(MAX_CARD_W), "it takes its room");
+            let rows = card_rows(&tip, area_w);
+            let ends = [
+                tail("sub"),
+                RULE.to_owned(),
+                "\u{2026}".to_owned(),
+                "\u{2026}".to_owned(),
+                tail("lead"),
+                "/app".to_owned(),
+                "max".to_owned(),
+            ];
+            for (row, end) in rows.iter().zip(&ends) {
+                assert!(
+                    row.ends_with(end.as_str()),
+                    "{area_w}: {row:?} ends {end:?}"
+                );
+                let marked = row.contains('\u{2026}') || row.starts_with(RULE);
+                assert!(marked, "{area_w}: {row:?} is cut");
+            }
+            let stats = rows.get(ends.len()).expect("the stats");
+            assert!(
+                stats.ends_with("0 calls") || stats.ends_with('\u{2026}'),
+                "{stats:?}"
+            );
+            let label = Tooltip::label(&"x".repeat(MAX_CARD_W.into()));
+            let rows = card_rows(&label, area_w);
+            let whole = area_w >= MAX_CARD_W + 2 * CARD_PAD;
+            assert_ne!(rows[0].ends_with('\u{2026}'), whole, "{area_w}: {rows:?}");
+        }
+    }
+
+    /// The stats of a week's session are whole on its card.
+    #[test]
+    fn a_card_holds_its_own_rows_whole() {
+        const WEEK: u64 = 7 * 24 * 3600 - 60;
+        let mut slot = crate::character::test_support::make_slot(
+            AgentId::from_transcript_path("/tip/week.jsonl"),
+            ActivityState::Running { item: None },
+        );
+        slot.tool_call_count = 9_999;
+        slot.tokens_used = 999_000_000;
+        slot.running_ms = WEEK * 1000;
+        let (id, now) = (slot.agent_id, slot.created_at + Duration::from_secs(WEEK));
+        let mut office = SceneState::uniform(1);
+        office.agents.insert(id, slot);
+        let tip = agent(&office, id, now).expect("the agent's card");
+        let rows = card_rows(&tip, u16::MAX);
+        assert!(rows.iter().all(|r| !r.contains('\u{2026}')), "{rows:#?}");
+        let stats = rows.last().expect("the stats");
+        assert!(stats.ends_with("100%"), "{stats:?}");
+        assert_eq!(
+            cells(stats) + 2 * CARD_PAD,
+            MAX_CARD_W,
+            "no wider than they need"
         );
     }
 
@@ -717,14 +887,9 @@ mod tests {
     /// The `↳ under` rows of `office`'s card for `id`.
     fn lineage(office: &SceneState, id: AgentId) -> Vec<String> {
         let tip = agent(office, id, SystemTime::UNIX_EPOCH).expect("the agent's card");
-        tip.rows
-            .iter()
-            .filter_map(|row| match row {
-                TipRow::Spans(spans) => spans.first().map(|s| s.text.clone()),
-                _ => None,
-            })
-            .filter(|text| text.contains("under"))
-            .collect()
+        let mut rows = texts(&tip);
+        rows.retain(|text| text.contains("under"));
+        rows
     }
 
     /// A card names its subagent's lead as the lead's badge does, apart from
@@ -756,12 +921,12 @@ mod tests {
     fn an_agents_card_is_never_narrower_than_its_minimum() {
         let theme = crate::theme::ALL_THEMES[0];
         let label = Tooltip::label("hi");
-        assert_eq!(label.card(theme).width(), 4);
+        assert_eq!(label.card(theme, u16::MAX).width(), 4);
         let card = Tooltip {
             anchor: TipAnchor::Below,
             ..label
         };
-        assert_eq!(card.card(theme).width(), MIN_CARD_W);
+        assert_eq!(card.card(theme, u16::MAX).width(), MIN_CARD_W);
     }
 
     /// A card opens right of the pointer below (a label above) and flips

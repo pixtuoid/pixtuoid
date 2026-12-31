@@ -565,9 +565,8 @@ fn main() -> Result<()> {
 
     // Deterministic — no FS probes — so the demo image is reproducible across
     // machines.
-    let (connection_rows, connection_socket_line) = if args.connection {
+    let (connection_rows, connection_socket_path) = if args.connection {
         use pixtuoid::dev::{ConnState, ConnectionRow, DaemonRollup, LiveFacet, LiveInfo};
-        use std::path::PathBuf;
         use std::time::Duration;
         let mk = |id: &str, state, cfg: Option<&str>| {
             let d = registered(id);
@@ -649,9 +648,9 @@ fn main() -> Result<()> {
                 },
             ),
         ];
-        (rows, "socket  /run/user/501/pixtuoid.sock".to_string())
+        (rows, "/run/user/501/pixtuoid.sock".into())
     } else {
-        (Vec::new(), String::new())
+        (Vec::new(), PathBuf::new())
     };
     let onboarding_frame = if args.onboarding {
         use pixtuoid::dev::WelcomeRow;
@@ -691,7 +690,7 @@ fn main() -> Result<()> {
         selected: 0,
         confirm: None,
         result: None,
-        socket_line: connection_socket_line,
+        socket_path: connection_socket_path,
     };
     let frames = pixtuoid::dev::RenderFrames {
         appearance: pixtuoid::dev::AppearanceFrame {
