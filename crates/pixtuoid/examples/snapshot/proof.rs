@@ -682,8 +682,11 @@ mod tests {
         assert_eq!(phrases.len(), fallback.matches("what:").count());
         assert!(!phrases.is_empty());
         for line in build_script(&session_path()).unwrap().lines {
-            // Every row is a one-word lead and what it says.
-            let (_, said) = line.text.split_once(' ').expect("a lead and its words");
+            // A row is a one-word lead and what it says; a call with no target is its
+            // lead alone.
+            let Some((_, said)) = line.text.split_once(' ') else {
+                continue;
+            };
             for phrase in &phrases {
                 assert!(
                     !said.contains(phrase) && !phrase.contains(said),
