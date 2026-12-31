@@ -162,8 +162,8 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         };
         return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
     }
-    // The shared arms of a turn's end carry no `Identity`, which alone registers a
-    // session first heard there.
+    // The shared arm of a turn's end carries no `Identity`, which alone registers
+    // a session first heard there.
     let identity = is_turn_end.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
     let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
     Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
