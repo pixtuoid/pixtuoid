@@ -263,8 +263,8 @@ pub struct AgentSlot {
     pub unknown_cwd: bool,
     /// The dispatching parent, for a subagent slot (`None` for a top-level session).
     pub parent_id: Option<AgentId>,
-    /// The agent process's pid + recycle marker — the focus-jump channel for
-    /// hook-only sources, refreshed per event and never downgraded to `None`.
+    /// The agent process's pid + recycle marker — the focus-jump channel for sources
+    /// a shim or plugin stamps, refreshed per event and never downgraded to `None`.
     /// The click-time guard re-reads the marker and refuses a recycled pid
     /// (#527). Sources whose channel is `TranscriptProbe` stay `None` here: their
     /// probe is queried at click time.

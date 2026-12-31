@@ -587,6 +587,7 @@ async fn a_live_sessions_half_written_line_behind_metadata_is_read_once_whole() 
     let decoders = SourceDecoders {
         decode_line: decode_cc_line,
         activity_recency: cc_activity_recency,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
         ..t_decoders()
     };
     let (cursors, seen) = (Arc::default(), Arc::default());
