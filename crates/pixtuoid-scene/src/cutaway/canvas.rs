@@ -764,8 +764,10 @@ mod tests {
             }
         }
 
+        const HOUR: u32 = 12;
+
         fn now() -> SystemTime {
-            crate::localclock::at_hour(12)
+            crate::localclock::at_hour(Self::HOUR)
         }
 
         fn office(&self) -> Office<'_> {
@@ -779,7 +781,7 @@ mod tests {
 
         /// `frame`'s list, as [`Self::show`] draws it.
         fn list(&self, frame: &SimFrame) -> DisplayList<'_> {
-            list_at(frame, self.office(), 12)
+            list_at(frame, self.office(), Self::HOUR)
         }
 
         /// `frame`'s pieces bar the badges as `(is a desk, box, agent)`, back

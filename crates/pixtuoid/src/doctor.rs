@@ -401,8 +401,8 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
     }
     // Each HARD issue, `issues` and `by_hand`, is stripped where it is minted (a
     // target's `verify_schema`, or `install::verify_target`), so it prints as is;
-    // `notes` carry error chains that relay a host CLI's own output, so they are
-    // stripped here.
+    // `notes` carry error chains, which quote paths and a host CLI's output raw, so
+    // they are stripped here.
     if let Some(broken) = row.diag.broken_summary() {
         out.push_str(&format!("\n{CONT_INDENT}\u{21b3} {broken}"));
         // Why no connect is named for it, in the Sources panel's words.

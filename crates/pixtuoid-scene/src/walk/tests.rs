@@ -884,6 +884,28 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     );
 }
 
+/// A seat is no one else's while its sitter is in a pointer's hand or on its way
+/// out of it.
+#[test]
+fn a_carried_or_leaving_sitter_keeps_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    let at = Point { x: 0, y: 0 };
+    let mut carried = tripping_at(3, WaypointKind::MeetingChair);
+    carried.carry(at);
+    let mut leaving = tripping_at(3, WaypointKind::MeetingChair);
+    leaving.exit = Some(OneShotLeg {
+        started_at: SystemTime::UNIX_EPOCH,
+        leg: WalkLeg {
+            profile: WalkProfile::INSTANT,
+            path: [at].into(),
+        },
+    });
+    for walk in [carried, leaving] {
+        assert!(spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
+    }
+}
+
 /// One a pointer lifted and set down is off its trip, so whoever wants the seat
 /// may take it.
 #[test]

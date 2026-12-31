@@ -3373,7 +3373,7 @@ const NAV_OVER_OFFICE = [
   '.nav__docs-btn',
 ];
 
-/** The WCAG AA floor of `selector`'s first match, or a stricter one for 14pt bold, large text too (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
+/** The WCAG AA floor of `selector`'s first match: large text's from 18pt, else body text's. 14pt bold text gets body text's, though WCAG counts it large (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
 async function textFloor(page: Page, selector: string): Promise<number> {
   const large = await page
     .locator(selector)
@@ -4357,7 +4357,7 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   expect(errors()).toEqual([]);
 });
 
-// Pins ProofSplit's deferred-poster markup; the WHY is on the component.
+// The posters' WHY is on ProofSplit; the clips wait on `preload="none"`.
 for (const variant of [
   { name: 'wide', viewport: { width: 1280, height: 800 }, mobile: false },
   { name: 'narrow', viewport: { width: 390, height: 820 }, mobile: true },

@@ -86,9 +86,9 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
-/// A path as a terminal shows it, stripped where it enters a text that prints as it is:
-/// stripping at each output site missed the `doctor` stdout path once. An error quotes
-/// a path raw instead, since whatever prints an error strips all of it.
+/// A path as a terminal shows it, stripped, for a text that prints as it is. An error
+/// quotes a path raw instead: it quotes more than paths, so whatever prints one
+/// strips all of it.
 pub(crate) fn display_path(p: &std::path::Path) -> String {
     strip_control_chars(&p.display().to_string())
 }

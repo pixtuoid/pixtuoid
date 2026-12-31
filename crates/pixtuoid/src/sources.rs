@@ -1574,8 +1574,10 @@ mod tests {
             }
         }
 
-        // OpenClaw's reads the config a connect wrote, which
-        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
+        // Codex's and CodeWhale's are pinned in
+        // `install_target_round_trips_every_registered_target`, and OpenClaw's, which
+        // reads the config a connect wrote, in
+        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads`.
         for id in pixtuoid_core::source::registry::registered_source_names() {
             if ["codex", "codewhale", "dsh", "openclaw"].contains(&id) {
                 continue;
@@ -1583,7 +1585,8 @@ mod tests {
             assert!(
                 by_source(id).and_then(|t| t.own_step).is_none(),
                 "{id} names a step of its own (`own_step`) — if that is intended, \
-                 assert it here"
+                 list it here and pin its words in \
+                 `install_target_round_trips_every_registered_target`"
             );
         }
         assert!(step("not-a-source").is_none());
