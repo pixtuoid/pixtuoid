@@ -68,8 +68,8 @@ Notes no gate carries:
   hues need theme-aware tokens (`--office-ink*`, `--led-ink`, `--grad-*`) measured
   against the real composite.
   A focus ring needs no token (global.css's `:focus-visible`). Its sweep ("every focus ring
-  clears…") meets only what its pages show at rest: a plate a click opens joins `OPENED_PLATES`,
-  and a control shown only with a live office joins the live-office test's list.
+  shows…") meets only what its pages show at rest: a plate a click opens joins `OPENED_PLATES`,
+  and a control shown only with a live office joins the sweep's last test.
 - **♩ audio**: muted-by-default, gesture-gated (`AudioContext` only on first
   click); the office host synthesizes the foley (when: OfficeBackdrop's
   `prewarm`), music streams from `public/music-worker.js`
