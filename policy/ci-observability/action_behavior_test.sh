@@ -442,6 +442,44 @@ if file_plan '{"actions":[{"do":"open","title":"hermetic: hermes","body":"'"$ope
 fi
 if grep -q '^issue create' "$test_dir/gh.log"; then fail "a rejected plan filed an issue: $(<"$test_dir/gh.log")"; fi
 
+# ── cache-cleanup.yml: of each rust cache family's generations on main, all but
+# the newest are deleted, and no other family's ──
+prune_script="$(workflow_step_script .github/workflows/cache-cleanup.yml "Delete superseded main-ref rust caches")"
+prune_bin="$test_dir/prune-bin"
+mkdir -p "$prune_bin"
+cat >"$prune_bin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "cache list" ]]; then
+    [[ " $* " == *" --ref refs/heads/main --key v1-rust- "* ]] || exit 1
+    printf '%s' "$FAKE_CACHES"
+else
+    echo "$*" >>"$GH_LOG"
+    [[ "$3" != 12 ]]
+fi
+STUB
+chmod +x "$prune_bin/gh"
+prune() { # the listing gh answers with: the step's status
+    : >"$test_dir/prune.log"
+    PATH="$prune_bin:$PATH" GH_LOG="$test_dir/prune.log" FAKE_CACHES="$1" bash -eo pipefail -c "$prune_script" >"$test_dir/prune.out" 2>&1
+}
+# The newest generation listed first, last and between; 20 and 21 differ from the
+# 1x family in the env hash alone, and 40 and 41 end in no hash.
+caches='[
+{"id":10,"key":"v1-rust-test-Linux-x64-aaaa1111-00000001","createdAt":"2026-10-03T00:00:00Z"},
+{"id":11,"key":"v1-rust-test-Linux-x64-aaaa1111-00000002","createdAt":"2026-10-01T00:00:00Z"},
+{"id":12,"key":"v1-rust-test-Linux-x64-aaaa1111-00000003","createdAt":"2026-10-02T00:00:00Z"},
+{"id":20,"key":"v1-rust-test-Linux-x64-bbbb2222-00000001","createdAt":"2026-09-01T00:00:00Z"},
+{"id":21,"key":"v1-rust-test-Linux-x64-bbbb2222-00000002","createdAt":"2026-09-02T00:00:00Z"},
+{"id":30,"key":"v1-rust-lint-Linux-x64-aaaa1111-00000001","createdAt":"2026-08-01T00:00:00Z"},
+{"id":40,"key":"v1-rust-test-Linux-x64-main","createdAt":"2026-07-01T00:00:00Z"},
+{"id":41,"key":"v1-rust-test-Linux-x64-next","createdAt":"2026-07-02T00:00:00Z"}]'
+prune "$caches" || fail "the cache prune failed: $(<"$test_dir/prune.out")"
+[[ "$(sort "$test_dir/prune.log")" == $'cache delete 11\ncache delete 12\ncache delete 20' ]] ||
+    fail "the cache prune deleted other than each family's older generations: $(<"$test_dir/prune.log")"
+grep -qxF '::warning::cache 12 not deleted' "$test_dir/prune.out" ||
+    fail "the cache prune did not name the delete that failed: $(<"$test_dir/prune.out")"
+if prune 'not json'; then fail "the cache prune passed on a listing it could not read"; fi
+
 # ── justfile api-surface: the leak check names each reference to a stripped
 # item, in a signature or a `pub use`, its own crate's or a published sibling's
 # (by path, or by name for a trait only `index` holds), and nothing a crate
