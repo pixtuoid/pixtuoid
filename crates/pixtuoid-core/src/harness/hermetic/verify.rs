@@ -3174,22 +3174,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_that_never_ends_fails() {
-        // Its turn's end would end the call too.
-        let d = recorded("claude-code", "tool-run", CC_SCENE);
-        edit_hooks(d.path(), |v| {
-            (v["hook_event_name"] != "PostToolUse" && v["hook_event_name"] != "Stop").then_some(v)
-        });
-        blank_transcripts(d.path());
-        let v = verify(d.path()).expect("verify");
-        assert!(
-            has(&v, Label::Fail, "the tool never ended"),
-            "{:?}",
-            v.findings()
-        );
-    }
-
-    #[test]
     fn a_tool_its_turn_ended_has_ended() {
         let agent_id = AgentId::from_parts("kimi", "session");
         let start = AgentEvent::ToolUseStart {

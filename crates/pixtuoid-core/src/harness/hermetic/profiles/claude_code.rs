@@ -330,7 +330,7 @@ pub(crate) const PROFILE: Profile = Profile {
         // `StopFailure` in place of `Stop`
         // (<https://code.claude.com/docs/en/hooks#stopfailure>), and its transcript
         // holds nothing a decoder reads, so its seed saves none. In the TUI, since
-        // `-p` exits without waiting for that hook.
+        // `-p` exits without waiting for that hook (observed at 2.1.358).
         Scenario {
             name: "model-error",
             shape: Shape::ModelError,

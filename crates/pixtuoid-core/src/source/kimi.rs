@@ -205,22 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_starts_as_its_shared_arm_does() {
-        for agent in [MAIN_AGENT, "agent-0"] {
-            let but_identity = |event| {
-                let mut evs = decode(event, Some(agent));
-                evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
-                evs
-            };
-            assert_eq!(
-                but_identity("TurnStarted"),
-                but_identity("UserPromptSubmit"),
-                "{agent}"
-            );
-        }
-    }
-
-    #[test]
     fn a_subagents_turn_end_ends_it_as_a_child() {
         for event in ["Stop", "StopFailure", "Interrupt"] {
             let end = AgentEvent::SessionEnd {

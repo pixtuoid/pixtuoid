@@ -661,10 +661,10 @@ pub(crate) fn hook_identity(
 ///
 /// The shared arms lead with an [`AgentEvent::Identity`] carrying
 /// source/session_id/cwd (#221), the claim an unknown id registers from, but
-/// for `SessionStart`, which carries its own, and `SessionEnd`, which for an
-/// unknown id proves nothing. A source's own arms set their own. Whichever arm
-/// decodes it, each start of a source whose hooks name its pid gets one more
-/// behind it (`pid_carrier`).
+/// for a start, which carries its own, `PostModelSwitch`, which registers
+/// nothing, and `SessionEnd`, which for an unknown id proves nothing. A source's
+/// own arms set their own. Whichever arm decodes it, each start of a source whose
+/// hooks name its pid gets one more behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors

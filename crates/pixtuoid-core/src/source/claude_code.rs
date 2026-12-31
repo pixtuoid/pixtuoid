@@ -904,6 +904,7 @@ mod tests {
             })
         };
         for known in [
+            "idle_prompt",
             "auth_success",
             "auth_storage_failure",
             "elicitation_complete",
