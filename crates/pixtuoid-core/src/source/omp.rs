@@ -1148,7 +1148,7 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         // The trailing `identity()` is the focus-pid carrier (the declaration
         // doc owns the story).
         HOOK_SESSION_START => vec![session_start(), identity()],
-        // A prompt's comes only once omp gave its session another file
+        // A prompt's comes only once omp gave its session another file or folder
         // (`install/omp_extension.ts`), and it ends no other: the file a fork left is another
         // omp's, and a `/move` keeps the id. Its folder is a fact of its own, since a
         // registration moves no desk that has one.

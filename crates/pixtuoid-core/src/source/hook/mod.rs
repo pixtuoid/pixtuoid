@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_end_no_one_took_is_the_process_exits_to_send() {
+    async fn a_process_exit_ends_a_session_whose_own_end_timed_out() {
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
         let Some(watch) = HookPidWatch::spawn(tx.clone()) else {
             return; // no exit-watch backend on this platform — nothing to assert

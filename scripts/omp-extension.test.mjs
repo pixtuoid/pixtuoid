@@ -97,7 +97,7 @@ test("each event reaches the shim as its own type, with only the allowlist", { s
   await assertShimContract(SOURCE, argvFile, payloads);
 });
 
-test("a prompt names its session only once omp has moved it to another file", { skip: !POSIX }, async (t) => {
+test("a prompt names its session only once omp has moved it to another file or folder", { skip: !POSIX }, async (t) => {
   const { module, outFile } = await render(t, SOURCE);
   const { session_switch, agent_start } = load(module);
   const moved = {
@@ -111,6 +111,22 @@ test("a prompt names its session only once omp has moved it to another file", { 
     [
       ["session_switch", "/h/.omp/s.jsonl"],
       ["agent_start", "/h/.omp/fork.jsonl"],
+    ],
+  );
+});
+
+test("a session with no file is named again once `/move` took it elsewhere", { skip: !POSIX }, async (t) => {
+  const { module, outFile } = await render(t, SOURCE);
+  const { session_start, agent_start } = load(module);
+  const inMemory = { getSessionFile: () => undefined, getSessionId: () => "u" };
+  const at = (/** @type {string} */ cwd) => ({ cwd, sessionManager: inMemory });
+  await session_start({ type: "session_start" }, at("/a"));
+  for (const cwd of ["/a", "/b", "/b"]) await agent_start({ type: "agent_start" }, at(cwd));
+  assert.deepEqual(
+    (await recorded(outFile)).map((p) => [p.type, p.cwd]),
+    [
+      ["session_start", "/a"],
+      ["agent_start", "/b"],
     ],
   );
 });
