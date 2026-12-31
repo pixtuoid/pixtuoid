@@ -79,6 +79,13 @@ jobs:
       - id: pins
         run: echo "codspeed=$(yq -p toml -oy '.package[] | select(.name == "codspeed-criterion-compat") | .version' Cargo.lock)" >>"$GITHUB_OUTPUT"
       - uses: moonrepo/setup-rust@abb2d32350334249b178c401e5ec5836e0cd88d3 # v1.3.0
+        env:
+          # For cargo-binstall
+          # (https://github.com/cargo-bins/cargo-binstall/blob/v1.8.0/crates/bin/src/args.rs#L314-L324):
+          # without a token its lookups share the 60 an hour of the runner's IP
+          # (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-unauthenticated-users),
+          # and one refused holds up the job for minutes at a time.
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           # Its release-target cache was the repository's largest (1.46 GB of
           # the cache quota), and a cache past the quota evicts the required
