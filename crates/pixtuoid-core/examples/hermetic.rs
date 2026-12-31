@@ -33,9 +33,9 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump::{self, Moved};
+    use pixtuoid_core::harness::hermetic::bump;
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
@@ -308,10 +308,9 @@ mod run {
             &not_run(&args, cfg!(windows)),
         );
         std::fs::write(runs.join(REPORT), &report)?;
-        std::fs::write(runs.join(bump::MOVED), serde_json::to_string(&moved)?)?;
         std::fs::write(
-            runs.join(issues::VERDICTS),
-            serde_json::to_string(&verdicts(args.shard.map(|(n, _)| n), &entries))?,
+            runs.join(night::VERDICTS),
+            serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
         Ok(entries.iter().all(|e| e.verdict.passed()))
@@ -693,12 +692,9 @@ mod run {
         }
     }
 
-    /// `entries` as [`issues::VERDICTS`] holds them, from the leg running
-    /// [`SHARDS`]' `shard`th.
-    fn verdicts(shard: Option<usize>, entries: &[Entry]) -> Verdicts {
+    /// `entries` and `moved` as [`night::VERDICTS`] holds them.
+    fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
-            os: std::env::consts::OS.to_owned(),
-            shard,
             runs: entries
                 .iter()
                 .map(|e| RunVerdict {
@@ -709,6 +705,7 @@ mod run {
                     findings: e.verdict.findings().to_vec(),
                 })
                 .collect(),
+            moved,
         }
     }
 
@@ -1556,7 +1553,7 @@ mod run {
                     succeed(clone)?;
                     // A workspace's members, a Python of uv's own at the tag's pin and
                     // no operator's uv config, as hermes's installer syncs
-                    // (`pm/environment.py:406-409`, `scripts/install.sh:21` at v0.22.2);
+                    // (`pm/environment.py:655-656`, `scripts/install.sh:21` at v1.1.2);
                     // `UV_NO_CONFIG` is `--no-config`
                     // (https://docs.astral.sh/uv/reference/environment/#uv_no_config),
                     // which disables `.python-version` discovery too
@@ -2057,7 +2054,7 @@ mod run {
                 // Codex's subagent tools are namespaced Responses tools
                 // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
+                // (https://github.com/CopilotKit/aimock/blob/v1.62.0/CHANGELOG.md?plain=1#L585).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)
@@ -2360,8 +2357,8 @@ mod run {
 
     /// The requests aimock answered and those no script line matched, every
     /// GET aside: a GET is a model catalog's, which no script answers (hermes
-    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:745` at
-    /// v0.22.2).
+    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:758` at
+    /// v1.1.2).
     fn model_requests(journal: &[serde_json::Value]) -> (usize, usize) {
         let requests: Vec<_> = journal.iter().filter(|e| e["method"] != "GET").collect();
         let unmatched = requests
@@ -2713,11 +2710,13 @@ mod run {
                 Some("1.0.0".into()),
                 Verdict::new(vec![(Label::Blocked, "npm view failed".into())]),
             );
+            let moved = vec![Moved {
+                source: "kimi".into(),
+                version: "2.0.0".into(),
+            }];
             assert_eq!(
-                verdicts(Some(2), &[blocked]),
+                verdicts(&[blocked], moved.clone()),
                 Verdicts {
-                    os: std::env::consts::OS.into(),
-                    shard: Some(2),
                     runs: vec![RunVerdict {
                         source: "opencode".into(),
                         key: "opencode/tool-run".into(),
@@ -2725,6 +2724,7 @@ mod run {
                         label: Label::Blocked,
                         findings: vec![(Label::Blocked, "npm view failed".into())],
                     }],
+                    moved,
                 }
             );
         }
