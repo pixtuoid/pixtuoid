@@ -428,8 +428,8 @@ pub enum TailActivity {
     /// The tail parses and NONE of it is agent activity — positive evidence the
     /// recent bytes were not the session writing.
     SidecarOnly,
-    /// No verdict: no probe supplied, nothing parseable, or activity lines with no
-    /// readable stamp. The gate keeps mtime's answer.
+    /// No verdict: no probe supplied, nothing parseable, or a tail the probe neither
+    /// dates nor finds free of agent activity. The gate keeps mtime's answer.
     Unknown,
 }
 

@@ -3028,7 +3028,7 @@ mod tests {
     }
 
     #[test]
-    fn a_start_in_a_folder_of_the_workspace_passes_only_after_a_move_there() {
+    fn a_start_in_a_folder_of_the_workspace_passes_only_if_a_move_names_it() {
         let agent_id = crate::AgentId::from_parts("omp", "s");
         let start = |cwd: &str| AgentEvent::SessionStart {
             agent_id,

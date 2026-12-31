@@ -89,14 +89,13 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
-  // omp tells no extension that a session another omp is writing goes on in a file of its own from
-  // its first write
-  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1870-L1909),
-  // which a `/resume` makes after the `session_switch` that names the other's
+  // An omp that opens a session another omp is writing saves it to a fork from its own first write on
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1870-L1909).
+  // A `/resume` makes that write after the `session_switch` that names the other omp's file
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18655-L18659,
-  // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799).
-  // The next prompt is the first event to name that file, so an omp killed before it leaves its
-  // fork unstamped.
+  // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799),
+  // and omp tells no extension of the fork. The next prompt is the first event to name the fork's
+  // file, so an omp killed before that prompt leaves its fork unstamped.
   observe(() => pi.on("agent_start", (ev, ctx) => forward("agent_start", ev, ctx)))
   // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).

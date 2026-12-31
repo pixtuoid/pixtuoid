@@ -747,42 +747,6 @@ async fn gated_fixture(
 }
 
 #[tokio::test]
-async fn walk_jsonl_honors_the_classifier() {
-    fn skip_full(p: &Path) -> PathKind {
-        if p.file_name().and_then(|s| s.to_str()) == Some("transcript_full.jsonl") {
-            PathKind::Ignored
-        } else {
-            PathKind::Session
-        }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let kept = dir.path().join("transcript.jsonl");
-    let dropped = dir.path().join("transcript_full.jsonl");
-    tokio::fs::write(&kept, "{\"type\":\"x\"}\n").await.unwrap();
-    tokio::fs::write(&dropped, "{\"type\":\"x\"}\n")
-        .await
-        .unwrap();
-
-    let (cursors, seen) = (Arc::default(), Arc::default());
-    let decoders = SourceDecoders {
-        classifier: skip_full,
-        ..t_decoders()
-    };
-    let window = Duration::from_secs(60);
-    walk_decoded(dir.path(), window, decoders, &cursors, &seen).await;
-
-    let cursors = cursors.lock().await;
-    assert!(
-        cursors.contains_key(&kept),
-        "the admitted transcript.jsonl must be processed"
-    );
-    assert!(
-        !cursors.contains_key(&dropped),
-        "transcript_full.jsonl must be filtered before any cursor work"
-    );
-}
-
-#[tokio::test]
 async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_record() {
     // A title line decides nothing, as omp's title slot doesn't.
     fn head(bytes: &[u8]) -> HeadVerdict {

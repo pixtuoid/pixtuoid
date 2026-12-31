@@ -12,7 +12,6 @@
 
 use std::process::ExitCode;
 
-use pixtuoid_scene::sky::Weather;
 use pixtuoid_web::Office;
 
 const USAGE: &str = "usage: hero_still <out.png> --seed N --advance-ms MS [--width W] \
@@ -90,11 +89,6 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let weather: Option<String> = arg(&args, "--weather");
-    let names = Weather::ALL.map(|w| w.name());
-    if let Some(name) = weather.as_deref().filter(|name| !names.contains(name)) {
-        eprintln!("--weather must be one of {}, got {name}", names.join(", "));
-        return ExitCode::FAILURE;
-    }
 
     let t0_ms: f64 = match (arg::<u64>(&args, "--t0-ms"), arg::<u32>(&args, "--hour")) {
         (Some(t0), _) => t0 as f64,

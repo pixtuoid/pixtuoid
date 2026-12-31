@@ -732,7 +732,9 @@ const TITLE_FIELD: &str = "title";
 /// appends one to a session no process runs
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L4698-L4727>).
 /// Accepted residual: a running session renamed right after a line longer than the
-/// tail read is hidden from a pixtuoid started since, until its next write.
+/// tail read stays hidden from a pixtuoid started since, until it writes more than
+/// a rename, if the open-file probe doesn't vouch for it (on Windows it never does)
+/// or its transcript is over `MAX_PENDING_BYTES`.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
     let mut lines = crate::source::admit::parsed(tail).peekable();
