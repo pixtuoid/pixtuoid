@@ -49,10 +49,6 @@ for (const c of showcase) {
     throw new Error(
       `astro.config: showcase.json "${c.id}" has a channel-level variantsRef, retired in #468 — variant-set channels use inline "variants", live channels use variantGroups`
     );
-  if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
-    throw new Error(
-      `astro.config: showcase.json "${c.id}" needs numeric "w"/"h" (a clip's or still's intrinsic dims, for CLS; the live office's layout units)`
-    );
   if (c.kind === 'clip') {
     if (!c.asset)
       throw new Error(
@@ -67,6 +63,10 @@ for (const c of showcase) {
     if (!c.poster)
       throw new Error(
         `astro.config: showcase.json live channel "${c.id}" needs a "poster" — the no-JS/no-wasm/reduced-motion fallback image`
+      );
+    if (!Number.isFinite(c.w) || !Number.isFinite(c.h))
+      throw new Error(
+        `astro.config: showcase.json live channel "${c.id}" needs numeric "w"/"h", the office's layout units`
       );
     for (const g of c.variantGroups ?? [])
       if (g.variantsRef !== 'themes' && g.variantsRef !== 'weather')

@@ -116,9 +116,9 @@ export interface ShowcaseChannel {
   label: string; // monitor label (channel number is derived from manifest order)
   kind: 'clip' | 'variant-set' | 'live';
   asset?: string; // clip: what CLIP_SOURCES and clipPoster name its files by, in public/demos/
-  // clip, variant-set: intrinsic dims (CLS); live: the office's LAYOUT units —
-  // the vibing "camera", where smaller = closer zoom. MUST match media.json's
-  // poster job or the static poster and the live canvas reframe on the crossfade.
+  // live channel only: the office's LAYOUT units — the vibing "camera", where
+  // smaller = closer zoom. MUST match media.json's poster job or the static poster
+  // and the live canvas reframe on the crossfade.
   w?: number;
   h?: number;
   variants?: StillVariant[];

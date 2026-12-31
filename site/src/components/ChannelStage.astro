@@ -7,7 +7,7 @@ import type {
   StillVariant,
 } from '../consts';
 import { clipPoster } from '../../config/clip-sources.mjs';
-import { demo } from '../demos';
+import { demo, demoSize } from '../demos';
 
 const { channel: c, active } = Astro.props as {
   channel: EnrichedShowcaseChannel;
@@ -21,6 +21,8 @@ const description = c.caption ?? c.featureDesc;
 const defVariant: StillVariant | null = c.variants.length
   ? (c.variants.find((v: StillVariant) => v.featured) ?? c.variants[0])
   : null;
+const still = isClip ? clipPoster(c.asset!) : defVariant?.src;
+const size = still ? await demoSize(still) : { width: c.w, height: c.h };
 const title = `pixtuoid — CH ${c.ch} ${c.label}` + (defVariant ? ` · ${defVariant.name}` : '');
 const imgAlt = defVariant
   ? `pixtuoid office — ${defVariant.name} (${c.label.toLowerCase()})`
@@ -63,8 +65,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     {isClip ? (
       <video
         class="terminal__screen px"
-        width={c.w}
-        height={c.h}
+        {...size}
         muted
         loop
         playsinline
@@ -79,8 +80,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       <>
         <img
           class="terminal__screen px"
-          width={c.w}
-          height={c.h}
+          {...size}
           src={active ? demo(c.poster!) : undefined}
           data-src={active ? undefined : demo(c.poster!)}
           data-vibing-poster
@@ -89,8 +89,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
         />
         <canvas
           class="terminal__screen px"
-          width={c.w}
-          height={c.h}
+          {...size}
           data-units-w={c.w}
           data-units-h={c.h}
           data-vibing-canvas
@@ -99,8 +98,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     ) : (
       <img
         class="terminal__screen px"
-        width={c.w}
-        height={c.h}
+        {...size}
         src={active ? demo(defVariant!.src) : undefined}
         data-src={active ? undefined : demo(defVariant!.src)}
         alt={imgAlt}

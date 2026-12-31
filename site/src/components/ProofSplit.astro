@@ -5,7 +5,10 @@
 // vertically.
 import ClipSources from './ClipSources.astro';
 import { clipPoster } from '../../config/clip-sources.mjs';
-import { demo } from '../demos';
+import { demo, demoSize } from '../demos';
+
+const wide = clipPoster('proof');
+const tall = clipPoster('proof-tall');
 ---
 
 {/* role="region": a bare div's implicit role (generic) PROHIBITS an
@@ -16,34 +19,29 @@ import { demo } from '../demos';
     {/* Both variants ship [hidden] with a data-poster: a browser fetches a
       <video poster> even on a hidden element, so an eager `poster=` bills the
       visitor for a section screens below the fold — a narrow one for BOTH
-      variants. width/height (the posters' own, pinned by
-      config/poster-dims.demos.mjs) hold the box's aspect until the poster
-      lands — without them the section grows mid-scroll and every in-page jump
-      below it lands short. */}
+      variants. */}
     <video
       class="proof__video proof__video--wide px"
-      width="1720"
-      height="902"
+      {...await demoSize(wide)}
       hidden
       muted
       loop
       playsinline
       preload="none"
-      data-poster={demo(clipPoster('proof'))}
+      data-poster={demo(wide)}
       aria-label="split screen: a Claude Code session types on the left; on the right the pixel office reacts — a sprite walks in, its monitor lights per tool call"
     >
       <ClipSources clip="proof" deferred />
     </video>
     <video
       class="proof__video proof__video--tall px"
-      width="960"
-      height="1352"
+      {...await demoSize(tall)}
       hidden
       muted
       loop
       playsinline
       preload="none"
-      data-poster={demo(clipPoster('proof-tall'))}
+      data-poster={demo(tall)}
       aria-label="the same replay stacked vertically: the session above, the office below"
     >
       <ClipSources clip="proof-tall" deferred />
@@ -51,9 +49,8 @@ import { demo } from '../demos';
     <noscript>
       <img
         class="proof__video px"
-        src={demo(clipPoster('proof'))}
-        width="1720"
-        height="902"
+        src={demo(wide)}
+        {...await demoSize(wide)}
         decoding="async"
         alt="split screen: a Claude Code session on the left; on the right the pixel office reacts to it"
       />
