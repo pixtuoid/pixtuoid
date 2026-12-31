@@ -315,57 +315,70 @@ async function paintedContrast(page: Page, selector: string, nth = 0): Promise<n
 const RING_BAND_PX = 2;
 const RING_BANDS_APART = 9;
 
-/** That `selector`'s first match shows both bands of its focus ring, neither cut nor faded. `label` prefixes each failure message: give it the place. */
-async function ringShows(page: Page, selector: string, label: string): Promise<void> {
-  const focused = page.locator(selector).first();
-  await focused.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions));
-  // The focus itself starts transitions: `.btn`'s shadow, `.office-ctl`'s opacity.
-  await settleAnimations(page);
-  const { bands, spoiltBy } = await focused.evaluate((el, bandPx) => {
-    const style = getComputedStyle(el);
-    const outline = style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth);
-    const reach = parseFloat(style.outlineOffset) + outline;
-    const [, shadow = '', spread = '0'] =
-      /^(rgb\(.+?\)) 0px 0px 0px ([\d.]+)px$/.exec(style.boxShadow) ?? [];
-    const edge = Math.max(reach, parseFloat(spread));
-    const box = el.getBoundingClientRect();
-    const spoiltBy: string[] = [];
-    if (
-      el.getClientRects().length > 1 &&
-      style.getPropertyValue('box-decoration-break') !== 'clone'
-    )
-      spoiltBy.push('its line break');
-    for (let n: Element | null = el; n; n = n.parentElement) {
-      const { opacity, overflowX, overflowY } = getComputedStyle(n);
-      if (opacity !== '1') spoiltBy.push(`the opacity of ${n.className}`);
-      if (n === el || n.contains(document.body)) continue;
-      const clip = n.getBoundingClientRect();
+/**
+ * That every shown control at or under `within` that a keyboard can focus shows both bands of its focus ring, neither cut nor
+ * faded. `label` prefixes each failure message: give it the page and its state.
+ */
+async function sweepRings(page: Page, within: string, label: string): Promise<void> {
+  const rings = await page.evaluate((within) => {
+    const rings = [];
+    const nameOf = (el: Element) => `${el.tagName.toLowerCase()}.${el.className}`;
+    // What a press left focused shows no ring, and focusing it again changes nothing.
+    (document.activeElement as HTMLElement).blur();
+    for (const el of document.querySelectorAll<HTMLElement>(`:is(${within}), :is(${within}) *`)) {
+      // A tab list's arrow keys focus the tabs its roving tab stop leaves at -1.
+      if (el.tabIndex < 0 && el.role !== 'tab') continue;
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      el.focus({ focusVisible: true } as FocusOptions);
+      // A disabled button, say, takes none.
+      if (document.activeElement !== el) continue;
+      // In a box that scrolls, a reader can bring the ring into view.
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      // The focus itself starts transitions: `.btn`'s shadow, `.office-ctl`'s opacity.
+      el.getAnimations().forEach((a) => a.finish());
+      const style = getComputedStyle(el);
+      const width = style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth);
+      const reach = parseFloat(style.outlineOffset) + width;
+      const [, shadow = style.outlineColor, spread = '0'] =
+        /^(rgb\(.+?\)) 0px 0px 0px ([\d.]+)px$/.exec(style.boxShadow) ?? [];
+      const edge = Math.max(reach, parseFloat(spread));
+      const box = el.getBoundingClientRect();
+      const spoiltBy: string[] = [];
       if (
-        (overflowX !== 'visible' &&
-          Math.min(box.left - clip.left, clip.right - box.right) < edge) ||
-        (overflowY !== 'visible' && Math.min(box.top - clip.top, clip.bottom - box.bottom) < edge)
+        el.getClientRects().length > 1 &&
+        style.getPropertyValue('box-decoration-break') !== 'clone'
       )
-        spoiltBy.push(`the overflow of ${n.className}`);
+        spoiltBy.push('its line break');
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        const { opacity, overflowX, overflowY } = getComputedStyle(n);
+        if (opacity !== '1') spoiltBy.push(`the opacity of ${nameOf(n)}`);
+        if (n === el || n.contains(document.body)) continue;
+        const clip = n.getBoundingClientRect();
+        const roomX = Math.min(box.left - clip.left, clip.right - box.right) - n.clientLeft;
+        const roomY = Math.min(box.top - clip.top, clip.bottom - box.bottom) - n.clientTop;
+        if ((overflowX !== 'visible' && roomX < edge) || (overflowY !== 'visible' && roomY < edge))
+          spoiltBy.push(`the overflow of ${nameOf(n)}`);
+      }
+      rings.push({
+        name: `${nameOf(el)} "${(el.textContent.trim() || el.ariaLabel || '').slice(0, 30)}"`,
+        // The outline paints over the shadow, which shows only past it.
+        outline: style.outlineColor,
+        shadow,
+        thinnest: Math.min(width, edge - reach),
+        spoiltBy,
+      });
     }
-    // The outline paints over the shadow, which shows only past it.
-    const painted = [
-      { color: style.outlineColor, px: outline },
-      { color: shadow, px: edge - reach },
-    ];
-    return { bands: painted.filter(({ px }) => px >= bandPx).map(({ color }) => color), spoiltBy };
-  }, RING_BAND_PX);
-  expect.soft(spoiltBy, `${label} ${selector}: its focus ring is cut or faded`).toEqual([]);
-  expect
-    .soft(
-      bands.length,
-      `${label} ${selector}: bands of ${RING_BAND_PX}px or more in its focus ring`
-    )
-    .toBe(2);
-  if (bands.length < 2) return;
-  const [light, dark] = bands.map((css) => parseRgb(css).slice(0, 3) as [number, number, number]);
-  expect
-    .soft(contrastRatio(light, dark), `${label} ${selector}: its focus ring's two bands`)
-    .toBeGreaterThanOrEqual(RING_BANDS_APART);
+    return rings;
+  }, within);
+  expect(rings.length, `${label}: nothing to focus`).toBeGreaterThan(0);
+  const faults = rings.flatMap(({ name, outline, shadow, thinnest, spoiltBy }) => {
+    const dark = parseRgb(shadow).slice(0, 3) as [number, number, number];
+    const apart = contrastRatio(compositeOver(parseRgb(outline), dark), dark);
+    if (thinnest < RING_BAND_PX) spoiltBy.push(`a band ${thinnest}px wide`);
+    if (apart < RING_BANDS_APART) spoiltBy.push(`bands ${apart.toFixed(2)}:1 apart`);
+    return spoiltBy.map((fault) => `${name}: ${fault}`);
+  });
+  expect.soft(faults, `${label}: what spoils a focus ring`).toEqual([]);
 }
 
 /**
@@ -1851,7 +1864,7 @@ test('how it works: every recorded hook fills each stop through the real decoder
             `${theme} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
           ).toBeGreaterThanOrEqual(AA_TEXT);
         }
-        // Not left to focusing it: Chromium also focuses a box because it scrolls, and Safari doesn't.
+        // Safari focuses no box because it scrolls (https://dequeuniversity.com/rules/axe/4.11/scrollable-region-focusable).
         await expect(out('agent')).toHaveAttribute('tabindex', '0');
       }
     }
@@ -3449,74 +3462,38 @@ async function bareTexts(page: Page): Promise<{ selector: string; name: string }
   });
 }
 
-/** Every shown element at or under `within` a keyboard can focus, each marked so that it has a selector. */
-async function focusables(
-  page: Page,
-  within: string
-): Promise<{ selector: string; name: string }[]> {
-  return page.evaluate((within) => {
-    const shown = [...document.querySelectorAll<HTMLElement>(`:is(${within}, ${within} *)`)].filter(
-      (el) =>
-        // A tab list's arrow keys focus the tabs its roving tab stop leaves at -1.
-        (el.tabIndex >= 0 || el.getAttribute('role') === 'tab') &&
-        el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-        // A disabled button takes no focus, nor a video without its controls, though its `tabIndex` is 0.
-        (el.focus({ preventScroll: true }), document.activeElement === el)
-    );
-    // An earlier call's marks would match too.
-    document.querySelectorAll('[data-focusable]').forEach((el) => {
-      delete (el as HTMLElement).dataset.focusable;
-    });
-    return shown.map((el, i) => {
-      el.dataset.focusable = `${i}`;
-      return {
-        selector: `[data-focusable='${i}']`,
-        name: `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent!.trim() || el.ariaLabel || '').slice(0, 30)}"`,
-      };
-    });
-  }, within);
-}
-
-/** That every focus ring at or under `within` shows whole, `label` as `ringShows` takes it. */
-async function sweepRings(page: Page, within: string, label: string): Promise<void> {
-  const stops = await focusables(page, within);
-  expect(stops.length, `${label} ${within}: nothing to focus`).toBeGreaterThan(0);
-  for (const { selector, name } of stops) await ringShows(page, selector, `${label} ${name}`);
-}
-
-/** A phone's width, where the nav folds into its burger and links wrap. */
-const PHONE_WIDTH = 360;
-
-/** The plates a click opens on the home page, whose focusables are not shown at rest. */
-const OPENED_PLATES = [
-  { open: '#docs-btn', plate: '#docs-menu', width: 1280 },
-  { open: '[data-floor-toggle]', plate: '.sl__floors', width: 1280 },
-  { open: '#nav-burger', plate: '.nav', width: PHONE_WIDTH },
-];
+/** The width of a desktop's window, and of a phone's, where the nav folds into its burger and links wrap. */
+const RING_WIDTHS = [1280, 360];
 
 for (const path of ['./', ...readingRoutes().map((route) => `./${route}`), './404.html'])
   test(`every focus ring shows both its bands, whole: ${path}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(path);
     await settleReveals(page);
-    await sweepRings(page, 'body', path);
-    if (path !== './') return;
-    for (const { open, plate, width } of OPENED_PLATES) {
+    for (const width of RING_WIDTHS) {
+      const label = `${path} at ${width}px`;
       await page.setViewportSize({ width, height: 800 });
-      await page.click(open);
-      await sweepRings(page, plate, path);
-      await page.keyboard.press('Escape');
+      await sweepRings(page, 'body', label);
+      // A menu, a tab's panel: what a press shows is what the pressed control's `aria-controls` names.
+      const panels = await page
+        .locator('[aria-controls]:visible')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('aria-controls')!));
+      for (const panel of panels) {
+        const opener = `[aria-controls='${panel}']`;
+        await page.click(opener);
+        await expect(page.locator(`#${panel}`)).toBeVisible();
+        await sweepRings(page, `${opener}, #${panel}`, `${label}, #${panel} open`);
+        await page.keyboard.press('Escape');
+      }
     }
-    await page.setViewportSize({ width: PHONE_WIDTH, height: 800 });
-    await sweepRings(page, 'body', `${path} at a phone's width`);
   });
 
-test('every focus ring shows both its bands, whole: the controls only a live office shows', async ({
+test('every focus ring shows both its bands, whole: the controls reduced motion hides, and the journey under way', async ({
   page,
 }) => {
   await gotoLive(page);
   await settleReveals(page);
-  for (const live of ['.office-ctl', "[data-stage='vibing']"]) await sweepRings(page, live, './');
+  await sweepRings(page, 'body', './ live');
   const hooks = await gotoJourney(page);
   await hooks.first().click();
   await expect(hooks.nth(1)).toBeEnabled();
