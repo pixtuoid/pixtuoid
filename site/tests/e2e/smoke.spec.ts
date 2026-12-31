@@ -15,6 +15,7 @@ import { SYNC_MOTION } from './motion';
 // WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
 // (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
 const AA_TEXT = 4.5;
+const AA_LARGE_TEXT = 3;
 const AA_NON_TEXT = 3;
 
 type SourceRow = { badge: string; badge_color: string; name: string; status: string };
@@ -53,6 +54,25 @@ function parseRgb(css: string): [number, number, number, number] {
     return [r! * 255, g! * 255, b! * 255, a ?? 1];
   }
   throw new Error(`unparseable color: ${css}`);
+}
+
+/** Colours a gradient passes through between two stops, enough that none it skips is far from one graded. */
+const GRADIENT_STEPS = 16;
+
+/** The colours a two-stop `linear-gradient()` paints, its stops and the steps between. */
+function gradientInks(image: string): [number, number, number, number][] {
+  const stops = [...image.matchAll(/rgba?\([^)]+\)|color\([^)]+\)/g)].map(([css]) => parseRgb(css));
+  expect(stops, `not two stops: ${image}`).toHaveLength(2);
+  return Array.from(
+    { length: GRADIENT_STEPS + 1 },
+    (_, k) =>
+      stops[0].map((from, c) => from + ((stops[1][c] - from) * k) / GRADIENT_STEPS) as [
+        number,
+        number,
+        number,
+        number,
+      ]
+  );
 }
 
 // The dimmer polls scrollY each animation frame: its target opacity lands a
@@ -234,22 +254,26 @@ async function paintedContrast(
   nth = 0,
   inkOf: 'color' | 'outlineColor' = 'color'
 ): Promise<number> {
-  const { ink, chain } = await page.evaluate(
+  const { ink, inkGradient, chain } = await page.evaluate(
     ([sel, i, inkOf]) => {
       const el = document.querySelectorAll(sel)[i as number];
+      // `background-clip: text` paints the background as the glyphs, so it is the ink and no ground.
+      const clipped = inkOf === 'color' && getComputedStyle(el).backgroundClip === 'text';
       const chain: { bg: string; image: string; opacity: number; isPageRoot: boolean }[] = [];
       // An outline is drawn outside its element's box, so that element's own background is not under it.
       const start = inkOf === 'outlineColor' ? el.parentElement : el;
       for (let n: Element | null = start; n; n = n.parentElement) {
         const cs = getComputedStyle(n);
+        const isInk = clipped && n === el;
         chain.push({
-          bg: cs.backgroundColor,
-          image: cs.backgroundImage,
+          bg: isInk ? 'rgba(0, 0, 0, 0)' : cs.backgroundColor,
+          image: isInk ? 'none' : cs.backgroundImage,
           opacity: parseFloat(cs.opacity),
           isPageRoot: n === document.body || n === document.documentElement,
         });
       }
-      return { ink: getComputedStyle(el)[inkOf], chain };
+      const { [inkOf]: ink, backgroundImage } = getComputedStyle(el);
+      return { ink, inkGradient: clipped ? backgroundImage : null, chain };
     },
     [selector, nth, inkOf] as const
   );
@@ -257,10 +281,10 @@ async function paintedContrast(
     chain.filter((c) => c.image !== 'none').map((c) => c.image),
     `${selector}[${nth}]: a background-image lies under the ink, and only background-color is composited`
   ).toEqual([]);
-  const inkRgb = parseRgb(ink).slice(0, 3) as [number, number, number];
+  const inks = inkGradient === null ? [parseRgb(ink)] : gradientInks(inkGradient);
   // `opacity` fades a node's OWN background and everything inside it, never an
   // ancestor's — so a layer's group factor is the product from the ROOT down.
-  const inkAlpha = chain.reduce((p, c) => p * c.opacity, parseRgb(ink)[3]);
+  const inkOpacity = chain.reduce((p, c) => p * c.opacity, 1);
   const groupAt = chain.map((_, k) => chain.slice(k).reduce((p, c) => p * c.opacity, 1));
   // An opaque plate makes whatever is under the page immaterial, so only a
   // chain translucent all the way out pays for the office sample's scroll.
@@ -276,7 +300,11 @@ async function paintedContrast(
       const [r, g, b, a] = parseRgb(chain[k].bg);
       if (a * groupAt[k] > 0) ground = compositeOver([r, g, b, a * groupAt[k]], ground);
     }
-    worst = Math.min(worst, contrastRatio(compositeOver([...inkRgb, inkAlpha], ground), ground));
+    for (const [r, g, b, a] of inks)
+      worst = Math.min(
+        worst,
+        contrastRatio(compositeOver([r, g, b, a * inkOpacity], ground), ground)
+      );
   }
   return worst;
 }
@@ -3208,13 +3236,16 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
+    // In the page's order: the hero's copy fades out once scrolled past.
     for (const selector of [
       '.nav__logo',
       ...NAV_OVER_OFFICE,
       '.nav__soon',
       '.hero .eyebrow',
+      '.hero .statement',
       '.hero .statement-sub',
       '.hero__avail',
+      '#showcase .statement',
       '#showcase .section-head .lead',
       '#showcase .eyebrow',
       '.roster__body',
@@ -3225,17 +3256,21 @@ atOfficeMoments(
       ".dial__ch[aria-selected='true'] .dial__num",
       '.dial__live',
       '#how .eyebrow',
+      '#how .statement',
+      '#tools .statement',
       '#tools .section-head .lead',
+      '#install .statement',
       '#install .section-head .lead',
       '#amenities .eyebrow',
       '.pantry__cite',
       '.pantry__cite a',
     ]) {
+      const floor = selector.endsWith(' .statement') ? AA_LARGE_TEXT : AA_TEXT;
       const ratio = await paintedContrast(page, selector);
       expect(
         ratio,
-        `${theme} ${moment} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
-      ).toBeGreaterThanOrEqual(AA_TEXT);
+        `${theme} ${moment} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(floor);
     }
     for (const selector of NAV_OVER_OFFICE) {
       const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
@@ -3289,6 +3324,23 @@ atOfficeMoments(
     await page.keyboard.press('Escape');
     for (const selector of ['#nav-burger', '#theme-toggle'])
       await ringClears(page, selector, `${theme} ${moment} over the office at 480px`);
+  }
+);
+
+atOfficeMoments(
+  "the hero headline's gradient words clear WCAG AA for large text",
+  VALID_THEMES,
+  async (page, theme, moment) => {
+    await page.goto('./');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await settleReveals(page);
+    await settleAnimations(page);
+    const ratio = await paintedContrast(page, '.hero .hl');
+    test.fail(theme !== 'night', 'its colours measure under the floor by day and in dracula');
+    expect(
+      ratio,
+      `${theme} ${moment} .hero .hl: WCAG AA floor is ${AA_LARGE_TEXT}:1; measured ${ratio.toFixed(2)}:1`
+    ).toBeGreaterThanOrEqual(AA_LARGE_TEXT);
   }
 );
 
