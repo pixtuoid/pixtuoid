@@ -3574,9 +3574,7 @@ for (const { width, rootPx } of [
     for (let i = 0; i < supportedSources.length; i++) {
       const chip = chips.nth(i);
       const chipRest = (await chip.boundingBox())!;
-      // Raw mouse.move, NOT page.hover(): the page's html { scroll-behavior: smooth } lets hover()'s actionability pass
-      // queue a smooth CDP scroll that slides the page out from under the pointer.
-      await page.mouse.move(chipRest.x + chipRest.width / 2, chipRest.y + chipRest.height / 2);
+      await chip.hover();
       await settle();
       const at = `${width}px, root ${rootPx}px, chip ${i}`;
       expect(await Promise.all(watched.map(rect)), `${at}: hover moved the hero`).toEqual(rest);
