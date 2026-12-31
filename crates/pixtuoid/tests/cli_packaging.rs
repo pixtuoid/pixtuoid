@@ -353,6 +353,24 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
     }
 }
 
+/// The formula builds this crate, and `all_of` is Homebrew's `AND`
+/// (<https://docs.brew.sh/Formula-Cookbook>).
+#[test]
+fn the_homebrew_formula_states_this_crates_license() {
+    let formula = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join(".github/actions/packaging-build/pixtuoid.rb"),
+    )
+    .expect("the formula");
+    let ids: Vec<String> = (env!("CARGO_PKG_LICENSE").split(" AND "))
+        .map(|id| format!("{id:?}"))
+        .collect();
+    let license = format!("license all_of: [{}]", ids.join(", "));
+    assert!(
+        formula.lines().any(|line| line.trim() == license),
+        "pixtuoid.rb must say `{license}`, as crates/pixtuoid/Cargo.toml does"
+    );
+}
+
 /// Start Floating spawns the contract's `args`, reads an exit with `usage_exit`
 /// as a binary too old for them, and shows a failed boot's stderr from its last
 /// line starting with `error_prefix`. So this binary accepts the args, exits

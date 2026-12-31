@@ -47,11 +47,8 @@ require("fs").writeFileSync(process.env.RECORD, JSON.stringify({ pid: process.pp
 process.exit(${FAKE_STATUS});
 `;
 
-/**
- * @param {import("node:test").TestContext} t
- * @param {{ skip?: string, skipNotices?: string }} [omit]
- */
-function scaffold(t, { skip, skipNotices } = {}) {
+/** @param {import("node:test").TestContext} t */
+function scaffold(t) {
   const dir = mkdtempSync(join(tmpdir(), "pixtuoid-gen-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -73,16 +70,14 @@ function scaffold(t, { skip, skipNotices } = {}) {
 
   const artifacts = join(dir, "artifacts");
   for (const tg of TARGETS) {
-    if (tg.rust === skip) continue;
     const tdir = join(artifacts, tg.rust);
     mkdirSync(tdir, { recursive: true });
     const ext = tg.win ? ".exe" : "";
     writeFileSync(join(tdir, "pixtuoid" + ext), "");
     writeFileSync(join(tdir, "pixtuoid-hook" + ext), "");
-    if (tg.rust === skipNotices) continue;
-    writeFileSync(join(tdir, "LICENSE"), "");
-    mkdirSync(join(tdir, "licenses", "fonts"), { recursive: true });
-    writeFileSync(join(tdir, "licenses", "fonts", "OFL.txt"), "notice");
+    writeFileSync(join(tdir, "A-NOTICE"), "");
+    mkdirSync(join(tdir, "notices", "fonts"), { recursive: true });
+    writeFileSync(join(tdir, "notices", "fonts", "OFL.txt"), "");
   }
   return { dir, npmDir, artifacts };
 }
@@ -163,17 +158,16 @@ test("stamps launcher + every platform package", (t) => {
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 
-    const ext = tg.win ? ".exe" : "";
+    const archive = readdirSync(join(artifacts, tg.rust), { recursive: true }).sort();
+    assert.deepEqual(
+      readdirSync(dirname(pkgPath), { recursive: true }).sort(),
+      [...archive, "package.json"].sort(),
+      `${name} holds its archive whole`,
+    );
     assert.deepEqual(
       pkg.files.sort(),
-      ["pixtuoid" + ext, "pixtuoid-hook" + ext, "LICENSE", "licenses"].sort(),
-    );
-    for (const f of pkg.files) {
-      assert.ok(existsSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, f)), `${f} copied`);
-    }
-    assert.ok(
-      existsSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, "licenses", "fonts", "OFL.txt")),
-      `${name} carries its archive's licenses`,
+      readdirSync(join(artifacts, tg.rust)).sort(),
+      `${name} publishes all of it`,
     );
   }
   assert.deepEqual(
@@ -186,13 +180,6 @@ test("stamps launcher + every platform package", (t) => {
     readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),
     "the launcher's npm page is the repository's README",
   );
-});
-
-test("throws when a target's archive lacks the notices", (t) => {
-  const { npmDir, artifacts } = scaffold(t, { skipNotices: "x86_64-pc-windows-msvc" });
-  const r = run(npmDir, artifacts, "1.2.3");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /ENOENT.*x86_64-pc-windows-msvc.LICENSE/);
 });
 
 test("accepts a prerelease semver", (t) => {
@@ -210,10 +197,11 @@ test("rejects a non-semver version without writing", (t) => {
 });
 
 test("throws when a target's prebuilt binary is missing", (t) => {
-  const { npmDir, artifacts } = scaffold(t, { skip: "x86_64-apple-darwin" });
+  const { npmDir, artifacts } = scaffold(t);
+  rmSync(join(artifacts, "x86_64-pc-windows-msvc", "pixtuoid-hook.exe"));
   const r = run(npmDir, artifacts, "1.2.3");
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /ENOENT.*x86_64-apple-darwin.pixtuoid/);
+  assert.match(r.stderr, /ENOENT.*cli-win32-x64.pixtuoid-hook\.exe/);
 });
 
 test("release.yml build matrix targets == npm TARGETS (npm ships every built platform)", () => {

@@ -11,6 +11,7 @@ import {
   cpSync,
   chmodSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
   rmSync,
 } from "node:fs";
@@ -22,9 +23,6 @@ import { exeName, packageName } from "./pixtuoid/bin/resolve.js";
 import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const BINS = ["pixtuoid", "pixtuoid-hook"];
-// What the release archive carries beside the binaries (`just stage-notices`):
-// the licenses, which travel with each copy.
-const NOTICES = ["LICENSE", "licenses"];
 
 // Must stay equal to release.yml's build matrix; npm/generate.test.mjs pins that,
 // so a missing target fails `just npm-check` instead of silently shipping nowhere.
@@ -77,21 +75,12 @@ for (const t of TARGETS) {
   const pkgName = packageName(t.os, t.cpu);
   const pkgDir = join(NPM_DIR, ...pkgName.split("/"));
   rmSync(pkgDir, { recursive: true, force: true });
-  mkdirSync(pkgDir, { recursive: true });
 
-  const files = [];
-  for (const bin of BINS) {
-    const exe = exeName(bin, t.os);
-    const dst = join(pkgDir, exe);
-    copyFileSync(join(artifacts, t.rust, exe), dst);
-    // the upload/download-artifact round-trip strips the exec bit — restore it.
-    if (t.os !== "win32") chmodSync(dst, 0o755);
-    files.push(exe);
-  }
-  for (const notice of NOTICES) {
-    cpSync(join(artifacts, t.rust, notice), join(pkgDir, notice), { recursive: true });
-    files.push(notice);
-  }
+  // The release archive whole: the licenses beside the binaries travel with each copy.
+  cpSync(join(artifacts, t.rust), pkgDir, { recursive: true });
+  const files = readdirSync(pkgDir);
+  // the upload/download-artifact round-trip strips the exec bit — restore it.
+  for (const bin of BINS) chmodSync(join(pkgDir, exeName(bin, t.os)), 0o755);
 
   const pkg = {
     name: pkgName,
@@ -109,8 +98,8 @@ for (const t of TARGETS) {
   console.log(`generated ${pkgName}@${version} (${files.join(", ")})`);
 }
 
-// npm shows a package's own README on its page
-// (https://docs.npmjs.com/about-package-readme-files).
+// MIT asks every copy to carry its notice, and npm shows a package's own README on its
+// page (https://docs.npmjs.com/about-package-readme-files).
 for (const file of ["LICENSE", "README.md"]) {
   copyFileSync(join(ROOT, file), join(dirname(launcherPath), file));
 }
