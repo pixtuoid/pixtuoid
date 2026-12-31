@@ -264,15 +264,14 @@ A PR merges only when, at its final head:
 - and what no check can confirm holds:
   - every review of that head is posted and read;
   - every finding's thread is resolved by its [disposition](#dispositions);
-  - no confirmed blocking finding is open;
   - the must-run results are in the PR body.
 
 Two special cases:
 
 - Open a thread for a bot's finding posted only in its review body.
-- A refuted blocking finding needs no push. Resolve its thread with the
-  disposition and re-run the review (`gh run rerun <id> --failed`); its
-  verifier judges the refutation once.
+- A finding answered without a push, by a refutation or a linked PR: resolve its
+  thread with the disposition and re-run the review
+  (`gh run rerun <id> --failed`), whose verifier judges the answer.
 
 #### Queueing
 
@@ -353,8 +352,8 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. | `REFUTED: … — <mechanism>` |
-| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: split it off into #N. | `RE-SCOPED → #N: …` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. For a Proportion or One source finding, what shows its case met is that mechanism. | `REFUTED: … — <mechanism>` |
+| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
 | FOLLOW-UP → #N | Real and reachable at the base, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
 
 - **Shown first.** Before adding code for a finding, establish that its case is
@@ -400,10 +399,10 @@ but a `pre-existing` one fixed in place gets its own
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's, but for a `pre-existing` one,
-    which is never `blocking`.
-  - A blocking issue confirmed in a fold stops the loop: revert the fold and
-    re-land smaller, or re-scope.
+    scope), so a fold's findings are the fold's, but for a `pre-existing` one
+    and one whose answer didn't hold.
+  - A fold that breaks what worked stops the loop: revert it and re-land
+    smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
   user-visible string is a behavior change, a doc comment clap renders as
   `--help` included.

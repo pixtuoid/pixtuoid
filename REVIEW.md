@@ -29,8 +29,8 @@ partial coverage.
 - Speculative defense in depth where a primary defense holds.
   - Every layer [Traps](#traps-the-obvious-reading-is-wrong-here) or
     [Security](#security) names is primary.
-  - A concrete, reachable gap in an extra layer at a trust boundary is
-    non-blocking.
+  - A concrete gap an attacker can reach in an extra layer at a trust boundary
+    is a finding.
 - Risks that need unlikely or unreachable preconditions.
 - Performance, unless measurable (the TUI repaints at `anim::PAINT_FPS`).
 - A missing comment. [Design](#design)'s Words owns the rest.
@@ -110,8 +110,8 @@ partial coverage.
   text, message bodies, tool args) never drives a state transition; only
   structural markers (a value the CLI sets itself: a field it stamps, or a
   header it builds inside an envelope it stamps) and liveness signals do.
-- **Upgrade path**: state a released version wrote survives. A fresh-install
-  assumption that wipes an upgrader's config is blocking (#457).
+- **Upgrade path**: state a released version wrote survives. No fresh-install
+  assumption wipes an upgrader's config (#457).
 - **Env**: a set-but-empty var reads as unset (`platform::path_env`/`text_env`).
 - **Char-safe truncation**: user-visible text cuts on char or grapheme
   boundaries, never bytes.
