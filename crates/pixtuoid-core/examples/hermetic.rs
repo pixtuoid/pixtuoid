@@ -46,7 +46,7 @@ mod run {
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
-        remove_dir_or_notice, warmed_shim_dir,
+        remove_dir_or_notice, warm_shim,
     };
     use pixtuoid_core::harness::plan::{
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Word,
@@ -278,17 +278,15 @@ mod run {
             std::process::exit(2);
         }
         let tier = tier_dir()?;
-        // Every invocation of this build shares the tier's runs, shim and installs.
+        // Every invocation of this build shares the tier's runs and installs.
         std::fs::create_dir_all(&tier)?;
         let _tier = hold_lock(&tier.join(TIER_LOCK))?;
         let runs = tier.join("runs");
         remove_dir_if_present(&runs)?;
         std::fs::create_dir_all(&runs)?;
         let built = Built::find()?;
-        let shim_dir = tier.join("bin");
-        warmed_shim_dir(&shim_dir, &built.shim)?;
+        warm_shim(&built.shim)?;
         let ctx = Ctx {
-            shim_dir,
             record: args.record,
             built,
             aimock: Aimock::install(&tier)?,
@@ -1826,12 +1824,11 @@ mod run {
         fn new(
             dir: SandboxDir,
             p: &Profile,
-            shim_dir: &Path,
             cli_bin: &Path,
             ports: Ports,
             workspace: &Path,
         ) -> std::io::Result<Self> {
-            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), &[shim_dir, cli_bin])?;
+            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), &[cli_bin])?;
             let expand = |t: &str| expanded(t, ports);
             // Every child gets the profile's env, `connect`'s spawned CLI included;
             // the CLI under test also gets it in the plan's `cli_env` (`Sandbox::cli_env`).
@@ -1904,8 +1901,6 @@ mod run {
         built: Built,
         /// Whether its runs record, and so run in the one canonical workspace.
         record: bool,
-        /// The directory holding the tier's one shim, on every sandbox's PATH.
-        shim_dir: PathBuf,
         aimock: Aimock,
     }
 
@@ -1950,7 +1945,6 @@ mod run {
         let sandbox = Sandbox::new(
             SandboxDir::of_run(ctx.record, &capture_root()?)?,
             p,
-            &ctx.shim_dir,
             &cli.bin,
             ports,
             &workspace,
@@ -3217,7 +3211,6 @@ mod run {
             let sandbox = Sandbox::new(
                 SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                 p,
-                Path::new("/nowhere/shims"),
                 Path::new("/nowhere/bin"),
                 TEST_PORTS,
                 Path::new("/nowhere/ws"),
@@ -3361,7 +3354,6 @@ mod run {
             let sandbox = Sandbox::new(
                 SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                 &PROFILES[0],
-                Path::new("/nowhere/shims"),
                 Path::new("/nowhere/bin"),
                 TEST_PORTS,
                 Path::new("/nowhere/ws"),
@@ -3410,7 +3402,6 @@ mod run {
                 let sandbox = Sandbox::new(
                     SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                     p,
-                    Path::new("/nowhere/shims"),
                     Path::new("/nowhere/bin"),
                     TEST_PORTS,
                     Path::new("/nowhere/ws"),
@@ -3462,8 +3453,8 @@ mod run {
                 let path = sandbox.var_os("PATH").expect("PATH");
                 assert_eq!(
                     std::env::split_paths(path).next(),
-                    Some(PathBuf::from("/nowhere/shims")),
-                    "{}: the tier's shim comes first",
+                    Some(PathBuf::from("/nowhere/bin")),
+                    "{}: the CLI's own bin comes first",
                     p.source
                 );
             }
