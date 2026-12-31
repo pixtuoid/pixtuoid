@@ -212,7 +212,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     // controls in normal motion, so the page-wide #office-pause button IS their pause
     // affordance.
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       syncVideos();
       syncCanvas();
     });

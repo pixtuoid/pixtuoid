@@ -442,7 +442,7 @@ async function officeBox(page: Page) {
   return page.evaluate(() => {
     const c = document.getElementById('office-live') as HTMLCanvasElement;
     const r = c.getBoundingClientRect();
-    const [uw, uh] = c.dataset.units!.split('x').map(Number);
+    const [uw] = c.dataset.units!.split('x').map(Number);
     const dpr = devicePixelRatio;
     return {
       dpr,
@@ -453,7 +453,6 @@ async function officeBox(page: Page) {
       viewW: innerWidth * dpr,
       viewH: innerHeight * dpr,
       uw,
-      uh,
       upscale: Number(c.dataset.upscale),
     };
   });

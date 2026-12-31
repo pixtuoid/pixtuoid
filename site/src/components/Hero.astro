@@ -396,7 +396,7 @@ const nameRules = badges
     // the office pause switch governs page motion (WCAG 2.2.2,
     // https://www.w3.org/TR/WCAG22/#pause-stop-hide) — hold the dust too
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       if (userPaused) stop();
       else start();
     });

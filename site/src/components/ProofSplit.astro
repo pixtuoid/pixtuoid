@@ -143,7 +143,7 @@ import { asset } from '../consts';
       sync();
     }
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       sync();
     });
     if (narrow.addEventListener) narrow.addEventListener('change', sync);
