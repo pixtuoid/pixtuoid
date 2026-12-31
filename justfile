@@ -783,14 +783,14 @@ site-setup:
 
 # A page that names an absent demo throws (site/src/demos.ts), and the demos are
 # gitignored; a look change re-renders with `just gen-media --only site`.
-[doc('Render site/public/demos when absent, or when scripts/gen-media.py or a manifest or session it reads changed')]
+[doc('Render site/public/demos when absent, or when scripts/gen-media.py, scripts/media.json or a session it names changed')]
 [group('site')]
 site-demos:
     #!/usr/bin/env bash
     set -euo pipefail
     stamp=target/site-demos.inputs
     sessions=$(jq -r '.[].session // empty' scripts/media.json)
-    want=$(cat scripts/media.json scripts/gen-media.py site/src/themes.json site/src/weather.json $sessions | shasum | cut -d' ' -f1)
+    want=$(cat scripts/media.json scripts/gen-media.py $sessions | shasum | cut -d' ' -f1)
     # The rendered listing rides in the stamp, so a lost or half-written demo
     # re-renders instead of passing on the inputs alone.
     have() { find site/public/demos -type f -exec cksum {} + 2>/dev/null | sort | shasum | cut -d' ' -f1; }
