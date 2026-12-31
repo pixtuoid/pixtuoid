@@ -478,7 +478,7 @@ impl CallLedger {
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending
-    /// calls with them, a Task's too: its subagent goes by its own events.
+    /// calls with them, a Task's too.
     pub(crate) fn end_turn(
         &mut self,
         agent: &AgentId,

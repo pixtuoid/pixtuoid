@@ -2535,20 +2535,21 @@ fn a_cc_agent_needs_input_registers_no_session() {
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
 }
 
-/// However it ended.
+/// However it ended; the idle notice ends none.
 #[test]
 fn a_cc_turns_end_ends_the_wait_it_left() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    let form = json!({"notification_type": "elicitation_dialog", "message": "m"});
     for event in ["Stop", "StopFailure", "Interrupt"] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-        let form = cc_hook("Notification", form.clone());
-        apply_hook_payload(&mut r, &mut scene, form, t0);
-        assert!(requires_action(&scene, id), "{event}: premise");
+        for kind in ["elicitation_dialog", "idle_prompt"] {
+            let notice = json!({"notification_type": kind, "message": "m"});
+            apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+            assert!(requires_action(&scene, id), "{event}: {kind}");
+        }
         apply_hook_payload(&mut r, &mut scene, cc_hook(event, json!({})), t0);
         assert_eq!(scene.agents[&id].state, ActivityState::Idle, "{event}");
     }

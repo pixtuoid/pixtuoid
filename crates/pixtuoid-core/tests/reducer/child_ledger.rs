@@ -1507,8 +1507,8 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
             "{parent:?}: the word lands after the call ended"
         );
         assert!(
-            exiting(&[dispatched.clone(), turn_end, returned.clone()]),
-            "{parent:?}: its turn ended ahead of the call's own end"
+            exiting(&[dispatched.clone(), turn_end]),
+            "{parent:?}: its turn ended"
         );
         assert!(
             !exiting(&[dispatched.clone(), other_call]),
