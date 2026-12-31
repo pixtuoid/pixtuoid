@@ -112,10 +112,10 @@ fn a_subagent_first_heard_mid_turn_joins_its_session() {
     assert_eq!(child.parent_id, Some(run.root()));
 }
 
-/// A hook that blocks a subagent's stop starts its next turn, as `Agent`'s
-/// `resume` does
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>),
-/// which no recording holds.
+/// A hook that blocks a subagent's stop starts its next turn, as recorded here.
+/// `Agent`'s `resume`
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/reference/tools.md?plain=1#L105>)
+/// does too, and no recording holds one.
 #[test]
 fn a_subagents_next_turn_brings_it_back() {
     let run = Run::recorded("subagent-stop-hook-hermetic");
