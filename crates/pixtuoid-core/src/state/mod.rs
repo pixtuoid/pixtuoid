@@ -158,7 +158,7 @@ pub enum CalledTool {
     /// The tool and its target.
     Detail(ToolDetail),
     /// The tool's kind alone: what a [`crate::remote`] line carries, and
-    /// [`ToolKind::Other`] for a start that names no tool.
+    /// [`ToolKind::Other`] for a start with no detail.
     Kind(ToolKind),
 }
 

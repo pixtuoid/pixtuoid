@@ -180,13 +180,6 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
-    let tool_detail = || {
-        generic_tool_detail(
-            SOURCE_NAME,
-            non_empty(obj, TOOL_NAME).unwrap_or_default(),
-            None,
-        )
-    };
 
     let ended = |key| {
         let tool_use_id = required(SOURCE_NAME, ty, key, |k| non_empty(obj, k)).map(str::to_string);
@@ -226,7 +219,11 @@ pub(crate) fn decode_dsh_payload(
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id,
-                    detail: Some(tool_detail()),
+                    detail: Some(generic_tool_detail(
+                        SOURCE_NAME,
+                        tool.unwrap_or_default(),
+                        None,
+                    )),
                     copy_id: None,
                 },
             ];
