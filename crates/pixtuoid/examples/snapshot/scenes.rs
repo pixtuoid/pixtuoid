@@ -999,9 +999,9 @@ mod vocabulary_tests {
     fn anim_scene_stages_every_target_it_advertises() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         // Every target `--anim` advertises, at the tool's own default size: a
-        // change to DESK_H or INTRA_POD_GAP_Y moves every waypoint. A FACING is not swept: a size
-        // legitimately need not host a south-facing couch, and the staging
-        // panics loudly there by design.
+        // change to DESK_H or INTRA_POD_GAP_Y moves every waypoint. Only a desk's
+        // facing is swept: a size legitimately need not host a south-facing couch,
+        // and the staging panics loudly there by design.
         let desk = TARGETS
             .iter()
             .copied()

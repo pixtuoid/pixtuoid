@@ -214,8 +214,8 @@ struct SnapshotArgs {
     onboarding: bool,
 
     /// Animation-verification mode: render ONE agent walking to + settling at a
-    /// chosen furniture. Forces `--gif`; the agent is back-dated so its walk-out
-    /// starts at frame 0.
+    /// chosen furniture. Forces `--gif`, and pre-rolls to just before the walk-out
+    /// (for `desk`, to mid-sit).
     #[arg(long, value_name = "PIECE", value_parser = target_parser())]
     anim: Option<Target>,
 
