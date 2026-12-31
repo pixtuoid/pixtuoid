@@ -330,9 +330,9 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
 }
 
 /**
- * A stopped office's canvas shot once its last frame has landed. The frame the page had asked for when it stopped
- * still draws, however late a busy machine gets to it; the host answers in order (office-host.js), so its reply to
- * one more request follows that draw, and two shots that agree follow the canvas showing it.
+ * An office canvas's shot once two in a row agree, taken after the office host has drawn every frame the page had
+ * asked it for: it draws in order (office-host.js), so its reply to one more request follows them, however late a
+ * busy machine gets to them.
  */
 async function settledShot(page: Page, shot: () => Promise<string>): Promise<string> {
   await page.evaluate(async () => {

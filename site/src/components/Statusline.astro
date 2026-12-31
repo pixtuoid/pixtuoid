@@ -605,6 +605,7 @@ const FEED_ROTATE_MS = 6000;
     const lights = bar.querySelector('[data-sl-lights]');
     const clock = bar.querySelector('[data-sl-clock]');
     const onair = bar.querySelector('[data-sl-onair]');
+    const CLOCK_TICK_MS = 60_000;
     function tickClock() {
       const d = new Date();
       const hh = String(d.getHours()).padStart(2, '0');
@@ -615,7 +616,7 @@ const FEED_ROTATE_MS = 6000;
     }
     if (clock) {
       tickClock();
-      setInterval(tickClock, 60000);
+      setInterval(tickClock, CLOCK_TICK_MS);
     }
     if (lights) {
       function tickLights() {

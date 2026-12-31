@@ -186,8 +186,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         }
         v.removeAttribute('controls');
         if (!st.hidden && inView && !userPaused && !v.dataset.mp4) {
-          const p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          v.play().catch(function () {});
         } else {
           v.pause();
         }
