@@ -220,6 +220,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     /* named once — the -webkit- thumb offset derives from these, so a size tweak
        can't drift across the track and thumb sites. */
     --track-h: 16px;
+    --track-border: 1px;
     --thumb-d: 24px;
     /* a dark hairline so the thumb clears WCAG 1.4.11
        (https://www.w3.org/TR/WCAG22/#non-text-contrast) even over the bright noon
@@ -272,14 +273,14 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
   .vibing__time input[type='range']::-webkit-slider-runnable-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
   .vibing__time input[type='range']::-moz-range-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
@@ -288,8 +289,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     appearance: none;
     width: var(--thumb-d);
     height: var(--thumb-d);
-    /* The last 1px is the track's border, which the thumb starts inside. */
-    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2 - 1px);
+    /* The thumb starts inside the track's border. */
+    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2 - var(--track-border));
     border-radius: 50%;
     border: 1px solid var(--thumb-ring);
     background: var(--thumb-fill);

@@ -2910,6 +2910,11 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   await expect(stage.locator('[data-vibing-time-label]')).toHaveText('22:00');
   await expect(timeInput).toHaveAttribute('aria-valuetext', '22:00');
   await expect(timeWrap).toHaveAttribute('data-phase', 'night');
+  // A box shorter than the thumb would draw the focus ring across it.
+  const thumb = await timeWrap.evaluate((el) =>
+    parseFloat(getComputedStyle(el).getPropertyValue('--thumb-d'))
+  );
+  expect((await timeInput.boundingBox())!.height).toBeGreaterThanOrEqual(thumb);
 
   const pauseBtn = page.locator('#office-pause');
   await pauseBtn.click();
