@@ -1247,8 +1247,8 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
     let mut details = Vec::new();
     let mut problem = !r.backend_healthy;
     for p in &r.probes {
-        // Behind a stamp, the probe only covers the shapes the stamp misses.
-        let fallback = p.source.focus_channel() != FocusChannel::TranscriptProbe;
+        // A stamp covers what its source's probe misses.
+        let stamped = p.source.focus_channel() != FocusChannel::TranscriptProbe;
         // Only a connected source has a sprite to click.
         let clickable = r.rows.iter().any(|row| {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
@@ -1256,18 +1256,14 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         let row = format!(
             "{DETAIL_INDENT}{} — pid probe{}",
             prefixed_name(p.source),
-            if fallback {
-                " (stamp-less fallback)"
-            } else {
-                ""
-            }
+            if stamped { " (ahead of its stamp)" } else { "" }
         );
         match &p.path {
             Ok((path, true)) => details.push(format!("{row} {} {path}", ink.ok("\u{2713}"))),
             Ok((path, false)) if !clickable => {
                 details.push(format!("{row} \u{2014} {} {path}", ink.dim("missing")));
             }
-            Ok((path, false)) if fallback => {
+            Ok((path, false)) if stamped => {
                 details.push(format!("{row} {} {path}", ink.warn("\u{2717} missing")));
             }
             Ok((path, false)) => {
@@ -1279,7 +1275,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
                 ));
             }
             Err(why) => {
-                problem |= clickable && !fallback;
+                problem |= clickable && !stamped;
                 details.push(format!("{row} disabled ({why}) — focus no-ops"));
             }
         }
@@ -1496,8 +1492,8 @@ mod tests {
         let s = c.details.join("\n");
         assert!(s.contains("claude-code — pid probe ✓"), "{s}");
         assert!(
-            s.contains("om\u{b7}omp — pid probe (stamp-less fallback)"),
-            "omp keeps its fallback-probe row beside the stamp census: {s}"
+            s.contains("om\u{b7}omp — pid probe (ahead of its stamp)"),
+            "omp keeps its probe row beside the stamp census: {s}"
         );
         let bucket = |label: &str| {
             c.details

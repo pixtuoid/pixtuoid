@@ -1,5 +1,5 @@
 //! Focus-jump: click a sprite → the terminal app hosting that agent comes to the
-//! foreground. `resolve_pid` (slot cache → per-source probe) → `ancestor_walk`
+//! foreground. `resolve_pid` (per-source probe → slot's stamp) → `ancestor_walk`
 //! (pid → the first *focusable* ancestor, i.e. the terminal GUI app) → per-OS
 //! `activate`. App-level only by design — no tab/pane precision.
 //!
@@ -114,16 +114,15 @@ impl FocusPaths {
     }
 }
 
-/// The pid a click walks up from. Precedence: the slot's cached pid (hook-family
-/// sources) → the source's point query ([`registry::FocusProbe`]) → None. An
-/// EXITING slot refuses outright (its process is going or gone). A
-/// cached start marker must match the kernel's CURRENT marker for that pid. A
-/// mismatch means the pid is gone, or was recycled after an abrupt death (a
-/// missing read means gone on unix; a Windows marker outlives the process while a
-/// handle is open,
-/// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>),
-/// and the point query is asked instead, since another process can still hold the
-/// session. A cache stamped WITHOUT a marker skips the check — an unguarded pid.
+/// The pid a click walks up from: the process the source's point query
+/// ([`registry::FocusProbe`]) finds holding the session, else the one that
+/// stamped it last (hook-family sources). An EXITING slot refuses outright (its
+/// process is going or gone). A stamp's start marker must match the kernel's
+/// CURRENT marker for that pid. A mismatch means the pid is gone, or was recycled
+/// after an abrupt death (a missing read means gone on unix; a Windows marker
+/// outlives the process while a handle is open,
+/// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
+/// A stamp WITHOUT a marker skips the check — an unguarded pid.
 pub(crate) fn resolve_pid(
     slot: &AgentSlot,
     paths: &FocusPaths,
@@ -133,25 +132,29 @@ pub(crate) fn resolve_pid(
         tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: refused — agent is exiting");
         return None;
     }
-    if let Some(cached) = slot.pid {
-        if (cached.started).is_none_or(|stamped| table.start_time(cached.pid) == Some(stamped)) {
-            return Some(cached.pid);
-        }
+    // Ahead of the stamp: an omp that opens a session another omp is writing stamps
+    // it last and holds a fork of it. Deliberately NO FocusChannel read: a channel
+    // gate here severed omp's probe the day it became PluginStamp (its stamp-less
+    // shapes — `--no-extensions`, a session predating the bridge install — resolve
+    // only here).
+    let probe = registry::descriptor_for(&slot.source).and_then(|d| d.focus_probe());
+    let holder = probe.and_then(|probe| {
+        let mut paths = paths.of(&slot.source).iter();
+        paths.find_map(|path| (probe.pid_for_session)(path, &slot.session_id))
+    });
+    if holder.is_some() {
+        return holder;
+    }
+    let stamp = slot.pid?;
+    if (stamp.started).is_some_and(|started| table.start_time(stamp.pid) != Some(started)) {
         tracing::debug!(
             agent_id = ?slot.agent_id, label = ?&*slot.label,
-            pid = cached.pid,
-            "focus: cached pid gone or recycled (start marker mismatch)"
+            pid = stamp.pid,
+            "focus: stamped pid gone or recycled (start marker mismatch)"
         );
+        return None;
     }
-    // Deliberately NO FocusChannel read: a channel gate ahead of the probe
-    // severed omp's the day it became PluginStamp (its stamp-less shapes —
-    // `--no-extensions`, a session predating the bridge install — resolve only
-    // here).
-    let probe = registry::descriptor_for(&slot.source)?.focus_probe()?;
-    paths
-        .of(&slot.source)
-        .iter()
-        .find_map(|path| (probe.pid_for_session)(path, &slot.session_id))
+    Some(stamp.pid)
 }
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
@@ -396,11 +399,16 @@ pub(crate) mod tests {
             resolve_pid(&slot("grok", "unknown", None), &paths, &table),
             None
         );
-        let gone = Some(pid_id(4242, Some(1_000)));
+        let stamp = Some(pid_id(4242, None));
         assert_eq!(
-            resolve_pid(&slot("grok", "focus-grok", gone), &paths, &table),
+            resolve_pid(&slot("grok", "focus-grok", stamp), &paths, &table),
             Some(me as i32),
-            "the process that stamped it last can be dead while another holds it"
+            "the process that stamped it last need not hold it"
+        );
+        assert_eq!(
+            resolve_pid(&slot("grok", "unknown", stamp), &paths, &table),
+            Some(4242),
+            "the stamp serves a session no process holds"
         );
     }
 
@@ -418,8 +426,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn resolve_pid_prefers_the_slot_cache() {
-        // Markerless cache (no marker was readable): the identity check is skipped.
+    fn resolve_pid_takes_a_markerless_stamp_unchecked() {
         let s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
         assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), Some(4242));
     }

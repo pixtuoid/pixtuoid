@@ -260,16 +260,6 @@ pub(crate) fn each_life(events: Vec<AgentEvent>, own: AgentId) -> Vec<Vec<AgentE
 /// the one override; see its `omp_head_title`.
 pub(crate) type HeadLabel = fn(&Value) -> Option<String>;
 
-/// Walk a byte span's JSONL lines, handing each parsed line to `visit` until it
-/// returns `true`. A line that does not parse is skipped.
-fn scan_jsonl(bytes: &[u8], mut visit: impl FnMut(&Value) -> bool) {
-    for v in crate::source::admit::parsed(bytes) {
-        if visit(&v) {
-            return;
-        }
-    }
-}
-
 /// Whether a head scan can stop: everything it is ABLE to find, it has found.
 ///
 /// `wants_label` is the whole reason `head_label` is an `Option`. A source with
@@ -296,22 +286,24 @@ pub(crate) fn extract_head_fields(
     head_parent: Option<ParentExtractor>,
 ) -> HeadFields {
     let mut head = HeadFields::default();
-    scan_jsonl(bytes.get(..HEAD_BYTES).unwrap_or(bytes), |v| {
+    for v in crate::source::admit::parsed(bytes.get(..HEAD_BYTES).unwrap_or(bytes)) {
         if head.cwd.is_none() {
-            head.cwd = extract(v);
+            head.cwd = extract(&v);
         }
         if let (Some(f), None) = (head_label, &head.label) {
-            head.label = f(v);
+            head.label = f(&v);
         }
         if let (Some(f), None) = (head_parent, &head.parent) {
-            head.parent = f(v);
+            head.parent = f(&v);
         }
-        head_scan_complete(
+        if head_scan_complete(
             head.cwd.as_deref(),
             head.label.as_deref(),
             head_label.is_some(),
-        )
-    });
+        ) {
+            break;
+        }
+    }
     head
 }
 

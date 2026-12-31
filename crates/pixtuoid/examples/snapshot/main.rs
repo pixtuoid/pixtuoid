@@ -219,10 +219,9 @@ struct SnapshotArgs {
     #[arg(long, value_name = "PIECE", value_parser = target_parser())]
     anim: Option<Target>,
 
-    /// Override the `--anim` pre-roll skip (ms). The default skips to the
-    /// walk-out (settle/sit follow); set a LARGER value to start the capture at
-    /// a later phase — e.g. desk_dwell + walk + sit_dwell to capture the LEAVE
-    /// (walk-back).
+    /// Override the `--anim` pre-roll (ms): set a LARGER value to start the
+    /// capture at a later phase — e.g. desk_dwell + walk + sit_dwell to capture
+    /// the LEAVE (walk-back).
     #[arg(long, requires = "anim", conflicts_with_all = ["pets", "navigate_at"])]
     anim_skip_ms: Option<u64>,
 

@@ -320,15 +320,15 @@ mod tests {
     const X11_PID: i32 = 4242;
     const X11_WINDOW: u32 = 7;
 
-    /// An X server with one window, [`X11_WINDOW`], of [`X11_PID`]. For each of
-    /// `clients` clients, it returns the windows whose activation it read. Like
-    /// the real one it drops what a client had sent when it hung up, so an event
-    /// counts only once the same client's next request is there.
-    fn x11_server(listener: &std::net::TcpListener, clients: usize) -> Vec<Vec<u32>> {
+    /// An X server with one window, [`X11_WINDOW`], of [`X11_PID`], which sends
+    /// `activated` each window whose activation it read. Like the real one it
+    /// drops what a client had sent when it hung up, so an event counts only once
+    /// the same client's next request is there.
+    fn x11_server(listener: &std::net::TcpListener, activated: &std::sync::mpsc::Sender<u32>) {
         use std::io::{Read, Write};
         use x11rb::protocol::xproto::{self, InputFocus, Screen, Setup};
         use x11rb::x11_utils::{Serialize, TryParse};
-        let serve = || {
+        loop {
             let (mut client, _) = listener.accept().expect("a client");
             client.read_exact(&mut [0; 12]).expect("a setup request");
             let mut setup = Setup {
@@ -341,13 +341,15 @@ mod tests {
             };
             setup.length = u16::try_from((setup.serialize().len() - 8) / 4).expect("a length");
             client.write_all(&setup.serialize()).expect("the setup");
-            let (mut unread, mut read) = (None, Vec::new());
+            let mut unread = None;
             for sequence in 1.. {
                 let mut head = [0; 4];
                 if client.read_exact(&mut head).is_err() {
                     break;
                 }
-                read.extend(unread.take());
+                if let Some(window) = unread.take() {
+                    activated.send(window).expect("the test");
+                }
                 let words = u16::from_ne_bytes([head[2], head[3]]);
                 let mut body = vec![0; usize::from(words) * 4 - head.len()];
                 client.read_exact(&mut body).expect("a request");
@@ -395,9 +397,7 @@ mod tests {
                 reply.resize(reply.len().max(32), 0);
                 client.write_all(&reply).expect("a reply");
             }
-            read
-        };
-        std::iter::repeat_with(serve).take(clients).collect()
+        }
     }
 
     #[test]
@@ -407,7 +407,8 @@ mod tests {
         const FIRST_DISPLAY_PORT: u16 = 6000;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
         let port = listener.local_addr().expect("an address").port();
-        let server = std::thread::spawn(move || x11_server(&listener, 2));
+        let (activated, windows) = std::sync::mpsc::channel();
+        std::thread::spawn(move || x11_server(&listener, &activated));
         let env = [
             (
                 "DISPLAY",
@@ -417,8 +418,7 @@ mod tests {
         ]
         .map(|(var, value)| (var, Some(value)));
         temp_env::with_vars(env, || assert_eq!(x11_activate(X11_PID), Some(true)));
-        let read = server.join().expect("the server");
-        assert_eq!(read, [vec![], vec![X11_WINDOW]]);
+        assert_eq!(windows.try_iter().collect::<Vec<_>>(), [X11_WINDOW]);
     }
 
     /// `niri msg -j windows` on niri 26.04, recorded with titles blanked and
