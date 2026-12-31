@@ -155,15 +155,33 @@ pub(crate) fn resolve_pid(
 }
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
-/// activates through this ONE entry with the real OS table.
+/// activates through this ONE entry with the real OS table, off its event loop,
+/// since each step waits on the window server or the disk. One hung for good
+/// strands the click's thread, which a quit leaves behind
+/// ([`crate::runtime::on_runtime`]).
 pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
-    focus_agent(
-        scene,
-        slot,
-        &FocusPaths::from_env(),
-        &OsProcessTable,
-        activate_os,
-    );
+    let (scene, slot) = (scene.clone(), slot.clone());
+    tokio::task::spawn_blocking(move || {
+        focus_agent(
+            &scene,
+            &slot,
+            &FocusPaths::from_env(),
+            &OsProcessTable,
+            activate_os,
+        );
+    });
+}
+
+/// What `cmd` says, `None` when it doesn't run or finish within
+/// [`CHECK_LIMIT`](crate::install::io::CHECK_LIMIT). No stream of it is the
+/// terminal: a child that inherits them paints into the TUI's alternate screen,
+/// where ratatui's diffed redraw leaves it, and reads the TUI's keys.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn child_output(cmd: &str, args: &[&str]) -> Option<std::process::Output> {
+    use crate::install::io::{CHECK_LIMIT, output_within};
+    let mut command = std::process::Command::new(cmd);
+    command.args(args);
+    output_within(command, CHECK_LIMIT).ok()?
 }
 
 /// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
@@ -220,7 +238,7 @@ pub(crate) fn activate_os(_pid: i32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
 
@@ -305,7 +323,7 @@ mod tests {
         pixtuoid_core::source::PidIdentity::new(pid, started)
     }
 
-    fn slot(
+    pub(crate) fn slot(
         source: &str,
         session_id: &str,
         pid: Option<pixtuoid_core::source::PidIdentity>,

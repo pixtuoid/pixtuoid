@@ -79,15 +79,14 @@ pub(crate) fn run(
             .build()
             .context("building the floating event loop")?;
         let proxy = event_loop.create_proxy();
-        let quit = {
-            // The unix handlers register with the runtime's signal driver.
-            let _in_rt = rt.enter();
-            crate::runtime::QuitArms::arm().signalled()
-        };
+        // For the whole event loop: the unix signal handlers, the pipeline it
+        // boots and a click's focus each need a runtime, and panic without one.
+        let _in_rt = rt.enter();
+        let quit = crate::runtime::QuitArms::arm().signalled();
         let quit_proxy = proxy.clone();
         let fired = std::sync::Arc::new(std::sync::OnceLock::new());
         let fired_by = std::sync::Arc::clone(&fired);
-        rt.spawn(async move {
+        tokio::spawn(async move {
             let _ = fired_by.set(quit.await);
             let _ = quit_proxy.send_event(FloatingEvent::Quit);
         });
@@ -114,7 +113,6 @@ pub(crate) fn run(
                 socket_path,
                 connected,
                 proxy,
-                rt: rt.handle().clone(),
             },
         )
         .context("starting the floating window's config writes")?;
@@ -146,10 +144,6 @@ pub(crate) struct PipelineBoot {
     socket_path: std::path::PathBuf,
     connected: ConnectedSources,
     proxy: winit::event_loop::EventLoopProxy<FloatingEvent>,
-    /// How `resumed` enters the runtime to boot the pipeline
-    /// (`PipelineBoot::spawn`): `run` holds no guard, and a `tokio::spawn`
-    /// outside a runtime panics.
-    rt: tokio::runtime::Handle,
 }
 
 /// The pipeline handles, available only once [`PipelineBoot::spawn`] has run.
@@ -170,7 +164,6 @@ impl PipelineBoot {
         density: pixtuoid_scene::sprite::format::Density,
         zoom: geometry::Zoom,
     ) -> LivePipeline {
-        let _guard = self.rt.enter(); // spawn_pipeline's internal spawns need it
         let boot_caps = geometry::boot_capacities_for_window(window, density, zoom);
         tracing::debug!(
             ?window,
@@ -191,7 +184,7 @@ impl PipelineBoot {
         {
             let mut scene_rx = scene_rx.clone();
             let proxy = self.proxy.clone();
-            self.rt.spawn(async move {
+            tokio::spawn(async move {
                 while scene_rx.changed().await.is_ok() {
                     if proxy.send_event(FloatingEvent::SceneChanged).is_err() {
                         break;
@@ -204,7 +197,7 @@ impl PipelineBoot {
         {
             let mut deaths_rx = deaths_rx.clone();
             let proxy = self.proxy.clone();
-            self.rt.spawn(async move {
+            tokio::spawn(async move {
                 let mut deaths_seen = 0usize;
                 while deaths_rx.changed().await.is_ok() {
                     let deaths = deaths_rx.borrow_and_update().clone();

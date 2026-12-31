@@ -533,8 +533,8 @@ impl HostCli {
     }
 }
 
-/// How long a check's run may take, a shim's, a CLI's `--version` or its plugin
-/// list: far past the shim's own send bound, whose clock starts only once it runs,
+/// How long a check's run may take, a shim's, a CLI's `--version`, its plugin
+/// list or a window server's answer to a click: far past the shim's own send bound, whose clock starts only once it runs,
 /// since a first launch can stall in the OS before that.
 pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
 

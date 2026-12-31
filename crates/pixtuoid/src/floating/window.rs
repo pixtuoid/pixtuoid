@@ -222,7 +222,7 @@ impl FloatingApp {
         });
         let connected = boot.connected.clone();
         let landing_proxy = proxy.clone();
-        boot.rt.spawn(async move {
+        tokio::spawn(async move {
             while let Some(arrived) = landed.recv().await {
                 if landing_proxy
                     .send_event(FloatingEvent::Landed(arrived))

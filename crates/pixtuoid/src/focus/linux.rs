@@ -10,7 +10,7 @@
 //! every channel simply fails there → the caller's silent no-op, per the ONE
 //! failure rule.
 
-use super::ProcessTable;
+use super::{ProcessTable, child_output};
 
 const SWAY_ENV: &str = "SWAYSOCK";
 const HYPRLAND_ENV: &str = "HYPRLAND_INSTANCE_SIGNATURE";
@@ -78,10 +78,7 @@ impl ProcessTable for OsProcessTable {
 /// `focus-window` addresses a window by id only, so both halves ride this one
 /// lookup.
 fn niri_window_id(pid: i32) -> Option<u64> {
-    let out = std::process::Command::new("niri")
-        .args(["msg", "-j", "windows"])
-        .output()
-        .ok()?;
+    let out = child_output("niri", &["msg", "-j", "windows"])?;
     let windows = serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?;
     niri_window_of(&windows, i64::from(pid))
 }
@@ -102,11 +99,9 @@ fn niri_window_of(windows: &serde_json::Value, pid: i64) -> Option<u64> {
 /// serde parse + recursive scan rather than a substring match: both tools vary
 /// pretty-vs-compact output by tty.
 fn tree_lists_pid(cmd: &str, args: &[&str], pid: i32) -> bool {
-    let Ok(out) = std::process::Command::new(cmd).args(args).output() else {
-        return false;
-    };
-    serde_json::from_slice::<serde_json::Value>(&out.stdout)
-        .is_ok_and(|v| json_tree_has_pid(&v, i64::from(pid)))
+    child_output(cmd, args)
+        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok())
+        .is_some_and(|tree| json_tree_has_pid(&tree, i64::from(pid)))
 }
 
 fn json_tree_has_pid(v: &serde_json::Value, pid: i64) -> bool {
@@ -160,12 +155,12 @@ pub(crate) fn activate_os(pid: i32) -> bool {
     match detect_channel() {
         LinuxFocusChannel::Sway => {
             let criteria = format!("[pid={pid}] focus");
-            run_detached("swaymsg", &[criteria.as_str()])
+            dispatched("swaymsg", &[criteria.as_str()])
         }
-        LinuxFocusChannel::Hyprland => run_detached("hyprctl", &["dispatch", &hyprland_focus(pid)]),
+        LinuxFocusChannel::Hyprland => dispatched("hyprctl", &["dispatch", &hyprland_focus(pid)]),
         LinuxFocusChannel::Niri => niri_window_id(pid).is_some_and(|id| {
             let id = id.to_string();
-            run_detached("niri", &["msg", "action", "focus-window", "--id", &id])
+            dispatched("niri", &["msg", "action", "focus-window", "--id", &id])
         }),
         LinuxFocusChannel::X11 => x11_activate(pid).unwrap_or(false),
     }
@@ -181,23 +176,9 @@ fn hyprland_focus(pid: i32) -> String {
     format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})")
 }
 
-/// Run a compositor IPC command with EVERY stdio stream nulled, and report
-/// whether it succeeded.
-///
-/// The caller is the crossterm event loop, INSIDE the TUI's raw-mode alternate
-/// screen. Inherited stdio — `Command::status`'s default — would let the child
-/// paint into the office, where ratatui's diff-based redraw leaves it until
-/// those cells next change, and would hand the child the raw-mode tty the TUI
-/// is polling for keystrokes.
-fn run_detached(cmd: &str, args: &[&str]) -> bool {
-    std::process::Command::new(cmd)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+/// Run a compositor IPC command, and report whether it succeeded.
+fn dispatched(cmd: &str, args: &[&str]) -> bool {
+    child_output(cmd, args).is_some_and(|out| out.status.success())
 }
 
 fn x11_activate(pid: i32) -> Option<bool> {
@@ -228,6 +209,57 @@ fn x11_activate(pid: i32) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::focus::focus_slot;
+
+    /// The compositor of this test answers only once `gate` is there, or after
+    /// two seconds, so a click that waits for it fails here rather than hangs.
+    #[test]
+    fn a_click_returns_before_the_compositor_answers_it() {
+        let dir = tempfile::tempdir().expect("a dir");
+        let (log, gate) = (dir.path().join("log"), dir.path().join("gate"));
+        let me = i32::try_from(std::process::id()).expect("a pid");
+        let swaymsg = format!(
+            "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -t ] || exit 0\n\
+             n=0; while [ ! -e {gate} ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done\n\
+             echo '{{\"pid\": {me}}}'\n",
+            log = log.display(),
+            gate = gate.display(),
+        );
+        let path = crate::install::tests::fake_on_path(dir.path(), &[("swaymsg", &swaymsg, "")]);
+        let env = [
+            ("PATH", Some(path)),
+            (SWAY_ENV, Some("/run/sway.sock".into())),
+        ];
+        let asked = || std::fs::read_to_string(&log).unwrap_or_default();
+        let raise = format!("[pid={me}] focus");
+        temp_env::with_vars(env, || {
+            crate::runtime::on_runtime(|rt| {
+                let _in_rt = rt.enter();
+                let id = pixtuoid_core::source::PidIdentity::new(me, None);
+                let slot = crate::focus::tests::slot("dsh", "ses_a", Some(id));
+                focus_slot(&pixtuoid_core::SceneState::uniform(1), &slot);
+                assert!(!asked().contains(&raise), "the click waited: {}", asked());
+                std::fs::write(&gate, "").expect("the gate opens");
+                let deadline = std::time::Instant::now() + crate::install::io::CHECK_LIMIT;
+                while !asked().contains(&raise) {
+                    assert!(std::time::Instant::now() < deadline, "{}", asked());
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            })
+            .expect("a runtime");
+        });
+    }
+
+    #[test]
+    fn a_compositor_that_never_answers_owns_no_window() {
+        let dir = tempfile::tempdir().expect("a dir");
+        let hung = [("swaymsg", "#!/bin/sh\nexec sleep 10\n", "")];
+        let path = crate::install::tests::fake_on_path(dir.path(), &hung);
+        let env = [("PATH", Some(path)), (SWAY_ENV, Some("s".into()))];
+        let began = std::time::Instant::now();
+        temp_env::with_vars(env, || assert!(!OsProcessTable.focusable(1)));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+    }
 
     /// `niri msg -j windows` on niri 26.04, recorded with titles blanked and
     /// fields no lookup reads dropped; the last window is the null-pid shape.
