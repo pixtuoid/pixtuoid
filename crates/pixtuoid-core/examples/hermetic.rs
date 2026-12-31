@@ -906,7 +906,7 @@ mod run {
         c
     }
 
-    /// How many times curl retries a transient failure.
+    /// How many times curl retries a failed transfer.
     const CURL_RETRIES: &str = "3";
 
     /// How long a transfer may bring less than a byte a second, `--speed-time`'s
@@ -930,9 +930,9 @@ mod run {
     impl Curl {
         const fn flags(&self) -> &'static str {
             match self {
-                Self::Headers => "-fsSI",
-                Self::Probe => "-fsSIL",
-                Self::Body => "-fsSL",
+                Self::Headers => "-sSI",
+                Self::Probe => "-sSIL",
+                Self::Body => "-sSL",
             }
         }
     }
@@ -942,8 +942,8 @@ mod run {
     /// (<https://curl.se/docs/manpage.html#--write-out>).
     const RESPONSE_CODE: &str = "%{response_code}";
 
-    /// The lowest HTTP status `--fail` takes as an error
-    /// (<https://curl.se/docs/manpage.html#--fail>).
+    /// The lowest status of an HTTP error
+    /// (<https://www.rfc-editor.org/rfc/rfc9110.html#section-15>).
     const HTTP_ERROR: u16 = 400;
 
     /// What [`RESPONSE_CODE`] reads when no response arrived: the code "is zero
@@ -979,14 +979,18 @@ mod run {
         let mut c = tool(CURL);
         c.arg(part.flags()).arg("-o").arg(to);
         c.arg("--speed-time").arg(stall.as_secs().to_string());
-        c.args(["--retry", CURL_RETRIES, "--write-out", RESPONSE_CODE, url]);
+        // `--retry` alone gives up on a dropped connection, and curl 8.14 then
+        // exits 0 over the cut-off body
+        // (<https://github.com/curl/curl/blob/curl-8_14_1/src/tool_operate.c>'s
+        // `retrycheck`). No `--fail`, which would make a 404 an error to retry.
+        c.args(["--retry", CURL_RETRIES, "--retry-all-errors"]);
+        c.args(["--write-out", RESPONSE_CODE, url]);
         c
     }
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
-    /// failed, if it did: an HTTP error or no response is a failure though
-    /// curl exited 0, as curl 8.14 does under `--retry`
-    /// (<https://github.com/curl/curl/issues/17554>).
+    /// failed, if it did: an HTTP error is a failure though curl exits 0, as it
+    /// does without `--fail`.
     fn curl_answer(
         url: &str,
         status: ExitStatus,
@@ -3885,46 +3889,78 @@ mod run {
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))
         }
 
-        /// A server whose first answer stops short of the body it promised, its
-        /// connection held open, and whose second is whole.
-        #[test]
-        fn a_stalled_transfer_is_retried() {
-            const BODY: &str = "whole";
+        const BODY: &str = "whole";
+
+        /// `BODY` promised, and `sent` of it sent.
+        fn answer(status: &str, sent: &str) -> String {
+            let len = BODY.len();
+            format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\n\r\n{sent}")
+        }
+
+        /// A server's URL, and word of each request as it comes: the first gets
+        /// `first`, its connection then `held` open or closed, and the second
+        /// all of [`BODY`].
+        fn serve(first: String, held: bool) -> (String, std::sync::mpsc::Receiver<()>) {
             let server = TcpListener::bind("127.0.0.1:0").expect("bind");
             let url = format!("http://{}/", server.local_addr().expect("bound"));
-            let (retried, retry) = std::sync::mpsc::channel();
+            let (asked, requests) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let answer = |body: &str| {
+                let mut open = Vec::new();
+                for answer in [first, answer("200 OK", BODY)] {
                     let (mut client, _) = server.accept().expect("a request");
                     assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
-                    let len = BODY.len();
-                    write!(
-                        client,
-                        "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\n\r\n{body}"
-                    )
-                    .expect("answer");
-                    client
-                };
-                let _stalled = answer("");
-                let _whole = answer(BODY);
-                retried.send(()).expect("the test waits");
+                    client.write_all(answer.as_bytes()).expect("answer");
+                    if held {
+                        open.push(client);
+                    }
+                    if asked.send(()).is_err() {
+                        return;
+                    }
+                }
             });
-            let dir = tempfile::tempdir().expect("tempdir");
-            let to = dir.path().join("answer");
-            std::fs::write(dir.path().join(".curlrc"), "").expect("no config");
-            let mut curl = curl_command(&url, Curl::Body, &to, Duration::from_secs(1))
-                .env_remove("no_proxy")
+            (url, requests)
+        }
+
+        /// [`curl_command`] for `url`'s body, written to `answer` in `dir`, with
+        /// no proxy and no config of the developer's.
+        fn curl_alone(url: &str, dir: &Path) -> Command {
+            std::fs::write(dir.join(".curlrc"), "").expect("no config");
+            let to = dir.join("answer");
+            let mut c = curl_command(url, Curl::Body, &to, Duration::from_secs(1));
+            c.env_remove("no_proxy")
                 .env("NO_PROXY", "*")
-                .env("CURL_HOME", dir.path())
-                .spawn()
-                .expect("curl runs");
-            if retry.recv_timeout(Duration::from_secs(30)).is_err() {
-                curl.kill().expect("kill");
-                curl.wait().expect("reap");
-                panic!("curl never retried the transfer that stalled");
+                .env("CURL_HOME", dir);
+            c
+        }
+
+        #[test]
+        fn a_transfer_that_stalls_or_drops_is_retried() {
+            for held in [true, false] {
+                let (url, requests) = serve(answer("200 OK", ""), held);
+                let dir = tempfile::tempdir().expect("tempdir");
+                let mut curl = curl_alone(&url, dir.path()).spawn().expect("curl runs");
+                for request in ["the first", "the retry"] {
+                    if requests.recv_timeout(Duration::from_secs(30)).is_err() {
+                        curl.kill().expect("kill");
+                        curl.wait().expect("reap");
+                        panic!("held: {held}: {request} never came");
+                    }
+                }
+                assert!(curl.wait().expect("curl exits").success(), "held: {held}");
+                let got = std::fs::read_to_string(dir.path().join("answer")).expect("the body");
+                assert_eq!(got, BODY, "held: {held}");
             }
-            assert!(curl.wait().expect("curl exits").success());
-            assert_eq!(std::fs::read_to_string(&to).expect("the body"), BODY);
+        }
+
+        #[test]
+        fn a_file_that_is_not_there_is_asked_for_once() {
+            let (url, requests) = serve(answer("404 Not Found", BODY), false);
+            let dir = tempfile::tempdir().expect("tempdir");
+            let out = curl_alone(&url, dir.path()).output().expect("curl runs");
+            let why =
+                curl_answer(&url, out.status, &out.stdout, &out.stderr).expect_err("an HTTP error");
+            assert!(why.to_string().contains("HTTP 404"), "{why}");
+            assert_eq!(requests.try_iter().count(), 1);
         }
 
         #[test]
