@@ -160,7 +160,7 @@ pub(crate) fn overflow_cue(hidden: usize) -> String {
 
 /// Paint a borderless panel over `area` and return the content `Rect` (the padded
 /// region, below the title row when one is drawn). No borders are ever drawn.
-/// Private, so no popup's rows get by [`Panel::paint`]'s cut.
+/// Private, so every popup's rows pass through [`Panel::paint`]'s cut.
 fn borderless_panel(
     f: &mut ratatui::Frame<'_>,
     area: Rect,

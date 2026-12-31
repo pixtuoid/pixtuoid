@@ -65,8 +65,8 @@ fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
 fn version_title(version: &str, upgraded: bool, inner_w: u16) -> String {
     let named = if upgraded { "Updated to" } else { "pixtuoid" };
     let close = "Enter to close";
-    let version = format!("v{version} \u{2014} {close}");
-    [format!("{named} {version}"), version]
+    let short = format!("v{version} \u{2014} {close}");
+    [format!("{named} {short}"), short]
         .into_iter()
         .find(|title| cells(title) <= inner_w)
         .unwrap_or_else(|| close.to_owned())

@@ -689,7 +689,7 @@ mod tests {
     fn a_details_line_breaks_read_as_spaces() {
         let theme = crate::theme::ALL_THEMES[0];
         let id = AgentId::from_transcript_path("/tip/detail.jsonl");
-        let card_rows = |state| {
+        let rows_of = |state| {
             let mut office = SceneState::uniform(1);
             let slot = crate::character::test_support::make_slot(id, state);
             office.agents.insert(id, slot);
@@ -707,14 +707,14 @@ mod tests {
                 kind: ToolKind::Shell,
             }),
         };
-        let rows = card_rows(running);
+        let rows = rows_of(running);
         for text in [" run all ", "  cd crates cargo test "] {
             assert!(rows.iter().any(|r| r.contains(text)), "{rows:#?}");
         }
         let asking = ActivityState::RequiresAction {
             reason: Some("allow\r\nthis".into()),
         };
-        let rows = card_rows(asking);
+        let rows = rows_of(asking);
         assert!(
             rows.iter().any(|r| r.contains("  ?allow this ")),
             "{rows:#?}"
@@ -827,7 +827,7 @@ mod tests {
     /// The stats of a week's session are whole on its card.
     #[test]
     fn a_card_holds_its_own_rows_whole() {
-        const WEEK: u64 = 7 * 24 * 3600 + 59 * 60;
+        const WEEK: u64 = 7 * 24 * 3600 - 60;
         let mut slot = crate::character::test_support::make_slot(
             AgentId::from_transcript_path("/tip/week.jsonl"),
             ActivityState::Running { item: None },
