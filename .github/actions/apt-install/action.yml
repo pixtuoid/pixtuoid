@@ -3,7 +3,7 @@ description: 'Installs Debian packages on Linux, each download attempt bounded i
 
 inputs:
   packages:
-    description: 'Package names, separated by spaces or newlines'
+    description: 'Space-separated package names'
     required: true
   recommends:
     description: 'Whether to install recommended packages too'
@@ -27,7 +27,7 @@ runs:
         APT_MIRRORS: /etc/apt/apt-mirrors.txt
       run: |
         set -euo pipefail
-        read -ra names <<< "${PACKAGES//$'\n'/ }"
+        read -ra names <<< "$PACKAGES"
         apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
         install_opts=(-y)
         [[ "$RECOMMENDS" == true ]] || install_opts+=(--no-install-recommends)

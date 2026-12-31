@@ -32,7 +32,8 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           shared-key: gen-wasm
-      - uses: ./.github/actions/gen-wasm
+          tools: just aqua:WebAssembly/binaryen
+      - run: just gen-wasm
       - run: just gen-wasm-check
 
   hack:
@@ -76,7 +77,7 @@ jobs:
       - uses: ./.github/actions/setup-alsa
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
-          tools: just
+          tools: just github:astral-sh/hawk
       # Before rust-cache, which keys on every installed toolchain, so a
       # HAWK_RUST bump starts a new cache instead of hitting the old one.
       - run: just _hawk-toolchain

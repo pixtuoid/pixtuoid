@@ -45,19 +45,6 @@ test("site.yml's scope paths name exactly the docs the site renders and what its
   );
 });
 
-test("site.yml's scope paths name each action that builds what its pages load", () => {
-  const built = [
-    ...read('../../.github/workflows/site.yml').matchAll(
-      /uses: \.\/(\.github\/actions\/gen-[\w-]+)/g
-    ),
-  ].map(([, action]) => action);
-  assert.ok(built.length > 0, 'site.yml runs no `gen-` action');
-  assert.deepEqual(
-    built.filter((action) => !scopePaths().includes(action)),
-    []
-  );
-});
-
 // gen-demos' cache key is the list of what the demos are a function of, and no
 // light-tier job but `check` runs gen-demos.
 test("site.yml's scope paths cover every gen-demos input but the Rust workspace", () => {

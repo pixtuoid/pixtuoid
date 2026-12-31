@@ -900,9 +900,10 @@ mod tests {
     #[test]
     fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
         let yml = workflow("hermetic.yml");
-        assert!(
-            yml.contains(&format!("runs/{}", night::VERDICTS)),
-            "the file the tier writes"
+        assert_eq!(
+            yml.matches(&format!("runs/{}", night::VERDICTS)).count(),
+            3,
+            "the file the tier writes, where `new` reads it and the upload copies it"
         );
         let new = serde_json::to_value(verify::Label::New).expect("a label");
         let verdicts = serde_json::to_value(night::Verdicts {
@@ -1820,10 +1821,7 @@ mod tests {
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
         for file in crate::harness::capture_files_under(source, dir) {
-            // A registering transcript's drive reads its meta file itself.
-            let Some(drive) = crate::harness::Drive::for_file(source, &file)
-                .filter(|d| d.kind() != crate::harness::FileKind::MetaFile)
-            else {
+            let Some(drive) = crate::harness::Drive::for_file(source, &file) else {
                 continue;
             };
             let body =

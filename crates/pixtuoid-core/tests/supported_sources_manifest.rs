@@ -11,11 +11,10 @@ use std::collections::BTreeSet;
 
 use pixtuoid_core::source::registry;
 
-const MANIFEST_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../site/src/sources.json");
-
 fn manifest() -> Vec<serde_json::Value> {
-    let text = std::fs::read_to_string(MANIFEST_PATH)
-        .unwrap_or_else(|e| panic!("read {MANIFEST_PATH}: {e}"));
+    let path = pixtuoid_core::harness::repo_root().join("site/src/sources.json");
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     serde_json::from_str::<serde_json::Value>(&text)
         .expect("sources.json is valid JSON")
         .as_array()
@@ -109,6 +108,7 @@ fn manifest_rows_are_well_formed() {
 #[test]
 fn supported_rows_badge_and_name_as_the_registry_does() {
     use pixtuoid_core::source::registry::descriptor_for;
+    use pixtuoid_core::state::SlotLabel;
     for s in manifest() {
         if str_field(&s, "status") != Some("supported") {
             continue;
@@ -119,8 +119,8 @@ fn supported_rows_badge_and_name_as_the_registry_does() {
         let descriptor = descriptor_for(id).unwrap_or_else(|| panic!("{id}: not in the registry"));
         assert_eq!(
             badge,
-            format!("{}·", descriptor.label_prefix),
-            "{id}: badge must be the registry label_prefix + '·'"
+            format!("{}{}", descriptor.label_prefix, SlotLabel::SEP),
+            "{id}: badge must be the registry label_prefix + the separator"
         );
         assert_eq!(
             str_field(&s, "name"),

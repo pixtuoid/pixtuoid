@@ -1,7 +1,6 @@
 {
   "name": "pixtuoid-checkers",
   "private": true,
-  "packageManager": "npm@12.2.1",
   "description": "What the repo's checks install from npm: `just lint`'s type checkers, and the version comparison `just npm-check` uses.",
   "devDependencies": {
     "@types/node": "^26.6.12",

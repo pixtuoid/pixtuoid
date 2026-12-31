@@ -73,8 +73,7 @@ pub enum Deidentified {
 pub struct Dropped {
     /// Each discriminator, a pointer (`*` for an array index) where the strip
     /// kept non-blank strings a decoder of the source names, and no other,
-    /// with the values the strip blanked at it, less those
-    /// [`hermetic::dropped`](super::hermetic::dropped) leaves out.
+    /// with the values the strip blanked at it that no decoder names.
     pub(crate) at: BTreeMap<String, BTreeSet<String>>,
 }
 

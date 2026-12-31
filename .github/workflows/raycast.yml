@@ -5,8 +5,8 @@ on:
   workflow_call:
 
 jobs:
-  # A PR that leaves the extension and its contract inputs alone skips `check`;
-  # path-changed treats a push or dispatch run as unchanged.
+  # A PR that changes nothing `scope` compares skips `check`; path-changed treats
+  # a push or dispatch run as unchanged.
   scope:
     name: raycast in scope
     runs-on: ubuntu-latest
@@ -21,9 +21,7 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          # setup-npm installs mise.toml's Node and package.json's npm, so all
-          # three are inputs too.
-          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm mise.toml package.json
+          paths: integrations/raycast site/config/workspace-package.mjs .github/workflows/raycast.yml
 
   check:
     name: types · lint

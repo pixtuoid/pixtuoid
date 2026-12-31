@@ -89,7 +89,7 @@ cargo run --release --example snapshot -- /tmp/snap.png   # render TUI to PNG
 cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the same, rebuilt faster; scripts still read target/release
 ```
 
-- Once per clone, install the git hooks and dev tools as
+- Install the git hooks and dev tools when, and as,
   [CONTRIBUTING's Build & test](docs/CONTRIBUTING.md#build--test) says.
 - Iterate with clippy or test, not both: clippy doesn't warm test's build
   ([why](docs/CONTRIBUTING.md#build--test)).
@@ -191,7 +191,7 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
   - `unreachable_pub` misses a `pub` other crates can reach. `just hawk`, a
     merge-tier gate, fails on one only where its
     [architecture doc](https://github.com/astral-sh/hawk/blob/main/docs/architecture.md)
-    at the justfile's `HAWK_VERSION` says it reports one. No gate holds
+    at `mise.toml`'s hawk version says it reports one. No gate holds
     `pub(crate)` for the rest.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
