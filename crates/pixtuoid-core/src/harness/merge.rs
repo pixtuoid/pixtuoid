@@ -624,7 +624,8 @@ mod tests {
         WireLine::unchecked(line.to_string())
     }
 
-    /// The steps of each order `merges` admits, a transcript line before a hook.
+    /// The steps of each order `merges` admits, the orders sorted by step: a
+    /// transcript step before a hook step, then by line.
     fn steps(merges: Merges) -> Vec<Vec<Step>> {
         let (count, mut orders) = (merges.order_count(), Vec::new());
         merges.walk(
