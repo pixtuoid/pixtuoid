@@ -210,7 +210,7 @@ fn x11_activate(pid: i32) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus::focus_slot;
+    use crate::focus::{click, focus_slot};
 
     /// The compositor of this test answers only once `gate` is there, or after
     /// two seconds, so a click that waits for it fails here rather than hangs.
@@ -220,16 +220,16 @@ mod tests {
         let (log, gate) = (dir.path().join("log"), dir.path().join("gate"));
         let me = i32::try_from(std::process::id()).expect("a pid");
         let swaymsg = format!(
-            "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -t ] || exit 0\n\
-             n=0; while [ ! -e {gate} ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done\n\
+            "#!/bin/sh\necho \"$*\" >> \"$LOG\"\n[ \"$1\" = -t ] || exit 0\n\
+             n=0; while [ ! -e \"$GATE\" ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done\n\
              echo '{{\"pid\": {me}}}'\n",
-            log = log.display(),
-            gate = gate.display(),
         );
         let path = crate::install::tests::fake_on_path(dir.path(), &[("swaymsg", &swaymsg, "")]);
         let env = [
             ("PATH", Some(path)),
             (SWAY_ENV, Some("/run/sway.sock".into())),
+            ("LOG", Some(log.clone().into())),
+            ("GATE", Some(gate.clone().into())),
         ];
         let asked = || std::fs::read_to_string(&log).unwrap_or_default();
         let raise = format!("[pid={me}] focus");
@@ -249,6 +249,57 @@ mod tests {
             })
             .expect("a runtime");
         });
+    }
+
+    /// The compositor answers the first click only once `gate` is there, or after
+    /// two seconds.
+    #[test]
+    fn a_click_a_newer_one_overtook_raises_nothing() {
+        let dir = tempfile::tempdir().expect("a dir");
+        let at = |name: &str| dir.path().join(name);
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("another process");
+        let [me, other_pid] =
+            [std::process::id(), other.id()].map(|p| i32::try_from(p).expect("a pid"));
+        let swaymsg = format!(
+            "#!/bin/sh\necho \"$*\" >> \"$DIR/log\"\n[ \"$1\" = -t ] || exit 0\n\
+             if mkdir \"$DIR/first\" 2>/dev/null; then n=0\n\
+             while [ ! -e \"$DIR/gate\" ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done; fi\n\
+             echo '[{{\"pid\": {me}}}, {{\"pid\": {other_pid}}}]'\n",
+        );
+        let path = crate::install::tests::fake_on_path(dir.path(), &[("swaymsg", &swaymsg, "")]);
+        let env = [
+            ("PATH", Some(path)),
+            (SWAY_ENV, Some("/run/sway.sock".into())),
+            ("DIR", Some(dir.path().into())),
+        ];
+        temp_env::with_vars(env, || {
+            crate::runtime::on_runtime(|rt| {
+                let _in_rt = rt.enter();
+                let click_on = |pid| {
+                    let id = pixtuoid_core::source::PidIdentity::new(pid, None);
+                    let slot = crate::focus::tests::slot("dsh", "ses_a", Some(id));
+                    click(&pixtuoid_core::SceneState::uniform(1), &slot)
+                };
+                let older = click_on(me);
+                let deadline = std::time::Instant::now() + crate::install::io::SHORT_RUN_LIMIT;
+                while !at("first").exists() {
+                    assert!(std::time::Instant::now() < deadline, "the first click asks");
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                rt.block_on(click_on(other_pid)).expect("the newer click");
+                std::fs::write(at("gate"), "").expect("the gate opens");
+                rt.block_on(older).expect("the older click");
+            })
+            .expect("a runtime");
+        });
+        let _ = other.kill();
+        let _ = other.wait();
+        let asked = std::fs::read_to_string(at("log")).expect("a log");
+        let raised: Vec<&str> = asked.lines().filter(|l| l.ends_with("focus")).collect();
+        assert_eq!(raised, [format!("[pid={other_pid}] focus")]);
     }
 
     #[test]
