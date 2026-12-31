@@ -108,7 +108,9 @@ pub(crate) fn verify_target(
             // `pixtuoid-hook` → soft note only.
             if io::hook_on_path().is_none() {
                 notes.push(
-                    "pixtuoid-hook not on this process's PATH (the CLI's PATH may differ)".into(),
+                    "pixtuoid-hook is under no absolute entry of this process's PATH (the CLI's \
+                     PATH may differ)"
+                        .into(),
                 );
             }
         }
@@ -628,8 +630,8 @@ pub(crate) enum InstallOutcome {
 #[derive(Debug)]
 pub(crate) struct InstallReport {
     pub outcome: InstallOutcome,
-    /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
-    /// hook).
+    /// True when the bare `pixtuoid-hook` is under no absolute PATH entry
+    /// (Claude/Unix, no explicit hook).
     pub path_warning: bool,
     /// [`Target::step_after`] this connect.
     pub step: Option<&'static str>,
@@ -710,8 +712,9 @@ fn install_target_from(
         }
     };
     let plugin = write_beside(&beside)?;
-    // Independent of whether the content changed — a no-op re-install on a box without
-    // pixtuoid-hook on PATH would otherwise warn nothing. Skipped for an embedded path.
+    // Independent of whether the content changed — a no-op re-install where no
+    // absolute PATH entry holds pixtuoid-hook would otherwise warn nothing.
+    // Skipped for an embedded path.
     let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
         && !explicit_hook
         && io::hook_on_path().is_none();

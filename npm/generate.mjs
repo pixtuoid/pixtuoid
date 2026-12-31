@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 // The launcher's own naming, so each package lands where it looks.
 import { exeName, packageName } from "./pixtuoid/bin/resolve.js";
-import { workspacePackageField } from "../site/config/workspace-package.mjs";
+import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const BINS = ["pixtuoid", "pixtuoid-hook"];
 // What the release archive carries beside the binaries (`just stage-notices`):
@@ -87,6 +87,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const cargoToml = readFileSync(join(ROOT, "Cargo.toml"), "utf8");
 launcher.description = workspacePackageField(cargoToml, "description");
 launcher.homepage = workspacePackageField(cargoToml, "homepage");
+const repository = workspacePackageField(cargoToml, "repository");
+launcher.repository = { type: "git", url: `git+${repository}.git` };
+const crateToml = readFileSync(join(ROOT, "crates", "pixtuoid", "Cargo.toml"), "utf8");
+launcher.license = tableField(crateToml, "package", "license");
 
 for (const t of TARGETS) {
   const pkgName = packageName(t.os, t.cpu);

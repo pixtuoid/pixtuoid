@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::{Drive, Fold, HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::kimi::SOURCE_NAME;
-use pixtuoid_core::state::{ActivityState, AgentSlot};
+use pixtuoid_core::state::reducer::STALE_TOOL_TIMEOUT;
+use pixtuoid_core::state::{ActivityState, AgentSlot, ToolKind};
 use serde_json::Value;
 
 use super::captures::{fixture_lines, scenario_dir};
@@ -141,6 +142,29 @@ fn a_subagent_whose_end_lands_before_its_start_stays_away() {
     fed(&mut fold, &run.lines[..start], run.root()).expect("premise: its root lives");
     assert!(fed(&mut fold, &run.lines[stop..=stop], run.child()).is_none());
     assert!(fed(&mut fold, &run.lines[start..=start], run.child()).is_none());
+}
+
+/// A subagent at work keeps its session fresh, so one never heard buys the
+/// dispatch no longer than any other call.
+#[test]
+fn a_dispatch_whose_subagent_is_never_heard_goes_stale_as_a_tool_call() {
+    let run = Run::recorded("subagent-hermetic");
+    let dispatch = run.at(MAIN, "PreToolUse");
+    let mut fold = Fold::default();
+    let root = fed(&mut fold, &run.lines[..=dispatch], run.root()).expect("it registers");
+    assert!(matches!(
+        &root.state,
+        ActivityState::Running { item: Some(item) } if item.kind == ToolKind::Task
+    ));
+    let (stale, second) = (t0() + STALE_TOOL_TIMEOUT, Duration::from_secs(1));
+    fold.sweep_through(t0(), stale - second);
+    assert_eq!(fold.driven().scene.agents[&run.root()].exiting_at, None);
+    fold.sweep_through(stale - second, stale + second);
+    let root = &fold.driven().scene.agents[&run.root()];
+    assert!(
+        root.exiting_at.is_some(),
+        "it held past `STALE_TOOL_TIMEOUT`"
+    );
 }
 
 /// An office opened during a turn that calls no more tools.

@@ -114,11 +114,8 @@ fn stale_threshold_with_caps(
         return STALE_UNKNOWN_CWD_TIMEOUT;
     }
     match &slot.state {
-        // A Delegating slot on a source whose delegations are hook-silent
-        // (in-process subagents that fire no hooks) emits NOTHING until the
-        // dispatch tool's PostToolUse — `last_event_at` freezes for the whole
-        // delegation, so a long run would be swept mid-turn on
-        // `STALE_TOOL_TIMEOUT`. Keyed on the typed `ToolKind::Task`, never the display string:
+        // `STALE_TOOL_TIMEOUT` would sweep a long delegation mid-turn.
+        // Keyed on the typed `ToolKind::Task`, never the display string:
         // a Generic tool spelling "Delegating" is not a delegation.
         ActivityState::Running {
             item:

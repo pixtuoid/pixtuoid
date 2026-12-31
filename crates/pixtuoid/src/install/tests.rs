@@ -3062,6 +3062,27 @@ fn antigravity_connect_writes_and_enables_its_plugin() {
     });
 }
 
+#[test]
+fn a_disconnect_that_cannot_reach_its_cli_names_that_cli() {
+    with_fake_hosts(|fake| {
+        temp_env::with_var("XDG_CONFIG_HOME", Some(fake), || {
+            for t in target::TARGETS {
+                let Some(command) = t.host().map(|h| h.cli.command) else {
+                    continue;
+                };
+                let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
+                install_target_from(t, None, hook).unwrap();
+                let ext = if cfg!(windows) { ".cmd" } else { "" };
+                std::fs::remove_file(fake.join(format!("{command}{ext}"))).unwrap();
+                let report =
+                    temp_env::with_var("PATH", Some(fake), || uninstall_target(t, None).unwrap());
+                let left = report.plugin_left_registered.map(|cli| cli.command);
+                assert_eq!(left, Some(command));
+            }
+        });
+    });
+}
+
 /// `dir` spelled relative to this process's cwd, so a write a refusal lets
 /// through still lands in `dir`. A cwd on another drive than `dir` would take
 /// the `..` climb elsewhere, hence Unix only.
@@ -3813,6 +3834,25 @@ fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
         (io::HOOK_OVERRIDE_ENV, None),
     ];
     temp_env::with_vars(env, || f(bin.path()))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_path_entry_never_finds_the_bare_shim() {
+    with_a_shim_on_path(|bin| {
+        let found = |path: &[&std::path::Path]| {
+            let env = [
+                ("PATH", std::env::join_paths(path).unwrap()),
+                ("HOME", bin.parent().unwrap().into()),
+            ];
+            temp_env::with_vars(env.map(|(k, v)| (k, Some(v))), io::hook_on_path)
+        };
+        let from_home = std::path::Path::new("~").join(bin.file_name().unwrap());
+        for entry in [relative_into(bin), from_home] {
+            assert_eq!(found(&[&entry]), None, "{entry:?}");
+            assert_eq!(found(&[&entry, bin]), Some(bin.join(io::HOOK_BIN)));
+        }
+    });
 }
 
 #[test]

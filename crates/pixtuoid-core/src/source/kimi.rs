@@ -93,8 +93,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L136).
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
-            // A background subagent outlives the turn that dispatched it
-            // (`kimi/fixtures/background-subagent-hermetic`).
+            // A hook that blocks a subagent's stop starts it a further turn, which
+            // can follow its dispatch's end (`kimi/fixtures/subagent-stop-hook-hermetic`).
             child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
