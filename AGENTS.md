@@ -13,7 +13,7 @@ per-directory detail lives in the nested guides:
 - [`crates/pixtuoid-scene/AGENTS.md`](crates/pixtuoid-scene/AGENTS.md) — backend-agnostic render+sim engine: sprite format, grid/walkable, pixel painter, layout, walk/pose/pathfind, theme model, weather, pets, chitchat.
 - [`crates/pixtuoid/AGENTS.md`](crates/pixtuoid/AGENTS.md) — the binary: install, runtime, cli, config, multi-floor.
   - [`src/tui/AGENTS.md`](crates/pixtuoid/src/tui/AGENTS.md) — the terminal painter.
-- [`integrations/AGENTS.md`](integrations/AGENTS.md), [`site/AGENTS.md`](site/AGENTS.md) — the non-Rust `--json` consumers; their gates are `tsc`/`eslint` / `just site-check`, not cargo.
+- [`integrations/AGENTS.md`](integrations/AGENTS.md), [`site/AGENTS.md`](site/AGENTS.md) — the non-Rust `--json` consumers; their gates are `ray build`/`eslint` / `just site-check`, not cargo.
 
 **What the guides hold:**
 
