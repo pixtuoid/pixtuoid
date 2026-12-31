@@ -115,9 +115,10 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // Runs `swap` under a view transition where there is one. A second one skips the first, whose `ready` then
-      // rejects (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap`
-      // throws still surfaces, through `updateCallbackDone`.
+      // Runs `swap` under a view transition where there is one. A second one skips the first, whose `ready`
+      // rejects if it had not begun to animate
+      // (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap` throws
+      // still surfaces, through `updateCallbackDone`.
       window.__pixTransition = function (swap) {
         if (
           window.matchMedia('(prefers-reduced-motion: reduce)').matches ||

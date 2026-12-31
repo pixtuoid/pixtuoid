@@ -375,9 +375,12 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       }
     }
 
+    // The last pick, whose swap may not have run yet.
+    let picked = studio.querySelector('[data-stage]:not([hidden])').dataset.stage;
     function tune(id, silent) {
       const next = studio.querySelector('[data-stage="' + id + '"]');
-      if (!next || !next.hidden) return;
+      if (!next || id === picked) return;
+      picked = id;
       hydrate(next);
       function swap() {
         stages.forEach(function (s) {

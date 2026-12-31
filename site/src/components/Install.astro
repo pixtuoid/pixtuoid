@@ -32,7 +32,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     <div class="install__box reveal">
       <div class="install__tabs" role="tablist" aria-label="Install method">
         {tabs.map((t, i) => <button
-          class:list={['install__tab', { 'is-active': i === 0 }]}
+          class="install__tab"
           id={`install-tab-${t.id}`}
           role="tab"
           data-tab={t.id}
@@ -98,7 +98,6 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
       function swap() {
         tabs.forEach(function (t) {
           const on = t === tab;
-          t.classList.toggle('is-active', on);
           t.setAttribute('aria-selected', on ? 'true' : 'false');
           t.tabIndex = on ? 0 : -1;
         });
@@ -202,7 +201,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     color: var(--office-ink);
     cursor: pointer;
   }
-  .install__tab.is-active {
+  .install__tab[aria-selected='true'] {
     color: var(--office-ink-accent);
   }
   .install__panel {

@@ -266,9 +266,9 @@ a {
   color: var(--coral);
 }
 
-/* The picked tab's ink and the others' differ in hue alone
-   (WCAG 1.4.1, https://www.w3.org/TR/WCAG22/#use-of-color). Longhands, since Safari
-   before 26.2 drops the shorthand with a thickness
+/* The picked tab's ink is under 3:1 from the others', so colour alone doesn't tell it
+   (https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html). Longhands, since
+   Safari before 26.2 drops the shorthand with a thickness
    (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-decoration#browser_compatibility). */
 [role='tab'][aria-selected='true'] {
   text-decoration-line: underline;
@@ -740,9 +740,8 @@ code {
     opacity: 1;
     transform: none;
   }
-  .cursor,
-  .hero__badge-name > span::after,
-  .hl {
+  /* The clamp above can't end an endless blink. */
+  .hero__badge-name > span::after {
     animation: none;
   }
 }

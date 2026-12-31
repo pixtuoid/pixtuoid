@@ -10,7 +10,7 @@ import { DISCORD } from '../../config/discord.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import { JOURNEY_STOPS } from '../../config/rehype-figures.mjs';
 import { workspacePackageField } from '../../config/workspace-package.mjs';
-import { SYNC_MOTION } from './motion';
+import { MOTION_LIMIT_S, SYNC_MOTION } from './motion';
 
 // WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
 // (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
@@ -2405,7 +2405,13 @@ test('the clock forces night after hours and clears on an explicit theme act', a
 test('first visit: boot intro auto-runs, reveals the page, seeds the gate', async ({ page }) => {
   await page.goto('./'); // NO pix-booted seed — the real first visit
   await expect(page.locator('#boot')).toBeVisible();
+  const heldBySplash = page.locator('.hero :is(.hl, .cursor)');
+  await expect(heldBySplash).toHaveCount(2);
+  for (const el of await heldBySplash.all())
+    await expect(el).toHaveCSS('animation-play-state', 'paused');
   await expect(page.locator('html')).not.toHaveAttribute('data-booting', '1', { timeout: 10_000 });
+  for (const el of await heldBySplash.all())
+    await expect(el).toHaveCSS('animation-play-state', 'running');
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('pix-booted'))).toBe('1');
   expect(
     await page.evaluate(() => performance.getEntriesByName('pixtuoid-revealed', 'mark').length)
@@ -2601,7 +2607,9 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('install: the method switcher is APG tabs — one tab stop, arrows select', async ({ page }) => {
+test('tabs: the install switcher has one tab stop, arrows select, quick picks throw nothing, and every tab list underlines its picked tab', async ({
+  page,
+}) => {
   const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
@@ -2628,7 +2636,9 @@ test('install: the method switcher is APG tabs — one tab stop, arrows select',
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
-  // Each press while the last one's view transition runs skips that one.
+  // Two picks in one task: the second skips the first's view transition before it is ready.
+  await tabs.evaluateAll((els) => els.slice(0, 2).forEach((el) => (el as HTMLElement).click()));
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   expect(errors()).toEqual([]);
 });
 
@@ -2738,6 +2748,13 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     'true'
   );
   await expect(page).toHaveURL(/#showcase-spaces$/);
+  // Back to the demo still shown, before the swap to the other has run.
+  await page.evaluate(() => {
+    for (const ch of ['dashboard', 'spaces'])
+      document.querySelector<HTMLElement>(`button.mon[data-ch="${ch}"]`)!.click();
+  });
+  await expect(page).toHaveURL(/#showcase-spaces$/);
+  await expect(page.locator('[data-stage="spaces"]')).toBeVisible();
   const chip = page.locator('[data-stage="spaces"] .osd__chip', { hasText: 'Pantry' });
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
@@ -3294,8 +3311,8 @@ const BARE_OVER_OFFICE = [
   '#tools .section-head .lead a',
   '#install .statement',
   '#install .section-head .lead',
-  '.install__tab.is-active',
-  '.install__tab:not(.is-active)',
+  ".install__tab[aria-selected='true']",
+  ".install__tab:not([aria-selected='true'])",
   '#amenities .eyebrow',
   '.pantry__cite',
   '.pantry__cite a',
@@ -3344,8 +3361,7 @@ async function bareTexts(page: Page): Promise<{ selector: string; name: string }
 }
 
 for (const path of ['./', './404.html'])
-  // https://www.w3.org/TR/WCAG22/#pause-stop-hide
-  test(`a CSS animation that starts itself ends within five seconds, and reduced motion runs none: ${path}`, async ({
+  test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once: ${path}`, async ({
     page,
   }) => {
     const outlasting = (ms: number) =>
@@ -3364,13 +3380,11 @@ for (const path of ['./', './404.html'])
         ms
       );
     await page.goto(path);
-    const headline = page.locator('.hl');
-    await expect(headline).toHaveCSS('animation-name', 'shimmer');
-    expect(await outlasting(5000)).toEqual([]);
+    await expect(page.locator('.hl')).toHaveCSS('animation-name', 'shimmer');
+    expect(await outlasting(MOTION_LIMIT_S * 1000)).toEqual([]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();
-    expect(await outlasting(0)).toEqual([]);
-    await expect(headline).toHaveCSS('animation-name', 'none');
+    await expect.poll(() => outlasting(0)).toEqual([]);
   });
 
 for (const theme of VALID_THEMES) {
@@ -3667,8 +3681,6 @@ for (const { width, rootPx } of [
   test(`hero badge hover swaps the prompt text and moves nothing at ${width}px, root ${rootPx}px`, async ({
     page,
   }) => {
-    // Every chip, each waiting out the typed reveal.
-    test.setTimeout(90_000);
     await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
     const rect = (sel: string) =>
       page.evaluate((s) => {
