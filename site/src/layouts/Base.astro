@@ -125,8 +125,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       window.__pixScrollspy = function (sections, light) {
         if (!sections.length) return;
         const root = document.documentElement;
-        // A finished scroll can read just short of its place: `scrollY` keeps fractions of a pixel,
-        // while `scrollHeight` is rounded
+        // A finished scroll can read just short of its place: Chromium reports it at a whole device pixel
+        // (https://github.com/chromium/chromium/blob/161.0.8219.4/third_party/blink/renderer/core/scroll/scrollable_area.h#L361-L369),
+        // where a section's top may be a fraction, and `scrollHeight` is rounded
         // (https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollHeight#determine_if_an_element_has_been_totally_scrolled).
         const SLACK_PX = 1;
         let lit;
