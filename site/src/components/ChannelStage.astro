@@ -189,9 +189,9 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     width: 100%;
     height: auto;
   }
-  /* The poster is the in-flow base layer and sizes the body via its intrinsic
-     w/h attrs; no z-index needed, painting order already puts the absolutely
-     positioned canvas above it. */
+  /* The poster is the in-flow base layer and its w/h attrs, the live office's
+     units, give the body its ratio until it loads; no z-index needed, painting
+     order already puts the absolutely positioned canvas above it. */
   .stage [data-vibing-canvas] {
     position: absolute;
     inset: 0;
