@@ -60,9 +60,6 @@ const TOOLS: Tools = Tools {
     ],
 };
 
-/// The subagent dispatch tool.
-const DISPATCH_TOOL: &str = "task";
-
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
@@ -954,11 +951,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
     }
 }
 
-/// omp's tool-detail dispatch. [`DISPATCH_TOOL`] is detected by NAME only:
-/// `arguments` are model-authored, so a hallucinated `subagent_type` key must not
-/// flip an ordinary tool to Delegating.
+/// omp's tool-detail dispatch. The subagent dispatch is the `task` tool,
+/// detected by NAME only: `arguments` are model-authored, so a hallucinated
+/// `subagent_type` key must not flip an ordinary tool to Delegating.
 fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> ToolDetail {
-    if tool == DISPATCH_TOOL {
+    if tool == "task" {
         return ToolDetail::Task;
     }
     // The intent sits LAST, below every concrete target — a path beats a
@@ -1097,11 +1094,6 @@ const SESSION_FILE: &str = "sessionFile";
 /// `v19.2.1`) is deliberately dropped — the End+Start pair keys on
 /// `previousSessionFile` alone, identically for all three.
 ///
-/// The start/switch/branch arms trail an [`AgentEvent::Identity`]: the router
-/// stamps pids onto Identity events only, and the focus stamp must arm from
-/// BIRTH to cover a bridge-only (never-persisted) session — the exit watch
-/// needs no help, `SessionStart` is already a bind target.
-///
 /// # Errors
 ///
 /// If the payload names neither `sessionFile` nor `sessionId`.
@@ -1127,9 +1119,7 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        // The trailing `identity()` is the focus-pid carrier (the declaration
-        // doc owns the story).
-        HOOK_SESSION_START => vec![session_start(), identity()],
+        HOOK_SESSION_START => vec![session_start()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -1148,7 +1138,6 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
                 }
             }
             evs.push(session_start());
-            evs.push(identity());
             evs
         }
         HOOK_SESSION_SHUTDOWN => vec![AgentEvent::SessionEnd {

@@ -664,7 +664,8 @@ pub(crate) fn hook_identity(
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own.
+/// child past its cascade. A source's own arms set their own, but for the one
+/// behind a start (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -744,7 +745,36 @@ pub(crate) fn decode_hook_object(
         },
         None => shared_hook_arms(&hook, desc)?,
     };
-    decoded.ok_or_else(|| refuse_unknown_event(&hook))
+    let evs = decoded.ok_or_else(|| refuse_unknown_event(&hook))?;
+    if !desc.is_some_and(|d| d.focus_channel().stamps_focus_pid()) {
+        return Ok(evs);
+    }
+    Ok(evs
+        .into_iter()
+        .flat_map(|ev| {
+            let carrier = pid_carrier(&ev);
+            std::iter::once(ev).chain(carrier)
+        })
+        .collect())
+}
+
+/// The `Identity` that goes behind `ev` where it is a start: the listener stamps
+/// a focus pid onto that event alone, so a click would find no pid before the
+/// session's next one. Behind, since the reducer refuses one for a session that
+/// has just ended until its start brings it back.
+fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
+    let AgentEvent::SessionStart {
+        agent_id,
+        source,
+        session_id,
+        cwd,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    let cwd = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
+    Some(AgentEvent::identity(*agent_id, source, session_id, cwd))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered

@@ -182,7 +182,7 @@ const ENVELOPE: Envelope = Envelope {
 /// Decode one CodeWhale hook payload (already identified by
 /// `_pixtuoid_source == "codewhale"`), keyed on `session_id`.
 ///
-/// Every arm but a tool's end and a session's carries an [`AgentEvent::Identity`]:
+/// Every arm but a start, a tool's end and a session's carries an [`AgentEvent::Identity`]:
 /// CodeWhale is HOOK-ONLY, so the identity is the one claim that registers a
 /// session first seen mid-turn.
 ///
@@ -212,18 +212,14 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
     Ok(Some(match event {
         // message_submit (every TUI prompt: `docs/HOOKS.md:254`) re-registers a swept TUI
-        // session. The focus pid rides an `Identity`, so a session no prompt has
-        // reached still names it.
-        "session_start" | "message_submit" => vec![
-            AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: session.to_string(),
-                cwd: cwd.into(),
-                parent_id: None,
-            },
-            identity(),
-        ],
+        // session.
+        "session_start" | "message_submit" => vec![AgentEvent::SessionStart {
+            agent_id,
+            source: SOURCE_NAME.to_string(),
+            session_id: session.to_string(),
+            cwd: cwd.into(),
+            parent_id: None,
+        }],
         "tool_call_before" => {
             let tool =
                 required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str()).unwrap_or_default();
@@ -326,10 +322,11 @@ mod tests {
         test_decode(SOURCE_NAME, &v).expect("decodes")
     }
 
-    /// The payload's MAIN event: the LAST decoded one, but for a start or a
-    /// prompt, whose last is its `Identity`.
+    /// The payload's MAIN event: the LAST decoded one but an `Identity`.
     fn decode(v: Value) -> AgentEvent {
-        decode_all(v).pop().expect("at least one event")
+        (decode_all(v).into_iter())
+            .rfind(|e| !matches!(e, AgentEvent::Identity { .. }))
+            .expect("a main event")
     }
 
     #[test]

@@ -2407,3 +2407,51 @@ fn a_turn_end_ends_no_child_of_another_inference() {
         );
     }
 }
+
+/// The `Identity` the decode entry puts behind a child's start brings back no
+/// ended child whose start was refused, its parent never seen or gone since.
+#[test]
+fn the_identity_behind_a_refused_childs_start_registers_nothing() {
+    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
+    let child = AgentId::from_parts("dsh", "child");
+    let hook = |kind: &str, session: &str| {
+        let mut v = serde_json::json!({
+            "type": kind, "sessionId": session, "cwd": "/repo", "_pixtuoid_source": "dsh",
+        });
+        if session == "child" {
+            v["parentSession"] = "parent".into();
+        }
+        v
+    };
+    let start = hook("session_start", "child");
+    let decoded = pixtuoid_core::source::decoder::decode_hook_payload(start.clone()).unwrap();
+    assert!(
+        matches!(&decoded[..], [.., AgentEvent::Identity { agent_id, .. }] if *agent_id == child),
+        "premise: {decoded:?}"
+    );
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    for parent_seen in [false, true] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        if parent_seen {
+            apply_hook_payload(&mut r, &mut scene, hook("session_start", "parent"), t0);
+            apply_hook_payload(&mut r, &mut scene, start.clone(), t0);
+            assert!(scene.agents.contains_key(&child), "premise: it registered");
+        }
+        apply_hook_payload(&mut r, &mut scene, hook("session_end", "child"), t0);
+        if parent_seen {
+            apply_hook_payload(&mut r, &mut scene, hook("session_end", "parent"), t0);
+        }
+        let gone = t0 + EXIT_GRACE_WINDOW + Duration::from_millis(10);
+        r.tick(&mut scene, gone);
+        assert!(gone < t0 + STRAGGLER_TTL);
+        for at in [gone, t0 + STRAGGLER_TTL + Duration::from_secs(1)] {
+            assert!(at < t0 + CHILD_END_GATE_TTL);
+            apply_hook_payload(&mut r, &mut scene, start.clone(), at);
+            assert!(
+                !scene.agents.contains_key(&child),
+                "parent_seen={parent_seen}: it came back"
+            );
+        }
+    }
+}

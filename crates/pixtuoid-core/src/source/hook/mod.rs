@@ -293,7 +293,7 @@ impl Drop for UndeliveredEvents {
 /// business, and an end still says which process sent it. Binding an agent with
 /// no slot, or an ended one, is harmless, since its exit `SessionEnd` is a
 /// reducer no-op. At most one target per agent: a payload must not corroborate
-/// its own pid, and omp pairs `SessionStart` + `Identity` in one batch.
+/// its own pid, and a decoded start can have its `Identity` behind it.
 ///
 /// Dispatches on the same `FocusChannel` as [`patch_identity_pids`], which
 /// reads a narrower fact off it: a `ServerStamp` pid ends sessions but is no
@@ -320,8 +320,9 @@ fn bind_targets(source: &str, evs: &[AgentEvent]) -> std::collections::BTreeMap<
 }
 
 /// Stamp the connection's peeked `_pid` onto every `Identity` event of a decoded
-/// batch — the per-source decoders never see the payload's `_pid` key, so this single
-/// patch point IS the whole focus-jump wiring.
+/// batch — the per-source decoders never see the payload's `_pid` key, so this is the
+/// single patch point; [`pid_carrier`](crate::source::decoder::pid_carrier) gives each
+/// start an `Identity` for it.
 ///
 /// The gate is the registry's [`FocusChannel`](crate::source::registry::FocusChannel) capability. `TranscriptProbe`
 /// sources are skipped: the
@@ -598,9 +599,9 @@ mod tests {
         assert_eq!(target("jcode"), None);
     }
 
-    /// omp is the first decoder that really pairs `SessionStart` + `Identity`
-    /// in one batch, so the collapse the guard above pinned synthetically is
-    /// now load-bearing — and a PluginStamp pid needs no corroboration.
+    /// A real start's batch pairs it with an `Identity`, so the collapse the guard
+    /// above pinned synthetically is load-bearing — and a PluginStamp pid needs no
+    /// corroboration.
     #[test]
     fn an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted() {
         let evs = test_decode(crate::source::omp::SOURCE_NAME, &serde_json::json!({
@@ -1122,7 +1123,8 @@ mod tests {
         assert!(matches!(ev, AgentEvent::ToolUseStart { .. }), "got {ev:?}");
     }
 
-    /// What a click on a session no tool call has named yet focuses.
+    /// What a click focuses on a session resumed as soon as it ended, which no tool
+    /// call has named yet.
     #[cfg(feature = "harness")]
     #[tokio::test]
     async fn a_recorded_start_leaves_its_pid_on_its_slot() {
@@ -1131,10 +1133,7 @@ mod tests {
         let stamped = crate::source::registry::REGISTRY
             .iter()
             .filter(|d| d.focus_channel().stamps_focus_pid())
-            .map(|d| d.name)
-            // Its start decodes to no `Identity`, but the `TurnStarted` right behind it
-            // does (`kimi/fixtures/ask-hermetic`), so only a click between the two can miss.
-            .filter(|source| *source != crate::source::kimi::SOURCE_NAME);
+            .map(|d| d.name);
         for source in stamped {
             let recording = fixtures_dir(&sources_root(), source)
                 .join("tool-run-hermetic")
@@ -1144,7 +1143,12 @@ mod tests {
             let payload: serde_json::Value = serde_json::from_str(start).unwrap();
             let mut scene = crate::state::SceneState::uniform(1);
             let mut reducer = crate::state::reducer::Reducer::new();
-            for event in conn_events(start.as_bytes()).await {
+            let events = conn_events(start.as_bytes()).await;
+            let ended = AgentEvent::SessionEnd {
+                agent_id: events[0].agent_id(),
+                as_child: false,
+            };
+            for event in std::iter::once(ended).chain(events) {
                 reducer.apply(&mut scene, event, now, Transport::Hook);
             }
             let pids: Vec<_> = (scene.agents.values())

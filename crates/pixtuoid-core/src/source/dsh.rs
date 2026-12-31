@@ -157,11 +157,9 @@ const ENVELOPE: Envelope = Envelope {
 
 /// Decode one plugin payload into `AgentEvent`s (`HookDecoding::ClaimsAll`).
 ///
-/// Every arm except `session_end` leads or trails an
-/// `AgentEvent::identity`: activity and telemetry arms lead (the
+/// Activity and telemetry arms lead with an `AgentEvent::identity` (the
 /// hook-family pattern — the event may target a slot registered before this
-/// daemon attached, and a chat-only `web` session may never run a tool),
-/// `session_start` trails (the focus-pid carrier, armed from birth);
+/// daemon attached, and a chat-only `web` session may never run a tool);
 /// `session_end` emits none — never re-register a closing session.
 ///
 /// # Errors
@@ -212,16 +210,13 @@ pub(crate) fn decode_dsh_payload(
     };
 
     Ok(Some(match ty {
-        SESSION_START => vec![
-            AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: session_id.to_string(),
-                cwd: cwd().unwrap_or_default(),
-                parent_id,
-            },
-            identity(),
-        ],
+        SESSION_START => vec![AgentEvent::SessionStart {
+            agent_id,
+            source: SOURCE_NAME.to_string(),
+            session_id: session_id.to_string(),
+            cwd: cwd().unwrap_or_default(),
+            parent_id,
+        }],
         SESSION_END => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: parent_id.is_some(),

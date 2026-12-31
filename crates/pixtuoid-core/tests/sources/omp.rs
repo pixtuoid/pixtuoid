@@ -482,8 +482,7 @@ fn a_recorded_switch_ends_the_previous_session_and_starts_the_current() {
             AgentEvent::SessionStart { agent_id, .. } if *agent_id == cur_id => "start-cur",
             AgentEvent::SessionEnd { agent_id, .. } if *agent_id == prev_id => "end-prev",
             AgentEvent::SessionEnd { agent_id, .. } if *agent_id == cur_id => "end-cur",
-            // The pid carrier behind each session arm
-            // (`decode_omp_hook_payload`'s doc owns the story).
+            // The pid carrier the decode entry puts behind each start.
             AgentEvent::Identity { agent_id, .. } if *agent_id == cur_id => "identity-cur",
             AgentEvent::Identity { agent_id, .. } if *agent_id == prev_id => "identity-prev",
             other => panic!("unexpected event in the switch round: {other:?}"),
@@ -500,7 +499,7 @@ fn a_recorded_switch_ends_the_previous_session_and_starts_the_current() {
             "identity-cur",
             "end-cur",
         ],
-        "the switch decodes as End(previous) + Start(current), each session arm trailing its Identity"
+        "the switch decodes as End(previous) + Start(current), each start trailing its Identity"
     );
 }
 

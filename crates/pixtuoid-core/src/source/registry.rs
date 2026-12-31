@@ -347,7 +347,6 @@ pub enum Corroboration {
 impl FocusChannel {
     /// Whether a hook-payload `_pid` stamp is this session's own focusable
     /// process.
-    #[cfg(feature = "native")]
     pub(crate) fn stamps_focus_pid(self) -> bool {
         matches!(self, FocusChannel::ShimStamp(_) | FocusChannel::PluginStamp)
     }

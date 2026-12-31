@@ -184,19 +184,17 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         cwd: cwd.into(),
         parent_id,
     };
-    let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, key, Some(cwd.into()));
     // A subagent fires no start of its own (`reasonix/fixtures/subagent-hermetic`),
     // so each of its events carries the link to its parent.
     let register = || match parent_id {
         Some(_) => start(),
-        None => identity(),
+        None => AgentEvent::identity(agent_id, SOURCE_NAME, key, Some(cwd.into())),
     };
 
     Ok(Some(match event {
         // The `UserPromptSubmit` duplicate re-registers a swept session on its
-        // next prompt. The focus pid rides an `Identity`, so a session that only
-        // talks still names it.
-        "SessionStart" | "UserPromptSubmit" => vec![start(), identity()],
+        // next prompt.
+        "SessionStart" | "UserPromptSubmit" => vec![start()],
         "PreToolUse" => {
             let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
                 .unwrap_or_default();
