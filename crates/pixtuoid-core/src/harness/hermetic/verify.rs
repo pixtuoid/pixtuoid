@@ -2654,7 +2654,7 @@ mod tests {
     }
 
     #[test]
-    fn an_untracked_task_end_ends_the_child_only_where_its_source_says_so() {
+    fn only_an_untracked_task_end_ends_the_child_and_only_where_its_source_infers_it() {
         use crate::source::ToolDetail;
         let (parent, child) = (
             AgentId::from_parts("reasonix", "p"),

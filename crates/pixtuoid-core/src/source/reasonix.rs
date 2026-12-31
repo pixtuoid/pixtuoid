@@ -127,7 +127,7 @@ const SKILL_RUNNERS: &[&str] = &["run_skill", "read_only_skill"];
 
 /// A role's hooks carry its parent's session id suffixed `:<role>`
 /// (`internal/ext/hook/runner.go:57-66`), a subagent's `subagent:<call id>`
-/// (`internal/assembly/boot/delegation.go:101-108` @ v2.60.0).
+/// (`internal/assembly/boot/delegation.go:101-108` @ v2.61.0).
 const SUBAGENT_ROLE: &str = ":subagent:";
 /// The planner's and guardian's roles
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/roles.go#L77>,
@@ -136,7 +136,7 @@ const TURN_ROLES: &[&str] = &[":planner", ":guardian"];
 
 /// The agent a session id names, and its parent's id when it is a subagent's:
 /// every role hangs off the session's root runner
-/// (`internal/assembly/boot/delegation.go:96` @ v2.60.0), so a subagent's own
+/// (`internal/assembly/boot/delegation.go:96` @ v2.61.0), so a subagent's own
 /// subagent is the root's too.
 fn session_of(id: &str) -> (&str, Option<&str>) {
     let own = TURN_ROLES
