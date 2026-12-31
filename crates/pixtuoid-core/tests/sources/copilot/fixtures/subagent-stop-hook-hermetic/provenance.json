@@ -1,0 +1,33 @@
+{
+  "origin": "recorded",
+  "cli": "copilot",
+  "version": "GitHub Copilot CLI 1.0.129.",
+  "captured": "2026-12-30",
+  "command": "just hermetic --record copilot",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 212
+  },
+  "seed": "tests/sources/copilot/hermetic/subagent-stop-hook",
+  "aimock": "1.61.0",
+  "script": "tests/sources/copilot/hermetic/subagent-stop-hook.json",
+  "dropped": {
+    "at": {
+      "/type": [
+        "assistant.message",
+        "assistant.turn_end",
+        "assistant.turn_start",
+        "hook.end",
+        "hook.start",
+        "instruction.update",
+        "session.model_change",
+        "session.tool_baseline",
+        "session.usage_checkpoint",
+        "subagent.configured",
+        "subagent.selected",
+        "system.message",
+        "user.message"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "hooks": {
+    "subagentStop": [{ "type": "command", "command": "node .github/stop-once.js" }]
+  }
+}

@@ -781,6 +781,7 @@ fn judge(
         | Shape::ChildError
         | Shape::ChildCancel
         | Shape::Succession => 2,
+        Shape::NestedSubagent => 3,
     };
     started_in(
         &events,
@@ -825,6 +826,16 @@ fn judge(
             ChildStart::Called,
             findings,
         ),
+        Shape::NestedSubagent => {
+            subagent(
+                &events,
+                &reaches,
+                p.descriptor().caps().child_end_inference,
+                ChildStart::Called,
+                findings,
+            );
+            nested(&events, findings);
+        }
         Shape::Fleet => subagent(
             &events,
             &reaches,
@@ -860,8 +871,8 @@ fn judge(
     Ok(())
 }
 
-/// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New.
+/// Each value [`Dropped::new_in`] finds in a run in `dir` against `baseline`,
+/// its recording's: New.
 fn new_types(
     p: &Profile,
     dir: &Path,
@@ -1382,6 +1393,18 @@ fn subagent(
     }
 }
 
+/// A child's child registers under it, not beside it.
+fn nested(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
+    let children = children_of(events);
+    let is_child = |id: AgentId| children.iter().any(|&(child, _)| child == id);
+    if !children.iter().any(|&(_, parent)| is_child(parent)) {
+        findings.push((
+            Label::Fail,
+            "no child registered under another child".into(),
+        ));
+    }
+}
+
 /// A child that ends early, by its model's error or the user's cancel: it
 /// ends, and so does its parent's turn or session. A child's failure is the
 /// script's to show: the parent's reply matches only its error
@@ -1532,6 +1555,7 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::Permission
         | Shape::ChildPermission
         | Shape::Subagent
+        | Shape::NestedSubagent
         | Shape::Fleet
         | Shape::ChildError
         | Shape::Succession
@@ -1628,7 +1652,7 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::hermetic::PROFILES;
-    use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::harness::{CaptureRecord, ProcessExit, ServerStop, capture_workspace_tail};
     use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
 
     /// A run directory built from a committed recording of `source`'s tool run,
@@ -1683,7 +1707,9 @@ mod tests {
             source: source.into(),
             scenario: "tool-run".into(),
             capture: CaptureRecord {
-                workspace: Path::new("/tmp").join(crate::harness::capture_workspace_tail()),
+                // A recording holds this one or macOS's `/private` name for it,
+                // which [`canonical`] folds into it.
+                workspace: Path::new("/tmp").join(capture_workspace_tail()),
                 cli: "test".into(),
                 version: "test".into(),
                 end: ProcessExit::Exited(0),
@@ -3077,6 +3103,8 @@ mod tests {
             ("autopilot", CP_AUTOPILOT_SCENE),
             ("permission", CP_REQUIRES_ACTION_SCENE),
             ("subagent", CP_DELEGATE_SCENE),
+            ("background-subagent", CP_DELEGATE_SCENE),
+            ("subagent-stop-hook", CP_DELEGATE_SCENE),
             ("child-error", CP_CHILD_ERROR_SCENE),
         ] {
             let d = recorded("copilot", name, scene);
@@ -3122,6 +3150,30 @@ mod tests {
             "a first turn that never ran is the CLI's, not pixtuoid's: {:?}",
             v.findings()
         );
+    }
+
+    #[test]
+    fn a_nested_run_whose_children_all_sit_under_the_root_fails() {
+        let d = recorded("copilot", "background-subagent", CP_DELEGATE_SCENE);
+        for t in crate::harness::capture_files_under("copilot", d.path()) {
+            let text = std::fs::read_to_string(&t).expect("read");
+            let flat: String = text
+                .lines()
+                .map(|l| {
+                    let mut v: Value = serde_json::from_str(l).expect("recorded JSON");
+                    if let Some(data) = v["data"].as_object_mut() {
+                        data.remove("parentId");
+                    }
+                    format!("{v}\n")
+                })
+                .collect();
+            std::fs::write(&t, flat).expect("write");
+        }
+        assert!(has(
+            &verify(d.path()).expect("verify"),
+            Label::Fail,
+            "no child registered under another child"
+        ));
     }
 
     #[test]
@@ -4096,6 +4148,50 @@ mod tests {
         let v = new();
         assert!(
             has(&v, Label::New, "/type: `agent-meta`"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
+    /// decoder reads, or in place of the line's own type, a new type is New.
+    #[test]
+    fn a_type_inside_a_line_of_a_type_no_decoder_names_is_not_new() {
+        let p = profile("claude-code").expect("profile");
+        let s = p.scenario("subagent-permission").expect("scenario");
+        let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
+        let new_with = |line: &str| {
+            let d = recorded("claude-code", "subagent-permission", "");
+            let transcript = crate::harness::transcripts_in("claude-code", d.path())
+                .into_iter()
+                .next()
+                .expect("a transcript");
+            let mut text = std::fs::read_to_string(&transcript).expect("read");
+            text.push_str(line);
+            text.push('\n');
+            std::fs::write(transcript, text).expect("write");
+            let mut findings = Vec::new();
+            new_types(p, d.path(), &baseline, &mut findings).expect("judge");
+            findings
+        };
+        let blob = r#"{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"user","content":[{"tool_use_id":"toolu_TN62AfantT_SFg-o","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#;
+        assert_eq!(new_with(blob), vec![]);
+        for ty in ["user", "assistant"] {
+            let line = format!(
+                r#"{{"type":"{ty}","timestamp":"2026-12-30T22:23:47.680Z","message":{{"role":"{ty}","content":[{{"type":"brand_new"}}]}}}}"#
+            );
+            let v = Verdict::new(new_with(&line));
+            assert!(
+                has(&v, Label::New, "/message/content/*/type: `brand_new`"),
+                "{ty}: {:?}",
+                v.findings()
+            );
+        }
+        let v = Verdict::new(new_with(
+            &blob.replace("api-request-blob", "api-request-new"),
+        ));
+        assert!(
+            has(&v, Label::New, "/type: `api-request-new`"),
             "{:?}",
             v.findings()
         );
