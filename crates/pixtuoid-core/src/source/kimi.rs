@@ -22,7 +22,7 @@
 //!
 //! So every CC-shaped event rides the SHARED arms
 //! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames the turn
-//! events Kimi names unlike CC, and decodes a subagent's end and
+//! start, which Kimi names unlike CC, and decodes a subagent's end and
 //! `PermissionResult`, which no shared arm reads.
 //!
 //! **Subagents**: an event an agent fires names it in `agent_id` beside the
