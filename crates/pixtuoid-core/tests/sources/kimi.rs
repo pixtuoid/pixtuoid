@@ -93,7 +93,10 @@ fn a_subagent_works_and_leaves_as_a_sprite_of_its_own() {
 fn a_background_subagent_outlives_the_turn_that_dispatched_it() {
     let run = Run::recorded("background-subagent-hermetic");
     let stop = run.at("agent-0", "Stop");
-    assert!(run.at(MAIN, "Stop") < stop, "premise");
+    assert!(
+        run.at(MAIN, "Stop") < stop,
+        "premise: the dispatching turn ends first"
+    );
     let mut fold = Fold::default();
     let child = fed(&mut fold, &run.lines[..stop], run.child()).expect("it registers");
     assert_eq!(child.exiting_at, None, "the child still works");
