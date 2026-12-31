@@ -1474,19 +1474,19 @@ fn an_idle_lead_stays_while_its_subagent_works() {
 }
 
 #[test]
-fn reasonix_delegating_slot_survives_the_tool_timeout() {
+fn codewhale_delegating_slot_survives_the_tool_timeout() {
     use pixtuoid_core::source::ToolDetail;
     use pixtuoid_core::state::reducer::{STALE_BLOCKED_TIMEOUT, STALE_TOOL_TIMEOUT};
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
-    let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
+    let id = AgentId::from_parts("codewhale", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: id,
-            source: "reasonix".into(),
+            source: "codewhale".into(),
             session_id: "/Users/dev/proj".into(),
             cwd: "/Users/dev/proj".into(),
             parent_id: None,
@@ -1494,10 +1494,9 @@ fn reasonix_delegating_slot_survives_the_tool_timeout() {
         t0,
         Transport::Hook,
     );
-    // Reasonix hooks carry no tool id.
     r.apply(
         &mut scene,
-        AgentEvent::tool_use_start(id, None, Some(ToolDetail::Task)),
+        AgentEvent::tool_use_start(id, Some("call_1".into()), Some(ToolDetail::Task)),
         t0,
         Transport::Hook,
     );
@@ -1513,7 +1512,7 @@ fn reasonix_delegating_slot_survives_the_tool_timeout() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a hook-silent Delegating rx slot must not be swept on the tool timeout"
+        "a hook-silent Delegating slot must not be swept on the tool timeout"
     );
     sweep_through(
         &mut r,
