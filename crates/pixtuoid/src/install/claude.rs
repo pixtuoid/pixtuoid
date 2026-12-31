@@ -448,27 +448,46 @@ mod tests {
         );
     }
 
+    /// Whether Claude Code's payload for `event` has an arm to decode it.
+    fn decodes(event: &str) -> bool {
+        pixtuoid_core::source::decoder::decode_hook_payload(serde_json::json!({
+            "_pixtuoid_source": "claude-code",
+            "hook_event_name": event,
+            "session_id": "sess",
+            "transcript_path": "/p/sess.jsonl",
+            "cwd": "/repo",
+            // Required by the SubagentStart arm; every other event is then
+            // the subagent's.
+            "agent_id": "a0000000000000001",
+            "notification_type": "permission_prompt",
+        }))
+        .is_ok()
+    }
+
     #[test]
     fn every_registered_cc_event_decodes() {
-        use pixtuoid_core::source::decoder::decode_hook_payload;
         for ev in EVENTS {
-            let payload = serde_json::json!({
-                "_pixtuoid_source": "claude-code",
-                "hook_event_name": ev,
-                "session_id": "sess",
-                "transcript_path": "/p/sess.jsonl",
-                "cwd": "/repo",
-                // Required by the SubagentStart arm; every other event is then
-                // the subagent's.
-                "agent_id": "a0000000000000001",
-                "notification_type": "permission_prompt",
-            });
             assert!(
-                decode_hook_payload(payload).is_ok(),
+                decodes(ev),
                 "registered CC hook {ev:?} has no decoder arm — it would bail as \
                  unsupported. Add an arm in pixtuoid-core (decoder.rs shared arms \
                  or claude_code.rs's custom decoder)."
             );
         }
+    }
+
+    /// An arm another CLI brought reads Claude Code's event too, whose bytes never
+    /// come until `EVENTS` names it.
+    #[test]
+    fn every_event_another_target_registers_that_decodes_for_cc_is_registered() {
+        let unregistered: std::collections::BTreeSet<&str> = crate::install::target::TARGETS
+            .iter()
+            .flat_map(|t| (t.registers)())
+            .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
+            .collect();
+        // It would only register the session, as the turn's first call or its
+        // `Stop` does, and holds every prompt until the shim returns
+        // (<https://code.claude.com/docs/en/hooks#userpromptsubmit>).
+        assert_eq!(unregistered, ["UserPromptSubmit"].into());
     }
 }

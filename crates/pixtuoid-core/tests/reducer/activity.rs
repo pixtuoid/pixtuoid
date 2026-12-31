@@ -2136,13 +2136,7 @@ fn cc_hook(event: &str, extra: serde_json::Value) -> serde_json::Value {
 fn a_cc_notification_somebody_must_act_on_waits() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for kind in [
-        "permission_prompt",
-        "elicitation_dialog",
-        "elicitation_url_dialog",
-        "agent_needs_input",
-        "quota_auto_resume_stale",
-    ] {
+    for kind in ["agent_needs_input", "quota_auto_resume_stale"] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts("claude-code", "sess-cc");

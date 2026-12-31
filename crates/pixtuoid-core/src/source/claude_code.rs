@@ -172,6 +172,18 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
     }
 }
 
+/// The `notification_type`s that ask nobody for anything.
+const IGNORED_NOTIFICATIONS: &[&str] = &[
+    "idle_prompt",
+    "auth_success",
+    "auth_storage_failure",
+    "elicitation_complete",
+    "agent_completed",
+    "quota_auto_resume_fired",
+    "quota_auto_resume_disabled",
+    "plugin_notification",
+];
+
 /// Only some types ask somebody to act
 /// (<https://code.claude.com/docs/en/hooks#notification>).
 fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
@@ -215,14 +227,7 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        "idle_prompt"
-        | "auth_success"
-        | "auth_storage_failure"
-        | "elicitation_complete"
-        | "agent_completed"
-        | "quota_auto_resume_fired"
-        | "quota_auto_resume_disabled"
-        | "plugin_notification" => vec![],
+        kind if IGNORED_NOTIFICATIONS.contains(&kind) => vec![],
         other => {
             crate::source::drift::unknown_event(hook.source, &format!("{}:{other}", hook.event));
             vec![]
@@ -909,7 +914,8 @@ mod tests {
                 assert!(evs.is_empty(), "{kind}: {evs:?}");
             })
         };
-        for known in [
+        // Spelled out, as `ACTIVITY_TYPES`' test spells its own.
+        let by_name = [
             "idle_prompt",
             "auth_success",
             "auth_storage_failure",
@@ -918,7 +924,9 @@ mod tests {
             "quota_auto_resume_fired",
             "quota_auto_resume_disabled",
             "plugin_notification",
-        ] {
+        ];
+        assert_eq!(IGNORED_NOTIFICATIONS, by_name);
+        for known in by_name {
             let logs = notify(known);
             assert!(
                 !logs.contains(crate::source::drift::TARGET),
