@@ -93,6 +93,13 @@ pub(crate) fn records(head: &[u8]) -> impl Iterator<Item = Option<Value>> {
     lines(whole(head)).map(|line| serde_json::from_str(line.ok()?).ok())
 }
 
+/// The record on each of `span`'s lines that parses, an unterminated last one
+/// included; empty, torn and non-JSON lines are dropped.
+#[cfg(any(feature = "native", feature = "harness", test))]
+pub(crate) fn parsed(span: &[u8]) -> impl Iterator<Item = Value> {
+    lines(span).filter_map(|line| serde_json::from_str(line.ok()?).ok())
+}
+
 /// Where `window`'s first whole line begins: at 0 when it was read from its
 /// file's start, else past its first `\n`, the end of a line the read tore.
 #[cfg(feature = "native")]
@@ -189,6 +196,27 @@ mod tests {
             from_first_whole(b"{\"a\":1}\n", true),
             [Ok("{\"a\":1}")],
             "a file's own start is whole"
+        );
+    }
+
+    #[test]
+    fn parsed_yields_only_parseable_lines() {
+        // Any bytes: a torn leading line, CRLF terminators, and empty or torn
+        // segments.
+        let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";
+        let kinds: Vec<String> = parsed(tail)
+            .filter_map(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+            .collect();
+        assert_eq!(
+            kinds,
+            ["a", "b", "c"],
+            "an unterminated last line parses too"
+        );
+        assert_eq!(parsed(b"").count(), 0, "empty tail yields nothing");
+        assert_eq!(
+            parsed(b"not json at all\n").count(),
+            0,
+            "non-JSON lines are skipped, never panic",
         );
     }
 }

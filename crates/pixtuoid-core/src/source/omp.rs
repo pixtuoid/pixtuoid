@@ -723,7 +723,7 @@ const TITLE_FIELD: &str = "title";
 /// tail read is hidden from a pixtuoid started since, until its next write.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
-    let mut lines = crate::source::decoder::parsed_tail_lines(tail).peekable();
+    let mut lines = crate::source::admit::parsed(tail).peekable();
     if lines.peek().is_some() && lines.all(|line| line["type"] == TITLE_CHANGE) {
         TailActivity::SidecarOnly
     } else {

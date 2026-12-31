@@ -263,9 +263,7 @@ pub(crate) type HeadLabel = fn(&Value) -> Option<String>;
 /// Walk a byte span's JSONL lines, handing each parsed line to `visit` until it
 /// returns `true`. A line that does not parse is skipped.
 fn scan_jsonl(bytes: &[u8], mut visit: impl FnMut(&Value) -> bool) {
-    let parsed = crate::source::admit::lines(bytes)
-        .filter_map(|line| serde_json::from_str::<Value>(line.ok()?).ok());
-    for v in parsed {
+    for v in crate::source::admit::parsed(bytes) {
         if visit(&v) {
             return;
         }

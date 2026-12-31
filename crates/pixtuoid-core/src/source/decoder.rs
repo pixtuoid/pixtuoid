@@ -427,13 +427,6 @@ pub enum TailActivity {
     Unknown,
 }
 
-/// Every line of a tail-scan window that parses as JSON, an unterminated last
-/// one included; empty, torn and non-JSON lines are dropped.
-#[cfg(any(feature = "native", test))]
-pub(crate) fn parsed_tail_lines(tail: &[u8]) -> impl Iterator<Item = Value> + '_ {
-    crate::source::admit::lines(tail).filter_map(|line| serde_json::from_str(line.ok()?).ok())
-}
-
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
 #[cfg(any(feature = "native", test))]
@@ -1156,31 +1149,6 @@ pub(crate) fn ellipsize(s: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parsed_tail_lines_yields_only_parseable_lines() {
-        // Any bytes: a torn leading line, CRLF terminators, and empty or torn
-        // segments.
-        let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";
-        let kinds: Vec<String> = parsed_tail_lines(tail)
-            .filter_map(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-            .collect();
-        assert_eq!(
-            kinds,
-            ["a", "b", "c"],
-            "an unterminated last line parses too"
-        );
-        assert_eq!(
-            parsed_tail_lines(b"").count(),
-            0,
-            "empty tail yields nothing"
-        );
-        assert_eq!(
-            parsed_tail_lines(b"not json at all\n").count(),
-            0,
-            "non-JSON lines are skipped, never panic",
-        );
-    }
 
     #[test]
     fn detect_parent_id_derives_grandparent_transcript_key() {

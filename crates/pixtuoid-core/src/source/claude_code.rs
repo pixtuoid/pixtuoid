@@ -716,7 +716,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     let mut saw_turn = false;
     let mut saw_classified = false;
     let mut saw_unclassifiable = false;
-    for v in crate::source::decoder::parsed_tail_lines(tail) {
+    for v in crate::source::admit::parsed(tail) {
         let Some(is_turn) = classifies_as_turn(&v) else {
             saw_unclassifiable = true;
             continue;
