@@ -43,27 +43,16 @@ fn folded_key(raw: &str) -> String {
     omp_id_from_path(std::path::Path::new(&normalize_path_key(raw)))
 }
 
-/// The hook payloads of the capture at `capture`, under `tests/sources`.
-fn lines_at(capture: &str) -> Vec<WireLine> {
+fn lines(scenario: &str) -> Vec<WireLine> {
     super::captures::fixture_lines(
-        &super::captures::sources_root()
-            .join(capture)
-            .join(HOOK_PAYLOADS),
+        &super::captures::scenario_dir(SRC, scenario).join(HOOK_PAYLOADS),
     )
 }
 
-fn lines(scenario: &str) -> Vec<WireLine> {
-    lines_at(&format!("omp/fixtures/{scenario}"))
-}
-
-fn events_at(capture: &str) -> Vec<AgentEvent> {
-    let d = Drive::hooks().lines(lines_at(capture));
-    d.assert_clean(capture);
-    d.events
-}
-
 fn events(scenario: &str) -> Vec<AgentEvent> {
-    events_at(&format!("omp/fixtures/{scenario}"))
+    let d = Drive::hooks().lines(lines(scenario));
+    d.assert_clean(scenario);
+    d.events
 }
 
 /// The session `new-session-hermetic`'s switch names, by `key`: `sessionFile`
@@ -150,8 +139,8 @@ fn a_resumed_session_re_registers_after_its_earlier_end() {
 /// `_pid` on the wire.
 #[test]
 fn a_task_round_is_two_linked_lifecycles_under_one_pid() {
-    const TASK: &str = "omp/fixtures/subagent-hermetic";
-    let evs = events_at(TASK);
+    const TASK: &str = "subagent-hermetic";
+    let evs = events(TASK);
     let starts: Vec<&AgentEvent> = evs
         .iter()
         .filter(|e| matches!(e, AgentEvent::SessionStart { .. }))
@@ -174,7 +163,7 @@ fn a_task_round_is_two_linked_lifecycles_under_one_pid() {
         panic!("expected a parentless start then a linked child start: {starts:?}");
     };
     assert_eq!(linked, parent, "the child links to the parent by path");
-    let raw: Vec<serde_json::Value> = lines_at(TASK).iter().map(|l| parsed(l.as_str())).collect();
+    let raw: Vec<serde_json::Value> = lines(TASK).iter().map(|l| parsed(l.as_str())).collect();
     let files: Vec<&str> = raw
         .iter()
         .filter(|v| v["type"] == "session_start")
@@ -493,8 +482,7 @@ fn a_recorded_switch_ends_the_previous_session_and_starts_the_current() {
             AgentEvent::SessionStart { agent_id, .. } if *agent_id == cur_id => "start-cur",
             AgentEvent::SessionEnd { agent_id, .. } if *agent_id == prev_id => "end-prev",
             AgentEvent::SessionEnd { agent_id, .. } if *agent_id == cur_id => "end-cur",
-            // The pid carrier behind each session arm
-            // (`decode_omp_hook_payload`'s doc owns the story).
+            // The pid carrier the decode entry puts behind each start.
             AgentEvent::Identity { agent_id, .. } if *agent_id == cur_id => "identity-cur",
             AgentEvent::Identity { agent_id, .. } if *agent_id == prev_id => "identity-prev",
             other => panic!("unexpected event in the switch round: {other:?}"),
@@ -511,7 +499,7 @@ fn a_recorded_switch_ends_the_previous_session_and_starts_the_current() {
             "identity-cur",
             "end-cur",
         ],
-        "the switch decodes as End(previous) + Start(current), each session arm trailing its Identity"
+        "the switch decodes as End(previous) + Start(current), each start trailing its Identity"
     );
 }
 

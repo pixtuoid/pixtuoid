@@ -2,6 +2,7 @@
 //! install through its lifecycle (`<source> lifecycle`), and a daemon's live
 //! tier beside it, with a headless pixtuoid on the same run, and judge the result.
 //! Profiles, scripts and the judgement: `pixtuoid_core::harness::hermetic`.
+//! A `scripts/install.sh` or `scripts/install.ps1` cite with no release of its own is jcode's at `v1.12.0`.
 //!
 //! `--cli pinned` (the default) installs each CLI at its registry
 //! `verified_version`, a release's end-to-end gate; `--cli latest` installs
@@ -911,7 +912,7 @@ mod run {
         /// The headers, redirects unfollowed: a redirect's `location` is the answer.
         Headers,
         /// Whether the file answers at the end of its redirects, as jcode's
-        /// installer probes an asset (`scripts/install.sh:250` at v1.1.2).
+        /// installer probes an asset (`scripts/install.sh:250`).
         Probe,
         Body,
     }
@@ -1302,15 +1303,15 @@ mod run {
         };
         let listed = String::from_utf8_lossy(&listed);
         match fallback {
-            // `scripts/install.sh:244-256` at v1.1.2.
+            // `scripts/install.sh:244-256`.
             Fallback::Newest => digest::lists(&listed, asset) && fetch(asset, Curl::Probe).is_ok(),
-            // `scripts/install.ps1:149-160` at v1.1.2.
+            // `scripts/install.ps1:149-160`.
             Fallback::First => names_artifact(&listed, asset),
         }
     }
 
     /// What install.ps1's sums check takes after an artifact's name
-    /// (`scripts/install.ps1:155` at v1.1.2).
+    /// (`scripts/install.ps1:155`).
     const PS1_EXTENSION: &str = r"\.(zip|tar\.gz|exe)\b";
 
     /// Whether `sums` names `asset`'s artifact, `asset` short of the
@@ -1327,11 +1328,11 @@ mod run {
     /// As many releases as a page of GitHub's listing holds
     /// (<https://docs.github.com/en/rest/releases/releases#list-releases--parameters>), as both of
     /// jcode's installers read a page (`scripts/install.sh:393`,
-    /// `scripts/install.ps1:173` at v1.1.2).
+    /// `scripts/install.ps1:173`).
     const RELEASES_PER_PAGE: usize = 100;
 
     /// The most pages of releases both of jcode's installers read
-    /// (`scripts/install.sh:391`, `scripts/install.ps1:171` at v1.1.2).
+    /// (`scripts/install.sh:391`, `scripts/install.ps1:171`).
     const RELEASE_PAGES: usize = 5;
 
     fn releases_page(repo: &str, page: u32) -> Result<Vec<ListedRelease>, String> {
@@ -1343,7 +1344,7 @@ mod run {
     }
 
     /// What both of jcode's installers read of a listed release
-    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184` at v1.1.2).
+    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184`).
     #[derive(serde::Deserialize)]
     struct ListedRelease {
         tag_name: String,
@@ -1378,13 +1379,13 @@ mod run {
             let page = page?;
             let mut stable: Vec<Version> = page.iter().filter_map(ListedRelease::stable).collect();
             let reads_on = match fallback {
-                // `scripts/install.sh:398-399` at v1.1.2.
+                // `scripts/install.sh:398-399`.
                 Fallback::Newest if stable.is_empty() => break,
                 Fallback::Newest => {
                     stable.sort_unstable_by(|a, b| b.cmp(a));
                     true
                 }
-                // `scripts/install.ps1:198` at v1.1.2.
+                // `scripts/install.ps1:198`.
                 Fallback::First => page.len() == RELEASES_PER_PAGE,
             };
             if let Some(v) = stable.into_iter().find(|v| v != marked && carries(v)) {
@@ -1438,7 +1439,7 @@ mod run {
     /// Installs a download's binary at `to`: a tarball's `member`, else the
     /// download itself. The tarball's other files land beside it: jcode's x86_64
     /// Linux `member` only execs one, which its installer copies too
-    /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
+    /// (`scripts/install.sh:516-521`).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {

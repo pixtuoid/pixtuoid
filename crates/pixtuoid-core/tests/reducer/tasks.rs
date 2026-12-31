@@ -1828,7 +1828,7 @@ fn each_question_of_a_call_is_answered_by_its_own_reply_or_the_calls_end() {
 #[test]
 fn an_answer_naming_no_call_answers_whatever_waits() {
     let hook = |event: &str, call: &str| {
-        json!({"event": event, "session_id": "sess_1", "cwd": "/repo", "tool": "exec_shell",
+        json!({"event": event, "session_id": "sess_1", "cwd": "/repo", "tool": "bash",
                "tool_args": "{}", "tool_call_id": call, "_pixtuoid_source": "codewhale"})
     };
     let before = |call| hook("tool_call_before", call);

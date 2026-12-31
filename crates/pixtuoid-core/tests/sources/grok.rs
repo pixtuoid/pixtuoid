@@ -16,16 +16,11 @@ use pixtuoid_core::source::{AgentEvent, ToolDetail};
 use pixtuoid_core::state::ActivityState;
 use serde_json::Value;
 
-use super::captures::{fixture_lines, sources_root};
+use super::captures::{fixture_lines, scenario_dir};
 
 /// `scenario`'s recorded hook payloads, raw and parsed.
 fn hooks(scenario: &str) -> (Vec<WireLine>, Vec<Value>) {
-    let lines = fixture_lines(
-        &sources_root()
-            .join("grok/fixtures")
-            .join(scenario)
-            .join(HOOK_PAYLOADS),
-    );
+    let lines = fixture_lines(&scenario_dir("grok", scenario).join(HOOK_PAYLOADS));
     let wire = (lines.iter())
         .map(|l| serde_json::from_str(l.as_str()).expect("valid json"))
         .collect();

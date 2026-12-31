@@ -8,21 +8,26 @@ expression: events
     session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
-- ModelInfo:
-    agent_id: 7601129356239540180
-    model: __kimi_env_model__
-    effort: ~
 - Identity:
     agent_id: 7601129356239540180
     source: kimi
     session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
+- ModelInfo:
+    agent_id: 7601129356239540180
+    model: __kimi_env_model__
+    effort: ~
 - SessionStart:
     agent_id: 7601129356239540180
     source: kimi
     session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Identity:
+    agent_id: 7601129356239540180
+    source: kimi
+    session_id: session_7c10f4b7-281c-4b6e-9411-0e33cb27d97d
+    cwd: /tmp/pixtuoid-capture/proj
 - Identity:
     agent_id: 7601129356239540180
     source: kimi
