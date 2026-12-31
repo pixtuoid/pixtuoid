@@ -11,8 +11,12 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 
 #[path = "watcher/codex_lines.rs"]
+#[cfg_attr(
+    windows,
+    expect(dead_code, reason = "`codex_work_line` is a Unix test's here")
+)]
 mod codex_lines;
-use codex_lines::{codex_meta_line, codex_work_line};
+use codex_lines::codex_meta_line;
 #[path = "watcher/wait.rs"]
 mod wait;
 use wait::{collect_for, collect_until, is_call};
@@ -222,7 +226,7 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
             .append(true)
             .open(dir.join(format!("{uuid}.jsonl")))
             .unwrap(),
-        format!("{}\n", codex_work_line()).as_bytes(),
+        format!("{}\n", codex_lines::codex_work_line()).as_bytes(),
     )
     .unwrap();
     let is_activity = |e: &AgentEvent| is_call(e, &id);
