@@ -115,8 +115,9 @@ def ffmpeg(*args):
     subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-y", *args],
         check=True,
-        # SVT-AV1 logs through its own logger, which `-loglevel` doesn't reach: 1 is errors only
-        # (https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/v4.3.0/Source/Lib/Codec/svt_log.c).
+        # SVT-AV1 logs through its own logger, which `-loglevel` doesn't reach and SVT_LOG sets
+        # (https://gitlab.com/AOMediaCodec/SVT-AV1/-/blob/v4.3.0/Source/Lib/Codec/svt_log.c):
+        # 1 is SVT_AV1_LOG_ERROR (Source/API/EbSvtAv1Enc.h#L1142 there).
         env={**os.environ, "SVT_LOG": "1"},
     )
 

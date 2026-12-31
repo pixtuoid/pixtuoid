@@ -2657,7 +2657,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     /space_pantry\.png/
   );
   expect([...clips], 'no clip is fetched before its channel is picked').toEqual([]);
-  // Muted autoplay is gesture-free in chromium, so the clip plays inline.
+  // Chrome plays a muted clip without a gesture (https://developer.chrome.com/blog/autoplay).
   // play() sets `paused` false before any source decodes
   // (https://html.spec.whatwg.org/multipage/media.html#internal-play-steps),
   // so only a moving `currentTime` shows that it does.
@@ -4099,7 +4099,7 @@ test('proof split: without JS the poster still shows, as a plain image', async (
 });
 
 test("a demo waits in a box of its own image's size", async ({ browser }) => {
-  // Without script the proof's <noscript> image is an element like the others.
+  // Script off, so the proof's <noscript> image is in the DOM, as the test above finds it.
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   for (const path of ['./', './no-such-desk/']) {
