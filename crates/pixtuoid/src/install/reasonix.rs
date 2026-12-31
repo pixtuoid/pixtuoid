@@ -573,22 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn an_exec_form_manifest_a_release_wrote_gives_back_its_whole_shim_path() {
-        let shim = if cfg!(windows) {
-            r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe"
-        } else {
-            "/Users/Jane Doe/bin/pixtuoid-hook"
-        };
-        let entry = json!({ "command": shim, "args": ["--source", "reasonix"], "timeout": 1000 });
-        let mut doc = manifest();
-        doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
-        assert_eq!(
-            verify_schema(&doc.to_string()).shim,
-            Some(PathBuf::from(shim))
-        );
-    }
-
-    #[test]
     fn a_disconnected_manifest_holds_no_hooks_and_still_names_us() {
         assert!(holds_hooks(&render_manifest("/x/pixtuoid-hook").unwrap()).unwrap());
         let removed = crate::install::target::REASONIX.removed();

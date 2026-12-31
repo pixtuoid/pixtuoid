@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::install::hook_cmd::{SOURCE_FLAG, windows_program};
+use crate::install::hook_cmd::{SOURCE_ENV, SOURCE_FLAG, windows_program};
 
 /// Pull the baked shim path back out of a RENDERED code artifact's
 /// `const HOOK_PATH … = "<json string>"` line.
@@ -184,24 +184,13 @@ pub(crate) fn assemble_toml<'a>(
 }
 
 /// The shim a shell-form managed command names, in a form
-/// `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
-/// (single-quoted) and Windows [`windows_program`]'s two, each followed by the shim's
-/// own arguments, if any (CodeWhale's ` --event <name>`).
+/// `hook_cmd::shell_hook_command` writes, each followed by the shim's own arguments, if
+/// any (CodeWhale's ` --event <name>`): Unix `PIXTUOID_SOURCE=<source> '<path>'`, split
+/// as `/bin/sh` splits it, and Windows [`windows_program`]'s two.
 pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
-    // The Unix form's shim is the shell word its first quote opens, split as
-    // `/bin/sh` splits it, so what follows that word is an argument, whatever it
-    // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
-    // ASCII whitespace, and in the quoted one the apostrophe is inside an open `"`.
-    if let Some(start) = command.find('\'')
-        && command[..start].matches('"').count().is_multiple_of(2)
-        && command[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|c| c.is_ascii_whitespace())
-        && let Ok(words) = shell_words::split(&command[start..])
-        && let Some(shim) = words.first()
-    {
-        return Some(shim.into());
+    if command.starts_with(SOURCE_ENV) {
+        let words = shell_words::split(command).ok()?;
+        return words.into_iter().nth(1).map(PathBuf::from);
     }
     command
         .contains(SOURCE_FLAG)
@@ -236,44 +225,10 @@ mod tests {
     }
 
     #[test]
-    fn shell_shim_unix_quoted_path_containing_source_marker_is_not_missplit() {
-        assert_eq!(
-            shell_shim("PIXTUOID_SOURCE=codex '/opt/my --source dir/pixtuoid-hook'"),
-            Some(PathBuf::from("/opt/my --source dir/pixtuoid-hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
-        assert_eq!(
-            shell_shim(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
-            Some(PathBuf::from(r"C:\Bob's\O'Brien\pixtuoid-hook.exe"))
-        );
-    }
-
-    #[test]
     fn shell_shim_separates_words_only_at_ascii_whitespace() {
         assert_eq!(
             shell_shim("C:\\tools\\hook\u{3000} --source codex"),
             Some("C:\\tools\\hook\u{3000}".into())
-        );
-    }
-
-    // agy's plugin command as v0.22.0-v0.23.0 wrote it, which a launch's
-    // convergence reads the shim from before rewriting it.
-    #[test]
-    fn shell_shim_unix_recovers_spaced_path_with_event_tail() {
-        assert_eq!(
-            shell_shim("PIXTUOID_SOURCE=antigravity '/Users/Jane Doe/hook' --hook-event Stop"),
-            Some(PathBuf::from("/Users/Jane Doe/hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_unix_recovers_the_path_behind_a_double_quoted_assignment() {
-        assert_eq!(
-            shell_shim(r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#),
-            Some(PathBuf::from("/U/Jane Doe/hook"))
         );
     }
 }

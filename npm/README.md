@@ -23,7 +23,7 @@ package via `require.resolve` and exec the native binary:
 - **`bin/pixtuoid-hook.js`** — the hook shim. **ALWAYS exits 0, never writes stderr,
   never throws** (invariant #5: never block the agent). `pixtuoid connect`
   writes the native binary's path into the hook, so this one runs only for a hook that a
-  release through 0.24.0 wrote on macOS.
+  release through 0.24.0 wrote on macOS, or behind Volta's shim.
 - **`bin/resolve.js`** — the platform→package naming generate.mjs also uses + the `PIXTUOID_BINARY`
   dev/CI override + `become`, which takes the launcher out from in front of the binary.
 

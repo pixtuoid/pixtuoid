@@ -780,15 +780,15 @@ command = \"notify-send done\" # theirs
     }
 
     #[test]
-    fn hook_path_str_returns_utf8_path() {
+    fn path_command_is_the_path() {
         let p = std::path::Path::new("/opt/bin/pixtuoid-hook");
-        assert_eq!(hook_path_str(p).unwrap(), "/opt/bin/pixtuoid-hook");
+        assert_eq!(path_command(p).unwrap(), "/opt/bin/pixtuoid-hook");
     }
 
     #[test]
-    fn hook_path_str_rejects_non_utf8() {
+    fn path_command_refuses_a_path_that_is_not_utf8() {
         let bad = non_utf8_path();
-        let err = hook_path_str(&bad).unwrap_err().to_string();
+        let err = path_command(&bad).unwrap_err().to_string();
         assert!(err.contains("non-UTF-8"), "{err}");
     }
 

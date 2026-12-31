@@ -728,8 +728,8 @@ impl ChangeNotice {
 }
 
 /// One presentable line per onboarding connect the user must still hear about —
-/// a failure, or a success whose change asks a step or warns: in TUI mode the
-/// alternate screen owns the terminal, so the warn-floor log is not a user surface.
+/// a failure, or a success whose change asks a step: in TUI mode the alternate
+/// screen owns the terminal, so the warn-floor log is not a user surface.
 fn onboarding_notices(outcomes: &[crate::sources::SourceChange]) -> Vec<ChangeNotice> {
     let mut notices = Vec::new();
     for &(id, ref done) in outcomes {

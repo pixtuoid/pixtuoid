@@ -215,9 +215,9 @@ mod tests {
     // `verify::shell_shim` must recover this byte-for-byte, or the on-disk shim
     // path can't be recovered → a false "shim binary missing" in `doctor` / the
     // Sources panel.
+    #[cfg(unix)]
     #[test]
-    fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::shell_shim;
+    fn a_written_command_gives_back_its_path() {
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -225,12 +225,16 @@ mod tests {
             "/a'b'c/pixtuoid-hook",
             "/weird; path,&(x)/pixtuoid-hook",
             r"/opt/a\b/pixtuoid-hook",
+            "/opt/my --source dir/pixtuoid-hook",
         ] {
-            assert_eq!(
-                shell_shim(&shell_single_quote(p)),
-                Some(p.into()),
-                "shell_single_quote → shell_shim drifted for {p:?}"
-            );
+            let command = shell_hook_command(p, "codewhale");
+            for command in [format!("{command} --event session_start"), command] {
+                assert_eq!(
+                    crate::install::verify::shell_shim(&command),
+                    Some(p.into()),
+                    "{command}"
+                );
+            }
         }
     }
 
