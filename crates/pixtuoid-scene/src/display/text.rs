@@ -137,6 +137,43 @@ pub fn truncate(s: &str, max: usize) -> String {
     fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
 }
 
+/// [`truncate`] from the start: a path's end is what names it.
+pub fn truncate_start(s: &str, max: usize) -> String {
+    if usize::from(cells(s)) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let clusters: Vec<_> = clusters(s).collect();
+    let kept = fitting(clusters.iter().rev().copied(), max - 1).count();
+    let tail = &clusters[clusters.len() - kept..];
+    std::iter::once("\u{2026}")
+        .chain(tail.iter().map(|&(cluster, _)| cluster))
+        .collect()
+}
+
+/// [`truncate`] for a row of `runs` laid left to right: the run it is cut in
+/// ends in the `…`, and those past it are empty. Blanks alone past the edge
+/// lose nothing, so they get no `…`.
+pub fn truncate_row<'a>(runs: impl IntoIterator<Item = &'a mut String>, max: usize) {
+    let runs: Vec<_> = runs.into_iter().collect();
+    let text: String = runs.iter().map(|run| run.as_str()).collect();
+    let cut = usize::from(cells(text.trim_end())) > max;
+    let mut room = max;
+    for run in runs {
+        let w = usize::from(cells(run));
+        if w < room || (w == room && !cut) {
+            room -= w;
+            continue;
+        }
+        let mark = if cut && room > 0 { "\u{2026}" } else { "" };
+        let kept = room - usize::from(cells(mark));
+        *run = fitting(clusters(run), kept).chain([mark]).collect();
+        room = 0;
+    }
+}
+
 /// [`columns`] past all of `text`: where the run after it starts.
 pub(crate) fn advance(text: &str) -> ArtPx {
     columns(cells(text))
@@ -521,6 +558,51 @@ mod tests {
         assert_eq!(kept(2, 4, 5..20), 5..9, "moved in, whole");
         assert_eq!(kept(17, 6, 5..20), 17..20, "cut at the far edge");
         assert_eq!(kept(25, 3, 5..20), 25..25, "wholly past");
+    }
+
+    /// A path cut to its cells keeps its end, a wide character taking two and
+    /// a grapheme cluster kept or dropped whole.
+    #[test]
+    fn a_cut_from_the_start_keeps_the_end() {
+        const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        for (whole, max, cut) in [
+            ("/home/app", 9, "/home/app"),
+            ("/home/app", 8, "\u{2026}ome/app"),
+            ("/\u{65e5}\u{65e5}/app", 8, "\u{2026}\u{65e5}/app"),
+            (
+                &format!("~/{FAMILY}app"),
+                6,
+                &format!("\u{2026}{FAMILY}app"),
+            ),
+            (&format!("~/{FAMILY}app"), 5, "\u{2026}app"),
+            ("app", 0, ""),
+        ] {
+            assert_eq!(truncate_start(whole, max), cut, "{whole} in {max}");
+        }
+    }
+
+    /// A row of runs keeps to its cells, the run it is cut in ending in a `…`
+    /// and those past it empty, a wide character whole or gone; one whose
+    /// blanks alone run past them is not cut.
+    #[test]
+    fn a_row_is_cut_across_its_runs() {
+        let cut = |runs: &[&str], max: usize| -> Vec<String> {
+            let mut runs: Vec<String> = runs.iter().map(|&run| run.to_owned()).collect();
+            truncate_row(&mut runs, max);
+            runs
+        };
+        assert_eq!(cut(&["ab", "cd"], 4), ["ab", "cd"]);
+        assert_eq!(cut(&["ab", "cde"], 4), ["ab", "c\u{2026}"]);
+        assert_eq!(cut(&["ab", "cd", "e"], 4), ["ab", "c\u{2026}", ""]);
+        assert_eq!(cut(&["ab", "cd", "e"], 2), ["a\u{2026}", "", ""]);
+        assert_eq!(
+            cut(&["ab", "\u{65e5}\u{65e5}"], 5),
+            ["ab", "\u{65e5}\u{2026}"]
+        );
+        assert_eq!(cut(&["ab", "\u{65e5}\u{65e5}"], 4), ["ab", "\u{2026}"]);
+        assert_eq!(cut(&["ab", "cd  ", " "], 5), ["ab", "cd ", ""]);
+        assert_eq!(cut(&["ab", "  ", "c"], 4), ["ab", " \u{2026}", ""]);
+        assert_eq!(cut(&["ab"], 0), [""]);
     }
 
     /// The indicator's arrow is dim where no floor is its way: both lit

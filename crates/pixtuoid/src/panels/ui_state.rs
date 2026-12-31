@@ -534,12 +534,8 @@ impl UiState {
 
         // The HOOK facet (`connection.rows`) is cached — rebuilt on open and
         // after actions, NOT per frame, because it does FS reads. Only the LIVE
-        // facet + socket line recompute here.
+        // facet recomputes here.
         let connection_frame = if self.connection.open {
-            // NOT "(listening)": a second pixtuoid instance subscribes to the
-            // lock-holding owner, so THIS process may own no socket at all.
-            // Don't assert what we haven't checked.
-            let socket_line = format!("socket  {}", self.socket_path.display());
             ConnectionFrame {
                 open: true,
                 rows: connection::live_view(
@@ -552,7 +548,7 @@ impl UiState {
                 selected: self.connection.selected,
                 confirm: self.connection.confirm,
                 result: self.connection.last_result.clone(),
-                socket_line,
+                socket_path: self.socket_path.clone(),
             }
         } else {
             ConnectionFrame::default()
@@ -654,8 +650,8 @@ pub fn footer_warning(
         .map(|p| format!("{p}{}", SlotLabel::SEP))
         .collect::<Vec<_>>()
         .join(" ");
-    // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the
-    // glyph, so embedding one here double-prints it (`⚠ ⚠ decode drift`).
+    // No leading `⚠`: `build_footer` writes `Icon::Warning` before it, so
+    // embedding one here double-prints it (`⚠ ⚠ decode drift`).
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 

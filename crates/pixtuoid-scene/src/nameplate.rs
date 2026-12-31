@@ -1,9 +1,8 @@
 //! What the office calls each agent: its label, and its own [`Suffix`] where
 //! another agent's badge would read the same (`cc·api·3f2a`). A badge shows it
-//! [fit](Nameplate::fit) to its cells; a device listing agents beside the
-//! office, whole.
+//! cut to its cells; a list's row [marks the cut](Nameplate::truncate), and a
+//! device listing agents beside the office shows it whole.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -11,6 +10,8 @@ use std::sync::Arc;
 use pixtuoid_core::id::splitmix64;
 use pixtuoid_core::state::SlotLabel;
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
+
+use crate::display::text;
 
 /// What tells an agent from its namesakes: 16 bits of its [`AgentId`], which
 /// crosses the wire, so a device and its host show one. Displays as its 4 hex
@@ -64,21 +65,32 @@ impl Nameplate {
     /// It in `cells` terminal cells, and as many chars. A suffix is kept by
     /// cutting the label, as a suffix cut short tells nothing
     /// (`TikTok-Android·a`); a name with none is cut from its end.
-    pub fn fit(&self, cells: u16) -> Cow<'_, str> {
+    pub(crate) fn fit(&self, cells: u16) -> String {
         let Some(suffix) = self.suffix else {
-            return Cow::Borrowed(bare(&self.label, cells));
+            return bare(&self.label, cells).to_owned();
         };
         let whole = self.to_string();
         if span(&whole) <= cells {
-            return Cow::Owned(whole);
+            return whole;
         }
         let tail = suffix.tail();
         let tail_span = span(&tail);
         if tail_span < cells {
             let base = take_span(&self.label, cells - tail_span);
-            return Cow::Owned(format!("{base}{tail}"));
+            return format!("{base}{tail}");
         }
-        Cow::Owned(take_span(&whole, cells).to_owned())
+        take_span(&whole, cells).to_owned()
+    }
+
+    /// It in at most `max` cells, for a list's row: a `…` marks where it is cut,
+    /// and a suffix is kept by cutting the label before it.
+    pub fn truncate(&self, max: usize) -> String {
+        let tail = self.suffix.map(Suffix::tail).unwrap_or_default();
+        let tail_cells = usize::from(text::cells(&tail));
+        if tail_cells < max {
+            return text::truncate(&self.label, max - tail_cells) + &tail;
+        }
+        text::truncate(&self.to_string(), max)
     }
 }
 
@@ -96,7 +108,7 @@ impl fmt::Display for Nameplate {
 /// zero-width marks has more.
 fn span(text: &str) -> u16 {
     let chars = u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
-    crate::display::text::cells(text).max(chars)
+    text::cells(text).max(chars)
 }
 
 /// The longest start of `text` whose [`span`] fits `budget`, its clusters
@@ -320,6 +332,16 @@ mod tests {
         let cells = 4;
         let start: String = name.to_string().chars().take(usize::from(cells)).collect();
         assert_eq!(name.fit(cells), start);
+    }
+
+    /// At the tail's own width, which leaves the label no cell, a list's row is
+    /// cut the same way and shows that it is cut.
+    #[test]
+    fn a_truncate_too_narrow_for_the_tail_marks_the_whole_names_cut() {
+        let name = plate("x", true);
+        let room = name.suffix().expect("suffixed").tail().chars().count();
+        let start: String = name.to_string().chars().take(room - 1).collect();
+        assert_eq!(name.truncate(room), start + "\u{2026}");
     }
 
     /// The budget is in cells, which a CJK character takes two of: a wide name

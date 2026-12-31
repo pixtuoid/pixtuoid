@@ -10,7 +10,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{
-    Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, source_tag, to_color, up_down,
+    Overflow, Panel, SOURCE_TAG_W, left_right, marquee_or_truncate, pad, source_tag, to_color,
+    up_down,
 };
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
 use pixtuoid_scene::badge::source_letters;
@@ -22,9 +23,11 @@ use pixtuoid_scene::theme::Theme;
 /// The floor cell of an unseated agent, on no floor yet.
 const UNSEATED: &str = "—";
 const POPUP_W: u16 = 76;
+/// The floor cell, as wide as the top floor's.
+const FLOOR_W: usize = "F10".len();
 /// A row's cells beside its two texts, which halve the rest: the source's tag
-/// with its gap, ` F1  `, and the state's sign with its gap.
-const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " F1  ".len() + "x ".len();
+/// with its gap, the floor cell between two, and the state's sign with its gap.
+const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " ".len() + FLOOR_W + " ".len() + "x ".len();
 
 pub(crate) fn paint_dashboard(
     f: &mut ratatui::Frame<'_>,
@@ -61,7 +64,7 @@ pub(crate) fn paint_dashboard(
         return;
     };
     let title = format!(
-        " Agents ({})  [{} {} {} {} esc] ",
+        " Agents ({})  [{} {} {} {} esc]",
         rows.len(),
         up_down(),
         left_right(),
@@ -112,21 +115,19 @@ fn dashboard_line(
     } else {
         (format!("{} ", Icon::Fold.terminal()), String::new())
     };
-    // A row the marquee doesn't scroll is cut as a badge is, so a namesake
-    // keeps the suffix that tells it apart.
     let shown = if is_selected {
-        std::borrow::Cow::Owned(row.name.to_string())
+        row.name.to_string()
     } else {
-        let room = name_w.saturating_sub(usize::from(cells(&prefix) + cells(&count)));
-        row.name.fit(u16::try_from(room).unwrap_or(u16::MAX))
+        // A row the marquee doesn't scroll is cut in its label, so a namesake
+        // keeps the suffix that tells it apart.
+        let around = usize::from(cells(&prefix) + cells(&count));
+        row.name.truncate(name_w.saturating_sub(around))
     };
-    let mut label_cell =
-        marquee_or_truncate(&format!("{prefix}{shown}{count}"), name_w, is_selected, now);
-    // By cells, since a wide character takes two.
-    label_cell.extend(std::iter::repeat_n(
-        ' ',
-        name_w.saturating_sub(cells(&label_cell).into()),
-    ));
+    let label = format!("{prefix}{shown}{count}");
+    let label_cell = pad(
+        marquee_or_truncate(&label, name_w, is_selected, now),
+        name_w,
+    );
 
     let rung = RungKind::from(row.activity.as_ref());
     let text = match &row.activity {
@@ -151,6 +152,10 @@ fn dashboard_line(
         Style::default()
     };
 
+    let floor = row
+        .floor
+        .map_or_else(|| UNSEATED.to_owned(), |f| format!("F{}", f + 1));
+
     let [marker, letters] = source_tag(source_letters(&row.source), theme);
     Line::from(vec![
         marker,
@@ -158,11 +163,7 @@ fn dashboard_line(
         Span::raw(" "),
         Span::styled(label_cell, base.fg(to_color(color))),
         Span::styled(
-            format!(
-                " {:<3} ",
-                row.floor
-                    .map_or_else(|| UNSEATED.to_owned(), |f| format!("F{}", f + 1))
-            ),
+            format!(" {} ", pad(floor, FLOOR_W)),
             base.fg(to_color(theme.ui.neon_brand)),
         ),
         Span::styled(state_cell, base.fg(to_color(color))),
@@ -235,12 +236,16 @@ mod tests {
         let room = NAME_W - 2;
         assert_eq!(
             cell.trim_start(),
-            label.chars().take(room).collect::<String>()
+            label
+                .chars()
+                .take(room - 1)
+                .chain(['\u{2026}'])
+                .collect::<String>()
         );
     }
 
-    /// Two namesakes too long for the column keep their suffixes, cut as a
-    /// badge is, so their rows stay apart.
+    /// Two namesakes too long for the column keep their suffixes after the cut
+    /// label, so their rows stay apart, however narrow the panel.
     #[test]
     fn long_namesake_rows_keep_their_suffixes() {
         let label = "cc\u{b7}a-very-long-project-name-xyz";
@@ -248,19 +253,21 @@ mod tests {
         let mut b = slot_with(ActivityState::Idle, label);
         b.agent_id = AgentId::from_transcript_path("/p/namesake.jsonl");
         let namesakes = Namesakes::of([&a, &b]);
-        let mut cells = Vec::new();
-        for agent in [&a, &b] {
+        let tails = [&a, &b].map(|agent| {
             let name = namesakes.nameplate(agent);
             let tail = name.suffix().expect("a namesake's suffix").tail();
             let row = row_named("cc", ActivityState::Idle, name);
-            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
-            let cell = line.spans[3].content.to_string();
-            assert_eq!(cell.chars().count(), NAME_W, "{cell:?}");
-            assert!(cell.ends_with(&tail), "{cell:?}");
-            assert!(cell.trim_start().starts_with("cc\u{b7}a-very"), "{cell:?}");
-            cells.push(cell);
-        }
-        assert_ne!(cells[0], cells[1]);
+            // From a column with the row's lead, a `\u{2026}` and the suffix.
+            for name_w in 2 + 1 + usize::from(cells(&tail))..=NAME_W {
+                let inner_w = u16::try_from(FIXED_W + 2 * name_w).expect("a panel's");
+                let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, inner_w, &NORMAL);
+                let cell = line.spans[3].content.to_string();
+                assert_eq!(usize::from(cells(&cell)), name_w, "{cell:?}");
+                assert!(cell.ends_with(&format!("\u{2026}{tail}")), "{cell:?}");
+            }
+            tail
+        });
+        assert_ne!(tails[0], tails[1]);
     }
 
     /// A row wears its state: the name in its tone, then its sign and, on one
@@ -364,7 +371,7 @@ mod tests {
         let name_unsel = unsel.spans[3].content.to_string();
         assert_eq!(name_unsel.chars().count(), NAME_W, "{name_unsel:?}");
         assert!(
-            long.starts_with(name_unsel.trim()),
+            long.starts_with(name_unsel.trim().trim_end_matches('\u{2026}')),
             "unselected long name must be cut to the column: {name_unsel:?}"
         );
         let t0 = SystemTime::UNIX_EPOCH;

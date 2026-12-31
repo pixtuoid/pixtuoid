@@ -16,7 +16,7 @@ pub(crate) use dashboard::paint_dashboard;
 pub(crate) use footer::footer_context;
 pub(crate) use footer::paint_footer;
 pub(crate) use help::{Shortcut, paint_help_overlay, shortcut};
-pub(crate) use panel::{Overflow, Panel, PanelGeometry, borderless_panel};
+pub(crate) use panel::{Overflow, Panel, PanelGeometry};
 pub(crate) use tooltip::{TooltipAt, paint_host_text, paint_tooltip, star_area};
 pub(crate) use version_popup::{paint_version_popup, release_url, version_popup_url_rect};
 pub(crate) use welcome::{paint_welcome, rows_shown_after};
@@ -346,6 +346,14 @@ fn marquee_or_truncate(s: &str, width: usize, selected: bool, now: SystemTime) -
     } else {
         truncate(s, width)
     }
+}
+
+/// `s` padded to `width` cells. `format!`'s `{:<N}` counts chars, and a wide one
+/// takes two cells.
+fn pad(mut s: String, width: usize) -> String {
+    let short = width.saturating_sub(cells(&s).into());
+    s.extend(std::iter::repeat_n(' ', short));
+    s
 }
 
 #[cfg(test)]

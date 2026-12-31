@@ -5,7 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use super::{
-    Overflow, Panel, SOURCE_TAG_W, cursor, marquee_or_truncate, marquee_window, source_tag,
+    Overflow, Panel, SOURCE_TAG_W, cursor, marquee_or_truncate, marquee_window, pad, source_tag,
     to_color, wrap_options,
 };
 
@@ -14,6 +14,7 @@ use crate::panels::connection::{
 };
 use crate::panels::keys;
 use pixtuoid_scene::display::Icon;
+use pixtuoid_scene::display::text::{cells, truncate_start};
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -34,14 +35,26 @@ const CONN_W: usize = 15;
 /// A sign and its gap, before a state's word; the health flag's slot is one
 /// too, blank on a healthy row.
 const SIGN_W: usize = 2;
-/// The left indent of the panel's text rows; the detail's right margin mirrors it.
+/// The left indent of the socket, detail and key-hint rows; the detail's right
+/// margin mirrors it.
 const INDENT: &str = "  ";
+/// The Live column's header.
+const LIVE: &str = "Live";
+
+/// The cells the Live column has in a panel `inner_w` wide; `None` where they
+/// don't hold its header: a column left out says more than a `…` on every row.
+fn live_room(inner_w: u16) -> Option<usize> {
+    usize::from(inner_w)
+        .checked_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W)
+        .filter(|&room| room >= LIVE.len())
+}
 
 /// The column header, its columns a data row's: the blanks stand over the cursor
 /// and the health flag.
-fn column_header() -> String {
+fn column_header(inner_w: u16) -> String {
+    let live = live_room(inner_w).map_or("", |_| LIVE);
     format!(
-        "{:CURSOR_W$}{:<CLI_W$}{:<CONN_W$}{:SIGN_W$}Live",
+        "{:CURSOR_W$}{:<CLI_W$}{:<CONN_W$}{:SIGN_W$}{live}",
         "", "CLI", "Connection", ""
     )
 }
@@ -59,7 +72,7 @@ pub(crate) fn paint_connection_panel(
         selected,
         confirm,
         ref result,
-        ref socket_line,
+        ref socket_path,
     } = frame;
     let dim = Style::default().fg(to_color(theme.ui.label_idle));
 
@@ -70,10 +83,18 @@ pub(crate) fn paint_connection_panel(
         return;
     };
 
+    // The path alone, never "(listening)": a second pixtuoid instance subscribes
+    // to the lock-holding owner, so THIS process may own no socket at all.
+    let socket = format!("{INDENT}socket  ");
+    let path = truncate_start(
+        &socket_path.to_string_lossy(),
+        usize::from(inner_w.saturating_sub(cells(&socket))),
+    );
+
     let above = vec![
-        Line::from(Span::styled(format!("{INDENT}{socket_line}"), dim)),
+        Line::from(Span::styled(socket + &path, dim)),
         Line::from(""),
-        Line::from(Span::styled(column_header(), dim)),
+        Line::from(Span::styled(column_header(inner_w), dim)),
     ];
 
     let list: Vec<Line<'static>> = rows
@@ -180,7 +201,7 @@ pub(crate) fn paint_connection_panel(
 }
 
 /// One CLI row: its [`source_tag`], the name (tinted/reversed by selection), the
-/// connection-state column, and the live-activity column.
+/// connection-state column, and the live-activity column where it has room.
 fn connection_line(
     row: &ConnectionRow,
     live: &LiveInfo,
@@ -201,7 +222,7 @@ fn connection_line(
         (None, ConnState::Disconnected) => ('\u{25cb}', row.state.word(), theme.ui.label_idle),
         (None, ConnState::NoCli { .. }) => ('\u{2014}', row.state.word(), theme.ui.label_idle),
     };
-    let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - SIGN_W);
+    let conn_cell = pad(format!("{c_glyph} {c_text}"), CONN_W);
 
     let (l_glyph, l_text, l_color) = if live.dead {
         (
@@ -255,17 +276,12 @@ fn connection_line(
         }
     };
 
-    let name_cell = format!(
-        "{:<NAME_FIT$}{GAP}",
-        marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now)
-    );
+    let name = marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now);
+    let name_cell = pad(name, NAME_FIT) + GAP;
 
-    let live_w = usize::from(inner_w).saturating_sub(CURSOR_W + CLI_W + CONN_W + SIGN_W + SIGN_W);
-    let l_text = marquee_or_truncate(&l_text, live_w, is_selected, now);
-
-    // A fixed 2-col slot — blank rather than absent, to keep the Live column
-    // aligned. SEPARATE from the Connection column on purpose: ConnState is the
-    // lifecycle, health is the sub-state it annotates.
+    // Blank rather than absent, to keep the Live column aligned. SEPARATE from
+    // the Connection column on purpose: ConnState is the lifecycle, health is the
+    // sub-state it annotates.
     let (flag, flag_color) = if row.health.is_some() {
         (Icon::Warning.terminal(), theme.ui.label_warn)
     } else {
@@ -274,16 +290,23 @@ fn connection_line(
     };
 
     let [marker, letters] = source_tag(row.label_prefix, theme);
-    Line::from(vec![
-        Span::raw(format!("{:<CURSOR_W$}", cursor(is_selected))),
+    let mut line = Line::from(vec![
+        Span::raw(pad(cursor(is_selected).to_owned(), CURSOR_W)),
         marker,
         letters,
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
-        Span::styled(format!("{flag:<SIGN_W$}"), base.fg(to_color(flag_color))),
-        Span::styled(format!("{l_glyph} {l_text}"), base.fg(to_color(l_color))),
-    ])
+        Span::styled(pad(flag.to_owned(), SIGN_W), base.fg(to_color(flag_color))),
+    ]);
+    if let Some(room) = live_room(inner_w) {
+        let text = marquee_or_truncate(&l_text, room - SIGN_W, is_selected, now);
+        line.push_span(Span::styled(
+            format!("{l_glyph} {text}"),
+            base.fg(to_color(l_color)),
+        ));
+    }
+    line
 }
 
 pub(crate) fn fmt_age(d: Duration) -> String {
@@ -311,6 +334,7 @@ mod tests {
     use crate::panels::widgets::{MARQUEE_END_PAUSE_MS, MARQUEE_MS_PER_CHAR};
     use crate::sources::Health;
     use pixtuoid_core::state::DaemonState;
+    use pixtuoid_scene::display::text::cells;
     use pixtuoid_scene::theme::NORMAL;
 
     fn row(source_id: &'static str, label_prefix: &'static str, state: ConnState) -> ConnectionRow {
@@ -365,10 +389,9 @@ mod tests {
         assert_eq!(flag.style, connection.style);
     }
 
-    // Char-count == column here only because every glyph is single-width BMP.
     #[test]
     fn live_header_aligns_with_the_live_data_column() {
-        let header = column_header();
+        let header = column_header(CONNECTION_POPUP_W);
         let header_live_col = header.find("Live").expect("header has a Live column");
 
         for health in [
@@ -398,13 +421,82 @@ mod tests {
             let n = line.spans.len();
             let live_col: usize = line.spans[..n - 1]
                 .iter()
-                .map(|s| s.content.chars().count())
+                .map(|s| usize::from(cells(&s.content)))
                 .sum();
             assert_eq!(
                 header_live_col, live_col,
                 "header Live col must match data live col; header={header:?}"
             );
         }
+    }
+
+    /// A row of a narrow panel is whole or shows its cut: the Live column goes
+    /// whole, its header and its cells, and the socket's path keeps its end.
+    #[test]
+    fn a_narrow_panel_shows_what_it_cuts() {
+        use ratatui::{Terminal, backend::TestBackend};
+        let live = LiveInfo {
+            facet: LiveFacet::Agents {
+                agents: 12,
+                last_event_age: Some(Duration::from_secs(3)),
+            },
+            ..Default::default()
+        };
+        let ill = ConnectionRow {
+            health: Some(Health::Drift(1)),
+            ..row("claude", "cc", ConnState::Connected)
+        };
+        let frame = ConnectionFrame {
+            open: true,
+            // The first is selected, so it scrolls.
+            rows: vec![
+                (row("codex", "cx", ConnState::Disconnected), live.clone()),
+                (ill, live.clone()),
+                (row("kimi", "km", ConnState::Connected), live),
+            ],
+            socket_path: format!("/run/{}/pixtuoid.sock", "user/".repeat(12)).into(),
+            ..Default::default()
+        };
+        let mut kept = std::collections::BTreeSet::new();
+        // From a desktop window's narrowest.
+        for cols in 27..=CONNECTION_POPUP_W + 4 {
+            let mut term = Terminal::new(TestBackend::new(cols, 24)).expect("a terminal");
+            term.draw(|f| {
+                paint_connection_panel(f, &frame, SystemTime::UNIX_EPOCH, f.area(), &NORMAL);
+            })
+            .expect("a frame");
+            let buf = term.backend().buffer();
+            let painted = |of: &str| -> String {
+                let mut rows = (0..buf.area.height)
+                    .map(|y| -> String { (0..cols).map(|x| buf[(x, y)].symbol()).collect() });
+                let row = rows.find(|r| r.contains(of));
+                row.expect("the row").trim().to_owned()
+            };
+            let live = painted("CLI").ends_with(LIVE);
+            let stub = !live && painted("CLI").contains("Connection ");
+            assert!(!stub, "{cols} cells: {:?}", painted("CLI"));
+            let [header, state] = if live {
+                [LIVE, "12 agents \u{b7} 3s ago"]
+            } else {
+                ["Connection", "connected"]
+            };
+            let flagged = if live { state } else { "\u{26a0}" };
+            for (of, end) in [
+                ("CLI", header),
+                ("km Name", state),
+                ("cc Name", flagged),
+                ("j/k", "s/esc close"),
+            ] {
+                let row = painted(of);
+                let whole = row.ends_with(end) || row.ends_with('\u{2026}');
+                assert!(whole, "{cols} cells: {row:?} ends {end:?}");
+            }
+            let socket = painted("socket");
+            let named = socket.starts_with("socket  \u{2026}") && socket.ends_with("oid.sock");
+            assert!(named, "{cols} cells: {socket:?}");
+            kept.insert(live);
+        }
+        assert_eq!(kept.len(), 2, "kept, and left out");
     }
 
     /// The registry's longest name overflows [`NAME_FIT`], scrolling when
@@ -421,7 +513,7 @@ mod tests {
             "{:?} no longer overflows the name column, so this pins nothing",
             longest.display_name
         );
-        let header_col = column_header()
+        let header_col = column_header(CONNECTION_POPUP_W)
             .find("Connection")
             .expect("header has a Connection column");
         let r = ConnectionRow {

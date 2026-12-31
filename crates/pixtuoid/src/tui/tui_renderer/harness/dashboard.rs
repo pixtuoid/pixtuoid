@@ -89,7 +89,7 @@ fn connection_panel_renders_both_facets_borderless() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -138,7 +138,7 @@ fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buff
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -281,7 +281,7 @@ fn connection_panel_disconnected_selected_shows_connect_hint() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -319,7 +319,7 @@ fn connection_panel_no_cli_selected_shows_not_detected_hint() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -357,7 +357,7 @@ fn connection_panel_connected_without_config_path_shows_connected() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -397,7 +397,7 @@ fn connection_panel_last_result_overrides_per_state_detail() {
             open: true,
             rows,
             result: Some("X-RESULT-SENTINEL".to_string()),
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -478,7 +478,7 @@ fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     r.set_frames(RenderFrames {
         connection: ConnectionFrame {
             open: true,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
