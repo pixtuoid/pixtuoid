@@ -402,7 +402,7 @@ async fn handle_conn(
                 }
                 // The shim-supplied CLI pid, deliberately NOT gated on `pid_watch`:
                 // a platform with no exit-watch backend, or one that failed to
-                // init, must not take the focus-jump pid cache down with it —
+                // init, must not take the slot's focus stamp down with it —
                 // only the BIND below needs the watch.
                 let pid = obj
                     .get(PID_STAMP)

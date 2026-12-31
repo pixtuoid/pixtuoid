@@ -1167,8 +1167,8 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        // A prompt can be a fork's first word (`install/omp_extension.ts`). It ends no other
-        // session: the one that fork left is still another omp's.
+        // A prompt can be the first event to stamp a fork (`install/omp_extension.ts`). It ends
+        // no other session: the one that fork left is still another omp's.
         HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start

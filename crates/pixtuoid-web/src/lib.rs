@@ -386,8 +386,8 @@ impl Office {
         self.hires.try_hire(base, &self.scene)
     }
 
-    /// Force the weather of this [`Weather::name`], or `None` (or an
-    /// unrecognized name) to follow the clock-based cycle.
+    /// Force the weather whose [`Weather::name`] is exactly `name`; `None` or any
+    /// other name follows the clock-based cycle.
     pub fn set_weather(&mut self, name: Option<String>) {
         let named = (Weather::ALL.into_iter()).find(|w| name.as_deref() == Some(w.name()));
         self.weather = named.map_or(WeatherPolicy::Clock, WeatherPolicy::Forced);
