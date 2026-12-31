@@ -10,7 +10,7 @@ use pixtuoid_core::state::reducer::{
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end, start_at,
+    HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end, start_as_at, start_at,
     tool_use_end, tool_use_start, user_action_request,
 };
 
@@ -320,7 +320,7 @@ fn session_start_on_exiting_slot_resurrects_in_place() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert!(scene.agents.get(&id).unwrap().exiting_at.is_some());
 
@@ -365,7 +365,7 @@ fn resurrect_in_place_folds_the_running_span_into_running_ms() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     tool_use_start(&mut r, &mut scene, id, None, None, t0, Transport::Hook);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert_eq!(
@@ -737,7 +737,7 @@ fn duplicate_session_start_refreshes_liveness() {
     let mut r = Reducer::new();
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
 
     let near = t0 + STALE_IDLE_TIMEOUT - Duration::from_secs(10);
     sweep_through(&mut r, &mut scene, t0, near);
@@ -976,7 +976,10 @@ fn duplicate_session_start_with_real_cwd_heals_an_unknown_cwd_ghost() {
 
     let slot = scene.agents.get(&id).unwrap();
     assert_eq!(&*slot.cwd, std::path::Path::new("/Users/me/myrepo"));
-    assert!(!slot.unknown_cwd, "healed ghost leaves the 3-min reap");
+    assert!(
+        !slot.unknown_cwd,
+        "healed ghost leaves the unknown-cwd reap"
+    );
     assert_eq!(&*slot.label, "cx·myrepo");
 }
 
@@ -1051,7 +1054,7 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
         let slot = scene.agents.get(&id).unwrap();
         assert_eq!(&*slot.cwd, std::path::Path::new(to));
         assert_eq!(&*slot.label, want);
-        assert!(!slot.unknown_cwd, "a move arms no 3-min reap");
+        assert!(!slot.unknown_cwd, "a move arms no unknown-cwd reap");
     }
 }
 
@@ -1898,7 +1901,7 @@ fn hook_identity_without_cwd_registers_reap_exempt_blank_cwd() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "must outlive the 3-min unknown-cwd reap"
+        "must outlive the unknown-cwd reap"
     );
 }
 
@@ -1963,7 +1966,7 @@ fn hook_identity_on_existing_unknown_cwd_slot_clears_ghost_reap() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a process-proven-alive RequiresAction session must outlive the 3-min unknown-cwd reap"
+        "a process-proven-alive RequiresAction session must outlive the unknown-cwd reap"
     );
 }
 

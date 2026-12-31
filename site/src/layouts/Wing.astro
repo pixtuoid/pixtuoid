@@ -187,10 +187,10 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     justify-content: center;
     align-items: start;
   }
-  /* anchored headings clear the sticky nav, and park nearer the scrollspy band */
+  /* anchored headings stand off the sticky nav, which the page's scroll-padding clears */
   .wing :global(.prose h2),
   .wing :global(.prose h3) {
-    scroll-margin-top: calc(var(--nav-h) + 1.5rem);
+    scroll-margin-top: 1.5rem;
   }
   .wing__rail {
     position: sticky;

@@ -1,5 +1,5 @@
-//! omp's bridge-extension rounds, recorded from real `omp` runs with the
-//! extension installed (#951). Conformance skips them (`OUTSIDE_CONFORMANCE`): the
+//! omp's bridge-extension rounds and its transcripts' own behaviour, recorded from
+//! real `omp` runs with the extension installed (#951). Conformance skips them (`OUTSIDE_CONFORMANCE`): the
 //! hook decoder derives its keys through
 //! the watcher's `normalize_path_key` FOLD — platform-dependent on Windows,
 //! where omp's stems carry case — while the conformance goldens are
@@ -97,7 +97,7 @@ fn an_empty_session_round_registers_then_leaves_on_the_exit_grace() {
 
 /// `omp --resume` in a fresh process fires `session_start` on the SAME
 /// stem-keyed id the earlier life used — the ended session walks back in
-/// through ordinary parentless re-registration (registry row doc).
+/// through ordinary parentless re-registration.
 #[test]
 fn a_resumed_session_re_registers_after_its_earlier_end() {
     let lines = lines("resume-hermetic");

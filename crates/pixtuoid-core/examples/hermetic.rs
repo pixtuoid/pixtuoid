@@ -2047,6 +2047,16 @@ mod run {
         turn(ctx, p, scenario, run, dir)
     }
 
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     /// `scenario`'s turn in `run`'s sandbox, connected or not: the scripted
     /// model, a headless pixtuoid and the recorder, its capture and manifest in
     /// `dir`.
@@ -2146,12 +2156,7 @@ mod run {
         let capture: CaptureRecord = match std::fs::read_to_string(dir.join(CAPTURE_RECORD)) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(_) => {
-                let log = std::fs::read_to_string(dir.join(RECORDER_LOG)).unwrap_or_default();
-                let last = log
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or_default();
+                let last = last_line(&std::fs::read(dir.join(RECORDER_LOG)).unwrap_or_default());
                 return Err(std::io::Error::other(format!(
                     "the recorder exited {recorder} with no {CAPTURE_RECORD}: {last}"
                 )));
@@ -3969,6 +3974,12 @@ mod run {
                 curl_answer(&url, out.status, &out.stdout, &out.stderr).expect_err("an HTTP error");
             assert!(why.to_string().contains("HTTP 404"), "{why}");
             assert_eq!(requests.try_iter().count(), 1);
+        }
+
+        #[test]
+        fn a_recorder_logs_last_line_survives_bytes_that_are_not_utf8() {
+            assert_eq!(last_line(b"\xff\nwhy it failed\n\n"), "why it failed");
+            assert_eq!(last_line(b""), "");
         }
 
         #[test]

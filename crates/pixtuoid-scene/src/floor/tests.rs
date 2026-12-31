@@ -1803,6 +1803,11 @@ fn both_painters_paint_one_frame_per_beat() {
             (Motion::Still, 3 * CALM_TICK_MS),
         ] {
             let resting = motion == Motion::Still;
+            let strike = (weather == Weather::Storm)
+                .then(|| crate::sky::first_strike_after(t0, motion))
+                .flatten();
+            assert_eq!(strike.is_some(), weather == Weather::Storm && !resting);
+            let t0 = strike.unwrap_or(t0);
             let scene = ambient_office(t0, resting);
             let conditions = Conditions::default()
                 .with_weather(WeatherPolicy::Forced(weather))

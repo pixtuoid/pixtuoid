@@ -48,16 +48,22 @@ pub(crate) fn enter_delegating(
     slot.state_started_at = now;
 }
 
-/// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`.
+/// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`. A slot
+/// already waiting is only reworded ([`reword_wait`]): Claude Code asks twice for
+/// one permission, a `PermissionRequest`, then its `Notification`
+/// (`claude_code/fixtures/permission-hermetic/hook-payloads.jsonl:3-4`).
 pub(crate) fn enter_requires_action(
     slot: &mut AgentSlot,
     reason: Option<Arc<str>>,
     now: SystemTime,
 ) {
+    slot.last_event_at = now;
+    if matches!(slot.state, ActivityState::RequiresAction { .. }) {
+        return reword_wait(slot, reason);
+    }
     accumulate_running_ms(slot, now);
     slot.state = ActivityState::RequiresAction { reason };
     slot.state_started_at = now;
-    slot.last_event_at = now;
 }
 
 /// Give a waiting slot the `reason` it shows now: the same wait, so its clock
@@ -340,6 +346,18 @@ mod tests {
         enter_requires_action(&mut s, Some(Arc::from("perm")), t0 + Duration::from_secs(2));
         assert_eq!(s.running_ms, 2000);
         assert!(matches!(s.state, ActivityState::RequiresAction { .. }));
+    }
+
+    #[test]
+    fn a_second_ask_keeps_the_waits_clock_and_shows_its_own_reason() {
+        let asked = SystemTime::now();
+        let again = asked + Duration::from_secs(6);
+        let mut s = slot_at(ActivityState::Idle, asked);
+        enter_requires_action(&mut s, Some(Arc::from("Bash")), asked);
+        enter_requires_action(&mut s, Some(Arc::from("notice")), again);
+        assert_eq!((s.state_started_at, s.last_event_at), (asked, again));
+        let reason = Some(Arc::from("notice"));
+        assert_eq!(s.state, ActivityState::RequiresAction { reason });
     }
 
     #[test]

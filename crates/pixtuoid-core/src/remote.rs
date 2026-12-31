@@ -755,7 +755,7 @@ pub struct SourceRow {
     attention: bool,
 }
 
-/// A row's text, a stranger's once it has crossed the wire, made safe to
+/// A peer's text, a stranger's once it has crossed the wire, made safe to
 /// display as it is read.
 fn display_safe_text<'de, D: Deserializer<'de>>(text: D) -> Result<String, D::Error> {
     String::deserialize(text).map(|text| display_safe(&text))
@@ -1138,7 +1138,7 @@ mod tests {
         }
     }
 
-    /// Every wire field and tag, as `remote.golden.json` froze them.
+    /// The scene `remote.golden.json` froze.
     fn full_scene() -> SceneState {
         let mut scene = SceneState::uniform(4);
         let running = ActivityState::Running {

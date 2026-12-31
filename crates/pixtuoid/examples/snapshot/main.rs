@@ -62,8 +62,9 @@ struct SnapshotArgs {
     #[arg(long, default_value_t = 5)]
     listen_secs: u64,
 
-    /// After rendering the scene normally, overlay every non-walkable
-    /// pixel in semi-transparent red so the restricted zones are visible.
+    /// After rendering the scene normally, overlay the walkable debug layer:
+    /// blocked pixels red, approach sides green, seat cells magenta and
+    /// walking agents' routes cyan.
     #[arg(long)]
     debug_walkable: bool,
 

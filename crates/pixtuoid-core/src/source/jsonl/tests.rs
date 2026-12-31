@@ -5670,6 +5670,21 @@ mod backlog {
         );
     }
 
+    #[test]
+    fn a_root_still_truncated_never_reads_as_recovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = || super::super::root_watch::dir_id(dir.path()).unwrap();
+        let mut read = RootRead::default();
+        assert!(
+            read.health.on_failure(),
+            "the first truncated listing warns"
+        );
+        assert!(!read.recovers(id().as_ref(), true), "truncated again");
+        assert!(!read.health.on_failure(), "so it warns no more");
+        assert!(!read.recovers(None, false), "an absent root");
+        assert!(read.recovers(id().as_ref(), false), "listed in full");
+    }
+
     #[tokio::test]
     async fn a_read_declares_around_what_it_replays() {
         let rows: [(&str, &[Step]); 11] = [

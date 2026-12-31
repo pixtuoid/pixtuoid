@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -77,6 +77,21 @@ test(
     }
   },
 );
+
+test("a relative PIXTUOID_BINARY resolves to an absolute path", (t) => {
+  const dir = launcher(t);
+  const exe = `pixtuoid-hook${process.platform === "win32" ? ".exe" : ""}`;
+  writeFileSync(join(dir, exe), "");
+  const resolve = join(dir, "bin", "resolve.js");
+  for (const override of [".", "pixtuoid"]) {
+    const r = spawnSync(
+      process.execPath,
+      ["-p", `require(${JSON.stringify(resolve)}).binaryPath("pixtuoid-hook")`],
+      { cwd: dir, env: { ...process.env, PIXTUOID_BINARY: override }, encoding: "utf8" },
+    );
+    assert.equal(isAbsolute(r.stdout.trim()), true, `${override}: ${r.stdout}${r.stderr}`);
+  }
+});
 
 test(
   "pixtuoid-hook prints nothing when its working directory is gone",

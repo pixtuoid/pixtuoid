@@ -41,11 +41,11 @@ fn body_is_sun_by_day_moon_by_night_never_both() {
         let e = *Sky::clock(s).body();
         match e.kind {
             BodyKind::Sun => assert!(
-                (5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                hour_is_day(h as f32 + m as f32 / 60.0),
                 "sun only during the daylight ramp, got {h}:{m:02}"
             ),
             BodyKind::Moon => assert!(
-                !(5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                !hour_is_day(h as f32 + m as f32 / 60.0),
                 "moon only when the sun is down, got {h}:{m:02}"
             ),
         }

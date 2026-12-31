@@ -28,7 +28,7 @@ kind = "dog"        # name omitted → "Office Dog"
 | Key | Default | What it sets |
 |-----|---------|--------------|
 | `theme` | `"normal"` | The color theme. `pixtuoid run --help` lists the built-in themes, and [Themes](#themes) shows how to pick one live. |
-| `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
+| `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor, and once every floor is full an agent waits without a desk until a desk frees. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
 | `look` | `"auto"` | Which office the TUI draws: see [The look](#the-look). |
 | `motion` | `"auto"` | How much of the office moves: see [Motion](#motion). |
 | `[[pets]]` | every kind, default names | The office's pets: see [Pets](#pets). |
@@ -38,8 +38,8 @@ kind = "dog"        # name omitted → "Office Dog"
 The TUI draws either the cutaway, a detailed pixel office in terminal
 graphics, or the classic office in half-block text cells.
 
-- **`auto`** draws the cutaway where the terminal supports terminal graphics,
-  else the classic office. It doesn't ask the terminal over ssh, where every
+- **`auto`** draws the cutaway where the terminal has graphics the cutaway can
+  animate with, else the classic office. It doesn't ask the terminal over ssh, where every
   repaint would cross the network, or inside GNU screen, which shows the
   question as its
   [hardstatus](https://www.gnu.org/software/screen/manual/html_node/Control-Sequences.html).

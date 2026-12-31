@@ -569,7 +569,7 @@ fn codex_vouched_idle_slot_outlives_short_idle_reap() {
     );
     assert!(
         scene.agents.get(&ghost).unwrap().exiting_at.is_some(),
-        "an unvouched codex slot keeps the 5-min short-idle reap"
+        "an unvouched codex slot keeps the short-idle reap"
     );
 }
 
@@ -715,7 +715,7 @@ fn vouched_idle_parent_without_tasks_does_not_shield_idle_child() {
     r.tick(&mut scene, sweep_at);
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "a vouched but non-delegating parent must NOT shield its idle child — the 30-min backstop holds"
+        "a vouched but non-delegating parent must NOT shield its idle child — the idle backstop holds"
     );
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_none(),
@@ -910,7 +910,7 @@ fn parented_empty_cwd_subagent_is_not_ghost_reaped() {
             .agents
             .get(&child)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a parented empty-cwd subagent must not be reaped on the 3-min ghost timer"
+        "a parented empty-cwd subagent must not be reaped on the unknown-cwd reap"
     );
 }
 
@@ -970,7 +970,7 @@ fn session_end_cascades_to_grandchildren() {
     );
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "grandchild should cascade to exiting via BFS"
+        "grandchild should cascade to exiting"
     );
 }
 
@@ -1173,7 +1173,7 @@ fn stale_sweep_cascades_to_grandchildren() {
 
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "grandchild should cascade-exit via BFS through the stale grandparent"
+        "grandchild should cascade-exit through the stale grandparent"
     );
 }
 

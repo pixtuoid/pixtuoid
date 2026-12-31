@@ -843,7 +843,7 @@ const officeDriverUrl = asset('office-driver.js');
           audioUploadBuffers(take); // createBuffer here — the usual failure point
           audioReady = true;
           audioBooting = false;
-          window.__pixAudioReadyAt = performance.now(); // e2e: click→sound latency
+          window.__pixAudioReadyAt = performance.now(); // e2e: when the sound's buffers were ready
         } catch (e) {
           audioDisable();
         }

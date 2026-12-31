@@ -659,7 +659,8 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, set)` — the override that may explain a missing root.
+    /// `(env var, whether it decides the root)` — the override that may explain a
+    /// missing one.
     env: Option<(&'static str, bool)>,
 }
 
@@ -668,8 +669,8 @@ impl RootStatus {
         matches!(self.root, Ok((_, true)))
     }
 
-    /// Whether there is something to mend: a home that resolves to none, or a root
-    /// missing WHILE that source's override is set.
+    /// Whether there is something to mend: a home that resolves to none, or a
+    /// missing root that source's override decides.
     fn alarms(&self) -> bool {
         self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
     }
@@ -768,16 +769,26 @@ fn probe_terminal_caps(
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
 fn collect_roots() -> Vec<RootStatus> {
+    use pixtuoid_core::source::omp;
     registry::REGISTRY
         .iter()
         .filter(|d| d.has_root())
         .filter_map(|d| {
-            let env = d
-                .home_env
-                // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
-                // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
-                .map(|v| (v, pixtuoid_core::platform::path_env(v).is_some()));
-            let root = match pixtuoid_core::source::resolved_source_root(d.name) {
+            let resolved = pixtuoid_core::source::resolved_source_root(d.name);
+            let env = d.home_env.map(|v| {
+                // Only omp's resolver can drop its override (`omp::resolve_omp_agent_dir_parts`)
+                // or read it from a file (`omp::with_omp_dotenv`).
+                let decides = if d.name == omp::SOURCE_NAME {
+                    omp::omp_agent_dir_is_overridden()
+                } else {
+                    // Agrees with each resolver on what is set (hermes's `path_env_trimmed`
+                    // too): `env::var` reads a non-UTF-8 override as UNSET, silencing the ⚠
+                    // when the root IS wrong (#172).
+                    pixtuoid_core::platform::path_env(v).is_some()
+                };
+                (v, decides)
+            });
+            let root = match resolved {
                 Some(root) => {
                     let exists = root.is_dir();
                     Ok((ShownPath::new(root), exists))
@@ -1186,9 +1197,15 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
+                // Only omp's resolver reads a file for its override (`omp::with_omp_dotenv`).
+                let places = if r.source == pixtuoid_core::source::omp::SOURCE_NAME {
+                    ", in your shell or in the .env of omp's default agent dir, its config dir or your home"
+                } else {
+                    ""
+                };
                 line.push_str(&format!(
-                    "\n{CONT_INDENT}\u{21b3} ${var} is set but that root does not exist — if this \
-                     source's sprite never appears, that env var is the first thing to check"
+                    "\n{CONT_INDENT}\u{21b3} ${var} decides this root, which does not exist — if this \
+                     source's sprite never appears, check that variable first{places}"
                 ));
             }
             _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
@@ -2110,6 +2127,78 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_run_refuses_is_a_warning_with_its_reason() {
+        use crate::term::ColorPreflight::{RefuseDumbTerm, RefuseNoColor};
+        for refusal in [RefuseNoColor, RefuseDumbTerm] {
+            let mut r = summary_report(vec![]);
+            r.color_pf = refusal;
+            let reason = crate::term::color_status_row(refusal).expect("a refusal says why");
+            let category = terminal_category(&r);
+            assert!(matches!(category.status, CategoryStatus::Warn));
+            assert!(category.details.iter().any(|row| row.contains(reason)));
+        }
+    }
+
+    #[test]
+    fn an_override_its_cli_expands_still_explains_a_missing_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        temp_env::with_vars(
+            [
+                ("HOME", Some(tmp.path().as_os_str())),
+                ("USERPROFILE", Some(tmp.path().as_os_str())),
+                ("HERMES_HOME", Some("~/gone".as_ref())),
+            ],
+            || {
+                let roots = collect_roots();
+                let hermes = roots.iter().find(|r| r.source == "hermes").unwrap();
+                assert_eq!(hermes.env, Some(("HERMES_HOME", true)));
+                assert!(hermes.alarms());
+            },
+        );
+    }
+
+    #[test]
+    fn omps_override_explains_its_root_only_where_omp_reads_it() {
+        let var = "PI_CODING_AGENT_DIR";
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let env_of_omp = |dir: Option<&str>, profile: Option<&str>| {
+            temp_env::with_vars(
+                [
+                    ("HOME", Some(home.as_os_str())),
+                    ("USERPROFILE", Some(home.as_os_str())),
+                    (var, dir.map(|d| home.join(d)).as_deref().map(AsRef::as_ref)),
+                    ("OMP_PROFILE", profile.map(std::ffi::OsStr::new)),
+                    ("PI_PROFILE", None),
+                    ("PI_CONFIG_DIR", None),
+                    ("XDG_DATA_HOME", None),
+                ],
+                || {
+                    let roots = collect_roots();
+                    let omp = roots.iter().find(|r| r.source == "omp").unwrap();
+                    (omp.env, omp.alarms())
+                },
+            )
+        };
+        let (moved, unmoved) = ((Some((var, true)), true), (Some((var, false)), false));
+        assert_eq!(env_of_omp(Some("agent"), None), moved);
+        assert_eq!(env_of_omp(None, None), unmoved);
+        assert_eq!(env_of_omp(Some("agent"), Some("work")), unmoved);
+        assert_eq!(
+            env_of_omp(Some(".omp"), Some("work")),
+            unmoved,
+            "an ignored override the profile's own root sits under"
+        );
+        let dotenv = format!("{var}={}\n", home.join("agent").display());
+        std::fs::write(home.join(".env"), dotenv).unwrap();
+        assert_eq!(
+            env_of_omp(None, None),
+            moved,
+            "set in omp's own `.env` alone"
+        );
+    }
+
+    #[test]
     fn report_roots_list_every_row_and_alarm_only_on_a_wrong_one() {
         let mut r = summary_report(vec![summary_row("claude-code")]);
         r.roots = vec![
@@ -2135,9 +2224,25 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("\n          ↳ $HERMES_HOME is set but that root does not exist"),
+            out.contains("\n          ↳ $HERMES_HOME decides this root, which does not exist"),
             "{out}"
         );
+        assert!(
+            !out.contains(".env"),
+            "only omp's resolver reads one: {out}"
+        );
+
+        r.roots[1].source = pixtuoid_core::source::omp::SOURCE_NAME;
+        r.roots[1].env = Some(("PI_CODING_AGENT_DIR", true));
+        let out = render(&r);
+        assert!(
+            out.contains(
+                "check that variable first, in your shell or in the .env of omp's default \
+                 agent dir, its config dir or your home\n"
+            ),
+            "{out}"
+        );
+        r.roots[1].source = "hermes";
 
         // The same missing root WITHOUT an override is the ordinary
         // never-ran-that-CLI state — a fact, not an alarm.

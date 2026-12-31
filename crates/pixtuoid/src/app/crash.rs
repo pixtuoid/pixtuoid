@@ -9,13 +9,6 @@ pub(crate) fn install_crash_hook() {
     // plain text.
     let color = crate::term::stderr_color();
     std::panic::set_hook(Box::new(move |info| {
-        // Held, or the painter's next frame, on a thread that has not panicked,
-        // lands on the restored shell.
-        let mut out = std::io::stdout().lock();
-        // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
-        // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
-        let _ = crate::tui::unwind_terminal_modes(&mut out, crossterm::terminal::disable_raw_mode);
-
         let version = env!("CARGO_PKG_VERSION");
         let crash_path = crate::run_log::crash_log_path();
         #[expect(
@@ -46,6 +39,14 @@ pub(crate) fn install_crash_hook() {
         // the runtime log does.
         let saved = crate::run_log::open_private_append(&crash_path, std::fs::OpenOptions::new())
             .and_then(|mut f| std::io::Write::write_all(&mut f, report.as_bytes()));
+
+        // Held, or the painter's next frame, on a thread that has not panicked,
+        // lands on the restored shell. Taken once the report is saved: a write to a
+        // reader that stopped holds it without end.
+        let mut out = std::io::stdout().lock();
+        // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
+        // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
+        let _ = crate::tui::unwind_terminal_modes(&mut out, crossterm::terminal::disable_raw_mode);
 
         let issue_url = build_issue_url(version, &location, &bt_str);
 
@@ -310,6 +311,49 @@ mod tests {
             stderr.contains("crashed"),
             "the crash report itself still belongs on stderr: {stderr:?}"
         );
+    }
+
+    /// A thread parked in a write no one reads holds stdout for good.
+    #[cfg(unix)]
+    #[test]
+    fn the_report_is_saved_while_another_thread_holds_stdout() {
+        const CHILD: &str = "PIXTUOID_CRASH_HOOK_HELD_STDOUT_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            install_crash_hook();
+            let (held, holds) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _stdout = std::io::stdout().lock();
+                held.send(()).unwrap();
+                loop {
+                    std::thread::park();
+                }
+            });
+            holds.recv().unwrap();
+            panic!("deliberate panic: the crash-hook held-stdout probe");
+        }
+        let state = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &this_test("the_report_is_saved_while_another_thread_holds_stdout"),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let log = state.path().join("pixtuoid/crash.log");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let saved = || std::fs::read_to_string(&log).is_ok_and(|t| t.contains("held-stdout probe"));
+        while !saved() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let saved = saved();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(saved, "no report at {}", log.display());
     }
 
     /// The painter runs on while the hook reports another thread's panic.

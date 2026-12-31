@@ -52,7 +52,7 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (320, 180),
 ];
 
-/// Seeds swept per size. 0..12 reaches every `FloorVariant` through its
+/// Seeds swept per size: enough to reach every `FloorVariant` through its
 /// hash, pinned by `the_sweep_reaches_every_floor_variant`.
 pub(super) const SWEEP_SEEDS: std::ops::Range<u64> = 0..12;
 

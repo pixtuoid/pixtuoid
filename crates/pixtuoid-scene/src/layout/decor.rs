@@ -808,7 +808,7 @@ pub(crate) const fn desk_furniture_def() -> FurnitureDef {
 /// Vertical offset of an upright sprite's top-left (`p.y - UPRIGHT_Y_OFF`) —
 /// the standing sprite height, owned here so
 /// [`seated_foot_cell`] and the top-left invert each other by construction.
-pub(crate) const UPRIGHT_Y_OFF: u16 = 12;
+pub(crate) const UPRIGHT_Y_OFF: u16 = super::CHARACTER_SPRITE_H;
 
 /// The top-left of a figure whose feet are at `p`.
 pub(crate) fn upright_top_left(p: Point, sprite_w: u16) -> Point {

@@ -155,6 +155,23 @@ const ENVELOPE: Envelope = Envelope {
     },
 };
 
+/// The payload types this decoder turns into events. Pinned to its arms by
+/// `every_exported_set_is_exactly_its_dispatch_arms`, and to what the plugin
+/// sends by the installer's `the_plugin_sends_exactly_what_the_decoder_reads`.
+#[cfg(any(test, feature = "harness"))]
+#[doc(hidden)]
+pub const DECODED_EVENTS: &[&str] = &[
+    SESSION_START,
+    SESSION_END,
+    TURN_END,
+    TOOL_CALL,
+    TOOL_RESULT,
+    APPROVAL_ASKED,
+    APPROVAL_DECIDED,
+    MODEL,
+    USAGE,
+];
+
 /// Decode one plugin payload into `AgentEvent`s (`HookDecoding::ClaimsAll`).
 ///
 /// Activity and telemetry arms lead with an `AgentEvent::identity` (the

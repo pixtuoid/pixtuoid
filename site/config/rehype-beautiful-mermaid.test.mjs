@@ -101,6 +101,16 @@ for (const { path } of markdownPages()) {
       const edges = source.match(/->/g);
       assert.ok(edges, 'the diagram declares no `->` edge');
       assert.equal(all(svg, tagged('polyline')).length, edges.length);
+      // An edge that lost its `->` leaves both counts one short together, so it shows only here.
+      const statements = source.split('\n').map((line) => line.trim());
+      const neither = statements.filter(
+        (line) =>
+          line &&
+          !/^(flowchart|accTitle:|accDescr:|subgraph)\s|^end$/.test(line) &&
+          !line.includes('->') &&
+          !/^\w+\[.*\]$/.test(line)
+      );
+      assert.deepEqual(neither, [], 'a statement that is no node and no `->` edge');
     });
   }
 }

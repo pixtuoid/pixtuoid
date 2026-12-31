@@ -3,9 +3,10 @@
 //! (pid → the first *focusable* ancestor, i.e. the terminal GUI app) → per-OS
 //! `activate`. App-level only by design — no tab/pane precision.
 //!
-//! ONE failure rule (user-directed, no fallbacks): any miss — no pid, walk
+//! ONE failure rule (user-directed, no fallbacks): any failure — no pid, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor — is a
-//! SILENT no-op with a `tracing::debug!` breadcrumb.
+//! SILENT no-op with a `tracing::debug!` breadcrumb. A walk can also find another
+//! terminal ([`KNOWN_MISSES`]).
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.

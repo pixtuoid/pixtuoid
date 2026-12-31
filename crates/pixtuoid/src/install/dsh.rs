@@ -454,20 +454,10 @@ mod tests {
     fn the_plugin_sends_exactly_what_the_decoder_reads() {
         // The registered-events↔decoder-arms guard: a wire name only one side
         // knows is a silently dead event (sent-and-dropped, or read-and-never-sent).
-        let decoder_reads: std::collections::BTreeSet<String> = [
-            "session_start",
-            "session_end",
-            "turn_end",
-            "tool_call",
-            "tool_result",
-            "approval_asked",
-            "approval_decided",
-            "model",
-            "usage",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+        let decoder_reads: std::collections::BTreeSet<String> =
+            (pixtuoid_core::source::dsh::DECODED_EVENTS.iter())
+                .map(|e| e.to_string())
+                .collect();
         assert_eq!(plugin_wire_types(), decoder_reads);
     }
 

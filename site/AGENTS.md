@@ -52,15 +52,13 @@ fails the build:
     URLs derive (`assert-docs-rendered` globs every rendered `article.prose`
     and needs no edit);
   - `site.yml`'s `scope` paths;
-  - the e2e rows that name a route: smoke's pan and `PLATE_SURFACES` tables,
-    and `docs-lobby.spec.ts`.
+  - the e2e rows that name its route (grep it in `tests/e2e/`).
 - The `docs/` images the posts show.
 
 ## Rendered docs and the blog
 
 - Every Mermaid diagram in a rendered doc renders at build, as a framed
   figure, in process with no browser (`config/rehype-beautiful-mermaid.mjs`).
-  Playwright's Chromium is installed only for `site.yml`'s e2e step.
 - `npm run build` passes `--force` because Astro's content store outlives an
   edit to a rehype plugin: it clears the store only on a config or version
   change

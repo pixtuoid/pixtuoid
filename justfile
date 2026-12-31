@@ -41,7 +41,7 @@ export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\
 # just evaluates these globally regardless of position; kept at the top so the
 # file's config lives in one place.
 
-# The published API surface: the ONLY two crates whose public API is a contract
+# The published API surface: the ONLY crates whose public API is a contract
 # (the binary lib target is not). Single-sourced here so both gates over it —
 # api-surface / api-surface-check — can't drift; a newly-published crate is
 # added in ONE place. release-plz semver-checks every crate with a library, so

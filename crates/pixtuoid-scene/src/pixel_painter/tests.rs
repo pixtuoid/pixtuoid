@@ -2275,7 +2275,7 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
         ids,
         crate::sky::weather_names(),
         "site/src/weather.json ids must match Weather::ALL names in order — \
-         update the manifest + run `just gen-media` when the enum changes"
+         update the manifest when the enum changes"
     );
 }
 

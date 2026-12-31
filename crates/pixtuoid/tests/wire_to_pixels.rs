@@ -3,9 +3,10 @@
 //! → an actual pixel buffer, asserting the agent's presence repaints it.
 //!
 //! Three transport classes are covered:
-//!   - JSONL transcript  → `Transport::Jsonl` (every transcript-bearing registered source)
+//!   - JSONL transcript  → `Transport::Jsonl` (every transcript-bearing registered source
+//!     but the two below)
 //!   - agent hook         → `Transport::Hook`  (every hook-only registered source,
-//!     and grok, whose transcript carries no activity)
+//!     grok, whose transcript carries no activity, and antigravity)
 //!   - daemon presence    → the sibling channel (`apply_presence`) (openclaw)
 
 use std::path::PathBuf;
@@ -45,8 +46,7 @@ fn new_renderer(cols: u16, rows: u16) -> TuiRenderer<TestBackend> {
 /// through the IDENTICAL sequence, so a later pixel-diff cancels the
 /// (timezone-dependent) sky and isolates the agent's footprint.
 fn settled_pixels(scene: &SceneState) -> Vec<(u8, u8, u8)> {
-    // Bounded on BOTH sides: long enough for the entry walk to finish, and
-    // shorter than the vacancy debounce, past which the empty office's floor dim
+    // Shorter than the vacancy debounce, past which the empty office's floor dim
     // would start easing while the occupied office holds its lights, and the
     // diff would stop being the agent's paint alone.
     const SETTLE_FRAMES: u32 = 30;
@@ -167,8 +167,6 @@ fn assert_reaches_the_screen(case: &WireCase) {
     // the elevator door its arrival or exit holds open. Whether the figure is
     // drawn is pinned by pixtuoid-scene's `floor::tests::figure_box` and the TUI's
     // hit tests.
-    // The empty baseline, every case's, must be shaped like the driven scene (same
-    // desk capacity), or the diff would carry a layout difference as well as the agent.
     static EMPTY: LazyLock<Vec<(u8, u8, u8)>> =
         LazyLock::new(|| settled_pixels(&SceneState::uniform(DRIVEN_DESKS)));
     let occupied = settled_pixels(&driven.scene);

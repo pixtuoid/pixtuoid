@@ -686,8 +686,12 @@ mod tests {
     /// time is covered the day it lands; `None` on a crates.io-packaged run, which
     /// ships no `scripts/`.
     fn committed_frame_offsets_ms() -> Option<Vec<u64>> {
-        const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/media.json");
-        let raw = std::fs::read_to_string(MANIFEST).ok()?;
+        const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts");
+        let scripts = std::path::Path::new(SCRIPTS);
+        if !scripts.is_dir() {
+            return None;
+        }
+        let raw = std::fs::read_to_string(scripts.join("media.json")).expect("media.json reads");
         let jobs: serde_json::Value = serde_json::from_str(&raw).expect("media.json is JSON");
         let mut offsets = vec![0];
         for job in jobs.as_array().expect("media.json is an array") {

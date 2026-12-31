@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn hook_events_for_a_connected_source_render() {
+    fn a_connected_sources_hook_payload_registers() {
         assert_eq!(
             drive_hook_gate(kimi_payload("PreToolUse"), &["kimi"], &["kimi"]),
             (1, 1)

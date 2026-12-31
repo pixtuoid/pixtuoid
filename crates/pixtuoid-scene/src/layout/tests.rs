@@ -885,6 +885,7 @@ fn meeting_table_ends_are_chair_seats_not_stands() {
 #[test]
 fn pod_grid_fills_every_desk_row_that_fits() {
     // #552: an aisle counted below the last pod row left out a desk row that fits.
+    let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
     for w in [140u16, 160, 192, 215, 240] {
         for h in (100..=240u16).step_by(10) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {
@@ -894,7 +895,13 @@ fn pod_grid_fills_every_desk_row_that_fits() {
                 continue;
             }
             let lowest = l.home_desks.iter().map(|d| d.at.y).max().unwrap();
-            let next_row_y = lowest + DESK_H + INTER_POD_AISLE_Y;
+            let opens_its_pod = (lowest - l.home_desks[0].at.y) % stride_y == 0;
+            let gap = if opens_its_pod {
+                INTRA_POD_GAP_Y
+            } else {
+                INTER_POD_AISLE_Y
+            };
+            let next_row_y = lowest + DESK_H + gap;
             let desk_y_max = l
                 .cubicle_band
                 .bottom()

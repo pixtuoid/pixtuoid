@@ -30,7 +30,7 @@ partial coverage.
     non-blocking.
 - Risks that need unlikely or unreachable preconditions.
 - Performance, unless measurable (the TUI repaints at `anim::PAINT_FPS`).
-- A missing comment. The comment checks below own the rest.
+- A missing comment. [Design](#design)'s Words owns the rest.
 
 ## Lenses
 

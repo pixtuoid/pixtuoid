@@ -37,9 +37,16 @@ pub(crate) struct AStarRouter;
 
 impl Router for AStarRouter {
     fn route(&self, layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Vec<Point> {
-        find_path(&layout.walkable, Some(layout.corridor), from, to, aim)
-            .unwrap_or_else(|| vec![from, to])
+        find_route(layout, from, to, aim).unwrap_or_else(|| vec![from, to])
     }
+}
+
+/// The route [`AStarRouter`] walks, `None` where there is none.
+///
+/// `#[doc(hidden)] pub` for `benches/routing.rs`.
+#[doc(hidden)]
+pub fn find_route(layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Option<Vec<Point>> {
+    find_path(&layout.walkable, Some(layout.corridor), from, to, aim)
 }
 
 #[derive(Eq, PartialEq)]
@@ -90,10 +97,7 @@ fn grid_dims(mask: &WalkableMask) -> Option<(u16, u16)> {
 const MAX_SNAP_RADIUS: u16 = 12;
 
 /// Run A* on the layout's walkability mask.
-///
-/// `#[doc(hidden)] pub` for `benches/routing.rs`.
-#[doc(hidden)]
-pub fn find_path(
+pub(crate) fn find_path(
     mask: &WalkableMask,
     preferred: Option<Bounds>,
     from: Point,

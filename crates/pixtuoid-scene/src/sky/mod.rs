@@ -37,7 +37,7 @@ pub enum Weather {
 impl Weather {
     /// All variants, in canonical order. The site's gallery manifest
     /// (site/src/weather.json) mirrors it; `weather_gallery_manifest_matches_the_weather_enum`
-    /// fails on any add/rename here until the manifest (+ gen-media art) follows.
+    /// fails on any add/rename here until the manifest follows.
     pub(crate) const ALL: [Weather; 8] = [
         Weather::Clear,
         Weather::Rain,

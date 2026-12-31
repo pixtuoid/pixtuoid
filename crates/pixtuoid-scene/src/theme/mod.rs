@@ -248,9 +248,9 @@ pub struct UiColors {
     pub label_requires_action: Rgb,
     /// The alarm: a fault or a dead connection.
     pub label_warn: Rgb,
-    /// Name-badge tone for an idle agent.
+    /// The quiet tone: an idle agent, the panels' and the footer's secondary text.
     pub label_idle: Rgb,
-    /// Name-badge tone for an exiting agent.
+    /// An agent on its way out.
     pub label_exiting: Rgb,
     /// Tooltip / popup background fill, and the cutaway's badge plate.
     pub tooltip_bg: Rgb,
@@ -258,7 +258,7 @@ pub struct UiColors {
     pub tooltip_title: Rgb,
     /// Tooltip body text.
     pub tooltip_text: Rgb,
-    /// Tooltip dimmed/secondary text.
+    /// Secondary text on a card, the wall board and the too-small notice.
     pub tooltip_dim: Rgb,
     /// The neon sign's hue — brand text, tube and wall halo — and the theme-picker
     /// swatch.

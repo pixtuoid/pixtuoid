@@ -992,6 +992,7 @@ mod tests {
              rotation threshold; rotation is disabled\"; neither `cli-main.js` nor \
              `changelog.json` names it), which no scenario sets",
         ),
+        item("copilot.rs", "HOME_ENV", PATH_AXIS),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item(
             "decoder.rs",
@@ -1029,6 +1030,7 @@ mod tests {
             "an event naming it decodes as one naming none, so the strip blanks it",
         ),
         item("omp.rs", "classify_path", PATH_AXIS),
+        item("omp.rs", "AGENT_DIR_ENV", PATH_AXIS),
         item("omp.rs", "AGENT_SUBDIR", PATH_AXIS),
         item("omp.rs", "EXTENSIONS_SUBDIR", PATH_AXIS),
         item("omp.rs", "PROFILES_SUBDIR", PATH_AXIS),
@@ -1339,6 +1341,7 @@ mod tests {
                 "event",
                 "DECODED_EVENTS",
             ),
+            ("dsh.rs", "decode_dsh_payload", "ty", "DECODED_EVENTS"),
             (
                 "omp.rs",
                 "decode_omp_hook_payload",

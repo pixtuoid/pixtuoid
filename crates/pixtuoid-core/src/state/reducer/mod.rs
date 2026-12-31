@@ -178,10 +178,11 @@ fn link_existing(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId) 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Attempt {
     kind: AttemptKind,
-    /// The one parent both the decision and the link read: the event's own,
-    /// else the one the id was last linked under, a known child's next life
-    /// (#246), else the one an [`AgentEvent::ParentLink`] named before it
-    /// registered.
+    /// The parent the link reads, and the decision: whether a start is fresh and,
+    /// for an id with no slot, whether its parent lives. The event's own, else the
+    /// one the id was last linked under, a known child's next life (#246), else the
+    /// one an [`AgentEvent::ParentLink`] named before it registered. For an id with
+    /// a slot, the parent judged live is that slot's own.
     parent: Option<AgentId>,
 }
 

@@ -68,11 +68,13 @@
   file: .github/workflows/media-regen.yml
   why: >-
     Beside `bot-publish-runs-no-tree-code`: the render job runs the tree's code,
-    so it only reads.
+    so it only reads, and so does any job added beside it.
   assert: |
     .jobs.render.permissions == {"contents": "read"}
+      and ([.jobs[].permissions // {} | .[]] | all(. != "write"))
   break:
     - '.jobs.render.permissions.contents = "write"'
+    - '.jobs.other = {"permissions": {"issues": "write"}}'
 
 - id: nightly-files-issues-from-a-job-that-runs-no-tree-code
   file: .github/workflows/nightly.yml
@@ -604,6 +606,18 @@
     - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
     - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
     - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just yq github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
+
+- id: setup-cargo-just-installs-only-just-by-default
+  file: .github/actions/setup-cargo-just/action.yml
+  why: >-
+    `release-workflows-install-only-just-and-checked-tools-from-mise` lets
+    release-plz.yml's jobs call setup-cargo-just with no `tools:`, so this
+    default is the other half of its claim: a tool added here would install in
+    each of those jobs.
+  assert: |
+    .inputs.tools.default == "just"
+  break:
+    - '.inputs.tools.default = "just uv"'
 
 - id: release-publishes-after-the-full-tier
   file: .github/workflows/release-plz.yml

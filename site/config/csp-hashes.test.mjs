@@ -22,6 +22,9 @@ test('an end tag with whitespace or attributes before its > still matches (js/ba
   assert.ok(inlineScriptHashes('<script>doWork()</script\n>').has(sha('doWork()')));
   assert.ok(inlineScriptHashes('<script>doWork()</script foo="bar">').has(sha('doWork()')));
   assert.ok(inlineScriptHashes('<script>doWork()</script\t\n bar>').has(sha('doWork()')));
+  for (const end of ['</style >', '</style foo>']) {
+    assert.ok(inlineStyleHashes(`<style>a{}${end}`).hashes.has(sha('a{}')), end);
+  }
 });
 
 test('src= inside another attribute value is not treated as a real src', () => {

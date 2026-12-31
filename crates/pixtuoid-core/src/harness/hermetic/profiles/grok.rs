@@ -58,7 +58,7 @@ const TUI_APPROVE: tui::Tui = tui::Tui {
 /// The registration a grok payload's `hookEventName` answers to: the wire
 /// spells each key in snake_case (`10-hooks.md:797`).
 fn event(v: &Value) -> Option<Cow<'_, str>> {
-    let wire = v.get("hookEventName")?.as_str()?;
+    let wire = v.get(crate::source::grok::HOOK_EVENT_NAME)?.as_str()?;
     let key = wire
         .split('_')
         .flat_map(|word| {

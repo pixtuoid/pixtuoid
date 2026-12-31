@@ -6,14 +6,21 @@ fail() {
     exit 1
 }
 
+# The script of the one step the jq filter `$2` selects in the workflow or action
+# `$1`, behind the flags GitHub runs it under: `bash -e` with no `shell:`,
+# `bash -eo pipefail` with `shell: bash`
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+step_script() {
+    yq -o=json '.' "$1" | jq -e -r --arg name "${3:-}" "[$2]"'
+        | if length == 1 then .[0] else error("\(length) steps match") end
+        | ({"null": "set -e", "bash": "set -eo pipefail"}["\(.shell)"] // error("unknown shell: \(.shell)"))
+          + "\n" + (.run // error("the step runs nothing"))'
+}
 workflow_step_script() {
-    local yaml_file="$1"
-    local step_name="$2"
-    STEP_NAME="$step_name" yq -e -r '
-        [.jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .run]
-        | select(length == 1)
-        | .[0]
-    ' "$yaml_file" || fail "$yaml_file has no single step named \"$step_name\""
+    # shellcheck disable=SC2016  # jq variables, not shell ones
+    step_script "$1" '.defaults.run.shell as $all | .jobs[] | (.defaults.run.shell // $all) as $job
+        | .steps[]? | select(.name == $name) | .shell //= $job' "$2" ||
+        fail "$1 has no single step named \"$2\" to run"
 }
 
 test_dir="$(mktemp -d)"
@@ -249,7 +256,7 @@ assert_brew "a formula homebrew-core changed" "${bumped/delivered a test event/a
 # action's own bound, and the install never runs under it or after a failed
 # download.
 apt_action=.github/actions/apt-install/action.yml
-apt_script="$(yq -e -r '.runs.steps[0].run' "$apt_action")" || fail "apt-install has no run step"
+apt_script="$(step_script "$apt_action" '.runs.steps[0]')" || fail "apt-install has no run step"
 apt_attempts="$(yq -e -r '.runs.steps[0].env.ATTEMPTS' "$apt_action")" || fail "apt-install sets no ATTEMPTS"
 apt_bound="$(yq -e -r '.runs.steps[0].env.ATTEMPT_TIMEOUT' "$apt_action")" || fail "apt-install sets no ATTEMPT_TIMEOUT"
 ((apt_attempts > 1)) || fail "apt-install allows $apt_attempts attempt(s), so nothing retries"
@@ -319,7 +326,7 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
-changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
+changed_script="$(step_script .github/actions/path-changed/action.yml '.runs.steps[0]')" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
 git init -q "$repo" && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t

@@ -84,12 +84,12 @@
   --maxw: 1120px;
   --radius: 16px;
   --radius-sm: 10px;
-  /* The nav bar's row height — single-sourced because THREE consumers must
+  /* The nav bar's row height — single-sourced because its consumers must
      agree: Nav.astro sizes .nav__inner with it; Hero.astro reserves it in the
      top padding so the bottom-anchored hero copy can never rise underneath the
-     index's floating (absolute) nav when the copy outgrows the viewport; and
-     Wing.astro derives its rail top + heading scroll-margin from it (clearing
-     the sticky nav variant). */
+     index's floating (absolute) nav when the copy outgrows the viewport;
+     Wing.astro derives its rail top from it; and `html`'s `scroll-padding-top`
+     clears the sticky nav with it. */
   --nav-h: 60px;
 
   /* Screen chrome — text that sits on/over the office render, THEME-INDEPENDENT
@@ -206,7 +206,13 @@
 }
 html {
   scroll-behavior: smooth;
+  /* A focused link scrolls clear of the bars fixed over the page (WCAG 2.4.11,
+     https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum). */
+  scroll-padding-bottom: var(--statusline-h);
   -webkit-text-size-adjust: 100%;
+}
+html:has(.nav:not(.nav--floating)) {
+  scroll-padding-top: var(--nav-h);
 }
 body {
   font-family: var(--font-body);

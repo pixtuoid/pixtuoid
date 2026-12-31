@@ -53,7 +53,7 @@ pub enum SceneHit<'a> {
     Furniture(&'static str),
 }
 
-/// What a press does: what the painter carries out.
+/// What a click does: what the painter carries out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitAction {
     /// Focus the agent: a desktop painter raises its terminal.
@@ -65,10 +65,10 @@ pub enum HitAction {
 }
 
 impl SceneHit<'_> {
-    /// What a press on it does, `petting` its floor's
+    /// What a click on it does, `petting` its floor's
     /// ([`crate::floor::OfficeSession::showing_pets`]); `None` where it does
     /// nothing — a fixture, a mascot, a pet mid-petting — and a painter treats
-    /// the press as on the bare office.
+    /// the click as on the bare office.
     pub fn action(self, petting: Option<&PetState>) -> Option<HitAction> {
         match self {
             Self::Figure(&HoverTarget::Agent(id)) => Some(HitAction::Focus(id)),

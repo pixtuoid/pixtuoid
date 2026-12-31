@@ -278,8 +278,8 @@ it); their `@Nx` variants are cutaway art the half-block painter never draws.
     defense. The binary's `EscapedFields` (`app/logging.rs`) escapes every
     value only as a backstop.
   - Only a whole-message relay re-emitting an already-sanitized user-facing
-    string interpolates (`config::warn_user`, the `read_log` warning in
-    `sources_cli`).
+    string interpolates (`config::warn_user`, the `LogLocation::read`
+    warning in `sources_cli`).
 - **No doc generator, and no cap on docs, in place of a proposed diff.** The
   owner reviews every doc change, so propose the diff.
 - **No stale `Closes #N` after a re-scope.** The keyword fires from a commit
