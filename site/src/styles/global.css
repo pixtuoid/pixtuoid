@@ -273,8 +273,9 @@ a {
 /* The one keyboard focus ring (WCAG 2.4.7, https://www.w3.org/TR/WCAG22/#focus-visible).
    A light band and a dark one at least 9:1 apart, so on any solid ground one of the two clears
    1.4.11's 3:1 (https://www.w3.org/WAI/WCAG22/Techniques/css/C40). No single colour does over
-   both the dark plates and day's office, and Chromium's own ring doesn't show round a dark plate
-   on day's page. The light band is an outline, not a second shadow, since forced colors drop
+   both the dark plates and day's office, and Safari's own ring is a single blue
+   (https://github.com/WebKit/WebKit/blob/WebKit-7626.1.17.10.8/Source/WebCore/rendering/mac/RenderThemeMac.mm#L376-L394).
+   The light band is an outline, not a second shadow, since forced colors drop
    shadows (https://www.w3.org/TR/css-color-adjust-1/#forced-colors-properties). */
 :focus-visible {
   outline: 2px solid var(--chip-bright);
@@ -494,10 +495,9 @@ section {
   border: 1px solid var(--border-strong);
   background: var(--surface);
   box-shadow: var(--shadow-lg);
+  overflow: hidden;
 }
 .terminal__bar {
-  /* The frame's inner corners. No `overflow: hidden` on the frame instead: it cuts a clip's focus ring. */
-  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;

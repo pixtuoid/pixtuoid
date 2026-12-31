@@ -350,8 +350,15 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
       )
         spoiltBy.push('its line break');
       for (let n: Element | null = el; n; n = n.parentElement) {
-        const { opacity, overflowX, overflowY } = getComputedStyle(n);
+        const { opacity, overflowX, overflowY, position } = getComputedStyle(n);
         if (opacity !== '1') spoiltBy.push(`the opacity of ${nameOf(n)}`);
+        // No scroll brings a fixed box's edge into view.
+        const { innerWidth: right, innerHeight: bottom } = window;
+        if (
+          position === 'fixed' &&
+          Math.min(box.left, box.top, right - box.right, bottom - box.bottom) < edge
+        )
+          spoiltBy.push("the window's edge");
         if (n === el || n.contains(document.body)) continue;
         const clip = n.getBoundingClientRect();
         const roomX = Math.min(box.left - clip.left, clip.right - box.right) - n.clientLeft;
@@ -1864,7 +1871,7 @@ test('how it works: every recorded hook fills each stop through the real decoder
             `${theme} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
           ).toBeGreaterThanOrEqual(AA_TEXT);
         }
-        // Safari focuses no box because it scrolls (https://dequeuniversity.com/rules/axe/4.11/scrollable-region-focusable).
+        // Safari makes no scrolling box a tab stop by itself (https://dequeuniversity.com/rules/axe/4.11/scrollable-region-focusable).
         await expect(out('agent')).toHaveAttribute('tabindex', '0');
       }
     }
