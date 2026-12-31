@@ -2861,7 +2861,7 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
     // Still for this many frames, the click's smooth scroll is over, or it needed none.
     await links.nth(i).evaluate(async (a: HTMLAnchorElement, stillFrames) => {
       a.click();
-      for (let y = NaN, still = 0; still < stillFrames; still = scrollY === y ? still + 1 : 0) {
+      for (let y: number, still = 0; still < stillFrames; still = scrollY === y ? still + 1 : 0) {
         y = scrollY;
         await new Promise(requestAnimationFrame);
       }
