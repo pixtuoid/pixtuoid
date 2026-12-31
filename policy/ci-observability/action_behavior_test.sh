@@ -60,12 +60,12 @@ clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.tom
 unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
 [[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
 # mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
-# so without its `--yes` just fails in each fresh checkout. A clean env, since CI
-# and a caller's own mise state each trust it too
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI,
+# a caller's own mise state and the machine's config can each trust it too
 # (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
 just_untrusted() {
-    mkdir -p "$test_dir/$1/home" && cp mise.toml "$2" "$test_dir/$1/"
-    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
+    mkdir -p "$test_dir/$1/home" "$test_dir/$1/etc" && cp mise.toml "$2" "$test_dir/$1/"
+    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_SYSTEM_CONFIG_DIR="$test_dir/$1/etc" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
 }
 just_untrusted trusting justfile ||
     fail "just fails in a fresh checkout, whose mise.toml nobody has trusted"
@@ -278,25 +278,27 @@ printf 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubu
 run_apt() {
     rm -f "$apt_dir/log" "$apt_dir/log.n"
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
-    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES="pkg-a pkg-b" \
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -c "$apt_script" >/dev/null 2>&1
+        bash -c "$apt_script" >"$apt_dir/out" 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
-[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b$")" == 1 ]] ||
+[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b pkg-c$")" == 1 ]] ||
     fail "apt-install did not bound the package download by its ATTEMPT_TIMEOUT: $(<"$apt_dir/log")"
-[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b$')" == 1 ]] ||
+[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b pkg-c$')" == 1 ]] ||
     fail "apt-install did not install the downloaded packages: $(<"$apt_dir/log")"
 if grep -q '^timeout .*--no-download' "$apt_dir/log"; then fail "apt-install bounded the install itself"; fi
 for kind in update download; do
     run_apt "$kind" $((apt_attempts - 1)) || fail "apt-install did not recover from a failed $kind on its last attempt"
     pattern=" update\$"
-    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b\$"
+    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b pkg-c\$"
     [[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*$pattern")" == "$apt_attempts" ]] ||
         fail "apt-install did not retry each failed $kind: $(<"$apt_dir/log")"
     run_apt "$kind" "$apt_attempts" && fail "apt-install passed after every $kind failed"
     [[ "$(apt_count '--no-download')" == 0 ]] || fail "apt-install installed after every $kind failed"
+    grep -q '^::error .*::pkg-a pkg-b pkg-c after' "$apt_dir/out" ||
+        fail "apt-install's error does not name each package on its one line: $(<"$apt_dir/out")"
 done
 # Each attempt leads with the next mirror, and the rest of the list keeps its
 # place.
@@ -330,6 +332,7 @@ changed() {
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
+[[ "$(changed "$repo" pull_request $'lock\nother')" == true ]] || fail "path-changed read the first line of its paths alone"
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"

@@ -2332,8 +2332,8 @@ mod tests {
     /// the Raycast types generated from it.
     fn assert_contract(schema: &schemars::Schema, file: &str) {
         let generated = serde_json::to_string_pretty(schema).unwrap() + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../integrations/raycast/contract")
+        let path = pixtuoid_core::harness::hermetic::bump::repo_root()
+            .join("integrations/raycast/contract")
             .join(file);
         let committed = snapbox::Data::read_from(&path, Some(snapbox::data::DataFormat::Text));
         snapbox::assert_data_eq!(generated, committed.raw());
