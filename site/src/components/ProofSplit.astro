@@ -77,7 +77,7 @@ import { asset } from '../consts';
     const narrow = window.matchMedia('(max-width: 760px)');
     let userPaused = false;
     let inView = false;
-    let near = !('IntersectionObserver' in window);
+    let near = false;
 
     function showPoster(v) {
       if (v.dataset.poster) {
@@ -118,36 +118,31 @@ import { asset } from '../consts';
         }
       });
     }
-    if ('IntersectionObserver' in window) {
-      // Two viewports of lead: enough for a scroll on a slow link. A JUMP to
-      // the section still meets the bare panel until the poster lands.
-      const nearIO = new IntersectionObserver(
-        function (entries) {
-          if (!entries[0].isIntersecting) return;
-          near = true;
-          nearIO.disconnect();
-          sync();
-        },
-        { rootMargin: '200% 0px' }
-      );
-      nearIO.observe(root);
-      new IntersectionObserver(
-        function (entries) {
-          inView = entries[0].isIntersecting;
-          sync();
-        },
-        { threshold: 0.2 }
-      ).observe(root);
-    } else {
-      inView = true;
-      sync();
-    }
+    // Two viewports of lead: enough for a scroll on a slow link. A JUMP to
+    // the section still meets the bare panel until the poster lands.
+    const nearIO = new IntersectionObserver(
+      function (entries) {
+        if (!entries[0].isIntersecting) return;
+        near = true;
+        nearIO.disconnect();
+        sync();
+      },
+      { rootMargin: '200% 0px' }
+    );
+    nearIO.observe(root);
+    new IntersectionObserver(
+      function (entries) {
+        inView = entries[0].isIntersecting;
+        sync();
+      },
+      { threshold: 0.2 }
+    ).observe(root);
     document.addEventListener('pix:paused', function (e) {
       userPaused = e.detail.paused;
       sync();
     });
-    if (narrow.addEventListener) narrow.addEventListener('change', sync);
-    if (mq.addEventListener) mq.addEventListener('change', sync);
+    narrow.addEventListener('change', sync);
+    mq.addEventListener('change', sync);
     sync();
   })();
 </script>

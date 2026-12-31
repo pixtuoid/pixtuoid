@@ -703,13 +703,11 @@ const FEED_ROTATE_MS = 6000;
       else startFeed();
       renderAir();
     });
-    if (mq.addEventListener) {
-      mq.addEventListener('change', function () {
-        if (mq.matches) stopFeed();
-        else startFeed();
-        renderAir();
-      });
-    }
+    mq.addEventListener('change', function () {
+      if (mq.matches) stopFeed();
+      else startFeed();
+      renderAir();
+    });
     // A hidden tab freezes CSS transitions but keeps setInterval/setTimeout
     // firing, so a free-running ticker replays every queued fade at once on
     // refocus (ghosted double text).

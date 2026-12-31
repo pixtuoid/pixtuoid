@@ -275,7 +275,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         function setup() {
           const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           const els = document.querySelectorAll('.reveal');
-          if (reduce || !('IntersectionObserver' in window)) {
+          if (reduce) {
             els.forEach(function (el) {
               el.classList.add('in');
             });
@@ -338,7 +338,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         document.addEventListener(
           'pix:revealed',
           function () {
-            if (reduce || !('IntersectionObserver' in window)) return;
+            if (reduce) return;
             const co = new IntersectionObserver(
               function (es) {
                 es.forEach(function (e) {

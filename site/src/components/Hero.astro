@@ -372,27 +372,21 @@ const nameRules = badges
         resize();
       });
     });
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(
-        function (es) {
-          es.forEach(function (e) {
-            visible = e.isIntersecting;
-            if (visible) start();
-            else stop();
-          });
-        },
-        { threshold: 0 }
-      ).observe(c);
-    } else {
-      visible = true;
-      start();
-    }
+    new IntersectionObserver(
+      function (es) {
+        es.forEach(function (e) {
+          visible = e.isIntersecting;
+          if (visible) start();
+          else stop();
+        });
+      },
+      { threshold: 0 }
+    ).observe(c);
     // CSS @media can't gate a canvas rAF — respond to OS reduce-motion live
-    if (mq.addEventListener)
-      mq.addEventListener('change', function () {
-        if (mq.matches) stop();
-        else start();
-      });
+    mq.addEventListener('change', function () {
+      if (mq.matches) stop();
+      else start();
+    });
     // the office pause switch governs page motion (WCAG 2.2.2,
     // https://www.w3.org/TR/WCAG22/#pause-stop-hide) — hold the dust too
     document.addEventListener('pix:paused', function (e) {

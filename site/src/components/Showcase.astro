@@ -193,21 +193,18 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         }
       });
     }
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(
-        function (entries) {
-          inView = entries[0].isIntersecting;
-          syncVideos();
-          syncCanvas();
-        },
-        { threshold: 0.15 }
-      ).observe(studio);
-    }
-    if (mq.addEventListener)
-      mq.addEventListener('change', function () {
+    new IntersectionObserver(
+      function (entries) {
+        inView = entries[0].isIntersecting;
         syncVideos();
         syncCanvas();
-      });
+      },
+      { threshold: 0.15 }
+    ).observe(studio);
+    mq.addEventListener('change', function () {
+      syncVideos();
+      syncCanvas();
+    });
     // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): the clips carry no visible
     // controls in normal motion, so the page-wide #office-pause button IS their pause
     // affordance.
