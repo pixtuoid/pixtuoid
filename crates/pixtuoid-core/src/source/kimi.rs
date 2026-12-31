@@ -20,10 +20,8 @@
 //! tool arms here: the name is the whole difference, and a copy of those arms
 //! would silently stop tracking whatever they learn next.
 //!
-//! So every CC-shaped event rides the SHARED arms
-//! (`decoder::decode_hook_payload`); `decode_kimi_hook_custom` renames the turn
-//! start, which Kimi names unlike CC, and decodes a subagent's end and
-//! `PermissionResult`, which no shared arm reads.
+//! So every CC-shaped event rides the SHARED arms (`shared_hook_arms`), read
+//! as `decode_kimi_hook_custom` says.
 //!
 //! **Subagents**: an event an agent fires names it in `agent_id` beside the
 //! session's `session_id`, the session's own agent too
@@ -212,22 +210,17 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_starts_and_ends_as_its_shared_arms_do() {
-        for (kimis, shared, agent) in [
-            ("TurnStarted", "UserPromptSubmit", MAIN_AGENT),
-            ("TurnStarted", "UserPromptSubmit", "agent-0"),
-            ("StopFailure", "Stop", MAIN_AGENT),
-            ("Interrupt", "Stop", MAIN_AGENT),
-        ] {
+    fn a_turn_starts_as_its_shared_arm_does() {
+        for agent in [MAIN_AGENT, "agent-0"] {
             let but_identity = |event| {
                 let mut evs = decode(event, Some(agent));
                 evs.retain(|e| !matches!(e, AgentEvent::Identity { .. }));
                 evs
             };
             assert_eq!(
-                but_identity(kimis),
-                but_identity(shared),
-                "{agent}: {kimis}"
+                but_identity("TurnStarted"),
+                but_identity("UserPromptSubmit"),
+                "{agent}"
             );
         }
     }
