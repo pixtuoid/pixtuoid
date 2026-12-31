@@ -1,6 +1,6 @@
-{"type":"gateway_start","gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643085966,"_pixtuoid_source":"openclaw"}
-{"type":"session_start","gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643087547,"_pixtuoid_source":"openclaw"}
-{"type":"lifecycle","runId":"fe72eefb-c69c-4c9a-b332-daace57bed05","phase":"start","gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643090381,"_pixtuoid_source":"openclaw"}
-{"type":"lifecycle","runId":"fe72eefb-c69c-4c9a-b332-daace57bed05","phase":"end","aborted":false,"gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643090882,"_pixtuoid_source":"openclaw"}
-{"type":"gateway_stop","gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643091375,"_pixtuoid_source":"openclaw"}
-{"type":"session_end","gatewayPort":40885,"_pid":18409,"_shim_ts_ms":1798643091475,"_pixtuoid_source":"openclaw"}
+{"type":"gateway_start","gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733675353,"_pixtuoid_source":"openclaw"}
+{"type":"session_start","gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733678621,"_pixtuoid_source":"openclaw"}
+{"type":"lifecycle","runId":"af9b2b78-ea05-4677-ac43-bda131fd2792","phase":"start","gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733681596,"_pixtuoid_source":"openclaw"}
+{"type":"lifecycle","runId":"af9b2b78-ea05-4677-ac43-bda131fd2792","phase":"end","aborted":false,"gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733682073,"_pixtuoid_source":"openclaw"}
+{"type":"gateway_stop","gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733682746,"_pixtuoid_source":"openclaw"}
+{"type":"session_end","gatewayPort":40049,"_pid":5008,"_shim_ts_ms":1798733682783,"_pixtuoid_source":"openclaw"}
