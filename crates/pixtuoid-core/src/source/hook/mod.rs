@@ -321,8 +321,7 @@ fn bind_targets(source: &str, evs: &[AgentEvent]) -> std::collections::BTreeMap<
 
 /// Stamp the connection's peeked `_pid` onto every `Identity` event of a decoded
 /// batch — the per-source decoders never see the payload's `_pid` key, so this is the
-/// single patch point; [`pid_carrier`](crate::source::decoder::pid_carrier) gives each
-/// start an `Identity` for it.
+/// single patch point; [`decode_hook_object`] gives each start an `Identity` for it.
 ///
 /// The gate is the registry's [`FocusChannel`](crate::source::registry::FocusChannel) capability. `TranscriptProbe`
 /// sources are skipped: the
