@@ -5,6 +5,8 @@
 - **Manage Sources** — a connect finds the agent CLIs your terminal finds.
 - **Manage Sources** — with a pixtuoid later than 0.24.0, a connect says what is still yours to do, such as trusting Codex's hooks.
 - **Manage Sources** — "Pixtuoid not found" can try again.
+- **Manage Sources** — with a pixtuoid later than 0.24.0, a connected CLI you have since uninstalled can be disconnected.
+- **Manage Sources** — a CLI that isn't detected no longer offers a connect.
 
 ## [Failures Say Why] - 2026-11-15
 

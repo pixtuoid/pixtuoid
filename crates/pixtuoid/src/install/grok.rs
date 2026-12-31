@@ -2,7 +2,7 @@
 //!
 //! grok discovers hooks from every `*.json` in `{grok_home}/hooks/` (global
 //! scope, run once the folder is trusted, which a headless run assumes:
-//! `10-hooks.md:68`, `:86` of the user guide grok unpacks into
+//! `10-hooks.md:68`, `:86` of the user guide grok 2.0.31 unpacks into
 //! `{grok_home}/docs/user-guide/`), so pixtuoid writes its OWN file
 //! `{grok_home}/hooks/pixtuoid.json` and never merges into a shared settings
 //! file. A disconnect replaces it with a sentinel-free empty stub because
@@ -33,7 +33,7 @@ pub(crate) const REMOVED_STUB: &str = "{\n  \"_note\": \"pixtuoid hooks removed 
 
 /// SECONDS — grok's settings-file unit. A gate (`PreToolUse`, `Stop`) holds its
 /// turn while it runs, so this caps a wedged shim at 2s instead of the 5s
-/// default, or `Stop`'s and `PostToolUse`'s 600 (`10-hooks.md:272`).
+/// default, or `Stop`'s and `PostToolUse`'s 600 (`10-hooks.md:281`).
 const HOOK_TIMEOUT_SECS: u64 = 2;
 
 /// Registration keys (PascalCase; the wire `hookEventName` values are snake_case).
@@ -154,7 +154,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     let mut hooks = serde_json::Map::new();
     for event in GROK_EVENTS {
         // NO `matcher` key on ANY group: an absent one matches every fire
-        // (`10-hooks.md:312`), where one naming a tool, a source or a reason
+        // (`10-hooks.md:321`), where one naming a tool, a source or a reason
         // drops the rest.
         hooks.insert(
             (*event).to_string(),
@@ -190,7 +190,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             continue;
         };
         for group in groups {
-            // `"*"` and `""` match every fire (`10-hooks.md:312`).
+            // `"*"` and `""` match every fire (`10-hooks.md:321`).
             if group
                 .get("matcher")
                 .is_some_and(|m| !matches!(m.as_str(), Some("*" | "")))

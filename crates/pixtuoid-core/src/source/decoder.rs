@@ -664,7 +664,9 @@ pub(crate) fn hook_identity(
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on a turn's end an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own.
+/// child past its cascade. A source's own arms set their own. Whichever arm
+/// decodes it, each start of a source whose hooks name its pid gets one more
+/// behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -744,7 +746,36 @@ pub(crate) fn decode_hook_object(
         },
         None => shared_hook_arms(&hook, desc)?,
     };
-    decoded.ok_or_else(|| refuse_unknown_event(&hook))
+    let evs = decoded.ok_or_else(|| refuse_unknown_event(&hook))?;
+    if !desc.is_some_and(|d| d.focus_channel().stamps_focus_pid()) {
+        return Ok(evs);
+    }
+    Ok(evs
+        .into_iter()
+        .flat_map(|ev| {
+            let carrier = pid_carrier(&ev);
+            std::iter::once(ev).chain(carrier)
+        })
+        .collect())
+}
+
+/// The `Identity` that goes behind `ev` where it is a start: the listener stamps
+/// a focus pid onto an `Identity` alone, so without it a click finds no pid until
+/// the session's next `Identity`. Behind, since the reducer refuses one for a
+/// session that has just ended until its start brings it back.
+fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
+    let AgentEvent::SessionStart {
+        agent_id,
+        source,
+        session_id,
+        cwd,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    let cwd = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
+    Some(AgentEvent::identity(*agent_id, source, session_id, cwd))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered
@@ -1903,6 +1934,7 @@ mod tests {
     fn a_tool_s_kind_is_its_own_clis_to_say() {
         for (source, tool, kind) in [
             ("claude-code", "PowerShell", ToolKind::Shell),
+            ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
             ("grok", "write", ToolKind::Edit),
@@ -1912,6 +1944,12 @@ mod tests {
             ("codex", "exec", ToolKind::Shell),
             ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
+            ("codewhale", "Run", ToolKind::Shell),
+            ("codewhale", "execute_tools", ToolKind::Shell),
+            ("dsh", "run_code", ToolKind::Shell),
+            ("hermes", "execute_code", ToolKind::Shell),
+            ("omp", "eval", ToolKind::Shell),
+            ("opencode", "execute", ToolKind::Shell),
             ("copilot", "write_bash", ToolKind::Shell),
             ("copilot", "write_agent", ToolKind::Other),
             ("copilot", "read_agent", ToolKind::Other),
@@ -2523,7 +2561,7 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root
-            // (`10-hooks.md:491` of the user guide grok unpacks).
+            // (`10-hooks.md:508` of the user guide grok 2.0.31 unpacks).
             (
                 grok::SOURCE_NAME,
                 json!({

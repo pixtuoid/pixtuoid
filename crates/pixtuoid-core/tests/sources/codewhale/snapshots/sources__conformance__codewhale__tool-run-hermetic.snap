@@ -8,12 +8,22 @@ expression: events
     session_id: sess_51d37abb
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Identity:
+    agent_id: 15884385643179992574
+    source: codewhale
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - SessionStart:
     agent_id: 15884385643179992574
     source: codewhale
     session_id: sess_51d37abb
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Identity:
+    agent_id: 15884385643179992574
+    source: codewhale
+    session_id: sess_51d37abb
+    cwd: /tmp/pixtuoid-capture/proj
 - Identity:
     agent_id: 15884385643179992574
     source: codewhale
@@ -35,11 +45,6 @@ expression: events
         tool: read
         target: NOTE.txt
         kind: Read
-- Identity:
-    agent_id: 15884385643179992574
-    source: codewhale
-    session_id: sess_51d37abb
-    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
     agent_id: 15884385643179992574
     tool_use_id: a1215169-516a-4d81-a43f-35e2218baceb

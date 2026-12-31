@@ -37,7 +37,7 @@ const TOOLS: Tools = Tools {
     edit: &["Edit", "Write", "NotebookEdit"],
     read: &["Read"],
     search: &["Glob", "Grep"],
-    shell: &["Bash", "PowerShell", "Monitor"],
+    shell: &["Bash", "PowerShell", "Monitor", "REPL"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Path("file_path"),

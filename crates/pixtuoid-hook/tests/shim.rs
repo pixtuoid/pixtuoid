@@ -201,7 +201,7 @@ fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
     cmd.env("PIXTUOID_SOCKET", &path)
         .env("PIXTUOID_SOURCE", "codewhale")
         .env("DEEPSEEK_WORKSPACE", "/repo/myproj")
-        .env("DEEPSEEK_TOOL_NAME", "exec_shell")
+        .env("DEEPSEEK_TOOL_NAME", "bash")
         .env("DEEPSEEK_TOOL_ARGS", r#"{"command":"ls -la"}"#)
         .args(["--event", "tool_call_before"])
         .stdin(Stdio::piped())
@@ -234,7 +234,7 @@ fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
         v["cwd"], "/repo/myproj",
         "cwd folded from DEEPSEEK_WORKSPACE, not stdin"
     );
-    assert_eq!(v["tool"], "exec_shell");
+    assert_eq!(v["tool"], "bash");
     assert_eq!(v["tool_args"], r#"{"command":"ls -la"}"#);
     assert_eq!(v["_pixtuoid_source"], "codewhale", "source stamped");
     assert!(v.get("_shim_ts_ms").is_some(), "timestamp stamped");

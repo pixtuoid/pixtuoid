@@ -92,7 +92,7 @@ jobs:
             echo "::warning::$1"
           }
           live="$RUNNER_TEMP/homebrew-core-pixtuoid.rb"
-          if ! curl -fsSL --retry 3 -o "$live" \
+          if ! curl -fsSL --speed-time 30 --retry 3 --retry-all-errors -o "$live" \
             https://raw.githubusercontent.com/Homebrew/homebrew-core/HEAD/Formula/p/pixtuoid.rb; then
             report "could not fetch homebrew-core's formula; compare it with $COMMITTED by hand" ""
             exit 0

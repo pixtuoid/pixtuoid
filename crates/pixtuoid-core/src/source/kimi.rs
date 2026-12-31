@@ -129,9 +129,9 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let agent_id = child.map_or(root, |c| {
         AgentId::from_parts(SOURCE_NAME, &child_session(c))
     });
-    let (event, is_turn_edge) = match hook.event {
+    let (event, is_turn_end) = match hook.event {
         "PermissionResult" => return approval(hook, agent_id).map(Some),
-        "TurnStarted" => ("UserPromptSubmit", true),
+        "TurnStarted" => ("UserPromptSubmit", false),
         end @ ("Stop" | "StopFailure" | "Interrupt") => {
             // A subagent leaves with its turn. A hook that blocks its `Stop`
             // "starts a new continuation turn"
@@ -162,9 +162,9 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         };
         return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
     }
-    // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
-    // pid a click focuses and registers a session first heard at a turn's end.
-    let identity = is_turn_edge.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
+    // The shared arms of a turn's end carry no `Identity`, which alone registers a
+    // session first heard there.
+    let identity = is_turn_end.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
     let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
     Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
 }
@@ -248,11 +248,11 @@ mod tests {
     }
 
     #[test]
-    fn the_main_agents_turn_edges_alone_carry_an_identity() {
+    fn of_turn_ends_the_main_agents_alone_carry_an_identity() {
         let identified = |event, agent| {
             (decode(event, agent).iter()).any(|e| matches!(e, AgentEvent::Identity { .. }))
         };
-        for event in ["TurnStarted", "Stop", "StopFailure", "Interrupt"] {
+        for event in ["Stop", "StopFailure", "Interrupt"] {
             assert!(identified(event, Some(MAIN_AGENT)), "{event}");
             assert!(!identified(event, Some("agent-0")), "{event}");
         }

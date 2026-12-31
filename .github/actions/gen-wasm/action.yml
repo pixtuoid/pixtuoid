@@ -25,7 +25,7 @@ runs:
       run: |
         set -euo pipefail
         url="https://github.com/WebAssembly/binaryen/releases/download/version_$VER/binaryen-version_${VER}-x86_64-linux.tar.gz"
-        [[ -f "$TARBALL" ]] || curl -fsSL --retry 5 --retry-all-errors "$url" -o "$TARBALL"
+        [[ -f "$TARBALL" ]] || curl -fsSL --speed-time 30 --retry 5 --retry-all-errors "$url" -o "$TARBALL"
         echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  $TARBALL" | sha256sum -c -
         tar -xzf "$TARBALL" -C /tmp "binaryen-version_$VER/bin/wasm-opt"
         sudo install -m 0755 "/tmp/binaryen-version_$VER/bin/wasm-opt" /usr/local/bin/wasm-opt

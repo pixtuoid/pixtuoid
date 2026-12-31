@@ -566,7 +566,7 @@ hawk *args: _hawk-toolchain
     if [ ! -x "$bin/cargo-hawk" ]; then
         installer="$(mktemp)"
         trap 'rm -f "$installer"' EXIT
-        curl --proto '=https' --tlsv1.2 -fsSL -o "$installer" \
+        curl --proto '=https' --tlsv1.2 -fsSL --speed-time 30 --retry 5 --retry-all-errors -o "$installer" \
             "https://github.com/astral-sh/hawk/releases/download/{{ HAWK_VERSION }}/cargo-hawk-installer.sh"
         # The installer pins each archive's hash; this pins the installer.
         echo "{{ HAWK_INSTALLER_SHA256 }}  $installer" | shasum -a 256 -c - >/dev/null

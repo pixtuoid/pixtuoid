@@ -6,7 +6,7 @@ pub enum TurnKey {
     /// `seq`.
     Seq(u64),
     /// An opaque wire id.
-    Id(#[serde(with = "super::arc_str_serde")] std::sync::Arc<str>),
+    Id(std::sync::Arc<str>),
 }
 
 impl TurnKey {

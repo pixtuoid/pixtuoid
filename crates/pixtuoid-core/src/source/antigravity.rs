@@ -268,18 +268,13 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let call_id =
         || required(SOURCE_NAME, event, "stepIdx", |k| obj.get(k)?.as_i64()).map(step_tool_id);
     Ok(Some(match event {
-        // The focus pid rides an `Identity`, so a session that never calls a
-        // tool still names it.
-        "SessionStart" => vec![
-            AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: key.to_string(),
-                cwd: cwd.into(),
-                parent_id: None,
-            },
-            identity(),
-        ],
+        "SessionStart" => vec![AgentEvent::SessionStart {
+            agent_id,
+            source: SOURCE_NAME.to_string(),
+            session_id: key.to_string(),
+            cwd: cwd.into(),
+            parent_id: None,
+        }],
         "PreToolUse" => {
             let tool_use_id = call_id();
             let tool = required(SOURCE_NAME, event, "toolCall", |k| obj.get(k));

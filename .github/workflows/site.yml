@@ -36,7 +36,9 @@ jobs:
   # it reds the PR before it queues rather than the nightly.
   scope:
     name: site runtime in scope
-    runs-on: ubuntu-latest
+    # As ci.yml's `gate`: `check`, often the last job `gate` waits for, queues only
+    # once this ends.
+    runs-on: ${{ vars.SHORT_JOB_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       changed: ${{ inputs.full || steps.scope.outputs.changed == 'true' }}

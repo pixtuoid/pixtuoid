@@ -79,7 +79,8 @@ pub struct ConnectionFrame {
     pub selected: usize,
     pub confirm: Option<usize>,
     pub result: Option<String>,
-    pub socket_line: String,
+    /// Where the hooks deliver to.
+    pub socket_path: std::path::PathBuf,
 }
 
 /// Only `open` flips on close, so the cached rows + selection survive

@@ -74,6 +74,7 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::badge::BadgeInk
 pub fn pixtuoid_scene::badge::badge_ink(&pixtuoid_core::state::AgentSlot, &pixtuoid_scene::theme::Theme) -> pixtuoid_scene::badge::BadgeInk
+pub fn pixtuoid_scene::badge::source_letters(&str) -> &'static str
 pub mod pixtuoid_scene::chitchat
 pub const pixtuoid_scene::chitchat::CHITCHAT_LINES: &[&str]
 pub mod pixtuoid_scene::demo
@@ -1648,8 +1649,8 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::nameplate::
 impl<'a> core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::nameplate::FloorNamesakes<'a>
 pub struct pixtuoid_scene::nameplate::Nameplate
 impl pixtuoid_scene::nameplate::Nameplate
-pub fn pixtuoid_scene::nameplate::Nameplate::fit(&self, u16) -> alloc::borrow::Cow<'_, str>
 pub fn pixtuoid_scene::nameplate::Nameplate::suffix(&self) -> core::option::Option<pixtuoid_scene::nameplate::Suffix>
+pub fn pixtuoid_scene::nameplate::Nameplate::truncate(&self, usize) -> alloc::string::String
 impl core::clone::Clone for pixtuoid_scene::nameplate::Nameplate
 pub fn pixtuoid_scene::nameplate::Nameplate::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::nameplate::Nameplate
