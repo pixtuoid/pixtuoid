@@ -1055,7 +1055,10 @@ crate-licenses dir:
     # its version
     # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
     if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
-        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
+        {
+            echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)"
+            echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  $(command -v yq)"
+        } | sha256sum -c -
     fi
     mkdir -p "$1"
     targets=$(yq -e '.jobs.build.strategy.matrix.include[].target' .github/workflows/release.yml)
