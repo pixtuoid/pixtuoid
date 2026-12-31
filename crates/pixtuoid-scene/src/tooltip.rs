@@ -97,7 +97,8 @@ fn fit(spans: &mut [TipSpan], room: u16) {
     let over = width(spans).saturating_sub(room);
     let gives = (spans.iter_mut()).find_map(|s| s.gives.map(|end| (&mut s.text, end)));
     if let Some((text, end)) = gives.filter(|_| over > 0) {
-        let left = usize::from(cells(text).saturating_sub(over));
+        // Its mark is kept with no room left, and the row's end pays the cell.
+        let left = usize::from(cells(text).saturating_sub(over).max(1));
         *text = match end {
             End::First => truncate_start(text, left),
             End::Last => truncate(text, left),
@@ -758,6 +759,28 @@ mod tests {
             slot.effort = Some(EffortObservation::new("max".into(), now));
         }
         agent(&office, id, now).expect("the agent's card")
+    }
+
+    /// The room that just holds the rest of the row is where the run that gives
+    /// way has no cell of its own.
+    #[test]
+    fn a_row_shows_its_cut_at_every_room() {
+        let run = |text: &str| TipSpan::new(text, TipTone::Dim);
+        for end in [End::First, End::Last] {
+            let row = || [run("* "), run("model").giving(end), run(" max")];
+            let whole = width(&row());
+            for room in 1..=whole {
+                let mut spans = row();
+                fit(&mut spans, room);
+                let text: String = spans.iter().map(|s| s.text.as_str()).collect();
+                assert!(cells(&text) <= room, "{end:?} {room}: {text:?}");
+                assert_eq!(
+                    text.contains('\u{2026}'),
+                    room < whole,
+                    "{end:?} {room}: {text:?}"
+                );
+            }
+        }
     }
 
     /// A row wider than its card says it was cut, whatever it holds and however
