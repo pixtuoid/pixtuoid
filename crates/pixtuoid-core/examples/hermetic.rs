@@ -1563,7 +1563,7 @@ mod run {
                     succeed(clone)?;
                     // A workspace's members, a Python of uv's own at the tag's pin and
                     // no operator's uv config, as hermes's installer syncs
-                    // (`pm/environment.py:406-409`, `scripts/install.sh:21` at v0.22.2);
+                    // (`pm/environment.py:655-656`, `scripts/install.sh:21` at v1.1.2);
                     // `UV_NO_CONFIG` is `--no-config`
                     // (https://docs.astral.sh/uv/reference/environment/#uv_no_config),
                     // which disables `.python-version` discovery too
@@ -2064,7 +2064,7 @@ mod run {
                 // Codex's subagent tools are namespaced Responses tools
                 // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
+                // (https://github.com/CopilotKit/aimock/blob/v1.62.0/CHANGELOG.md?plain=1#L585).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)
@@ -2362,8 +2362,8 @@ mod run {
 
     /// The requests aimock answered and those no script line matched, every
     /// GET aside: a GET is a model catalog's, which no script answers (hermes
-    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:745` at
-    /// v0.22.2).
+    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:758` at
+    /// v1.1.2).
     fn model_requests(journal: &[serde_json::Value]) -> (usize, usize) {
         let requests: Vec<_> = journal.iter().filter(|e| e["method"] != "GET").collect();
         let unmatched = requests

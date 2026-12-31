@@ -726,13 +726,13 @@ fn place_wall_decor(
     // is the same degradation as the bare meeting room.
     let meeting_screen_x = meeting_room.and_then(|mr| {
         let sx = mr.bounds.x + 1;
-        (sx + screen.w < mr.bounds.x + mr.bounds.width).then_some(sx)
+        (sx + screen.w < mr.bounds.right()).then_some(sx)
     });
     let bookshelf_x = bookshelf_x(inner, screen.w, bookshelf.w, meeting_screen_x, meeting_room);
     // WEST of the vertical divider too: on narrow trio rooms the drain clamp can push it
     // onto the wall's top segment, where it pierces the glass. Dropping reopens the apron.
     let bookshelf_east_limit = meeting_room
-        .map_or(u16::MAX, |mr| mr.bounds.x + mr.bounds.width)
+        .map_or(u16::MAX, |mr| mr.bounds.right())
         .min(door.x);
     let mut wall_decor = Vec::new();
     if bookshelf_x + bookshelf.w < bookshelf_east_limit {
@@ -771,9 +771,9 @@ fn place_wall_decor(
                 }
             )
         })
-        .map(|f| (f.visual.x, f.visual.x + f.visual.width))
+        .map(|f| (f.visual.x, f.visual.right()))
         .collect();
-    let band_east = pod_grid.band.x + pod_grid.band.width;
+    let band_right = pod_grid.band.right();
     // The westmost spot in the aisle east of the divider that hides no desk, chair,
     // cabinet or pod decor behind the board, or no board.
     let snapped = wb_def
@@ -782,7 +782,7 @@ fn place_wall_decor(
             let y = pod_grid
                 .snap_inter_pod_ground_y(ground.y, size.h)?
                 .saturating_sub(ground.y - hint.y);
-            (hint.x..=band_east.saturating_sub(wb_def.visual.w))
+            (hint.x..=band_right.saturating_sub(wb_def.visual.w))
                 .map(|x| Point { x, y })
                 .find(|&at| {
                     let east = at.x + wb_def.visual.w;
@@ -849,7 +849,7 @@ fn bookshelf_x(
                 /// walkable channel plus slack.
                 const BOOKSHELF_DRAIN_GAP: u16 = furniture_def(Furniture::Bookshelf).pad + 4;
                 let spread = x.max(flush_east).max(sofa_pad_east + BOOKSHELF_DRAIN_GAP);
-                if spread + bookshelf_w < mr.bounds.x + mr.bounds.width {
+                if spread + bookshelf_w < mr.bounds.right() {
                     spread
                 } else {
                     // Falls back to FLUSH, NOT the `BOOKSHELF_X_PCT` anchor, which at these widths
@@ -1324,12 +1324,14 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
     let mut home_desks = Vec::with_capacity(n.min(grid_desk_cap.max(1)));
     // Ground, not slot, on BOTH axes: a walk-behind desk's blocked ground runs
     // DESK_GROUND_H/W past its Point, and the slot dims let it spill past the band.
-    let desk_y_max =
-        (cubicle_band.y + cubicle_band.height).saturating_sub(super::decor::DESK_GROUND_H);
+    let desk_y_max = cubicle_band
+        .bottom()
+        .saturating_sub(super::decor::DESK_GROUND_H);
     // `pod_cols` floors at 1, so a narrow band's forced pod puts its 2nd desk column
     // past the edge — an invisible desk whose walk anchor sits outside the mask.
-    let desk_x_max =
-        (cubicle_band.x + cubicle_band.width).saturating_sub(super::decor::DESK_GROUND_W);
+    let desk_x_max = cubicle_band
+        .right()
+        .saturating_sub(super::decor::DESK_GROUND_W);
     let push_desk = |desks: &mut Vec<HomeDesk>, x: u16, y: u16, facing: Facing| -> bool {
         if desks.len() >= n || y > desk_y_max || x > desk_x_max {
             return desks.len() >= n;
@@ -1458,10 +1460,10 @@ pub(super) fn compute_pod_decor(
     let mut slot_idx: usize = 0;
     // Mirror of push_desk's x clamp: a slot centre past the band edge would promote a
     // PhoneBooth/StandingDesk to a waypoint, sending idle agents to invisible furniture.
-    let band_right = cubicle_band.x + cubicle_band.width;
+    let band_right = cubicle_band.right();
     // Vertical twin: the LAST POD ROW's slot centre can sit close enough to the bottom
     // that a tall centred visual crosses into cubicle_aisle and blocks its cells.
-    let band_bottom = cubicle_band.y + cubicle_band.height;
+    let band_bottom = cubicle_band.bottom();
     let mut push_slot = |pod_decor: &mut Vec<PodDecorItem>, x: u16, slot_y: u16, across: Point| {
         let kind = decor_for_slot(floor_seed, slot_idx);
         // The cycle advances even when the slot drops, so survivors keep the kinds
@@ -1593,7 +1595,7 @@ const VENDING_WEST_GAP: u16 = 3;
 /// The centre `y` of a corridor piece `h` tall: its base one row off the aisle's
 /// south edge, its art overhanging north (invariant #6).
 fn corridor_centre_y(aisle: &Bounds, h: u16) -> u16 {
-    super::placement::centre_y_standing_on((aisle.y + aisle.height).saturating_sub(2), h)
+    super::placement::centre_y_standing_on(aisle.bottom().saturating_sub(2), h)
 }
 
 /// Every waypoint but the pantry's island and snack-shelf slots (pushed by `rooms::pantry`);

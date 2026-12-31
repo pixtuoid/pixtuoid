@@ -300,8 +300,8 @@ impl<'a> Driver<'a> {
         // A blank screen holds no dialog, and a boot may paint nothing for
         // longer than STALL: hermes's banner waits on its gateway's session,
         // whose cold start can take minutes on a loaded host
-        // (`hermes_cli/cli_tui_runtime_mixin.py:328-336`,
-        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.0.4). BUDGET
+        // (`hermes_cli/cli_tui_runtime_mixin.py:351-359`,
+        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.1.2). BUDGET
         // still ends one that never paints.
         let booting = self.phase == Phase::Boot && self.screen.trim().is_empty();
         if !booting && now.duration_since(self.changed_at) >= STALL {

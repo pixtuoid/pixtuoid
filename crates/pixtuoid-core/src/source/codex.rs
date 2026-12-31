@@ -39,7 +39,7 @@ const TOOLS: Tools = Tools {
     // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
     // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
     // rollout leaves out the event that says so
-    // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
+    // (`codex-rs/rollout/src/policy.rs:227-228`), all at rust-v0.180.0.
     asking: &["request_plugin_install", "request_user_input"],
     edit: &["apply_patch"],
     read: &[],
