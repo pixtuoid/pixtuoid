@@ -29,7 +29,7 @@ export default function ManageSources() {
     if (change === "disconnect") {
       const confirmed = await confirmAlert({
         title: `Disconnect ${item.display_name}?`,
-        message: "Removes any hooks or plugin pixtuoid installed for that CLI. You can reconnect anytime.",
+        message: "Removes any hooks or plugin pixtuoid installed for that CLI.",
         primaryAction: { title: "Disconnect", style: Alert.ActionStyle.Destructive },
       });
       if (!confirmed) return;
