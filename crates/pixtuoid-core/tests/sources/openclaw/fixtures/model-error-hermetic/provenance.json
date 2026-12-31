@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "openclaw",
   "version": "OpenClaw 2026.12.25 (9de52b0)",
-  "captured": "2026-12-31",
   "command": "just hermetic --record openclaw",
   "deidentified": {
     "method": "decoder-allowlist",

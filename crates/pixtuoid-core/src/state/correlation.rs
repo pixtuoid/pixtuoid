@@ -244,10 +244,8 @@ impl CopyHolders {
     }
 }
 
-/// The reducer-private correlation maps. In/out criterion for a future
-/// map: PASSIVE cross-event memory (consulted to interpret a later event)
-/// lives here; ARMED actions that mutate the scene on a schedule
-/// (`pending_b1_cascades` and its fire pass) stay on `Reducer`.
+/// The reducer-private correlation maps: what an earlier event leaves to
+/// interpret a later one by.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
@@ -354,7 +352,7 @@ fn awake_since(woke_at: Option<SystemTime>, at: SystemTime) -> SystemTime {
 /// elapsed rather than panicking like a hand-rolled `duration_since().unwrap()`
 /// would). See [`elapsed_past`] for the strict `>` variant: the boundary case
 /// differs and is separately test-pinned, so the two stay distinct.
-pub(super) fn elapsed_at_least(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
+fn elapsed_at_least(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
     now.duration_since(ts).is_ok_and(|d| d >= ttl)
 }
 
@@ -538,7 +536,7 @@ mod tests {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
         let ttl = Duration::from_millis(1500);
         // Exactly AT the boundary: `>=` fires, strict `>` does NOT — the
-        // load-bearing distinction (exit-grace GC uses `>`, grace timers `>=`).
+        // load-bearing distinction (the exit-grace GC uses `>`, a retention `>=`).
         let at = t0 + ttl;
         assert!(elapsed_at_least(at, t0, ttl), ">= fires at the boundary");
         assert!(

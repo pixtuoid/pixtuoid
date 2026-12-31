@@ -12,7 +12,7 @@ expression: events
     agent_id: 17026811652946298584
     source: dsh
     session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - Identity:
     agent_id: 17026811652946298584
     source: dsh

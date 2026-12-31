@@ -11,7 +11,7 @@ use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_folder, last_life, past_registration, transcript_session,
+    holds_life, last_life, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -428,7 +428,6 @@ pub(super) async fn walk_jsonl(
             // An already-ENDED span stays unregistered: a SessionStart or seeded
             // Task after the SessionEnd just sent would animate a ghost.
             let id = own_agent(path, source, decoders);
-            let buried = rescan_skipped_tail(path, decoders, ctx).await;
             let _ = tx
                 .send((
                     Transport::Jsonl,
@@ -440,7 +439,7 @@ pub(super) async fn walk_jsonl(
                 .await;
             // Ended AFTER the terminator, as a decoded end is below: a pinned
             // claim kept the path "registered" until a watcher restart.
-            end_sight(path, ctx, last_folder(&buried, id)).await;
+            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
             return;
         }
         // The span is too big to hold, so the tail is the instrument — a
@@ -573,8 +572,7 @@ pub(super) async fn walk_jsonl(
             read
         });
         emit_registration(path, decoders, ctx, head, &life).await;
-        let folder = last_folder(&life, own);
-        let life = past_registration(life, own, registers, sends);
+        let life = past_registration(life, own, sends);
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
@@ -588,7 +586,7 @@ pub(super) async fn walk_jsonl(
             }
         }
         if ended {
-            end_sight(path, ctx, folder).await;
+            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -597,12 +595,6 @@ pub(super) async fn walk_jsonl(
         }
     }
     read_meta_file(path, decoders, ctx).await;
-}
-
-async fn end_sight(path: &Path, ctx: &WatchCtx<'_>, folder: Option<PathBuf>) {
-    let mut seen = ctx.seen.lock().await;
-    let ended = Sight::ended(seen.get(path), folder);
-    seen.insert(path.to_path_buf(), ended);
 }
 
 /// Send what `path`'s meta file holds, once: on a walk its registration stands
@@ -665,8 +657,11 @@ async fn emit_registration(
         source, seen, tx, ..
     } = ctx;
     let sends = head.is_some();
-    let held = seen.lock().await.get(path).cloned();
-    let claimed = matches!(held, Some(Sight::Claimed(_)));
+    let (claimed, ended) = match seen.lock().await.get(path) {
+        Some(Sight::Claimed(_)) => (true, false),
+        Some(Sight::Ended) => (false, true),
+        _ => (false, false),
+    };
     if let Some(head) = head
         && !claimed
     {
@@ -679,13 +674,9 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_unconfirmed: head.skipped,
+            folder_unconfirmed: head.skipped || ended,
             label: head.label,
             meta_read: false,
-        };
-        let registration = match held {
-            Some(Sight::Ended { folder }) => registration.after_an_end(folder),
-            _ => registration,
         };
         seen.lock()
             .await
@@ -734,21 +725,32 @@ async fn head_before(
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<HeadFields> {
+    let bytes = read_head(path).await?;
     let head = extract_head_fields(
-        &read_head(path).await?,
+        &bytes,
         cwd_extractor_for(source),
         decoders.head_label,
         parent_extractor_for(source),
     );
-    // The last `LOOK_BACK_BYTES` before `from` can have moved the session's folder.
-    // The read's own folder still wins: `emit_registration` takes it in after.
+    let own = own_agent(path, source, decoders);
+    let moved_in = |bytes: &[u8]| last_folder(&decode_window(bytes, path, source, decoders), own);
+    // The session can have moved: take the last folder the `LOOK_BACK_BYTES`
+    // before `from` name, else the last the head names. The read's own folder
+    // still wins: `emit_registration` takes it in after.
     let look_back = read_before(path, from, LOOK_BACK_BYTES).await;
-    let said = decode_window(&look_back.unwrap_or_default(), path, source, decoders);
-    let moved = last_folder(&said, own_agent(path, source, decoders));
+    let moved = moved_in(&look_back.unwrap_or_default()).or_else(|| moved_in(&bytes));
     Some(HeadFields {
         skipped: from > 0,
         cwd: moved.or(head.cwd),
         ..head
+    })
+}
+
+/// The last folder `said` names for `own`.
+fn last_folder(said: &[AgentEvent], own: AgentId) -> Option<PathBuf> {
+    said.iter().rev().find_map(|ev| match ev {
+        AgentEvent::Cwd { agent_id, cwd } if *agent_id == own => Some(cwd.clone()),
+        _ => None,
     })
 }
 
@@ -806,13 +808,12 @@ pub(super) const LOOK_BACK_BYTES: u64 = 256 * 1024;
 /// Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a start or a
 /// keyed end, each child end, its last ultracode setting, its last folder, each
 /// turn its CLI's own reviewer decides, and each agent's last model and level.
-/// [`resend`] sends them, except where the span ended the session: its caller
-/// then keeps the folder alone ([`last_folder`]). Mid-attach to a delegating
-/// session whose backlog exceeds `MAX_PENDING_BYTES` never decodes the in-flight
-/// dispatch line, leaving the reducer no Task in flight, so the parent never
-/// shows Delegating. A re-emitted start shows the turn the session is in; a
-/// re-emitted end closes its own turn, and on one ordered stream (the turn
-/// ledger's `Brackets::OneStream`) whatever turn the skip buried the end of.
+/// [`resend`] sends them. Mid-attach to a delegating session whose backlog
+/// exceeds `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving
+/// the reducer no Task in flight, so the parent never shows Delegating. A
+/// re-emitted start shows the turn the session is in; a re-emitted end closes
+/// its own turn, and on one ordered stream (the turn ledger's
+/// `Brackets::OneStream`) whatever turn the skip buried the end of.
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in

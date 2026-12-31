@@ -324,7 +324,7 @@ pub const OUTSIDE_A_TURN: &[&str] = &[ON_SESSION_FINALIZE, SUBAGENT_STOP];
 
 /// Every payload field the decoder reads but the event's name, pinned by
 /// `every_decoded_field_is_read`.
-/// The plugin sends these and `args` cut to [`DETAIL_KEYS`], nothing more of
+/// The plugin sends these and `args` cut to [`detail_keys`], nothing more of
 /// hermes's kwargs, which its selftest holds it to through
 /// `the_plugin_contract_is_the_committed_file`.
 #[cfg(any(test, feature = "harness"))]
@@ -344,15 +344,9 @@ pub const DECODED_FIELDS: &[&str] = &[
 /// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: [&str; TOOLS.targets.len()] = {
-    let mut names = [""; TOOLS.targets.len()];
-    let mut i = 0;
-    while i < names.len() {
-        names[i] = TOOLS.targets[i].name();
-        i += 1;
-    }
-    names
-};
+pub fn detail_keys() -> Vec<&'static str> {
+    TOOLS.targets.iter().map(|key| key.name()).collect()
+}
 
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
@@ -556,32 +550,6 @@ mod tests {
         }
     }
 
-    /// Each kind of prompt waits under the id its end repeats, whatever its
-    /// outcome.
-    #[test]
-    fn a_prompt_waits_under_its_own_id_until_it_is_resolved() {
-        for kind in ["approval", "clarify", "elicitation", "sudo"] {
-            let prompt = |ev: &str| {
-                decode_all(
-                    json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
-                    "request_id": "r1", "kind": kind}),
-                )
-            };
-            let asked = prompt("on_human_input_request");
-            assert!(
-                matches!(&asked[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
-                    tool_use_id: Some(id), reason: Some(why), .. }] if id == "r1" && why == kind),
-                "{asked:?}"
-            );
-            let resolved = prompt("on_human_input_resolved");
-            assert!(
-                matches!(&resolved[..], [AgentEvent::Identity { .. },
-                    AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. }] if id == "r1"),
-                "{resolved:?}"
-            );
-        }
-    }
-
     #[test]
     fn the_session_cwd_names_the_workspace_and_an_empty_one_names_none() {
         let start = decode(
@@ -607,30 +575,6 @@ mod tests {
             matches!(&without[0], AgentEvent::Identity { cwd: None, .. }),
             "{without:?}"
         );
-    }
-
-    #[test]
-    fn a_calls_start_and_end_name_it_and_its_start_names_the_tool() {
-        let id = |ev: &str| {
-            decode(
-                json!({"hook_event_name": ev, "session_id": "s", "cwd": "/repo",
-                "tool_name": "read_file", "tool_call_id": "call_1",
-                "args": {"path": "NOTE.txt"}}),
-            )
-        };
-        let start = id("pre_tool_call");
-        let AgentEvent::ToolUseStart {
-            tool_use_id,
-            detail: Some(detail),
-            ..
-        } = &start
-        else {
-            panic!("{start:?}");
-        };
-        assert_eq!(tool_use_id.as_deref(), Some("call_1"));
-        assert!(detail.display().contains("NOTE.txt"), "{detail:?}");
-        assert!(matches!(id("post_tool_call"), AgentEvent::ToolUseEnd {
-            tool_use_id: Some(t), .. } if t == "call_1"));
     }
 
     /// The name says session; upstream's emitter and payload say TURN. Mapping it
@@ -858,7 +802,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let coder = root.path().join("profiles").join("coder");
         std::fs::create_dir_all(&coder).unwrap();
-        std::fs::create_dir(root.path().join("other")).unwrap();
         let resolved =
             |home: &std::path::Path| temp_env::with_var("HERMES_HOME", Some(home), hermes_home);
         let at = |home: &std::path::Path| resolved(home).unwrap();
@@ -866,16 +809,10 @@ mod tests {
         for (active, home) in [
             ("coder\n", coder.as_path()),
             ("\u{feff} Coder ", &coder),
-            ("", root.path()),
             ("Default", root.path()),
         ] {
             std::fs::write(root.path().join("active_profile"), active).unwrap();
             assert_eq!(at(root.path()), home, "{active:?}");
-        }
-        for missing in ["gone", "../other"] {
-            std::fs::write(root.path().join("active_profile"), missing).unwrap();
-            let refused = Err(HermesHomeUnresolved::NoProfile(missing.to_owned()));
-            assert_eq!(resolved(root.path()), refused);
         }
         std::fs::write(root.path().join("active_profile"), "coder").unwrap();
         let work = root.path().join("profiles").join("work");

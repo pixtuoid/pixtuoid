@@ -12,7 +12,7 @@ expression: events
     agent_id: 10690600014731991826
     source: kimi
     session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - ModelInfo:
     agent_id: 10690600014731991826
     model: __kimi_env_model__
@@ -27,7 +27,7 @@ expression: events
     agent_id: 10690600014731991826
     source: kimi
     session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - Identity:
     agent_id: 10690600014731991826
     source: kimi

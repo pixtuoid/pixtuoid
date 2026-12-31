@@ -6,18 +6,16 @@
 //! line, since the watcher reads a file in order. A line's write stamp dates
 //! its write, or for a line with none, the stamped lines around it do. By the
 //! same stamps, [`child_ends`] folds a recorded run's every file to say which
-//! children ended and which made calls after the reducer ended them, and
-//! [`write_windows`] dates a capture's bytes.
+//! children ended and which made calls after the reducer ended them.
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{BreadcrumbSink, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
+use super::{Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::source::registry::{ChildEndInference, descriptor_for};
@@ -25,7 +23,7 @@ use crate::state::{ActivityState, SceneState};
 use crate::{AgentEvent, AgentId, Transport};
 
 /// One event a merge applied.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     /// The stream its line rode.
     pub transport: Transport,
@@ -33,21 +31,11 @@ pub struct Step {
     /// transcript line is a read of its own, and any registration rides in with it.
     pub line: usize,
     /// When it reached the reducer.
-    #[cfg(test)]
-    at: SystemTime,
+    pub at: SystemTime,
     /// The event.
     pub event: AgentEvent,
     /// Its agent's state once it applied; `None` with no slot to hold it.
     pub state: Option<ActivityState>,
-}
-
-/// One order's fold.
-#[derive(Debug)]
-pub struct Merged {
-    /// What the pipeline observed, its events in arrival order.
-    pub driven: Driven,
-    /// Each event as it applied.
-    pub steps: Vec<Step>,
 }
 
 /// A line `read` delivered events for, a registration alone included, and when its
@@ -64,7 +52,7 @@ struct Written {
     events: Vec<Delivered>,
 }
 
-/// Every order a session's two streams can reach the reducer in, each folded.
+/// Every order a session's two streams can reach the reducer in.
 #[derive(Debug)]
 pub struct Merges {
     hooks: Vec<Written>,
@@ -72,31 +60,6 @@ pub struct Merges {
     /// For each transcript line, the fewest and the most hooks that can reach
     /// the reducer before it.
     bounds: Vec<(usize, usize)>,
-    /// How many hooks precede each transcript line in the next order.
-    next: Option<Vec<usize>>,
-    /// What decoding counted, which every order shares.
-    decoded: Driven,
-    /// The last order folded, kept so the next resumes where they part.
-    trail: Trail,
-}
-
-/// An order's fold, with a [`Mark`] after each of its transcript lines: the
-/// odometer moves the later lines fastest, so most orders share all but their
-/// tail with the one before, which is folded once instead of once per order.
-#[derive(Debug, Default)]
-struct Trail {
-    order: Vec<usize>,
-    marks: Vec<Mark>,
-    steps: Vec<Step>,
-}
-
-/// The fold just past one transcript line, and how much of the trail it had.
-#[derive(Debug)]
-struct Mark {
-    fold: Fold,
-    steps: usize,
-    last: SystemTime,
-    taken: usize,
 }
 
 impl Drive {
@@ -123,28 +86,18 @@ impl Drive {
         fold.hold_read(self, hooks.iter().chain(lines).map(|l| &l.borrow().vouch));
         let read =
             |line: &WireLine, events| fold.deliver(self, own, &[Some(line.as_str())], events);
-        let sink = BreadcrumbSink::default();
-        let (hooks, transcript) = tracing::subscriber::with_default(sink.clone(), || {
-            let hooks = written(
-                &Decode::Hooks,
-                hooks,
-                |_, e| e.into_iter().map(Delivered::Wire).collect(),
-                &mut decoded,
-                |v| Stamp::ForwardedAt.read(v),
-            );
-            let transcript = written(&self.decode, lines, read, &mut decoded, |v| stamp.read(v));
-            (hooks, transcript)
-        });
-        decoded.breadcrumbs = sink.take();
-        let bounds = bounds(&hooks, &transcript);
-        let next = first_order(&bounds);
+        let hooks = written(
+            &Decode::Hooks,
+            hooks,
+            |_, e| e.into_iter().map(Delivered::Wire).collect(),
+            &mut decoded,
+            |v| Stamp::ForwardedAt.read(v),
+        );
+        let transcript = written(&self.decode, lines, read, &mut decoded, |v| stamp.read(v));
         Some(Merges {
+            bounds: bounds(&hooks, &transcript),
             hooks,
             transcript,
-            bounds,
-            next,
-            decoded,
-            trail: Trail::default(),
         })
     }
 }
@@ -174,18 +127,12 @@ pub(super) enum Stamp {
 impl Stamp {
     /// A `kind` file of `source`'s; `None` for any but hook payloads where
     /// `source` has no write stamp.
-    fn of(source: &str, kind: FileKind) -> Option<Self> {
+    pub(super) fn of(source: &str, kind: FileKind) -> Option<Self> {
         if kind == FileKind::Hooks {
             return Some(Self::ForwardedAt);
         }
         let &(_, key, spelling) = WRITE_STAMPS.iter().find(|(s, ..)| *s == source)?;
         Some(Self::Written(key, spelling))
-    }
-
-    /// A capture's `file` of `source`'s, by the drive that reads it
-    /// ([`Drive::for_file`]).
-    pub(super) fn of_file(source: &str, file: &std::path::Path) -> Option<Self> {
-        Drive::for_file(source, file).and_then(|d| Self::of(source, d.kind()))
     }
 
     /// The top-level key it rides.
@@ -204,29 +151,6 @@ impl Stamp {
             Self::Written(_, spelling) => stamp_of(stamp, spelling),
         }
     }
-}
-
-/// The instants each unit ([`wire_units`](super::wire_units)) of a `source`
-/// capture's `file` could have been written at, by the stamp
-/// [`child_ends`] orders it by; a unit with none names none.
-///
-/// # Errors
-///
-/// If `file` can't be read.
-pub fn write_windows(
-    source: &str,
-    file: &std::path::Path,
-) -> std::io::Result<Vec<RangeInclusive<SystemTime>>> {
-    let Some(stamp) = Stamp::of_file(source, file) else {
-        return Ok(Vec::new());
-    };
-    Ok((super::captures::json_units(source, file)?.iter())
-        .filter_map(|v| stamp.read(v))
-        .map(|(since, within)| {
-            let at = SystemTime::UNIX_EPOCH + since;
-            at..=at + within
-        })
-        .collect())
 }
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
@@ -305,87 +229,6 @@ fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<(usize, usize)> {
     out
 }
 
-/// The order with every transcript line as early as `bounds` let it be, `None`
-/// when they admit none.
-fn first_order(bounds: &[(usize, usize)]) -> Option<Vec<usize>> {
-    bounds
-        .iter()
-        .all(|(lo, hi)| lo <= hi)
-        .then(|| bounds.iter().map(|&(lo, _)| lo).collect())
-}
-
-impl Merges {
-    /// The order after `order`, as an odometer counts: the last line that can
-    /// move one hook later does, and every line after it goes back to its
-    /// earliest.
-    fn after(&self, order: &[usize]) -> Option<Vec<usize>> {
-        let mut next = order.to_vec();
-        let k = (0..next.len())
-            .rev()
-            .find(|&k| next[k] < self.bounds[k].1)?;
-        next[k] += 1;
-        for j in k + 1..next.len() {
-            next[j] = next[j - 1].max(self.bounds[j].0);
-        }
-        Some(next)
-    }
-
-    /// `order` folded: each line at the earliest instant it can arrive there,
-    /// resumed from the last order's [`Mark`] before the first line whose
-    /// hooks differ.
-    fn folded(&mut self, order: &[usize]) -> Merged {
-        let trail = &mut self.trail;
-        let shared = (trail.order.iter().zip(order))
-            .take_while(|(a, b)| a == b)
-            .count();
-        trail.marks.truncate(shared);
-        let (mut fold, mut last, mut taken) = match trail.marks.last() {
-            Some(mark) => {
-                trail.steps.truncate(mark.steps);
-                (mark.fold.clone(), mark.last, mark.taken)
-            }
-            None => {
-                trail.steps.clear();
-                let fold = Fold {
-                    driven: Driven {
-                        lines: self.decoded.lines,
-                        unparseable: self.decoded.unparseable,
-                        decode_errors: self.decoded.decode_errors.clone(),
-                        ..Driven::empty()
-                    },
-                    ..Fold::default()
-                };
-                (fold, SystemTime::UNIX_EPOCH, 0)
-            }
-        };
-        for (t, &before) in self.transcript.iter().zip(order).skip(shared) {
-            for h in self.hooks.get(taken..before).unwrap_or_default() {
-                arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
-            }
-            taken = taken.max(before);
-            arrive(&mut fold, &mut trail.steps, &mut last, Transport::Jsonl, t);
-            trail.marks.push(Mark {
-                fold: fold.clone(),
-                steps: trail.steps.len(),
-                last,
-                taken,
-            });
-        }
-        for h in self.hooks.get(taken..).unwrap_or_default() {
-            arrive(&mut fold, &mut trail.steps, &mut last, Transport::Hook, h);
-        }
-        trail.order = order.to_vec();
-        // A fold applies decoded events and logs no drift: decoding's
-        // breadcrumbs are every order's.
-        let mut driven = fold.finish();
-        driven.breadcrumbs = self.decoded.breadcrumbs.clone();
-        Merged {
-            driven,
-            steps: trail.steps.clone(),
-        }
-    }
-}
-
 /// One state a prefix of some order leaves.
 #[derive(Clone)]
 struct Reached<S> {
@@ -419,18 +262,37 @@ impl<S: Clone + PartialEq> Reached<S> {
         let alike = cell
             .entry(format!("{:?}", next.fold.driven.scene))
             .or_default();
-        if !(alike.iter()).any(|r| r.seen == next.seen && r.fold.folds_alike(&next.fold)) {
+        if !(alike.iter()).any(|r| r.seen == next.seen && r.fold == next.fold) {
             alike.push(next);
         }
     }
 }
 
 impl Merges {
+    /// How many orders there are.
+    pub fn order_count(&self) -> usize {
+        // The orders of the transcript lines so far, by how many hooks came.
+        let mut row = vec![0_usize; self.hooks.len() + 1];
+        row[0] = 1;
+        for &(fewest, most) in &self.bounds {
+            let mut so_far = 0_usize;
+            for (taken, orders) in row.iter_mut().enumerate() {
+                so_far += *orders;
+                *orders = if (fewest..=most).contains(&taken) {
+                    so_far
+                } else {
+                    0
+                };
+            }
+        }
+        row.into_iter().sum()
+    }
+
     /// Folds each state the orders pass through once, not once per order
-    /// through it: prefixes of the same lines whose folds fold alike and whose `S`
-    /// are equal have one future. `step` takes each step into `S`, and `end` each
-    /// state the orders end in, both with an order that leads there. A scene's
-    /// `running_ms` reads 0.
+    /// through it: prefixes of the same lines whose folds and whose `S` are equal
+    /// have one future. `step` takes each step into `S`, and `end` each state the
+    /// orders end in, both with an order that leads there. A scene's `running_ms`
+    /// reads 0.
     pub fn walk<S: Clone + Default + PartialEq>(
         self,
         mut step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
@@ -491,21 +353,10 @@ fn arrive(
         steps.push(Step {
             transport,
             line: w.line,
-            #[cfg(test)]
             at: *last,
             event: event.clone(),
             state: (fold.driven.scene.agents.get(&event.agent_id())).map(|s| s.state.clone()),
         });
-    }
-}
-
-impl Iterator for Merges {
-    type Item = Merged;
-
-    fn next(&mut self) -> Option<Merged> {
-        let order = self.next.take()?;
-        self.next = self.after(&order);
-        Some(self.folded(&order))
     }
 }
 
@@ -525,8 +376,8 @@ pub struct ChildEnds {
 /// How a recorded run's children end. The run's `files` (`capture_files_under`),
 /// each with its bytes, fold through one [`Fold`] unit by unit in the order their
 /// stamps (`Stamp`) say they were written, one with none at its file's nearest
-/// stamp before it, or at its first where none comes before. The reducer is the
-/// one authority on a child's end, so a decoder's end at a stop whose hook kept
+/// stamp before it, or at its first where none comes before. A call counts from
+/// the reducer's end alone, so a decoder's end at a stop whose hook kept
 /// the turn going, and an end its source's `child_end_inference` draws for a
 /// child that runs on, are each found by the calls the child goes on to make,
 /// until a unit shows it again with none of its ended life's work. Two files'
@@ -675,9 +526,7 @@ pub fn child_ends(
         // Even one its parent's end took out first: a Workflow journal's units
         // carry no stamp, so they fold last.
         ended.extend(driven.events[seen..].iter().filter_map(|e| match e {
-            AgentEvent::SessionEnd { agent_id, .. } => {
-                (!stands.contains(agent_id)).then_some(*agent_id)
-            }
+            AgentEvent::SessionEnd { agent_id, .. } => Some(*agent_id),
             _ => None,
         }));
     }
@@ -775,18 +624,30 @@ mod tests {
         WireLine::unchecked(line.to_string())
     }
 
-    /// `merged`'s lines in the order they arrived, as each one's stream and index,
-    /// a line's run of steps once.
-    fn arrivals(merged: &Merged) -> Vec<(Transport, usize)> {
-        let mut lines: Vec<(Transport, usize)> =
-            merged.steps.iter().map(|s| (s.transport, s.line)).collect();
-        lines.dedup();
-        lines
+    /// The steps of each order `merges` admits, the orders sorted by step: a
+    /// transcript step before a hook step, then by line.
+    fn steps(merges: Merges) -> Vec<Vec<Step>> {
+        let (count, mut orders) = (merges.order_count(), Vec::new());
+        merges.walk(
+            |steps: &mut Vec<Step>, s, _| steps.push(s.clone()),
+            |steps, _, _| orders.push(steps.clone()),
+        );
+        assert_eq!(orders.len(), count);
+        orders.sort_by_key(|steps| -> Vec<_> {
+            steps.iter().map(|s| (s.transport == H, s.line)).collect()
+        });
+        orders
     }
 
-    /// Each order's [`arrivals`].
+    /// Each order's lines as they arrived, as each one's stream and index, a
+    /// line's run of steps once.
     fn orders(merges: Merges) -> Vec<Vec<(Transport, usize)>> {
-        merges.map(|m| arrivals(&m)).collect()
+        let arrivals = |steps: Vec<Step>| {
+            let mut lines: Vec<_> = steps.iter().map(|s| (s.transport, s.line)).collect();
+            lines.dedup();
+            lines
+        };
+        steps(merges).into_iter().map(arrivals).collect()
     }
 
     const H: Transport = Transport::Hook;
@@ -957,13 +818,9 @@ mod tests {
     fn each_event_applies_on_its_lines_transport_when_that_line_arrives() {
         let hooks = [hook("SessionStart", 1_000), hook("PostToolUse", 3_000)];
         let lines = [call(2_000)];
-        let merged: Vec<Merged> = drive()
-            .merges(&hooks, &lines)
-            .expect("codex merges")
-            .collect();
-        let last = merged.last().expect("an order");
+        let orders = steps(drive().merges(&hooks, &lines).expect("codex merges"));
+        let last = orders.last().expect("an order");
         let hook = last
-            .steps
             .iter()
             .find(|s| s.transport == H && s.line == 1)
             .expect("the second hook's step");
@@ -971,25 +828,23 @@ mod tests {
             hook.at,
             SystemTime::UNIX_EPOCH + Duration::from_millis(3_000)
         );
-        let late_call = last.steps.last().expect("a step");
+        let late_call = last.last().expect("a step");
         assert_eq!(late_call.transport, J);
         assert_eq!(
             late_call.at, hook.at,
             "a line arriving behind a hook arrives no sooner than it"
         );
         assert!(
-            last.steps
-                .iter()
+            last.iter()
                 .any(|s| matches!(s.event, AgentEvent::SessionStart { .. }) && s.transport == J),
             "the registration rides in with the transcript's first line"
         );
-        assert_eq!(last.driven.events.len(), last.steps.len());
     }
 
     /// The transcript lines whose steps a Jsonl `SessionStart` leads.
-    fn led_by_a_start(merged: &Merged) -> Vec<usize> {
+    fn led_by_a_start(steps: &[Step]) -> Vec<usize> {
         let (mut led, mut last) = (Vec::new(), None);
-        for s in merged.steps.iter().filter(|s| s.transport == J) {
+        for s in steps.iter().filter(|s| s.transport == J) {
             if last != Some(s.line) && matches!(s.event, AgentEvent::SessionStart { .. }) {
                 led.push(s.line);
             }
@@ -1003,72 +858,8 @@ mod tests {
     #[test]
     fn a_registering_drive_leads_each_line_that_lives() {
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000), output(3_000)]);
-        for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-            let registered = (
-                led_by_a_start(&merged),
-                merged.driven.registration_events.len(),
-            );
-            assert_eq!(registered, (vec![0, 1], 2), "{:?}", merged.steps);
-        }
-    }
-
-    /// An omp entry written `secs` into a minute, as the recorded ones are.
-    fn omp_line(secs: u64, mut entry: Value) -> WireLine {
-        entry["timestamp"] = json!(format!("2026-11-03T04:00:{secs:02}.000Z"));
-        WireLine::unchecked(entry.to_string())
-    }
-
-    /// A line that ends its own session registers nothing, and a life after an
-    /// end registers again.
-    #[test]
-    fn an_ending_line_registers_nothing_and_a_life_after_it_registers_again() {
-        let drive = Drive::transcript("omp", "/h/.omp/agent/sessions/-repo/2026_s-1.jsonl")
-            .expect("omp has a transcript")
-            .registering();
-        let tool = |secs| {
-            let call = json!({"type": "toolCall", "id": "call_1", "name": "read", "arguments": {}});
-            let message = json!({"role": "assistant", "content": [call]});
-            omp_line(
-                secs,
-                json!({"type": "message", "id": "m1", "message": message}),
-            )
-        };
-        let end = |secs| {
-            omp_line(
-                secs,
-                json!({"type": "custom", "id": "e1", "customType": "session_exit"}),
-            )
-        };
-        let recordings = [
-            (vec![tool(1), end(2), tool(3)], vec![0, 2], 2),
-            (vec![end(1), tool(2)], vec![1], 1),
-        ];
-        for (lines, led, registrations) in recordings {
-            for merged in drive.merges(&[], &lines).expect("omp merges") {
-                let registered = (
-                    led_by_a_start(&merged),
-                    merged.driven.registration_events.len(),
-                );
-                assert_eq!(
-                    registered,
-                    (led.clone(), registrations),
-                    "{:?}",
-                    merged.steps
-                );
-            }
-        }
-    }
-
-    /// Only a registering drive leads its merges with the watcher's registration:
-    /// a transcript that carries its own start would get a duplicate.
-    #[test]
-    fn a_bare_drives_merges_carry_no_registration() {
-        let bare = Drive::transcript("codex", &rollout()).expect("codex has a transcript");
-        let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000)]);
-        for merged in bare.merges(&hooks, &lines).expect("codex merges") {
-            let starts = (merged.steps.iter())
-                .filter(|s| s.transport == J && matches!(s.event, AgentEvent::SessionStart { .. }));
-            assert_eq!(starts.count(), 0, "{:?}", merged.steps);
+        for order in steps(drive().merges(&hooks, &lines).expect("codex merges")) {
+            assert_eq!(led_by_a_start(&order), [0, 1], "{order:?}");
         }
     }
 
@@ -1176,8 +967,7 @@ mod tests {
     /// reasonix registers its child on each of the child's hooks, so each call
     /// the child makes after its row's inferred end is found, though the hook
     /// that carries it brings the child back, or a unit of the root's comes
-    /// between them. The first lands inside `B1_CASCADE_GRACE`, which waits
-    /// only on the parent's next dispatch.
+    /// between them. The first is at its end's own instant.
     #[test]
     fn the_calls_that_re_register_an_ended_child_are_found() {
         let hook = rx_hook;
@@ -1187,7 +977,7 @@ mod tests {
             hook(1000, "s1", "PreToolUse", "explore"),
             hook(2000, child, "PreToolUse", "read_file"),
             hook(3000, "s1", "PostToolUse", "explore"),
-            hook(3500, child, "PreToolUse", "read_file"),
+            hook(3000, child, "PreToolUse", "read_file"),
             hook(4000, child, "PostToolUse", "read_file"),
             hook(4200, "s1", "PreToolUse", "read_file"),
             hook(4500, child, "PreToolUse", "read_file"),

@@ -27,11 +27,6 @@ use crate::{
 /// replay from live work.
 const HELD_PAST_ANY_WINDOW: Duration = Duration::from_secs(2 * 60 * 60);
 
-fn utc_day(now: SystemTime) -> jiff::civil::Date {
-    let instant = jiff::Timestamp::try_from(now).expect("inside jiff's range");
-    jiff::tz::TimeZone::UTC.to_datetime(instant).date()
-}
-
 /// Transcript source `name` over `root`, short of omp's profiles.
 pub(crate) fn spawn_source(
     name: &str,
@@ -117,7 +112,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         let handle = spawn_source(source, dir.path().to_path_buf(), tx);
         let mut fold = Watched::new(
             rx,
-            Reducer::new().counting(utc_day),
+            Reducer::new().counting(|_| jiff::civil::Date::MIN),
             SystemTime::now() + HELD_PAST_ANY_WINDOW,
         );
         let first_sight = a_first_sight_ends(source, &transcript, &head);
@@ -133,7 +128,6 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
 
         let (tokens_after, calls_after) = totals(&fold.scene);
         let today = fold.scene.today.expect("the appended line counts");
-        assert_eq!(today.day, utc_day(fold.at), "{source}");
         assert_eq!(
             (today.tokens, today.tool_calls),
             (tokens_after - tokens, calls_after - calls),

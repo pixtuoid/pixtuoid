@@ -683,35 +683,26 @@ const ID_FAMILIES: &[IdFamily] = &[
         seen_in: "claude_code/fixtures/subagent-hermetic",
         renamed: &[("agent-a8074a27caeedb715", "agent-a615cb511b5899d39")],
     },
+    // A session's, a permission's or a form's.
     IdFamily {
-        name: "opencode-session",
+        name: "opencode",
         key: None,
-        pattern: r"ses_[0-9A-Za-z]{26}",
-        seen_in: "opencode/fixtures/tool-run-hermetic",
-        renamed: &[(
-            "ses_eabb87c3cffeVHXkPkR0sAM6MD",
-            "ses_eab5376a1ffezRy0f5TzOmUH7a",
-        )],
-    },
-    IdFamily {
-        name: "opencode-permission",
-        key: None,
-        pattern: r"per_[0-9A-Za-z]{26}",
-        seen_in: "opencode/fixtures/permission-hermetic",
-        renamed: &[(
-            "per_2ae6fb88a001q3ETqMZ3RCLZAw",
-            "per_2af00c87f001Iy8vK5Gx82BR1J",
-        )],
-    },
-    IdFamily {
-        name: "opencode-form",
-        key: None,
-        pattern: r"frm_[0-9A-Za-z]{26}",
+        pattern: r"(?:ses|per|frm)_([0-9A-Za-z]{26})",
         seen_in: "opencode/fixtures/ask-hermetic",
-        renamed: &[(
-            "frm_2ae702ad0001FxyAf0xpQWL0kd",
-            "frm_2c7782a1a001nJhhqfACrVxBFI",
-        )],
+        renamed: &[
+            (
+                "ses_eabb87c3cffeVHXkPkR0sAM6MD",
+                "ses_eab5376a1ffezRy0f5TzOmUH7a",
+            ),
+            (
+                "per_2ae6fb88a001q3ETqMZ3RCLZAw",
+                "per_2af00c87f001Iy8vK5Gx82BR1J",
+            ),
+            (
+                "frm_2ae702ad0001FxyAf0xpQWL0kd",
+                "frm_2c7782a1a001nJhhqfACrVxBFI",
+            ),
+        ],
     },
     IdFamily {
         name: "codewhale-session",
@@ -1283,13 +1274,16 @@ mod tests {
     /// only its ids and clocks reads as unchanged.
     #[test]
     fn every_kept_clock_is_masked_whole() {
+        use crate::harness::Drive;
         use crate::harness::merge::Stamp;
         use crate::harness::reads::WRITE_STAMPS;
         const HOOKS: &str = "the hook streams";
         let mut kept: BTreeSet<String> = BTreeSet::new();
         for capture in captures(&crate::harness::sources_root()) {
             for file in jsonl_files_under(&capture.dir) {
-                let Some(stamp) = Stamp::of_file(&capture.source, &file) else {
+                let Some(stamp) = Drive::for_file(&capture.source, &file)
+                    .and_then(|d| Stamp::of(&capture.source, d.kind()))
+                else {
                     continue;
                 };
                 let keeper = match stamp {

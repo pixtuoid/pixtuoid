@@ -43,13 +43,11 @@ tests/
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait and sealed, shared with native_watch.rs ·
+│                        native.rs: tests that need the native watch backend ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real
 │                        `Source::run`, which `harness::Drive`, with no tailer, can't see)
-├── native_watch.rs      tests needing the native watch backend: their own process, so
-│                        `watcher`'s process-wide `fast_watch()` polling can't reach them
 ├── transport/main.rs    relay (both) · #[cfg(unix)] socket / #[cfg(windows)] pipe
 └── socket_path_parity.rs · supported_sources_manifest.rs · pinned_by_claims.rs ·
     lang_gates.rs · shim_stamp_parity.rs · pair_link_site.rs · published_package.rs
@@ -86,11 +84,11 @@ which holds every other step.
    - A transcript-bearing fixture is driven `registering()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
-   - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`
-     row in place before recording (CONTRIBUTING step 5 says why), or, for
-     a transcript of no events, its `harness::EVENTLESS_TRANSCRIPTS` row,
-     and one with hooks too a scenario recording both streams, which only
-     CONTRIBUTING step 8's install target can record.
+   - A source with both a transcript and hooks needs a scenario recording
+     both streams, which only CONTRIBUTING step 8's install target can
+     record, and its `harness::reads::WRITE_STAMPS` row in place before
+     recording (step 5 says why), or, for a transcript of no events, its
+     `harness::EVENTLESS_TRANSCRIPTS` row.
 2. **Only for unique behavior** (subagent hooks, custom lifecycle): a
    `tests/sources/<module>.rs`, registered in `sources/main.rs`. A plain CLI
    (antigravity) needs none.

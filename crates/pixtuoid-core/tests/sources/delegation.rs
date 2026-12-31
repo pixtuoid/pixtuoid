@@ -206,8 +206,7 @@ fn the_task_detail_lands_on_the_call_actually_named_task() {
 }
 
 /// dsh's dispatch returns the child's id at launch, so its drain says nothing
-/// about the child: still standing past the b1 grace, which the fold's tick
-/// after each event crosses, and gone only on its own `session_end`.
+/// about the child: still standing, and gone only on its own `session_end`.
 #[test]
 fn dsh_s_dispatch_end_leaves_its_running_child_standing() {
     use std::time::{Duration, SystemTime};

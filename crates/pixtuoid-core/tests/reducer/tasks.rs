@@ -3,13 +3,13 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::{AgentEvent, Resolution, ToolDetail, Transport};
-use pixtuoid_core::state::reducer::{B1_CASCADE_GRACE, Reducer};
+use pixtuoid_core::state::reducer::Reducer;
 use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, apply_hook_payload, cc_notice, delegating_pair, start_as_at, start_at,
-    tool_use_end, tool_use_start, turn_end, user_action_request, user_action_request_for,
+    HOOK_AND_TRANSCRIPT, apply_hook_payload, delegating_pair, start_as_at, start_at, tool_use_end,
+    tool_use_start, turn_end, user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -65,17 +65,16 @@ fn a_transcript_echo_of_an_ended_call_never_reopens_it() {
     }
 }
 
-/// A Task's end walks a child out only where it names no call and its source
-/// infers from it: a reasonix dispatch's child fires no end of its own, while
-/// codex's `spawn_agent` returns at launch and its child ends itself.
+/// A Task's end walks a child out only where its source infers that: a reasonix
+/// dispatch's child fires no end of its own, while codex's `spawn_agent` returns
+/// at launch and its child ends itself.
 #[test]
-fn only_an_untracked_task_end_walks_out_a_child_and_only_where_its_source_infers_it() {
-    for (source, parent_tool, call, walks_out) in [
-        ("reasonix", "Agent", None, true),
-        ("codex", "Agent", None, false),
-        ("reasonix", "Bash: ls", None, false),
-        ("reasonix", "Agent", Some("call_1"), false),
-        ("an-unregistered-cli", "Agent", Some("call_1"), false),
+fn only_a_task_end_walks_out_a_child_and_only_where_its_source_infers_it() {
+    for (source, parent_tool, walks_out) in [
+        ("reasonix", "Agent", true),
+        ("codex", "Agent", false),
+        ("reasonix", "Bash: ls", false),
+        ("an-unregistered-cli", "Agent", false),
     ] {
         let mut scene = SceneState::uniform(8);
         let mut r = Reducer::new();
@@ -100,7 +99,7 @@ fn only_an_untracked_task_end_walks_out_a_child_and_only_where_its_source_infers
             &mut r,
             &mut scene,
             parent,
-            call,
+            None,
             Some(parent_tool),
             at(1),
             Transport::Hook,
@@ -121,15 +120,11 @@ fn only_an_untracked_task_end_walks_out_a_child_and_only_where_its_source_infers
             Transport::Hook,
         );
         tool_use_end(&mut r, &mut scene, child, None, at(3), Transport::Hook);
-        tool_use_end(&mut r, &mut scene, parent, call, at(4), Transport::Hook);
-        r.tick(
-            &mut scene,
-            at(4) + B1_CASCADE_GRACE + Duration::from_millis(10),
-        );
+        tool_use_end(&mut r, &mut scene, parent, None, at(4), Transport::Hook);
         assert_eq!(
             scene.agents[&child].exiting_at.is_some(),
             walks_out,
-            "{source}: the child's walk-out on its parent's {parent_tool} end, naming {call:?}"
+            "{source}: the child's walk-out on its parent's {parent_tool} end"
         );
         assert!(
             scene.agents[&parent].exiting_at.is_none(),
@@ -173,10 +168,6 @@ fn a_turn_end_over_an_untracked_task_walks_out_its_child() {
     );
     let end = t0 + Duration::from_secs(1);
     turn_end(&mut r, &mut scene, parent, end, Transport::Hook);
-    r.tick(
-        &mut scene,
-        end + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
     assert!(scene.agents[&child].exiting_at.is_some());
     assert!(scene.agents[&parent].exiting_at.is_none());
 }
@@ -195,273 +186,63 @@ fn feed_reasonix(
 }
 
 /// Two reasonix skill calls overlap. The first return walks out the other's
-/// live child too; that child comes back on its next hook, and the other
+/// live child too; that child turns round on its next hook, and the other
 /// call's return must still walk it out, though the parent went Idle between.
 #[test]
 fn overlapping_skill_calls_each_walk_their_child_out_on_return() {
-    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let at = |ms| t0 + Duration::from_millis(ms);
-    let late_child = AgentId::from_parts("reasonix", "root:subagent:call_b");
-
-    feed_reasonix(&mut r, &mut scene, ("SessionStart", "root", ""), at(0));
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root", "explore"),
-        at(100),
-    );
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root", "research"),
-        at(200),
-    );
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root:subagent:call_a", "read_file"),
-        at(300),
-    );
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root:subagent:call_b", "read_file"),
-        at(400),
-    );
-    let first_return = at(1_000);
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PostToolUse", "root", "explore"),
-        first_return,
-    );
-    let gone = first_return + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
-    r.tick(&mut scene, first_return + B1_CASCADE_GRACE);
-    r.tick(&mut scene, gone);
-    assert!(
-        !scene.agents.contains_key(&late_child),
-        "the first return walked it out"
-    );
-
-    let back = gone + Duration::from_secs(1);
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root:subagent:call_b", "read_file"),
-        back,
-    );
-    assert!(
-        scene.agents.contains_key(&late_child),
-        "its next hook brought it back"
-    );
-    let second_return = back + Duration::from_secs(1);
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PostToolUse", "root", "research"),
-        second_return,
-    );
-    r.tick(&mut scene, second_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&late_child].exiting_at.is_some(),
-        "the second return walks its own child out"
-    );
-}
-
-/// An inline skill returns beside a parallel subagent skill's live child. Its
-/// return names no call, so it walks that child out too; the child comes back
-/// on its next hook, and its own call's return walks it out.
-#[test]
-fn an_inline_skills_return_walks_a_live_sibling_child_out_until_its_next_hook() {
-    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let at = |ms| t0 + Duration::from_millis(ms);
-    let child = AgentId::from_parts("reasonix", "root:subagent:call_a");
-    let mut feed = |event: (&str, &str, &str), t| feed_reasonix(&mut r, &mut scene, event, t);
-    feed(("SessionStart", "root", ""), at(0));
-    feed(("PreToolUse", "root", "read_only_skill"), at(100));
-    feed(("PreToolUse", "root", "read_only_skill"), at(200));
-    feed(("PreToolUse", "root:subagent:call_a", "read_file"), at(300));
-    let inline_return = at(400);
-    feed(("PostToolUse", "root", "read_only_skill"), inline_return);
-    let gone = inline_return + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
-    r.tick(&mut scene, inline_return + B1_CASCADE_GRACE);
-    r.tick(&mut scene, gone);
-    assert!(
-        !scene.agents.contains_key(&child),
-        "the inline return walked it out"
-    );
-
-    let back = gone + Duration::from_secs(1);
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root:subagent:call_a", "read_file"),
-        back,
-    );
-    assert!(
-        scene.agents.contains_key(&child),
-        "its next hook brought it back"
-    );
-    let own_return = back + Duration::from_secs(1);
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PostToolUse", "root", "read_only_skill"),
-        own_return,
-    );
-    r.tick(&mut scene, own_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&child].exiting_at.is_some(),
-        "its own call's return walks it out"
-    );
-}
-
-fn returned_reasonix_dispatch(r: &mut Reducer, scene: &mut SceneState) -> SystemTime {
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let at = |ms| t0 + Duration::from_millis(ms);
-    let returned = 1_000;
-    for (hook, ms) in [
-        (("SessionStart", "root", ""), 0),
-        (("PreToolUse", "root", "explore"), 100),
-        (("PreToolUse", "root:subagent:call_a", "read_file"), 200),
-        (("PostToolUse", "root:subagent:call_a", "read_file"), 300),
-        (("PostToolUse", "root", "explore"), returned),
-    ] {
-        feed_reasonix(r, scene, hook, at(ms));
-    }
-    at(returned)
-}
-
-/// A reasonix dispatch carries no call id, so one started inside an earlier
-/// return's grace must cancel that cascade (#151).
-#[test]
-fn an_untracked_dispatch_inside_the_grace_cancels_the_pending_cascade() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let first_child = AgentId::from_parts("reasonix", "root:subagent:call_a");
-    let second_child = AgentId::from_parts("reasonix", "root:subagent:call_b");
-    let first_return = returned_reasonix_dispatch(&mut r, &mut scene);
-
-    for (hook, t) in [
+    let [first, late] = ["root:subagent:call_a", "root:subagent:call_b"];
+    let late_child = AgentId::from_parts("reasonix", late);
+    for (at, event, exiting) in [
+        (0, ("SessionStart", "root", ""), None),
+        (100, ("PreToolUse", "root", "read_only_skill"), None),
+        (200, ("PreToolUse", "root", "read_only_skill"), None),
+        (300, ("PreToolUse", first, "read_file"), None),
+        (400, ("PreToolUse", late, "read_file"), Some(false)),
         (
-            ("PreToolUse", "root", "explore"),
-            first_return + B1_CASCADE_GRACE / 2,
+            1_000,
+            ("PostToolUse", "root", "read_only_skill"),
+            Some(true),
         ),
+        (1_200, ("PostToolUse", late, "read_file"), Some(false)),
         (
-            ("PreToolUse", "root:subagent:call_b", "read_file"),
-            first_return + B1_CASCADE_GRACE * 3 / 4,
+            2_000,
+            ("PostToolUse", "root", "read_only_skill"),
+            Some(true),
         ),
     ] {
-        feed_reasonix(&mut r, &mut scene, hook, t);
-    }
-    r.tick(&mut scene, first_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&second_child].exiting_at.is_none(),
-        "the first return's cascade walked out the second dispatch's live child"
-    );
-
-    let second_return = first_return + B1_CASCADE_GRACE * 2;
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PostToolUse", "root", "explore"),
-        second_return,
-    );
-    r.tick(&mut scene, second_return + B1_CASCADE_GRACE);
-    for child in [first_child, second_child] {
-        assert!(
-            scene.agents[&child].exiting_at.is_some(),
-            "the second return walks the whole subtree out"
-        );
+        feed_reasonix(&mut r, &mut scene, event, t0 + Duration::from_millis(at));
+        let slot = scene.agents.get(&late_child);
+        assert_eq!(slot.map(|s| s.exiting_at.is_some()), exiting, "{at} ms");
     }
 }
 
-/// At the grace boundary the untracked start only shows on the slot once
-/// applied, after the pre-pass fires, so the start itself must cancel the
-/// cascade.
+/// These two calls don't overlap: either return would walk an overlapping
+/// call's child out too.
 #[test]
-fn an_untracked_dispatch_at_the_grace_boundary_cancels_the_pending_cascade() {
+fn a_dispatchs_return_walks_its_child_out_at_once_and_not_the_next_ones() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
-    let first_child = AgentId::from_parts("reasonix", "root:subagent:call_a");
-    let first_return = returned_reasonix_dispatch(&mut r, &mut scene);
-
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PreToolUse", "root", "explore"),
-        first_return + B1_CASCADE_GRACE,
-    );
-    assert!(
-        scene.agents[&first_child].exiting_at.is_none(),
-        "the second dispatch's own start fired the first return's cascade"
-    );
-
-    let second_return = first_return + B1_CASCADE_GRACE * 2;
-    feed_reasonix(
-        &mut r,
-        &mut scene,
-        ("PostToolUse", "root", "explore"),
-        second_return,
-    );
-    r.tick(&mut scene, second_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&first_child].exiting_at.is_some(),
-        "the second return walks the first child out"
-    );
-}
-
-#[test]
-fn a_second_return_inside_the_grace_restarts_the_cascade_clock() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let child = AgentId::from_parts("reasonix", "root:subagent:call_a");
-    let first_return = returned_reasonix_dispatch(&mut r, &mut scene);
-    let second_return = first_return + B1_CASCADE_GRACE / 2;
-    for (event, t) in [
-        ("PreToolUse", first_return + B1_CASCADE_GRACE / 4),
-        ("PostToolUse", second_return),
-    ] {
-        feed_reasonix(&mut r, &mut scene, (event, "root", "explore"), t);
-    }
-
-    r.tick(&mut scene, first_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&child].exiting_at.is_none(),
-        "the cascade fired on the first return's clock"
-    );
-    r.tick(&mut scene, second_return + B1_CASCADE_GRACE);
-    assert!(
-        scene.agents[&child].exiting_at.is_some(),
-        "the cascade fires one grace after the last return"
-    );
-}
-
-#[test]
-fn only_the_parents_own_dispatch_at_the_grace_boundary_cancels_its_cascade() {
-    for (session, tool) in [("root", "read_file"), ("other", "explore")] {
-        let mut scene = SceneState::uniform(8);
-        let mut r = Reducer::new();
-        let first_child = AgentId::from_parts("reasonix", "root:subagent:call_a");
-        let first_return = returned_reasonix_dispatch(&mut r, &mut scene);
-
-        feed_reasonix(
-            &mut r,
-            &mut scene,
-            ("PreToolUse", session, tool),
-            first_return + B1_CASCADE_GRACE,
-        );
-        assert!(
-            scene.agents[&first_child].exiting_at.is_some(),
-            "{session}'s {tool} at the boundary cancelled root's cascade"
-        );
-    }
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let at = |ms| t0 + Duration::from_millis(ms);
+    let [first, second] = ["root:subagent:call_a", "root:subagent:call_b"];
+    let [first_child, second_child] = [first, second].map(|s| AgentId::from_parts("reasonix", s));
+    let mut feed = |event, ms| feed_reasonix(&mut r, &mut scene, event, at(ms));
+    feed(("SessionStart", "root", ""), 0);
+    feed(("PreToolUse", "root", "explore"), 100);
+    feed(("PreToolUse", first, "read_file"), 200);
+    feed(("PostToolUse", first, "read_file"), 300);
+    feed(("PostToolUse", "root", "explore"), 1_000);
+    feed(("PreToolUse", "root", "explore"), 1_100);
+    feed(("PreToolUse", second, "read_file"), 1_200);
+    let exits =
+        |scene: &SceneState| [first_child, second_child].map(|c| scene.agents[&c].exiting_at);
+    assert_eq!(exits(&scene), [Some(at(1_000)), None]);
+    let back = ("PostToolUse", "root", "explore");
+    feed_reasonix(&mut r, &mut scene, back, at(2_000));
+    assert_eq!(exits(&scene), [Some(at(1_000)), Some(at(2_000))]);
 }
 
 /// Two shims a few ms apart can be decoded in either order (#242): a Task's
@@ -781,56 +562,6 @@ fn a_refused_late_task_start_tracks_nothing_in_flight() {
     assert_eq!(scene.agents[&parent].state, ActivityState::Idle);
 }
 
-/// A drained Task's transcript replay, its start and its end however late,
-/// ends nothing the parent shows: its drain already ran.
-#[test]
-fn a_drained_tasks_replayed_end_leaves_the_parents_own_call_shown() {
-    let (mut r, mut scene, parent, t1) = dispatching("replayed-end");
-    let drained = t1 + Duration::from_secs(1);
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        drained,
-        Transport::Hook,
-    );
-    let own = drained + Duration::from_millis(100);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        None,
-        Some("Bash: ls"),
-        own,
-        Transport::Jsonl,
-    );
-    let late = drained + Duration::from_secs(10 * 60);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        late,
-        Transport::Jsonl,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        late,
-        Transport::Jsonl,
-    );
-    match &scene.agents[&parent].state {
-        ActivityState::Running {
-            item: Some(ToolUse { tool, .. }),
-        } => assert_eq!(tool.detail(), Some(&"Bash: ls".into())),
-        other => panic!("expected the parent's own call, got {other:?}"),
-    }
-}
-
 /// A Task's lagging duplicate start keeps the delegating clock its first set.
 #[test]
 fn a_tasks_duplicate_start_keeps_the_delegating_clock() {
@@ -1009,60 +740,57 @@ fn a_turn_end_ends_its_task_call_and_leaves_the_child() {
     );
 }
 
-/// The drain settles only a slot showing a Task: a parent showing its own call,
-/// named or not, keeps it until that call ends.
+/// A Task's drain leaves the parent showing its own named call until that call
+/// ends.
 #[test]
 fn a_task_drain_leaves_the_parents_own_call_shown() {
-    for own in [Some("bash-1"), None] {
-        let mut scene = SceneState::uniform(8);
-        let mut r = Reducer::new();
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-drain-own", t0);
-        let t1 = t0 + Duration::from_secs(1);
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            parent,
-            Some("task-T"),
-            Some("Agent"),
-            t1,
-            Transport::Hook,
-        );
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            parent,
-            own,
-            Some("Bash: ls"),
-            t1 + Duration::from_millis(100),
-            Transport::Jsonl,
-        );
-        let drained = t1 + Duration::from_secs(1);
-        tool_use_end(
-            &mut r,
-            &mut scene,
-            parent,
-            Some("task-T"),
-            drained,
-            Transport::Hook,
-        );
-        r.tick(&mut scene, drained + Duration::from_secs(2));
-        match &scene.agents[&parent].state {
-            ActivityState::Running {
-                item: Some(ToolUse { tool, .. }),
-            } => assert_eq!(tool.detail(), Some(&"Bash: ls".into()), "{own:?}"),
-            other => panic!("expected the parent's own call {own:?}, got {other:?}"),
-        }
-        tool_use_end(
-            &mut r,
-            &mut scene,
-            parent,
-            own,
-            drained + Duration::from_secs(3),
-            Transport::Jsonl,
-        );
-        assert_eq!(scene.agents[&parent].state, ActivityState::Idle, "{own:?}");
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-drain-own", t0);
+    let t1 = t0 + Duration::from_secs(1);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("task-T"),
+        Some("Agent"),
+        t1,
+        Transport::Hook,
+    );
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("bash-1"),
+        Some("Bash: ls"),
+        t1 + Duration::from_millis(100),
+        Transport::Jsonl,
+    );
+    let drained = t1 + Duration::from_secs(1);
+    tool_use_end(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("task-T"),
+        drained,
+        Transport::Hook,
+    );
+    match &scene.agents[&parent].state {
+        ActivityState::Running {
+            item: Some(ToolUse { tool, .. }),
+        } => assert_eq!(tool.detail(), Some(&"Bash: ls".into())),
+        other => panic!("expected the parent's own call, got {other:?}"),
     }
+    tool_use_end(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("bash-1"),
+        drained + Duration::from_secs(3),
+        Transport::Jsonl,
+    );
+    assert_eq!(scene.agents[&parent].state, ActivityState::Idle);
 }
 
 /// The shown Task's drain re-points the slot at a Task still in flight, on the
@@ -1334,38 +1062,6 @@ fn jsonl_ordinary_tool_end_drains_when_hook_end_drops() {
 }
 
 #[test]
-fn jsonl_task_self_end_drains_when_hook_end_drops() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-drop", t0);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        t0 + Duration::from_millis(1_100),
-        Transport::Jsonl,
-    );
-
-    assert_eq!(
-        scene.agents[&parent].state,
-        ActivityState::Idle,
-        "the JSONL Task end is the fallback for the dropped hook END, so it must drain its Task"
-    );
-}
-
-#[test]
 fn task_drain_while_parent_requires_action_keeps_requires_action() {
     use pixtuoid_core::source::ToolDetail;
     let mut scene = SceneState::uniform(4);
@@ -1409,125 +1105,6 @@ fn task_drain_while_parent_requires_action_keeps_requires_action() {
         "parent's permission must stay RequiresAction through a Task drain, got {:?}",
         scene.agents[&id].state
     );
-}
-
-/// The drain of the Task the parent shows settles it onto the other one in
-/// flight, the same state, so its clock keeps running: asserting the state
-/// alone would pass a settle that restarts it.
-#[test]
-fn ending_one_of_two_parallel_tasks_does_not_restart_the_parents_delegating_clock() {
-    let mut r = Reducer::new();
-    let mut scene = SceneState::uniform(4);
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
-    let parent = AgentId::from_transcript_path("/p/parallel.jsonl");
-    start_at(&mut r, &mut scene, parent, t0);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-a"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-b"),
-        Some("Agent"),
-        t0,
-        Transport::Hook,
-    );
-    let armed_at = scene.agents[&parent].state_started_at;
-
-    // Drain the one it shows. The other is still live, so the parent stays
-    // Delegating.
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-b"),
-        t0 + Duration::from_secs(30),
-        Transport::Hook,
-    );
-
-    let slot = &scene.agents[&parent];
-    assert!(
-        matches!(slot.state, ActivityState::Running { .. }),
-        "one of two parallel Tasks ending must leave the parent Delegating"
-    );
-    assert_eq!(
-        slot.state_started_at, armed_at,
-        "the settle onto the other Task restarted the clock mid-delegation"
-    );
-}
-
-/// A claude-code background launch: the Agent call returns at launch
-/// (<https://code.claude.com/docs/en/hooks#pretooluse-input>: `async_launched`), its PostToolUse beside the
-/// child's SubagentStart in either order, so its drain says nothing about the child:
-/// still standing past the b1 grace, gone only on its run's notice (#1701).
-#[test]
-fn a_claude_code_background_child_outlives_its_launch() {
-    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
-    const SID: &str = "5717f13f-3c42-4a73-bfa5-3cd14932f155";
-    let hook = |r: &mut Reducer, scene: &mut SceneState, mut v: serde_json::Value, at| {
-        v["session_id"] = json!(SID);
-        v["cwd"] = json!("/repo");
-        v["_pixtuoid_source"] = json!("claude-code");
-        apply_hook_payload(r, scene, v, at);
-    };
-    let launch = json!({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
-        "tool_input": {"description": "Child", "prompt": "p", "subagent_type": "general-purpose"}});
-    let started = json!({"hook_event_name": "SubagentStart", "agent_id": "a234ddfa51533488f",
-        "agent_type": "general-purpose"});
-    let returned = json!({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
-        "tool_response": {"status": "async_launched", "agentId": "a234ddfa51533488f"}});
-    let child = AgentId::from_parts("claude-code", "agent-a234ddfa51533488f");
-    for start_first in [true, false] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        hook(
-            &mut r,
-            &mut scene,
-            json!({"hook_event_name": "SessionStart"}),
-            t0,
-        );
-        hook(&mut r, &mut scene, launch.clone(), t0);
-        let (first, second) = if start_first {
-            (&started, &returned)
-        } else {
-            (&returned, &started)
-        };
-        hook(
-            &mut r,
-            &mut scene,
-            first.clone(),
-            t0 + Duration::from_millis(18),
-        );
-        hook(
-            &mut r,
-            &mut scene,
-            second.clone(),
-            t0 + Duration::from_millis(18),
-        );
-        let past = t0 + B1_CASCADE_GRACE + EXIT_GRACE_WINDOW + Duration::from_secs(1);
-        r.tick(&mut scene, past);
-        assert!(
-            scene
-                .agents
-                .get(&child)
-                .is_some_and(|s| s.exiting_at.is_none()),
-            "start_first={start_first}: the launch's drain walked the running child out"
-        );
-        cc_notice(&mut r, &mut scene, SID, "a234ddfa51533488f", past);
-        assert!(
-            scene.agents[&child].exiting_at.is_some(),
-            "start_first={start_first}: its run's notice ends it"
-        );
-    }
 }
 
 /// A child its parent's background word names before the child registers,

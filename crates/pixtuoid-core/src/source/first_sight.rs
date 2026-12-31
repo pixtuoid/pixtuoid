@@ -23,11 +23,7 @@ pub(crate) enum Sight {
     /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
     /// re-vouch won't replay it however live the probe says the (still-open)
     /// transcript is.
-    Ended {
-        /// The last folder a read named for the session, or its claim holds, the
-        /// harness's stand-in included.
-        folder: Option<PathBuf>,
-    },
+    Ended,
     /// Its opening bytes hold no session to show (`decoder::HeadVerdict::Refuses`), so
     /// no read of it registers, however much is appended. Only the watcher keeps
     /// a refusal: the offline walk never lists the file.
@@ -36,22 +32,6 @@ pub(crate) enum Sight {
 }
 
 impl Sight {
-    /// The sight of a path held as `prev` once its session has ended: in `folder`,
-    /// the last its ended read named, else the one `prev` holds. A claim may lack
-    /// the first, as a replay that ends makes none and none takes in a move that
-    /// an ended skip buried.
-    pub(crate) fn ended(prev: Option<&Self>, folder: Option<PathBuf>) -> Self {
-        let folder = folder.or_else(|| match prev {
-            Some(Self::Claimed(claim)) => {
-                let cwd = &claim.start.cwd;
-                (!cwd.as_os_str().is_empty()).then(|| cwd.clone())
-            }
-            Some(Self::Ended { folder }) => folder.clone(),
-            _ => None,
-        });
-        Self::Ended { folder }
-    }
-
     /// Whether a read after `prev` registers its session: a first sight does, a
     /// seen one only when the read `lives`, so a trailer flushed after its end line
     /// registers nothing. A read whose `verdict` is
@@ -72,8 +52,7 @@ impl Sight {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder that sight
-    /// resolved, the one [`Self::after_an_end`] was given, or the last `Cwd`
-    /// decoded since.
+    /// resolved or the last `Cwd` decoded since.
     pub(crate) start: SessionStart,
     /// Whether `start`'s folder is not known to hold the session: it is the
     /// harness's stand-in, a read has left out lines since the one that named it,
@@ -120,16 +99,6 @@ impl From<SessionStart> for AgentEvent {
 }
 
 impl Registration {
-    /// It as made after the session's own end, which left it in `folder`: a life
-    /// that names none starts there, not in the folder its transcript opens with.
-    pub(crate) fn after_an_end(mut self, folder: Option<PathBuf>) -> Self {
-        if let Some(folder) = folder {
-            self.start.cwd = folder;
-        }
-        self.folder_unconfirmed = true;
-        self
-    }
-
     /// Take in what a read `said` of its session since: a rename or a folder.
     pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
         let own = self.start.agent_id;
@@ -162,36 +131,25 @@ impl Registration {
 }
 
 /// The events of `life`, one life of a read, still to send after the read's
-/// registration. `registers` is whether [`Sight::registers`] admits it, and
-/// `sends` whether its registration goes out, which a read of sidecar lines
-/// alone holds back.
+/// registration, if it `sends` one.
 pub(crate) fn past_registration(
     mut life: Vec<AgentEvent>,
     own: AgentId,
-    registers: bool,
     sends: bool,
 ) -> Vec<AgentEvent> {
     life.retain(|event| match event {
         _ if event.agent_id() != own => true,
-        // A read that registers nothing sends no start of its own, one a
-        // decoder bears (`copilot/fixtures/resume-hermetic`) refused as the
-        // watcher's is. Where it registers, the decoder's start alone names
+        // A read that sends no registration sends no start of its own, one a
+        // decoder bears (`copilot/fixtures/resume-hermetic`) held back as the
+        // watcher's is. Where it sends one, the decoder's start alone names
         // an omp child's parent.
-        AgentEvent::SessionStart { .. } => registers,
+        AgentEvent::SessionStart { .. } => sends,
         // The registration said the last folder, and the ones before it
         // would take the desk back through them.
         AgentEvent::Cwd { .. } => !sends,
         _ => true,
     });
     life
-}
-
-/// The last folder `said` names for `own`.
-pub(crate) fn last_folder(said: &[AgentEvent], own: AgentId) -> Option<PathBuf> {
-    said.iter().rev().find_map(|ev| match ev {
-        AgentEvent::Cwd { agent_id, cwd } if *agent_id == own => Some(cwd.clone()),
-        _ => None,
-    })
 }
 
 /// What a decoded event says of its transcript's session.
@@ -376,7 +334,7 @@ mod tests {
     /// when it ends; a replay that ends registers nothing.
     #[test]
     fn a_read_registers_on_life_and_a_replay_never_on_its_end() {
-        let ended = Some(Sight::ended(None, None));
+        let ended = Some(Sight::Ended);
         let rows = [
             (None, false, None, false, true),
             (None, false, Some(Life::Ended), false, false),

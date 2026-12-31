@@ -474,10 +474,9 @@ that fails without it.
      which only step 8's install target can record, and a
      `harness::reads::WRITE_STAMPS` row for its write stamp, or, for a
      transcript of no events, a `harness::EVENTLESS_TRANSCRIPTS` row, by
-     `tests/sources/merge.rs`; with a transcript alone, the `WRITE_STAMPS`
-     row, by `tests/sources/captures.rs`, which dates a capture by its stamps.
-     Add that row before recording: the strip blanks a stamp no row names,
-     and `just restrip-fixtures` can't restore it;
+     `tests/sources/merge.rs`. Add the `WRITE_STAMPS` row before recording:
+     the strip blanks a stamp no row names, and `just restrip-fixtures` can't
+     restore it;
    - a `PROFILES` row, by `harness/hermetic/mod.rs`;
    - the name in the `sources --json` golden
      (`crates/pixtuoid/tests/snapshots/cli/sources.json`):

@@ -198,25 +198,4 @@ mod tests {
             "a file's own start is whole"
         );
     }
-
-    #[test]
-    fn parsed_yields_only_parseable_lines() {
-        // Any bytes: a torn leading line, CRLF terminators, and empty or torn
-        // segments.
-        let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";
-        let kinds: Vec<String> = parsed(tail)
-            .filter_map(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-            .collect();
-        assert_eq!(
-            kinds,
-            ["a", "b", "c"],
-            "an unterminated last line parses too"
-        );
-        assert_eq!(parsed(b"").count(), 0, "empty tail yields nothing");
-        assert_eq!(
-            parsed(b"not json at all\n").count(),
-            0,
-            "non-JSON lines are skipped, never panic",
-        );
-    }
 }

@@ -4,8 +4,9 @@
 //! mark a reused call id on one ordered stream ([`CallLedger::observe`]), whose
 //! order no merge reorders. A round opens the same way, where gates name their
 //! requests. The reducer gates each of a call's state changes on the rise
-//! `observe` reports, but two answers to a wait: an approval, once, since it
-//! ends its request, and a call's first start on a transport
+//! `observe` reports, but three: an end, whose repeat finds its call already
+//! released and no longer shown; an approval, once, since it ends its request;
+//! and a call's first start on a transport
 //! ([`ActionRequests::start`](crate::state::requests::ActionRequests::start)).
 //! A fact that does not raise its record otherwise only merges idempotently (its
 //! registration, its count flag), so a fact applied twice applies once, but for a

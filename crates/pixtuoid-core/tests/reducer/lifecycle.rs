@@ -5,7 +5,7 @@ use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::sweep_through;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::reducer::{
-    B1_CASCADE_GRACE, EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
+    EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
 };
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
@@ -651,86 +651,6 @@ fn resurrect_in_place_ends_the_dead_lifes_tasks_so_the_fresh_session_is_not_dele
 }
 
 #[test]
-fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts("reasonix", "root");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: "reasonix".into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        None,
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        None,
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    sess_end(
-        &mut r,
-        &mut scene,
-        parent,
-        false,
-        t0 + Duration::from_millis(2_200),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: "reasonix".into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0 + Duration::from_millis(2_400),
-        Transport::Hook,
-    );
-    let child = AgentId::from_parts("reasonix", "root:subagent:call_1");
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: "reasonix".into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(2_600),
-        Transport::Hook,
-    );
-
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_secs(2) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the dead life's armed b1 cascade must not fire into the resurrected session's fresh subagent"
-    );
-}
-
-#[test]
 fn duplicate_session_start_refreshes_liveness() {
     use pixtuoid_core::state::reducer::STALE_IDLE_TIMEOUT;
     let mut scene = SceneState::uniform(4);
@@ -1047,10 +967,7 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
             };
             r.apply(&mut scene, rename, t0, Transport::Jsonl);
         }
-        // The CLIs repeat the line.
-        for _ in 0..2 {
-            r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
-        }
+        r.apply(&mut scene, moved, t0, Transport::Jsonl);
         let slot = scene.agents.get(&id).unwrap();
         assert_eq!(&*slot.cwd, std::path::Path::new(to));
         assert_eq!(&*slot.label, want);

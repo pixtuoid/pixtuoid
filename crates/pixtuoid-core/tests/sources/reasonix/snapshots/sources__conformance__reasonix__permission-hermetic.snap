@@ -12,7 +12,7 @@ expression: events
     agent_id: 6302335796056238841
     source: reasonix
     session_id: 20261113-161642.150762000-deepseek-v4-flash + planner planner-model
-    cwd: /private/tmp/pixtuoid-capture/proj
+    cwd: ~
 - SessionStart:
     agent_id: 6302335796056238841
     source: reasonix
@@ -23,7 +23,7 @@ expression: events
     agent_id: 6302335796056238841
     source: reasonix
     session_id: 20261113-161642.150762000-deepseek-v4-flash + planner planner-model
-    cwd: /private/tmp/pixtuoid-capture/proj
+    cwd: ~
 - Identity:
     agent_id: 6302335796056238841
     source: reasonix

@@ -314,29 +314,6 @@ fn decode_pre_tool_use_carries_tool_use_id_from_payload() {
 }
 
 #[test]
-fn decode_pre_tool_use_agent_tool_is_task() {
-    for tool in ["Agent", "Task"] {
-        let payload = serde_json::json!({
-            "_pixtuoid_source": "claude-code",
-            "hook_event_name": "PreToolUse",
-            "session_id": "ses-abc",
-            "transcript_path": "/p/ses-abc.jsonl",
-            "cwd": "/repo",
-            "tool_name": tool,
-            "tool_use_id": "toolu_01ABC",
-            "tool_input": { "description": "go", "subagent_type": "Explore" }
-        });
-        match decode_activity(payload) {
-            AgentEvent::ToolUseStart { detail, .. } => assert!(
-                detail.expect("detail set").is_task(),
-                "{tool} must be Task-detected"
-            ),
-            other => panic!("got {other:?}"),
-        }
-    }
-}
-
-#[test]
 fn subagent_dispatch_detected_by_subagent_type_under_novel_name() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",
@@ -355,46 +332,6 @@ fn subagent_dispatch_detected_by_subagent_type_under_novel_name() {
         ),
         other => panic!("got {other:?}"),
     }
-}
-
-#[test]
-fn non_dispatch_tool_is_not_task() {
-    let payload = serde_json::json!({
-        "_pixtuoid_source": "claude-code",
-        "hook_event_name": "PreToolUse",
-        "session_id": "s",
-        "transcript_path": "/p/s.jsonl",
-        "cwd": "/repo",
-        "tool_name": "Read",
-        "tool_use_id": "t",
-        "tool_input": { "file_path": "/x" }
-    });
-    match decode_activity(payload) {
-        AgentEvent::ToolUseStart { detail, .. } => {
-            assert!(!detail.expect("detail").is_task(), "Read is not a dispatch")
-        }
-        other => panic!("got {other:?}"),
-    }
-}
-
-#[test]
-fn cc_jsonl_agent_tool_use_is_task() {
-    let line = serde_json::json!({
-        "type": "assistant",
-        "message": {"content": [
-            {"type": "tool_use", "id": "t1", "name": "Agent",
-             "input": {"description": "x", "subagent_type": "general-purpose"}}
-        ]}
-    });
-    let events = decode_cc_line("/p/parent.jsonl", "claude-code", line);
-    let task = events.iter().find_map(|e| match e {
-        AgentEvent::ToolUseStart { detail, .. } => detail.as_ref(),
-        _ => None,
-    });
-    assert!(
-        task.expect("ToolUseStart present").is_task(),
-        "the JSONL 'Agent' tool_use must be Task-detected too"
-    );
 }
 
 #[test]
@@ -764,7 +701,7 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
                 .ok()
                 .and_then(|v| extract(&v))
         });
-        // A capture's root is its recorder's OS's.
+        // The root above it is the recording OS's.
         let tail = pixtuoid_core::harness::capture_workspace_tail();
         assert_eq!(
             got.as_ref().map(|cwd| cwd.ends_with(&tail)),

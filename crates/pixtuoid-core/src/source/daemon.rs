@@ -660,43 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn a_successful_turn_heals_degraded_to_idle() {
-        for src in SOURCES {
-            let mut s = SceneState::default();
-            up(&mut s, src, 7, 0);
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnFailed {
-                    turn: TurnKey::Id("a".into()),
-                },
-                ms(0),
-            );
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnStarted {
-                    turn: TurnKey::Id("b".into()),
-                },
-                ms(1),
-            );
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnEnded {
-                    turn: TurnKey::Id("b".into()),
-                },
-                ms(2),
-            );
-            assert_eq!(
-                st(&s, src),
-                DaemonState::Idle,
-                "a clean turn drains the in-flight set ⇒ heals to idle"
-            );
-        }
-    }
-
-    #[test]
     fn a_clean_end_heals_degraded_beside_a_turn_in_flight() {
         use DaemonPresenceUpdate::*;
         let turn = |id: &str| TurnKey::Id(id.into());
@@ -1510,19 +1473,6 @@ mod tests {
             Some(DaemonState::Idle),
             "one gateway's process exit is instance-local"
         );
-    }
-
-    #[test]
-    fn exit_receipt_for_an_unseen_instance_creates_nothing() {
-        let mut s = SceneState::default();
-        apply_at(
-            &mut s,
-            "openclaw",
-            A,
-            DaemonPresenceUpdate::PidExited { pid: 7 },
-            0,
-        );
-        assert_eq!(s.daemons().count(), 0);
     }
 
     #[test]

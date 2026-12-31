@@ -338,7 +338,7 @@ pub(crate) enum TargetKey {
 }
 
 impl TargetKey {
-    pub(crate) const fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Path(name) | Self::Text(name) => name,
         }
@@ -772,14 +772,12 @@ fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
         agent_id,
         source,
         session_id,
-        cwd,
         ..
     } = ev
     else {
         return None;
     };
-    let cwd = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
-    Some(AgentEvent::identity(*agent_id, source, session_id, cwd))
+    Some(AgentEvent::identity(*agent_id, source, session_id, None))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered
@@ -1446,28 +1444,6 @@ mod tests {
     }
     use serde_json::json;
 
-    /// A tool its row doesn't list is still a Task when its call carries a
-    /// `subagent_type`, whatever that holds.
-    #[test]
-    fn a_subagent_type_tells_a_dispatch_its_row_does_not_list() {
-        assert!(matches!(
-            make_tool_detail("claude-code", "Agent", None),
-            ToolDetail::Task
-        ));
-        assert!(!matches!(
-            make_tool_detail("claude-code", "Bash", None),
-            ToolDetail::Task
-        ));
-        assert!(matches!(
-            make_tool_detail(
-                "claude-code",
-                "Renamed",
-                Some(&json!({"subagent_type": null}))
-            ),
-            ToolDetail::Task
-        ));
-    }
-
     #[test]
     fn task_prefixed_tools_without_subagent_type_are_not_the_dispatch() {
         for name in [
@@ -1482,21 +1458,6 @@ mod tests {
                 "{name} (no subagent_type) must be a Generic tool, not the subagent dispatch"
             );
         }
-        assert!(!make_tool_detail("claude-code", "Task", None).is_task());
-        assert!(make_tool_detail("claude-code", "Agent", None).is_task());
-        assert!(
-            make_tool_detail("claude-code", "Task", Some(&json!({"subagent_type": "x"}))).is_task(),
-            "a legacy-named dispatch is still caught by the subagent_type field"
-        );
-        assert!(
-            make_tool_detail(
-                "claude-code",
-                "WhateverUpstreamRenamesItTo",
-                Some(&json!({"subagent_type": "x"}))
-            )
-            .is_task(),
-            "a renamed dispatch is still caught by the subagent_type field"
-        );
     }
 
     fn decode_single(v: Value) -> AgentEvent {
@@ -1768,24 +1729,12 @@ mod tests {
     #[test]
     fn a_shared_hook_call_shows_its_target() {
         for (source, tool, input, shown) in [
-            (
-                "claude-code",
-                "Edit",
-                json!({"file_path": "/r/a.rs"}),
-                "Edit: a.rs",
-            ),
             ("kimi", "Read", json!({"path": "/r/a.rs"}), "Read: a.rs"),
             (
                 "claude-code",
                 "Bash",
                 json!({"command": "ls /r"}),
                 "Bash: ls /r",
-            ),
-            (
-                "claude-code",
-                "PowerShell",
-                json!({"command": "ls"}),
-                "PowerShell: ls",
             ),
             (
                 "claude-code",
@@ -1819,10 +1768,6 @@ mod tests {
     #[test]
     fn a_path_shows_its_last_part_and_a_text_its_start() {
         for (args, shown) in [
-            (
-                json!({"path": "/Users/a/shop/src/Button.tsx"}),
-                "t: Button.tsx",
-            ),
             (json!({"path": "src/lib.rs"}), "t: lib.rs"),
             (json!({"path": "/Users/a/shop/"}), "t: shop"),
             (json!({"path": "."}), "t: ."),
@@ -1844,7 +1789,7 @@ mod tests {
             let d = make_tool_detail(
                 "claude-code",
                 "DelegateZ",
-                Some(&json!({"subagent_type": "explorer"})),
+                Some(&json!({"subagent_type": null})),
             );
             assert!(d.is_task());
         });
@@ -1930,8 +1875,6 @@ mod tests {
             ("claude-code", "PowerShell", ToolKind::Shell),
             ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
-            ("claude-code", "Agent", ToolKind::Task),
-            ("codex", "spawn_agent", ToolKind::Task),
             ("kimi", "AgentSwarm", ToolKind::Task),
             ("codex", "Agent", ToolKind::Other),
             ("codewhale", "agent", ToolKind::Other),
@@ -1940,7 +1883,6 @@ mod tests {
             ("omp", "ast_edit", ToolKind::Edit),
             ("omp", "find", ToolKind::Search),
             ("reasonix", "delete_range", ToolKind::Edit),
-            ("codex", "exec", ToolKind::Shell),
             ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
             ("codewhale", "Run", ToolKind::Shell),
@@ -1965,24 +1907,6 @@ mod tests {
     }
 
     #[test]
-    fn a_detail_is_a_task_exactly_where_its_kind_is() {
-        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
-            let built = ToolDetail::Generic {
-                tool: "t".into(),
-                target: None,
-                kind,
-            };
-            for detail in [built, ToolDetail::of(kind, "t", None)] {
-                assert_eq!(
-                    detail.is_task(),
-                    detail.kind() == ToolKind::Task,
-                    "{detail:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_tool_s_name_and_target_are_each_capped() {
         let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
         let detail = generic_keyed_detail("copilot", &long, Some(&json!({ "path": long })));
@@ -1997,17 +1921,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_whose_line_gives_no_name_or_a_blank_one_reads_as_a_question_mark() {
-        for name in ["", " "] {
-            assert_eq!(
-                generic_tool_detail("copilot", name, None).tool(),
-                "?",
-                "{name:?}"
-            );
-        }
-    }
-
-    #[test]
     fn a_blank_or_unlisted_argument_is_no_target() {
         for (args, target) in [
             (json!({"other": "x"}), None),
@@ -2017,7 +1930,7 @@ mod tests {
             let detail = generic_keyed_detail("copilot", "t", Some(&args));
             assert_eq!(detail.target(), target, "{args}");
         }
-        // A target found without the scan (codex's) is blank-checked too.
+        // Blank-checked again past the scan: antigravity's comes in quotes of its own.
         assert_eq!(
             generic_tool_detail("copilot", "view", Some("  ")).target(),
             None

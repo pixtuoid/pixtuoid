@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "grok",
   "version": "grok 2.0.31 (6601fc1d2a9d, public 1.0.122) [unified]",
-  "captured": "2026-12-30",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",

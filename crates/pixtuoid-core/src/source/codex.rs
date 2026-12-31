@@ -491,8 +491,9 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
         // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            // A long rollout is met from its tail, which the last settings line
-            // can be ahead of.
+            // A long rollout is met from its tail, which the last settings line can
+            // be ahead of: only the first turn is sure to save one beside this
+            // (`codex-rs/core/src/session/mod.rs:6433-6453` at rust-v0.180.0).
             let cwd = payload.and_then(|p| cwd_event(p, TURN_CONTEXT));
             let field = |key| payload.and_then(|p| p.get(key));
             let model = field("model").and_then(Value::as_str);
@@ -1651,18 +1652,15 @@ mod tests {
         ] {
             assert_eq!(cell_tool(input), want, "{input:?}");
         }
-        for (input, want) in [
-            ("text(await tools.apply_patch(p))", Some("apply_patch")),
-            ("text(1)", None),
-        ] {
-            let out = ev(json!({"type":"response_item","payload":{
-                "type":"custom_tool_call","call_id":"call_x","name":CODE_MODE_TOOL,"input":input}}));
-            assert!(
-                matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
-                    if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, want)),
-                "{input:?}: {out:?}"
-            );
-        }
+        let out = ev(
+            json!({"type":"response_item","payload":{"type":"custom_tool_call",
+            "call_id":"call_x","name":CODE_MODE_TOOL,"input":"text(1)"}}),
+        );
+        assert!(
+            matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
+                if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, None)),
+            "{out:?}"
+        );
     }
 
     #[test]

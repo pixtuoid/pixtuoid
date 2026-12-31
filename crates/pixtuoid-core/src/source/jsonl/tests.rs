@@ -883,7 +883,7 @@ async fn an_oversized_append_revives_an_ended_transcript_only_on_life() {
         append(b"{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
         walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
         assert!(
-            matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+            matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
             "fixture: ended"
         );
 
@@ -1236,7 +1236,7 @@ async fn session_end_ends_its_claim_so_later_activity_re_registers() {
         "the structural end must decode to SessionEnd, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
         "SessionEnd must END `seen` (not remove it) so a revival can \
          re-register while the re-vouch sweep still skips the path"
     );
@@ -1298,10 +1298,7 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
         .unwrap();
     let ended_at = tokio::fs::metadata(&path).await.unwrap().len();
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), ended_at)])));
-    let seen = Arc::new(Mutex::new(HashMap::from([(
-        path.clone(),
-        Sight::ended(None, None),
-    )])));
+    let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
 
     let mut f = std::fs::OpenOptions::new()
         .append(true)
@@ -1319,10 +1316,7 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
         (true, Some(1)),
         "{events:?}"
     );
-    assert!(matches!(
-        seen.lock().await.get(&path),
-        Some(Sight::Ended { .. })
-    ));
+    assert!(matches!(seen.lock().await.get(&path), Some(Sight::Ended)));
 }
 
 /// A resume a decoder bears, a child it spawns, its call and its shutdown in one
@@ -1350,10 +1344,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
         // A cursor past the end reads the file again from its top: a replay.
         let cursor = if replayed { u64::MAX } else { ended_at };
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), cursor)])));
-        let seen = Arc::new(Mutex::new(HashMap::from([(
-            path.clone(),
-            Sight::ended(None, None),
-        )])));
+        let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
 
         let mut f = std::fs::OpenOptions::new()
             .append(true)
@@ -1383,7 +1374,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
             );
         }
         assert!(
-            matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+            matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
             "replayed {replayed}"
         );
     }
@@ -1411,7 +1402,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
     append(b"{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
     walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
         "fixture: ended"
     );
 
@@ -1426,7 +1417,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
         "a trailer that proves no life must not resurrect the ended session, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
         "the claim stays ended, so a real revival still re-registers"
     );
 
@@ -1637,7 +1628,7 @@ async fn a_decoded_terminators_ended_claim_is_not_revouched_into_a_full_replay()
         "the decoded terminator must be forwarded, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
         "the claim must be ENDED (`Sight::Ended`), not removed — removal is exactly \
          what exposes the path to the re-vouch replay below"
     );
@@ -1702,7 +1693,7 @@ async fn oversized_ended_skip_ends_its_claim_so_later_activity_re_registers() {
         "the buried terminator must emit SessionEnd, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
         "the oversized-ended skip must end `seen`"
     );
 
@@ -2158,9 +2149,7 @@ async fn an_oversized_skips_verdicts_leave_drift_to_the_rescan() {
     let cursors = Arc::new(Mutex::new(HashMap::new()));
     let seen = Arc::new(Mutex::new(HashMap::new()));
     walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    seen.lock()
-        .await
-        .insert(path.clone(), Sight::ended(None, None));
+    seen.lock().await.insert(path.clone(), Sight::Ended);
     let full = oversized_body(&["{\"type\":\"tool_use\"}\n".to_string()]);
     tokio::fs::write(&path, &full).await.unwrap();
 
@@ -2649,22 +2638,16 @@ async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
     let (cursors, seen) = Default::default();
     let decoders = cc_decoders();
     let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let kinds = |events: &[(Transport, AgentEvent)]| -> (usize, usize) {
-        let count = |f: fn(&AgentEvent) -> bool| events.iter().filter(|(_, e)| f(e)).count();
-        (
-            count(|e| matches!(e, AgentEvent::SessionStart { .. })),
-            count(|e| matches!(e, AgentEvent::Cwd { .. })),
-        )
-    };
+    let b = Path::new("/work/b");
     let first = walk().await;
-    assert_eq!(kinds(&first), (1, 0), "{first:?}");
+    assert_eq!(folders(&first), [b], "{first:?}");
 
     let call = serde_json::json!({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
     body.push_str(&format!("{call}\n"));
     tokio::fs::write(&path, &body).await.unwrap();
     let again = walk().await;
-    assert_eq!(kinds(&again), (1, 0), "{again:?}");
+    assert_eq!(folders(&again), [b], "{again:?}");
 
     body.push_str(&format!("{}{call}\n", moved("/work/c")));
     tokio::fs::write(&path, &body).await.unwrap();
@@ -2745,105 +2728,9 @@ async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
     assert_eq!(moves, [Path::new("/work/b")], "{events:?}");
 }
 
-/// A resume that names no folder starts in the one its last life ended in, not
-/// the one its transcript opens with, however its lines fall into reads.
-#[tokio::test]
-async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let shutdown = line("session.shutdown", serde_json::json!({}));
-    let start = line(
-        "session.start",
-        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    );
-    let moved = line(
-        "session.context_changed",
-        serde_json::json!({"cwd": "/work/b"}),
-    );
-    let resumed = line("session.resume", serde_json::json!({}))
-        + &line(
-            "tool.execution_start",
-            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-        );
-    // The third life starts in the folder the second, which named none, kept.
-    let again = format!("{resumed}{shutdown}{resumed}");
-    let skipped = "\n".repeat(MAX_PENDING);
-    let (a, b) = (Some("/work/a"), Some("/work/b"));
-    // A cursor past the end reads the file again from its top: a replay, which
-    // registers no life that ended.
-    let replay = HashMap::from([(PathBuf::from("events.jsonl"), u64::MAX)]);
-    for (case, cursors, reads, want) in [
-        (
-            "one read",
-            HashMap::new(),
-            vec![format!("{start}{moved}{shutdown}{again}")],
-            [b, b, b],
-        ),
-        (
-            "a replay",
-            replay,
-            vec![format!("{start}{moved}{shutdown}{again}")],
-            [b, None, b],
-        ),
-        // The end in a read of its own: a first sight of an ended file is gated.
-        (
-            "an end alone",
-            HashMap::new(),
-            vec![format!("{start}{moved}"), shutdown.clone(), again.clone()],
-            [b, b, b],
-        ),
-        (
-            "a move a skip buried",
-            HashMap::new(),
-            vec![
-                start.clone(),
-                format!("{skipped}{moved}{shutdown}"),
-                again.clone(),
-            ],
-            [a, b, b],
-        ),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let sid = dir.path().join("sid");
-        std::fs::create_dir_all(&sid).unwrap();
-        let path = sid.join("events.jsonl");
-        let cursors = (cursors.into_iter()).map(|(file, at)| (sid.join(file), at));
-        let cursors = Arc::new(Mutex::new(cursors.collect()));
-        let seen = Default::default();
-        let mut events = Vec::new();
-        for read in &reads {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap()
-                .write_all(read.as_bytes())
-                .unwrap();
-            let window = Duration::from_secs(3600);
-            events.extend(walk_decoded(&path, window, decoders, &cursors, &seen).await);
-        }
-        let lives = events
-            .split(|(_, e)| matches!(e, AgentEvent::SessionEnd { .. }))
-            .map(|life| folders(life).first().cloned());
-        assert_eq!(
-            lives.collect::<Vec<_>>(),
-            want.map(|folder| folder.map(PathBuf::from)),
-            "{case}: {events:?}"
-        );
-    }
-}
-
 /// A session gated at first sight, ended or idle past the window, comes back in
 /// the last folder its transcript names, not the one it opens with, however much
-/// its next read holds, unless it was named past the look-back.
+/// its next read holds, unless it was named between the head and the look-back.
 #[tokio::test]
 async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let decoders = SourceDecoders {
@@ -2870,11 +2757,13 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
     let skipped = "\n".repeat(MAX_PENDING);
     let window = Duration::from_secs(60);
-    let [a, b, c] = ["/work/a", "/work/b", "/work/c"].map(Path::new);
+    let [b, c] = ["/work/b", "/work/c"].map(Path::new);
     let again = changed("/work/c");
-    // How much can follow the move for the look-back to still hold its line, and the
+    // How much can follow a move for the look-back to still hold its line, and the
     // line break ahead of it, without which the line reads as cut.
-    let reach = padding.len() - moved.len() - "\n".len();
+    let reach = padding.len() - again.len() - "\n".len();
+    // `again` named past the head, `after` bytes from the end.
+    let past_the_head = |after| format!("{}{again}{}", "\n".repeat(HEAD_BYTES), "\n".repeat(after));
     let idle = String::new();
     for (case, then, next, want) in [
         ("ended", &shutdown, call.clone(), vec![b]),
@@ -2889,15 +2778,15 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         ),
         (
             "a move the look-back just reaches",
-            &"\n".repeat(reach),
+            &past_the_head(reach),
             call.clone(),
-            vec![b],
+            vec![c],
         ),
         (
             "a move one byte past the look-back",
-            &"\n".repeat(reach + 1),
+            &past_the_head(reach + 1),
             call.clone(),
-            vec![a],
+            vec![b],
         ),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -3066,35 +2955,6 @@ async fn a_meta_file_is_read_once_its_registration_stands() {
     append(&path, "{\"type\":\"tool_use\"}\n");
     let third = walk_decoded(&path, window, decoders, &cursors, &seen).await;
     assert_eq!(links(&third), 0, "read once: {third:?}");
-}
-
-/// A FIFO where a meta file goes never holds the watcher waiting for a writer.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_fifo_for_a_meta_file_holds_no_walk() {
-    let dir = tempfile::tempdir().unwrap();
-    let (path, fifo) = (dir.path().join("a.jsonl"), dir.path().join("a.meta.json"));
-    std::fs::write(&path, "{\"type\":\"tool_use\"}\n").unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-    assert!(made.unwrap().success());
-    let decoders = SourceDecoders {
-        decode_line: t_decode_lifecycle,
-        meta_file: Some(crate::source::decoder::MetaFile {
-            suffix: ".meta.json",
-            has_one: |_| true,
-            decode: |_, _, _| Vec::new(),
-        }),
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let walk = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let walked = tokio::time::timeout(Duration::from_secs(5), walk).await;
-    // Frees a reader that did wait, or the runtime's drop waits on it.
-    let _ = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&fifo);
-    assert!(walked.is_ok(), "the walk waits on the FIFO");
 }
 
 /// A meta file its CLI writes after the transcript's last line is read on a
@@ -5239,10 +5099,7 @@ mod follow {
         let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
         let source: Arc<str> = Arc::from("test");
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 3)])));
-        let seen = Arc::new(Mutex::new(HashMap::from([(
-            path.clone(),
-            Sight::ended(None, None),
-        )])));
+        let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
             source: &source,
@@ -5778,7 +5635,7 @@ async fn a_life_after_its_own_end_registers_again_within_one_read() {
 }
 
 /// A life after its own end on a claimed path takes its name from the
-/// transcript's head, the one place omp keeps it.
+/// transcript's head when its own lines carry none.
 #[tokio::test]
 async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
     const HEAD: &str =

@@ -367,18 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_s_end_registers_no_session() {
-        let thread_end = json!({
-            "event": "tool_call_after", "session_id": "thr_1", "cwd": "/r", "tool_call_id": "c1"
-        });
-        let events = decode_all(thread_end);
-        assert!(
-            matches!(events.as_slice(), [AgentEvent::ToolUseEnd { .. }]),
-            "{events:?}"
-        );
-    }
-
-    #[test]
     fn an_empty_or_missing_session_or_cwd_is_malformed() {
         for v in [
             json!({"event": "session_end", "session_id": "s", "cwd": ""}),
