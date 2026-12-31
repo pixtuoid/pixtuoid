@@ -43,8 +43,7 @@ pub const BADGE_CELLS: u16 = DESK_W + BADGE_OVERHANG;
 const BADGE_OVERHANG: u16 = 4;
 
 /// `agent`'s [`BadgeInk`]. Its marker reads the agent's source, never its
-/// label, which a cwd-less agent wears as a placeholder or a bare prefix and a
-/// rename as its own name.
+/// label, which a rename replaces with its own name.
 pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
     let name = FooterTone::Rung(RungKind::of(agent)).rgb(theme);
     let hue = descriptor_for(&agent.source).and_then(|d| theme.source.by_prefix(d.label_prefix));
@@ -52,6 +51,12 @@ pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
         marker: hue.unwrap_or(name),
         name,
     }
+}
+
+/// The letters a tag names `source` by, after its [`BADGE_MARKER`]: `??` for
+/// one the registry has no row for.
+pub fn source_letters(source: &str) -> &'static str {
+    descriptor_for(source).map_or("??", |d| d.label_prefix)
 }
 
 /// The cells of a badge its marker leaves the name.
@@ -63,7 +68,7 @@ pub(crate) fn name_cells() -> u16 {
 /// `name` as a badge shows it, with no marker: [fit](Nameplate::fit) to its
 /// [`name_cells`].
 pub(crate) fn badge_text(name: &Nameplate) -> String {
-    name.fit(name_cells()).into_owned()
+    name.fit(name_cells())
 }
 
 /// The plate a badge drawn in pixels sits on, so its text keeps one contrast
@@ -75,7 +80,7 @@ pub(crate) fn badge_plate_colour(theme: &Theme) -> Rgb {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge_ink, badge_text};
+    use super::{badge_ink, badge_text, source_letters};
     use crate::footer::RungKind;
     use crate::nameplate::{Namesakes, Suffix};
     use pixtuoid_core::AgentId;
@@ -187,7 +192,7 @@ mod tests {
         );
     }
 
-    /// Core labels a remote codex agent with no cwd by its bare prefix.
+    /// Core labels an agent with no cwd by its bare prefix.
     #[test]
     fn a_cwd_less_agents_marker_takes_its_sources_hue() {
         let theme = &crate::theme::NORMAL;
@@ -210,6 +215,18 @@ mod tests {
         let theme = &crate::theme::NORMAL;
         let ink = badge_ink(&of("unregistered", "cc\u{b7}repo", running()), theme);
         assert_eq!(ink.marker, theme.ui.label_running);
+    }
+
+    /// Two cells each, the width a panel's columns leave a tag's letters.
+    #[test]
+    fn every_source_has_two_letters_an_unregistered_one_included() {
+        let registered = pixtuoid_core::source::registry::REGISTRY
+            .iter()
+            .map(|d| (d.name, d.label_prefix));
+        for (source, letters) in registered.chain([("unregistered", "??")]) {
+            assert_eq!(source_letters(source), letters, "{source}");
+            assert_eq!(crate::display::text::cells(letters), 2, "{source}");
+        }
     }
 
     /// A namesake's badge, as every painter builds it, is its whole nameplate

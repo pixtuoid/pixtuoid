@@ -44,14 +44,14 @@ pub use native::OmpSource;
 /// The Oh My Pi (omp) source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "omp";
 
-/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>.
+/// <https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/tools/builtin-names.ts>.
 const TOOLS: Tools = Tools {
     // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
     asking: &["ask"],
     edit: &["edit", "write", "ast_edit"],
     read: &["read"],
     search: &["glob", "grep", "find", "ast_grep"],
-    shell: &["bash"],
+    shell: &["bash", "eval"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),
@@ -66,7 +66,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "om",
     verified_version: "19.9.0",
     version_probe: Some(&["omp", "--version"]),
-    home_env: Some("PI_CODING_AGENT_DIR"),
+    home_env: Some(AGENT_DIR_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_omp_line,
@@ -110,7 +110,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `src/task/executor.ts:4605-4629`, `src/registry/agent-lifecycle.ts:5-8`,
             // `src/session/agent-session.ts:8236` at `v19.6.0`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -203,6 +202,12 @@ pub fn omp_agent_dir() -> Option<PathBuf> {
     resolve_omp_agent_dir(&env)
 }
 
+/// Whether an agent-dir override, the process env's or a `.env` file's, moved
+/// [`omp_agent_dir`] off the default: under a named profile omp ignores it.
+pub fn omp_agent_dir_is_overridden() -> bool {
+    resolve_omp_agent_dir_parts(&overlaid_env()).is_some_and(|(_, is_default, _)| !is_default)
+}
+
 /// The subdirectory omp's loader scans for extension modules: upstream joins
 /// it onto each config dir
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/discovery/builtin.ts#L510-L513>).
@@ -234,6 +239,8 @@ fn overlaid_env() -> OmpEnv {
         EnvNameCase::HOST,
     )
 }
+
+const AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
 
 /// The process environment omp's resolver reads, injected so every arm — the
 /// Windows one, the XDG one, the profile ones — unit-tests on any host.
@@ -268,7 +275,7 @@ impl OmpEnv {
             omp_profile: std::env::var_os("OMP_PROFILE").map(|v| v.to_string_lossy().into_owned()),
             pi_profile: var("PI_PROFILE"),
             pi_profile_live: var("PI_PROFILE"),
-            agent_dir: crate::platform::path_env("PI_CODING_AGENT_DIR"),
+            agent_dir: crate::platform::path_env(AGENT_DIR_ENV),
             xdg_data_home: crate::platform::path_env("XDG_DATA_HOME"),
         }
     }
@@ -364,7 +371,7 @@ fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<St
     });
     let agent_dir = override_dir.map_or_else(
         || default_agent.clone(),
-        |v| crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
+        |v| crate::platform::warn_if_relative_override(AGENT_DIR_ENV, v),
     );
     let is_default = agent_dir == default_agent;
     Some((agent_dir, is_default, profile))
@@ -529,7 +536,7 @@ fn with_omp_dotenv(
         match &*name_case.fold(&key) {
             "PI_CONFIG_DIR" => fill_name(&mut out.config_dir_name, value),
             "PI_PROFILE" => fill_name(&mut out.pi_profile_live, value),
-            "PI_CODING_AGENT_DIR" => fill_path(&mut out.agent_dir, value),
+            AGENT_DIR_ENV => fill_path(&mut out.agent_dir, value),
             "XDG_DATA_HOME" => fill_path(&mut out.xdg_data_home, value),
             _ => {}
         }
@@ -1095,11 +1102,6 @@ const SESSION_FILE: &str = "sessionFile";
 /// `v19.2.1`) is deliberately dropped — the End+Start pair keys on
 /// `previousSessionFile` alone, identically for all three.
 ///
-/// The start/switch/branch arms trail an [`AgentEvent::Identity`]: the router
-/// stamps pids onto Identity events only, and the focus stamp must arm from
-/// BIRTH to cover a bridge-only (never-persisted) session — the exit watch
-/// needs no help, `SessionStart` is already a bind target.
-///
 /// # Errors
 ///
 /// If the payload names neither `sessionFile` nor `sessionId`.
@@ -1125,9 +1127,7 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        // The trailing `identity()` is the focus-pid carrier (the declaration
-        // doc owns the story).
-        HOOK_SESSION_START => vec![session_start(), identity()],
+        HOOK_SESSION_START => vec![session_start()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -1146,7 +1146,6 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
                 }
             }
             evs.push(session_start());
-            evs.push(identity());
             evs
         }
         HOOK_SESSION_SHUTDOWN => vec![AgentEvent::SessionEnd {

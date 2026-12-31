@@ -118,10 +118,10 @@ export interface ShowcaseChannel {
   id: string; // slug; hash target #showcase-<id> — ALSO the features.json row's `channel` value
   label: string; // monitor label (channel number is derived from manifest order)
   kind: 'clip' | 'variant-set' | 'live';
-  asset?: string; // clip: demos/<asset>.mp4 [+ .webm] + <asset>-poster.png
-  // clip: intrinsic dims (CLS); live: the office's LAYOUT units — the vibing
-  // "camera", where smaller = closer zoom. MUST match media.json's poster job
-  // or the static poster and the live canvas reframe on the crossfade.
+  asset?: string; // clip: what CLIP_SOURCES and clipPoster name its files by, in public/demos/
+  // live channel only: the office's LAYOUT units — the vibing "camera", where
+  // smaller = closer zoom. MUST match media.json's poster job or the static poster
+  // and the live canvas reframe on the crossfade.
   w?: number;
   h?: number;
   variants?: StillVariant[];

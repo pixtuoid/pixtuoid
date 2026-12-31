@@ -84,17 +84,16 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at v2.61.0), the desktop's included (`:84-86`), and re-emits
             // SessionStart.
             re_registers_each_turn: true,
-            // A subagent's hooks carry its own session id, the parent's
-            // suffixed with its role (`internal/ext/hook/runner.go:57-66` at
-            // v2.61.0), so the parent's slot emits NOTHING until the dispatch
-            // tool's PostToolUse.
-            delegations_are_hook_silent: true,
+            // A subagent fires the session's own hooks
+            // (`internal/ext/hook/runner.go:75-84` at v2.61.0), each naming its
+            // parent (`SUBAGENT_ROLE`), so its calls keep the parent fresh
+            // (`scope::refresh_lineage`).
+            delegations_are_hook_silent: false,
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
             // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
-            child_end_inference: ChildEndInference::AnyTaskEnd,
-            child_hooks_unnamed: false,
+            child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -131,7 +130,7 @@ const SKILL_RUNNERS: &[&str] = &["run_skill", "read_only_skill"];
 
 /// A role's hooks carry its parent's session id suffixed `:<role>`
 /// (`internal/ext/hook/runner.go:57-66`), a subagent's `subagent:<call id>`
-/// (`internal/assembly/boot/delegation.go:101-108` @ v2.60.0).
+/// (`internal/assembly/boot/delegation.go:101-108` @ v2.61.0).
 const SUBAGENT_ROLE: &str = ":subagent:";
 /// The planner's and guardian's roles
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/roles.go#L77>,
@@ -140,7 +139,7 @@ const TURN_ROLES: &[&str] = &[":planner", ":guardian"];
 
 /// The agent a session id names, and its parent's id when it is a subagent's:
 /// every role hangs off the session's root runner
-/// (`internal/assembly/boot/delegation.go:96` @ v2.60.0), so a subagent's own
+/// (`internal/assembly/boot/delegation.go:96` @ v2.61.0), so a subagent's own
 /// subagent is the root's too.
 fn session_of(id: &str) -> (&str, Option<&str>) {
     let own = TURN_ROLES
@@ -352,25 +351,20 @@ mod tests {
     }
 
     #[test]
-    fn session_start_carries_source_cwd_and_the_session_key() {
-        let ev = decode(json!({
-            "event": "SessionStart",
-            "sessionId": "s", "cwd": "/Users/dev/zirs"
-        }));
-        match ev {
-            AgentEvent::SessionStart {
+    fn a_start_and_a_prompt_register_their_session_and_trail_the_pid_carrier() {
+        for event in ["SessionStart", "UserPromptSubmit"] {
+            let cwd = "/Users/dev/zirs";
+            let evs = decode_all(json!({"event": event, "sessionId": "s", "cwd": cwd}));
+            let agent_id = AgentId::from_parts(SOURCE_NAME, "s");
+            let start = AgentEvent::SessionStart {
                 agent_id,
-                source,
-                cwd,
-                parent_id,
-                ..
-            } => {
-                assert_eq!(source, SOURCE_NAME);
-                assert_eq!(agent_id, AgentId::from_parts(SOURCE_NAME, "s"));
-                assert_eq!(cwd, std::path::PathBuf::from("/Users/dev/zirs"));
-                assert_eq!(parent_id, None);
-            }
-            other => panic!("expected SessionStart, got {other:?}"),
+                source: SOURCE_NAME.to_string(),
+                session_id: "s".to_string(),
+                cwd: cwd.into(),
+                parent_id: None,
+            };
+            let identity = AgentEvent::identity(agent_id, SOURCE_NAME, "s", Some(cwd.into()));
+            assert_eq!(evs, [start, identity], "{event}");
         }
     }
 

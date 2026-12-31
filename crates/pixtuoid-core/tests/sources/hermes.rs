@@ -7,7 +7,7 @@ use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS, Reach, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use serde_json::Value;
 
-use super::captures::{fixture_lines, sources_root};
+use super::captures::{fixture_lines, scenario_dir};
 
 /// The recording's lines, the parent and child its `subagent_start` names, and
 /// the child's own session id.
@@ -19,11 +19,7 @@ struct Recording {
 }
 
 fn recording() -> Recording {
-    let lines = fixture_lines(
-        &sources_root()
-            .join("hermes/fixtures/subagent-hermetic")
-            .join(HOOK_PAYLOADS),
-    );
+    let lines = fixture_lines(&scenario_dir("hermes", "subagent-hermetic").join(HOOK_PAYLOADS));
     let start =
         payloads(&lines).swap_remove(at(&lines, |v| v["hook_event_name"] == "subagent_start"));
     let session = |key: &str| start[key].as_str().expect("an id").to_owned();
@@ -99,8 +95,8 @@ fn a_delegated_child_works_nested_under_its_parent_until_its_stop_ends_it_alone(
 }
 
 /// The same lines in an interactive session's order: its dispatch returns a
-/// handle (`run_agent.py:1399-1402` at v0.23.3) while the child it started runs
-/// on (`tools/delegate_tool_dispatch.py:509` at v0.23.3): the child still stands
+/// handle (`run_agent.py:1444-1447` at v1.1.2) while the child it started runs
+/// on (`agent/subagents/batch.py:586-590` at v1.1.2): the child still stands
 /// past the b1 grace, which the fold's tick after each event crosses.
 #[test]
 fn a_dispatch_that_returns_before_its_child_leaves_the_child_working_until_its_stop() {

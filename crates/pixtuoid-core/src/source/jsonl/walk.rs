@@ -11,7 +11,7 @@ use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, past_registration, transcript_session,
+    holds_life, last_folder, last_life, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
@@ -90,26 +90,36 @@ fn within(t: std::time::SystemTime, window: Duration) -> bool {
 /// transcript be "ended" and "active" over different bytes.
 pub(super) const TAIL_BYTES: u64 = 8192;
 
-/// [`last_life`] of a tail `window`'s lines, an unterminated last one included,
-/// decoded by the source's own decoder, the one authority on its end.
+/// [`last_life`] of a tail `window`, as [`decode_window`] reads it.
 fn window_life(
     window: &[u8],
     path: &Path,
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<Life> {
+    let decoded = decode_window(window, path, source, decoders);
+    last_life(&decoded, own_agent(path, source, decoders))
+}
+
+/// A tail `window`'s lines, an unterminated last one included, decoded by the
+/// source's own decoder, the one authority on what they say of its session.
+fn decode_window(
+    window: &[u8],
+    path: &Path,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Vec<AgentEvent> {
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     // A verdict, not a read: the read that sends these lines' events
     // breadcrumbs their drift, and a line no read sends costs no events
-    // (`source::drift`: "Breadcrumb the condition that costs events").
-    let decoded: Vec<AgentEvent> =
-        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-            crate::source::admit::lines(window)
-                .filter_map(|line| serde_json::from_str(line.ok()?).ok())
-                .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
-                .collect()
-        });
-    last_life(&decoded, own_agent(path, source, decoders))
+    // (`source::drift`: "Breadcrumb the condition that costs events"): past a
+    // gate, a drifted folder line costs the desk's folder alone.
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        crate::source::admit::lines(window)
+            .filter_map(|line| serde_json::from_str(line.ok()?).ok())
+            .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
+            .collect()
+    })
 }
 
 /// [`window_life`] of `path`'s last `bytes`; `None` when they can't be read.
@@ -419,6 +429,7 @@ pub(super) async fn walk_jsonl(
             // An already-ENDED span stays unregistered: a SessionStart or seeded
             // Task after the SessionEnd just sent would animate a ghost.
             let id = own_agent(path, source, decoders);
+            let buried = rescan_skipped_tail(path, decoders, ctx).await;
             let _ = tx
                 .send((
                     Transport::Jsonl,
@@ -430,7 +441,7 @@ pub(super) async fn walk_jsonl(
                 .await;
             // Ended AFTER the terminator, as a decoded end is below: a pinned
             // claim kept the path "registered" until a watcher restart.
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
+            end_sight(path, ctx, last_folder(&buried, id)).await;
             return;
         }
         // The span is too big to hold, so the tail is the instrument — a
@@ -442,7 +453,7 @@ pub(super) async fn walk_jsonl(
         );
         // Judged on the window `rescan_skipped_tail` reads, wide enough to hold
         // a tool result's whole line.
-        let lives = tail_life(path, SKIP_RESCAN_BYTES, source, decoders).await == Some(Life::Lives);
+        let lives = tail_life(path, LOOK_BACK_BYTES, source, decoders).await == Some(Life::Lives);
         // #204: register even on an oversized first sight, or a >1 MB transcript
         // stays invisible until its next small append; the backlog is not replayed.
         // Keys on `seen`, NOT `!known` — a first-sight-GATED file is already `known`,
@@ -451,15 +462,10 @@ pub(super) async fn walk_jsonl(
         // The decoder never reaches a head-borne title once the backlog is
         // skipped, so this bounded read is its only carrier.
         let head = (registers && !metadata_only).then_some(async {
-            let head = read_head(path).await.unwrap_or_default();
+            let head = head_before(path, cursor_now, source, decoders).await;
             HeadFields {
                 skipped: true,
-                ..extract_head_fields(
-                    &head,
-                    cwd_extractor_for(source),
-                    decoders.head_label,
-                    parent_extractor_for(source),
-                )
+                ..head.unwrap_or_default()
             }
         });
         // #222: read before the registration, which takes its folder, and sent
@@ -561,16 +567,14 @@ pub(super) async fn walk_jsonl(
             let parent = parent_extractor_for(source);
             let read = extract_head_fields(new_bytes, extract, None, parent);
             if read.lack_the_head(parent)
-                && let Some(head) = read_head(path).await
+                && let Some(head) = head_before(path, cursor_now, source, decoders).await
             {
-                return HeadFields {
-                    skipped: cursor_now > 0,
-                    ..extract_head_fields(&head, extract, decoders.head_label, parent)
-                };
+                return head;
             }
             read
         });
         emit_registration(path, decoders, ctx, head, &life).await;
+        let folder = last_folder(&life, own);
         let life = past_registration(life, own, registers, sends);
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
@@ -585,7 +589,7 @@ pub(super) async fn walk_jsonl(
             }
         }
         if ended {
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
+            end_sight(path, ctx, folder).await;
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -594,6 +598,12 @@ pub(super) async fn walk_jsonl(
         }
     }
     read_meta_file(path, decoders, ctx).await;
+}
+
+async fn end_sight(path: &Path, ctx: &WatchCtx<'_>, folder: Option<PathBuf>) {
+    let mut seen = ctx.seen.lock().await;
+    let ended = Sight::ended(seen.get(path), folder);
+    seen.insert(path.to_path_buf(), ended);
 }
 
 /// Send what `path`'s meta file holds, once: on a walk its registration stands
@@ -656,11 +666,8 @@ async fn emit_registration(
         source, seen, tx, ..
     } = ctx;
     let sends = head.is_some();
-    let (claimed, ended) = match seen.lock().await.get(path) {
-        Some(Sight::Claimed(_)) => (true, false),
-        Some(Sight::Ended) => (false, true),
-        _ => (false, false),
-    };
+    let held = seen.lock().await.get(path).cloned();
+    let claimed = matches!(held, Some(Sight::Claimed(_)));
     if let Some(head) = head
         && !claimed
     {
@@ -673,9 +680,13 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_unconfirmed: head.skipped || ended,
+            folder_unconfirmed: head.skipped,
             label: head.label,
             meta_read: false,
+        };
+        let registration = match held {
+            Some(Sight::Ended { folder }) => registration.after_an_end(folder),
+            _ => registration,
         };
         seen.lock()
             .await
@@ -716,14 +727,36 @@ async fn read_head(path: &Path) -> Option<Vec<u8>> {
     read_prefix(path, HEAD_BYTES).await
 }
 
+/// The [`HeadFields`] of `path` for a read that starts at `from`; `None` when
+/// its head can't be read.
+async fn head_before(
+    path: &Path,
+    from: u64,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Option<HeadFields> {
+    let head = extract_head_fields(
+        &read_head(path).await?,
+        cwd_extractor_for(source),
+        decoders.head_label,
+        parent_extractor_for(source),
+    );
+    // The last `LOOK_BACK_BYTES` before `from` can have moved the session's folder.
+    // The read's own folder still wins: `emit_registration` takes it in after.
+    let look_back = read_before(path, from, LOOK_BACK_BYTES).await;
+    let said = decode_window(&look_back.unwrap_or_default(), path, source, decoders);
+    let moved = last_folder(&said, own_agent(path, source, decoders));
+    Some(HeadFields {
+        skipped: from > 0,
+        cwd: moved.or(head.cwd),
+        ..head
+    })
+}
+
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
-    let file_len = tokio::fs::metadata(path).await.ok()?.len();
-    let mut file = tokio::fs::File::open(path).await.ok()?;
-    let len = usize::try_from(file_len).map_or(cap, |len| len.min(cap));
-    let mut head = vec![0u8; len];
-    let n = file.read(&mut head).await.ok()?;
-    head.truncate(n);
-    Some(head)
+    let path = path.to_path_buf();
+    let read = move || crate::source::read_bounded_bytes(&path, cap as u64);
+    tokio::task::spawn_blocking(read).await.ok()?.ok()
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the
@@ -751,35 +784,41 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
 /// its last line possibly unterminated, so every reader of a tail judges the
 /// same lines. `None` on any I/O error — callers treat that as "nothing to scan".
 async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
-    let meta = tokio::fs::metadata(path).await.ok()?;
-    let file_len = meta.len();
+    let file_len = tokio::fs::metadata(path).await.ok()?.len();
+    read_before(path, file_len, bytes).await
+}
+
+/// [`read_tail`] of the file as it was when it ended at `end`.
+async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await.ok()?;
-    let start = file_len.saturating_sub(bytes);
+    let start = end.saturating_sub(bytes);
     file.seek(SeekFrom::Start(start)).await.ok()?;
-    let mut buf = Vec::with_capacity(bytes.min(file_len) as usize);
-    file.read_to_end(&mut buf).await.ok()?;
+    let mut buf = Vec::with_capacity((end - start) as usize);
+    file.take(end - start).read_to_end(&mut buf).await.ok()?;
     buf.drain(..crate::source::admit::first_whole_line(&buf, start == 0));
     Some(buf)
 }
 
-/// How far back from EOF an oversized skip is rescanned for what it buried.
-pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
+/// How far back a walk looks: from EOF, for what an oversized skip buried; from
+/// its cursor, for the last folder of a session no claim holds.
+pub(super) const LOOK_BACK_BYTES: u64 = 256 * 1024;
 
-/// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
-/// to send: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
-/// bracket, a start or a keyed end, each child end, its last ultracode setting,
-/// its last folder, each turn its CLI's own reviewer decides, and each agent's
-/// last model and level. Mid-attach to a delegating session whose backlog
-/// exceeds `MAX_PENDING_BYTES` never decodes the in-flight dispatch line,
-/// leaving the reducer no Task in flight, so the parent never shows Delegating.
-/// A re-emitted start shows the turn the session is in; a re-emitted end closes
-/// its own turn, and on one ordered stream (the turn ledger's
-/// `Brackets::OneStream`) whatever turn the skip buried the end of.
+/// Tail-scan an oversized skipped span for what the skip buried: its IN-FLIGHT
+/// Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a start or a
+/// keyed end, each child end, its last ultracode setting, its last folder, each
+/// turn its CLI's own reviewer decides, and each agent's last model and level.
+/// [`resend`] sends them, except where the span ended the session: its caller
+/// then keeps the folder alone ([`last_folder`]). Mid-attach to a delegating
+/// session whose backlog exceeds `MAX_PENDING_BYTES` never decodes the in-flight
+/// dispatch line, leaving the reducer no Task in flight, so the parent never
+/// shows Delegating. A re-emitted start shows the turn the session is in; a
+/// re-emitted end closes its own turn, and on one ordered stream (the turn
+/// ledger's `Brackets::OneStream`) whatever turn the skip buried the end of.
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in
 /// the window. A dispatch or a folder whose every line is buried deeper than
-/// [`SKIP_RESCAN_BYTES`] stays skipped — bounded, documented residual.
+/// [`LOOK_BACK_BYTES`] stays skipped — bounded, documented residual.
 ///
 /// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
 /// not a replay — replaying the window's activity would animate a burst of
@@ -789,7 +828,7 @@ async fn rescan_skipped_tail(
     decoders: SourceDecoders,
     ctx: &WatchCtx<'_>,
 ) -> Vec<AgentEvent> {
-    let Some(buf) = read_tail(path, SKIP_RESCAN_BYTES).await else {
+    let Some(buf) = read_tail(path, LOOK_BACK_BYTES).await else {
         return Vec::new();
     };
     let transcript_path_str = crate::id::normalize_path_key(&path.to_string_lossy());

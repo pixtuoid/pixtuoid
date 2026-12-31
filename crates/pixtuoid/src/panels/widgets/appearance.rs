@@ -1,5 +1,6 @@
-use super::{Overflow, Panel, to_color};
+use super::{Overflow, Panel, cursor, left_right, pad, to_color, up_down};
 use crate::panels::ui_state::AppearancePick;
+use pixtuoid_scene::display::text::cells;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span as TSpan};
@@ -27,18 +28,19 @@ pub(crate) fn paint_appearance(
     let idle = Style::default().fg(to_color(theme.ui.label_idle));
     let name_w = theme::ALL_THEMES
         .iter()
-        .map(|t| t.display_name.chars().count())
+        .map(|t| usize::from(cells(t.display_name)))
         .max()
         .unwrap_or_default();
     let items: Vec<Line<'static>> = theme::ALL_THEMES
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let prefix = if i == selected { "\u{25b8} " } else { "  " };
+            let cursor = cursor(i == selected);
+            let name = pad(t.display_name.to_owned(), name_w);
             let name_style = if i == selected { accent } else { idle };
             let (brand, surface) = theme_swatch(t);
             Line::from(vec![
-                TSpan::styled(format!("{prefix}{:<name_w$}", t.display_name), name_style),
+                TSpan::styled(format!("{cursor} {name}"), name_style),
                 TSpan::raw(" "),
                 TSpan::styled("\u{2588}", Style::default().fg(brand)),
                 TSpan::styled("\u{2588}", Style::default().fg(surface)),
@@ -46,9 +48,13 @@ pub(crate) fn paint_appearance(
         })
         .collect();
     let (title, above) = match shown.look {
-        None => ("Theme [\u{2191}\u{2193}/jk] Enter/Esc", vec![]),
+        None => (format!("Theme [{}/jk] Enter/Esc", up_down()), vec![]),
         Some(look) => (
-            "Appearance [\u{2191}\u{2193}/jk \u{2190}\u{2192}/hl] Enter/Esc",
+            format!(
+                "Appearance [{}/jk {}/hl] Enter/Esc",
+                up_down(),
+                left_right()
+            ),
             vec![
                 Line::from(vec![
                     TSpan::styled("  Look  \u{2039} ", idle),
@@ -59,9 +65,9 @@ pub(crate) fn paint_appearance(
             ],
         ),
     };
-    let title_w = u16::try_from(title.chars().count()).unwrap_or(u16::MAX);
+    let title_w = cells(&title);
     Panel {
-        title: Some(title),
+        title: Some(&title),
         content_w: THEME_W.max(title_w),
         above,
         list: items,

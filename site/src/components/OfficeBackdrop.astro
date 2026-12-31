@@ -1,6 +1,11 @@
 ---
 import { asset, DIM_BARE_TEXT } from '../consts';
 
+interface Props {
+  poster: string;
+}
+
+const { poster } = Astro.props;
 const officeDriverUrl = asset('office-driver.js');
 ---
 
@@ -8,13 +13,7 @@ const officeDriverUrl = asset('office-driver.js');
      FALLBACK layer — reduced-motion / no-JS / no-wasm / fetch-failure all
      simply stay on it. */}
 <div class="backdrop" aria-hidden="true">
-  <img
-    class="backdrop__poster px"
-    src={asset('demos/hero-wide.png')}
-    alt=""
-    decoding="async"
-    fetchpriority="high"
-  />
+  <img class="backdrop__poster px" src={poster} alt="" decoding="async" fetchpriority="high" />
   <canvas id="office-live" class="backdrop__live px"></canvas>
   {/* Crisp DOM text laid OVER the pixel office: the canvas buffer is upscaled
        with image-rendering:pixelated, so baked AA text would nearest-neighbor

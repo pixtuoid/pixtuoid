@@ -71,7 +71,7 @@ pub const SANDBOX_HOMES: &[(&str, &str)] = &[
 pub(crate) const INHERITED_EVERYWHERE: &[&str] = &[
     "PATH",
     // `hermes plugins enable` syncs its venv with uv
-    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/pm/install.py#L1098),
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.1.2/pm/install.py#L1108),
     // which trusts a proxy's own CA through this
     // (https://docs.astral.sh/uv/reference/environment/#ssl_cert_file).
     "SSL_CERT_FILE",
@@ -617,8 +617,8 @@ pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
 
 /// `dir` and every directory under it given back to its owner, for a tree a
 /// CLI made read-only: codewhale's plugin snapshots
-/// (`crates/plugins/src/registry.rs:3063-3067` at `codewhale-hq/Codewhale`
-/// v0.10.5). Each gets rwx: listing a directory needs its read bit, and
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/plugins/src/registry.rs#L3038-L3042>).
+/// Each gets rwx: listing a directory needs its read bit, and
 /// removing an entry its write and search bits, never the entry's own mode
 /// (POSIX.1-2024 `opendir`, `unlink`, `rmdir` EACCES,
 /// <https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html>).
@@ -848,10 +848,9 @@ mod tests {
     /// capture's every path under it.
     #[test]
     fn no_sandbox_home_reads_as_a_persons_home() {
-        let config = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.gitleaks-identity.toml"),
-        )
-        .expect(".gitleaks-identity.toml");
+        let config =
+            std::fs::read_to_string(crate::harness::repo_root().join(".gitleaks-identity.toml"))
+                .expect(".gitleaks-identity.toml");
         let config: toml::Table = toml::from_str(&config).expect("toml");
         let rule = config["rules"]
             .as_array()
@@ -1067,7 +1066,7 @@ mod tests {
         assert!(removed.is_ok() && calls == 1, "{removed:?} after {calls}");
     }
 
-    /// codewhale 0.10.5 publishes its plugin snapshots as 0o500 directories.
+    /// codewhale 0.10.6 publishes its plugin snapshots as 0o500 directories.
     /// The test adds a directory no bit opens, a symlink out to a read-only
     /// directory and a hard link to a read-only file, the last two of which
     /// must keep their modes.

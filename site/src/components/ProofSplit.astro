@@ -3,7 +3,12 @@
 // the typed session AND the real-renderer office — burned into a single clip,
 // so the halves can never desync. The tall clip is that same render composed
 // vertically.
-import { asset } from '../consts';
+import ClipSources from './ClipSources.astro';
+import { clipPoster } from '../../config/clip-sources.mjs';
+import { demo, demoSize } from '../demos';
+
+const wide = clipPoster('proof');
+const tall = clipPoster('proof-tall');
 ---
 
 {/* role="region": a bare div's implicit role (generic) PROHIBITS an
@@ -11,47 +16,42 @@ import { asset } from '../consts';
   the aria-label would be dropped. */}
 <div class="proof" id="proof" role="region" aria-label="proof: a real session drives the office">
   <div class="proof__stage hw-panel">
-    {/* Both variants ship [hidden] with a data-poster: a browser fetches a
-      <video poster> even on a hidden element, so an eager `poster=` bills the
-      visitor for a section screens below the fold — a narrow one for BOTH
-      variants. width/height (the posters' own, pinned by
-      config/proof-poster-dims.demos.mjs) hold the box's aspect until the poster
-      lands — without them the section grows mid-scroll and every in-page jump
-      below it lands short. */}
+    {/* Both variants ship [hidden] with a data-poster: a <video poster> is fetched
+      whether or not its element is shown
+      (https://html.spec.whatwg.org/multipage/media.html#attr-video-poster), so an
+      eager `poster=` bills the visitor for a section screens below the fold — a
+      narrow one for BOTH variants. */}
     <video
       class="proof__video proof__video--wide px"
-      width="1720"
-      height="902"
+      {...await demoSize(wide)}
       hidden
       muted
       loop
       playsinline
       preload="none"
-      data-poster={asset('demos/proof-poster.png')}
-      data-webm={asset('demos/proof.webm')}
-      data-mp4={asset('demos/proof.mp4')}
+      data-poster={demo(wide)}
       aria-label="split screen: a Claude Code session types on the left; on the right the pixel office reacts — a sprite walks in, its monitor lights per tool call"
-    ></video>
+    >
+      <ClipSources clip="proof" deferred />
+    </video>
     <video
       class="proof__video proof__video--tall px"
-      width="960"
-      height="1352"
+      {...await demoSize(tall)}
       hidden
       muted
       loop
       playsinline
       preload="none"
-      data-poster={asset('demos/proof-tall-poster.png')}
-      data-webm={asset('demos/proof-tall.webm')}
-      data-mp4={asset('demos/proof-tall.mp4')}
+      data-poster={demo(tall)}
       aria-label="the same replay stacked vertically: the session above, the office below"
-    ></video>
+    >
+      <ClipSources clip="proof-tall" deferred />
+    </video>
     <noscript>
       <img
         class="proof__video px"
-        src={asset('demos/proof-poster.png')}
-        width="1720"
-        height="902"
+        src={demo(wide)}
+        {...await demoSize(wide)}
         decoding="async"
         alt="split screen: a Claude Code session on the left; on the right the pixel office reacts to it"
       />
@@ -86,18 +86,13 @@ import { asset } from '../consts';
       }
     }
     function hydrate(v) {
-      if (!v.dataset.mp4) return;
+      const sources = v.querySelectorAll('source[data-src]');
+      if (!sources.length) return;
       showPoster(v);
-      const sw = document.createElement('source');
-      sw.src = v.dataset.webm;
-      sw.type = 'video/webm';
-      v.appendChild(sw);
-      const sm = document.createElement('source');
-      sm.src = v.dataset.mp4;
-      sm.type = 'video/mp4';
-      v.appendChild(sm);
-      v.removeAttribute('data-webm');
-      v.removeAttribute('data-mp4');
+      sources.forEach(function (s) {
+        s.src = s.dataset.src;
+        s.removeAttribute('data-src');
+      });
       v.load();
     }
     function sync() {

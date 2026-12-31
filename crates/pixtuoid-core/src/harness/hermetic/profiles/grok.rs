@@ -1,4 +1,4 @@
-//! grok's `NN-*.md` cites are the user guide 2.0.21 unpacks into
+//! grok's `NN-*.md` cites are the user guide 2.0.31 unpacks into
 //! `$GROK_HOME/docs/user-guide/`; a `crates/` cite is `xai-org/grok-build` at
 //! the ref the cite names.
 
@@ -13,7 +13,7 @@ use crate::harness::hermetic::{
 };
 
 /// grok's TUI. Its default mode asks before a shell command off the read-only
-/// list (`22-permissions-and-safety.md:35`, `:163-175`).
+/// list (`22-permissions-and-safety.md:35`, `:185-211`).
 const TUI: tui::Tui = tui::Tui {
     args: &["--permission-mode", "default"],
     composer: tui::Composer {
@@ -56,7 +56,7 @@ const TUI_APPROVE: tui::Tui = tui::Tui {
 };
 
 /// The registration a grok payload's `hookEventName` answers to: the wire
-/// spells each key in snake_case (`10-hooks.md:779`).
+/// spells each key in snake_case (`10-hooks.md:797`).
 fn event(v: &Value) -> Option<Cow<'_, str>> {
     let wire = v.get(crate::source::grok::HOOK_EVENT_NAME)?.as_str()?;
     let key = wire
@@ -185,7 +185,7 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // A tool that fails to dispatch fires PostToolUseFailure, a built-in's
-        // logical error PostToolUse (`10-hooks.md:571`): a call to a server
+        // logical error PostToolUse (`10-hooks.md:588`): a call to a server
         // that doesn't exist fails to dispatch.
         Scenario {
             name: "tool-error",
@@ -221,7 +221,7 @@ pub(crate) const PROFILE: Profile = Profile {
         // must not walk the child out (grok's `child_end_inference`); the
         // child's finish wakes the parent (`20-background-tasks.md:27`) into a
         // turn no prompt hook starts. The child's reply is held past the minute the
-        // settled parent waits before its `idle_prompt` (`10-hooks.md:682`).
+        // settled parent waits before its `idle_prompt` (`10-hooks.md:700`).
         Scenario {
             name: "background-subagent",
             shape: Shape::Subagent,
@@ -239,7 +239,7 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // The seed's SubagentStop hook blocks the child's first stop, so the
-        // child runs another round in the same turn (`10-hooks.md:388`); grok
+        // child runs another round in the same turn (`10-hooks.md:397`); grok
         // runs a trusted project's `.grok/hooks/*.json` (`:86`).
         Scenario {
             name: "subagent-stop-hook",

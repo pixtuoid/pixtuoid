@@ -45,10 +45,11 @@ jobs:
       # `*_schema_matches_the_committed_contract` tests in ci-tests.yml.
       - name: contract types match the committed schemas
         run: npm run gen:contract && git diff --exit-code src/contract.ts src/contract-outcome.ts
-      # The type-check: only the `dist` environment runs `tsc --noEmit`. It also
-      # checks each command and tool the manifest names has its file
+      # The type-check: only the `dist` environment runs
+      # `tsc -p tsconfig.json --noEmit`, over every file that config includes
       # (https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/build/index.js
-      # lines 916, 920, 926).
+      # lines 920, 926). It also checks each command and tool the manifest names
+      # has its file (lines 916, 920).
       - run: npx ray build -e dist -I -o "$RUNNER_TEMP/ray-dist"
       # The store's icon and metadata checks; its prettier and eslint read only src/**
       # (https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/lint/index.js

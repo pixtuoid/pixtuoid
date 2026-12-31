@@ -23,7 +23,11 @@ pub(crate) enum Sight {
     /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
     /// re-vouch won't replay it however live the probe says the (still-open)
     /// transcript is.
-    Ended,
+    Ended {
+        /// The last folder a read named for the session, or its claim holds, the
+        /// harness's stand-in included.
+        folder: Option<PathBuf>,
+    },
     /// Its opening bytes hold no session to show (`decoder::HeadVerdict::Refuses`), so
     /// no read of it registers, however much is appended. Only the watcher keeps
     /// a refusal: the offline walk never lists the file.
@@ -32,6 +36,22 @@ pub(crate) enum Sight {
 }
 
 impl Sight {
+    /// The sight of a path held as `prev` once its session has ended: in `folder`,
+    /// the last its ended read named, else the one `prev` holds. A claim may lack
+    /// the first, as a replay that ends makes none and none takes in a move that
+    /// an ended skip buried.
+    pub(crate) fn ended(prev: Option<&Self>, folder: Option<PathBuf>) -> Self {
+        let folder = folder.or_else(|| match prev {
+            Some(Self::Claimed(claim)) => {
+                let cwd = &claim.start.cwd;
+                (!cwd.as_os_str().is_empty()).then(|| cwd.clone())
+            }
+            Some(Self::Ended { folder }) => folder.clone(),
+            _ => None,
+        });
+        Self::Ended { folder }
+    }
+
     /// Whether a read after `prev` registers its session: a first sight does, a
     /// seen one only when the read `lives`, so a trailer flushed after its end line
     /// registers nothing. A read whose `verdict` is
@@ -52,13 +72,14 @@ impl Sight {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder that sight
-    /// resolved or the last `Cwd` decoded since.
+    /// resolved, the one [`Self::after_an_end`] was given, or the last `Cwd`
+    /// decoded since.
     pub(crate) start: SessionStart,
     /// Whether `start`'s folder is not known to hold the session: it is the
     /// harness's stand-in, a read has left out lines since the one that named it,
-    /// or the claim was made after the session's own end, and no `Cwd` has been
-    /// decoded since. It still names a desk with no folder, and moves no
-    /// other.
+    /// only lines before the claiming read named it, or the claim was made after
+    /// the session's own end, and no `Cwd` has been decoded since. It still names
+    /// a desk with no folder, and moves no other.
     pub(crate) folder_unconfirmed: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.
@@ -99,6 +120,16 @@ impl From<SessionStart> for AgentEvent {
 }
 
 impl Registration {
+    /// It as made after the session's own end, which left it in `folder`: a life
+    /// that names none starts there, not in the folder its transcript opens with.
+    pub(crate) fn after_an_end(mut self, folder: Option<PathBuf>) -> Self {
+        if let Some(folder) = folder {
+            self.start.cwd = folder;
+        }
+        self.folder_unconfirmed = true;
+        self
+    }
+
     /// Take in what a read `said` of its session since: a rename or a folder.
     pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
         let own = self.start.agent_id;
@@ -153,6 +184,14 @@ pub(crate) fn past_registration(
         _ => true,
     });
     life
+}
+
+/// The last folder `said` names for `own`.
+pub(crate) fn last_folder(said: &[AgentEvent], own: AgentId) -> Option<PathBuf> {
+    said.iter().rev().find_map(|ev| match ev {
+        AgentEvent::Cwd { agent_id, cwd } if *agent_id == own => Some(cwd.clone()),
+        _ => None,
+    })
 }
 
 /// What a decoded event says of its transcript's session.
@@ -291,6 +330,7 @@ pub(crate) struct HeadFields {
     pub(crate) skipped: bool,
 }
 
+#[cfg(feature = "native")]
 impl HeadFields {
     /// Whether a read that need not start the file misses the head's cwd, or its
     /// parent where the source extracts one, so the head is read instead: a
@@ -346,7 +386,7 @@ mod tests {
     /// when it ends; a replay that ends registers nothing.
     #[test]
     fn a_read_registers_on_life_and_a_replay_never_on_its_end() {
-        let ended = Some(Sight::Ended);
+        let ended = Some(Sight::ended(None, None));
         let rows = [
             (None, false, None, false, true),
             (None, false, Some(Life::Ended), false, false),

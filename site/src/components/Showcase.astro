@@ -149,24 +149,18 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         img.src = img.dataset.src;
         img.removeAttribute('data-src');
       });
-      stage.querySelectorAll('video[data-mp4]').forEach(function (v) {
-        // the poster defers too: browsers fetch it even on a [hidden] video
+      stage.querySelectorAll('video').forEach(function (v) {
+        // the poster defers too, for ProofSplit.astro's reason
         if (v.dataset.poster) {
           v.poster = v.dataset.poster;
           v.removeAttribute('data-poster');
         }
-        if (v.dataset.webm) {
-          const sw = document.createElement('source');
-          sw.src = v.dataset.webm;
-          sw.type = 'video/webm';
-          v.appendChild(sw);
-        }
-        const sm = document.createElement('source');
-        sm.src = v.dataset.mp4;
-        sm.type = 'video/mp4';
-        v.appendChild(sm);
-        v.removeAttribute('data-mp4');
-        v.removeAttribute('data-webm');
+        const sources = v.querySelectorAll('source[data-src]');
+        if (!sources.length) return;
+        sources.forEach(function (s) {
+          s.src = s.dataset.src;
+          s.removeAttribute('data-src');
+        });
         v.load();
       });
     }
@@ -179,15 +173,13 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         const v = st.querySelector('video');
         if (!v) return;
         if (mq.matches) {
-          v.removeAttribute('autoplay');
           v.pause();
           v.setAttribute('controls', '');
           return;
         }
         v.removeAttribute('controls');
-        if (!st.hidden && inView && !userPaused && !v.dataset.mp4) {
-          const p = v.play();
-          if (p && p.catch) p.catch(function () {});
+        if (!st.hidden && inView && !userPaused) {
+          v.play().catch(function () {});
         } else {
           v.pause();
         }

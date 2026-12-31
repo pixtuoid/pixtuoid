@@ -7,6 +7,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{paint_card_backing, to_color};
+use pixtuoid_scene::display::Icon;
+use pixtuoid_scene::display::text::{truncate, truncate_row};
 use pixtuoid_scene::theme::Theme;
 
 /// Uniform inner padding: the breathing room standing in for the removed border.
@@ -93,7 +95,7 @@ impl PanelGeometry {
         self.inner
     }
 
-    /// Map a content cell — `row` below the title, `col`/`len` chars within
+    /// Map a content cell — `row` below the title, `col`/`len` cells within
     /// `inner` — to a clipped screen `Rect`.
     pub(crate) fn cell_rect(&self, row: u16, col: u16, len: u16) -> Option<Rect> {
         let inner = self.inner;
@@ -154,12 +156,14 @@ pub(crate) fn window_range(
 }
 
 pub(crate) fn overflow_cue(hidden: usize) -> String {
-    format!("  \u{22ee} {hidden} more \u{25be}")
+    let [more, below] = [Icon::More, Icon::Below].map(Icon::terminal);
+    format!("  {more} {hidden} more {below}")
 }
 
 /// Paint a borderless panel over `area` and return the content `Rect` (the padded
 /// region, below the title row when one is drawn). No borders are ever drawn.
-pub(crate) fn borderless_panel(
+/// Private, so every popup's rows pass through [`Panel::paint`]'s cut.
+fn borderless_panel(
     f: &mut ratatui::Frame<'_>,
     area: Rect,
     title: Option<&str>,
@@ -174,9 +178,10 @@ pub(crate) fn borderless_panel(
     // Past the early return the padded region is ≥1 row tall, so the 1-row title
     // always fits.
     if let Some(t) = title {
+        let width = area.width - PANEL_PAD_X * 2;
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                t.to_string(),
+                truncate(t, width.into()),
                 Style::default()
                     .fg(to_color(theme.ui.neon_brand))
                     .add_modifier(Modifier::BOLD),
@@ -185,7 +190,7 @@ pub(crate) fn borderless_panel(
             Rect {
                 x: area.x + PANEL_PAD_X,
                 y: area.y + PANEL_PAD_Y,
-                width: area.width - PANEL_PAD_X * 2,
+                width,
                 height: 1,
             },
         );
@@ -238,9 +243,9 @@ impl Panel<'_> {
         PanelGeometry::compute(bounds, content_w, u16::MAX, title).map(|g| g.inner().height)
     }
 
-    /// Frame (backing, title), window the `list` band, and append the overflow
-    /// cue. Auto-heights to the ACTUAL band lengths, so no caller-side row count
-    /// can drift from the lines pushed.
+    /// Frame (backing, title), window the `list` band, append the overflow cue
+    /// and cut every row to the panel. Auto-heights to the ACTUAL band lengths,
+    /// so no caller-side row count can drift from the lines pushed.
     pub(crate) fn paint(self, f: &mut ratatui::Frame<'_>, bounds: Rect, theme: &Theme) {
         let Panel {
             title,
@@ -284,6 +289,10 @@ impl Panel<'_> {
             )));
         }
         lines.extend(below);
+        for line in &mut lines {
+            let runs = line.spans.iter_mut().map(|span| span.content.to_mut());
+            truncate_row(runs, inner.width.into());
+        }
         f.render_widget(Paragraph::new(lines), inner);
     }
 }
@@ -592,6 +601,49 @@ mod tests {
     #[test]
     fn overflow_cue_text_is_the_shared_vocabulary() {
         assert_eq!(overflow_cue(3), "  \u{22ee} 3 more \u{25be}");
+    }
+
+    /// A row wider than its panel says it was cut, whichever band it is in, the
+    /// title too.
+    #[test]
+    fn every_row_of_a_panel_fits_it_or_shows_its_cut() {
+        const CONTENT_W: u16 = 30;
+        let long = |lead: &str| {
+            let spans = [
+                lead,
+                " \u{65e5}\u{672c}\u{8a9e} ",
+                "and on",
+                " past",
+                " its end",
+            ];
+            Line::from(spans.map(|s| Span::raw(s.to_owned())).to_vec())
+        };
+        let title = "Title \u{65e5}\u{672c}\u{8a9e} and on past its end";
+        for cols in PANEL_MIN_W + 1..=CONTENT_W + 2 * PANEL_PAD_X {
+            let mut term = Terminal::new(TestBackend::new(cols, 20)).expect("a terminal");
+            term.draw(|f| {
+                Panel {
+                    title: Some(title),
+                    content_w: CONTENT_W,
+                    above: vec![long("above")],
+                    list: vec![long("list"), long("list")],
+                    below: vec![long("below")],
+                    overflow: Overflow::None,
+                }
+                .paint(f, f.area(), &pixtuoid_scene::theme::NORMAL);
+            })
+            .expect("a frame");
+            let buf = term.backend().buffer();
+            let rows: Vec<String> = (0..20)
+                .map(|y| (0..cols).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .filter(|row| !row.trim().is_empty())
+                .collect();
+            assert_eq!(rows.len(), 5, "{cols} cells: {rows:#?}");
+            for row in rows {
+                let cut = row.trim_end().ends_with('\u{2026}');
+                assert!(cut, "{cols} cells: {row:?}");
+            }
+        }
     }
 
     #[test]

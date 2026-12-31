@@ -23,55 +23,6 @@ pub use turn_key::TurnKey;
 /// Maximum number of office floors a `SceneState` tracks.
 pub const MAX_FLOORS: usize = 10;
 
-// serde has no blanket `Arc<T>` impl, and its opt-in `rc` feature wouldn't
-// cover `Arc<Path>` anyway (no `Box<Path>: Deserialize`), so the snapshot
-// crosses through an owned `String` / `PathBuf`.
-pub(crate) mod arc_str_serde {
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Arc<str>, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(v)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<str>, D::Error> {
-        Ok(Arc::from(String::deserialize(d)?.as_str()))
-    }
-}
-
-pub(crate) mod opt_arc_str_serde {
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Option<Arc<str>>, s: S) -> Result<S::Ok, S::Error> {
-        v.as_deref().serialize(s)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        d: D,
-    ) -> Result<Option<Arc<str>>, D::Error> {
-        Ok(Option::<String>::deserialize(d)?.map(|s| Arc::from(s.as_str())))
-    }
-}
-
-mod arc_path_serde {
-    use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Arc<Path>, s: S) -> Result<S::Ok, S::Error> {
-        let p: &Path = v;
-        p.serialize(s)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Path>, D::Error> {
-        Ok(Arc::from(PathBuf::deserialize(d)?.as_path()))
-    }
-}
-
 /// Floor-local desk index — indexes a single floor's
 /// `SceneLayout::home_desks` (see `SceneLayout::home_desk`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,7 +87,6 @@ pub enum ActivityState {
     RequiresAction {
         /// Why the agent requires action, as its newest open request
         /// ([`UserActionRequest`](crate::AgentEvent::UserActionRequest)) gives it.
-        #[serde(with = "opt_arc_str_serde")]
         reason: Option<Arc<str>>,
     },
 }
@@ -145,7 +95,6 @@ pub enum ActivityState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolUse {
     /// The call's id (pairs Start↔End).
-    #[serde(with = "opt_arc_str_serde")]
     pub tool_use_id: Option<Arc<str>>,
     /// The tool and its target, when known.
     pub detail: Option<crate::source::ToolDetail>,
@@ -172,7 +121,7 @@ impl ToolUse {
 /// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Its folder's name, or a placeholder where that names nothing: it follows
+    /// Its folder's name, or the bare prefix where that names nothing: it follows
     /// the session to another folder, and any rename replaces it.
     Derived,
     /// Externally supplied display name (subagent name, a rename).
@@ -182,7 +131,6 @@ pub(crate) enum LabelProvenance {
 /// An [`AgentSlot`]'s display label + the provenance it was minted with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlotLabel {
-    #[serde(with = "arc_str_serde")]
     text: Arc<str>,
     provenance: LabelProvenance,
 }
@@ -209,18 +157,14 @@ impl SlotLabel {
         Self::new(text, LabelProvenance::Derived)
     }
 
-    /// The name the folder `cwd` gives `source`'s agent, or `None` when `cwd` has
-    /// no last part.
-    pub(crate) fn from_cwd(source: &str, cwd: &Path) -> Option<Self> {
-        let prefix = crate::source::decoder::label_prefix_for(source);
-        crate::source::decoder::cwd_basename_label(prefix, cwd).map(Self::derived)
-    }
-
     /// The name the folder `cwd` gives `source`'s agent, or the bare prefix when
     /// `cwd` has no last part.
     pub fn from_cwd_or_prefix(source: &str, cwd: &Path) -> Self {
-        Self::from_cwd(source, cwd)
-            .unwrap_or_else(|| Self::derived(crate::source::decoder::label_prefix_for(source)))
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        Self::derived(
+            crate::source::decoder::cwd_basename_label(prefix, cwd)
+                .unwrap_or_else(|| prefix.to_owned()),
+        )
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {
@@ -280,13 +224,10 @@ pub struct AgentSlot {
     /// This agent's stable identity — the `SceneState::agents` map key.
     pub agent_id: AgentId,
     /// Registry name of the source that produced this agent (e.g. `claude-code`, `codex`).
-    #[serde(with = "arc_str_serde")]
     pub source: Arc<str>,
     /// Source-native session identifier this slot is keyed under.
-    #[serde(with = "arc_str_serde")]
     pub session_id: Arc<str>,
     /// The agent's working directory; its basename drives the derived label.
-    #[serde(with = "arc_path_serde")]
     pub cwd: Arc<Path>,
     /// Display name + how it was derived (see `SlotLabel`).
     pub label: SlotLabel,
@@ -313,7 +254,8 @@ pub struct AgentSlot {
     /// Monotonic count of the tool calls pixtuoid has read from this agent, short
     /// of its session's own when the first read skipped a long transcript.
     pub tool_call_count: u32,
-    /// Cumulative milliseconds spent in the `Running` state.
+    /// Milliseconds spent in the `Running` spans that have ended;
+    /// [`Self::running_ms_at`] adds the open one.
     pub running_ms: u64,
     /// Whether `cwd` is empty, with no parent at the session's start and no
     /// hook's [`Identity`](crate::AgentEvent::Identity) since, so that the stale
@@ -331,11 +273,7 @@ pub struct AgentSlot {
     /// The RAW model string, uninterpreted wire truth: the last
     /// [`ModelInfo`](crate::AgentEvent::ModelInfo)'s, so a mid-session `/model`
     /// switch tracks, else the last [`ModelHint`](crate::AgentEvent::ModelHint)'s.
-    #[serde(
-        with = "opt_arc_str_serde",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub model: Option<Arc<str>>,
     /// The RAW effort level last seen. The scene layer shows the value only
     /// within its TTL — no sighting means it drops off.
@@ -366,6 +304,19 @@ impl AgentSlot {
         self.desk.is_some() || self.exiting_at.is_none()
     }
 
+    /// Milliseconds spent `Running` up to `now`, the open span included.
+    pub fn running_ms_at(&self, now: SystemTime) -> u64 {
+        let open = match self.state {
+            ActivityState::Running { .. } => now
+                .duration_since(self.state_started_at)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            ActivityState::Idle | ActivityState::RequiresAction { .. } => 0,
+        };
+        // A device's `running_ms` is whatever its server sent.
+        self.running_ms.saturating_add(open)
+    }
+
     /// Whether its exit walk has had [`EXIT_GRACE_WINDOW`](reducer::EXIT_GRACE_WINDOW)
     /// to reach the door, so its slot may go.
     pub(crate) fn walked_out(&self, now: SystemTime) -> bool {
@@ -384,7 +335,6 @@ fn u64_is_zero(v: &u64) -> bool {
 #[non_exhaustive]
 pub struct EffortObservation {
     /// The RAW effort string as observed on the wire (uninterpreted).
-    #[serde(with = "arc_str_serde")]
     pub value: Arc<str>,
     /// When `value` was last observed — the effort's freshness clock.
     pub seen_at: SystemTime,
@@ -867,6 +817,37 @@ mod tests {
             ultracode: false,
             tokens_used: 0,
             last_usage: None,
+        }
+    }
+
+    #[test]
+    fn the_time_running_counts_the_open_span_only_while_running() {
+        use std::time::Duration;
+        let slot = make_slot(AgentId::from_transcript_path("/p/run.jsonl"), 0);
+        let running = AgentSlot {
+            state: ActivityState::Running { item: None },
+            running_ms: 1_000,
+            ..slot
+        };
+        let entered = running.state_started_at;
+        let later = entered + Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(later), 3_000);
+        let backward = entered - Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(backward), 1_000, "a backward clock");
+        let sent = AgentSlot {
+            running_ms: u64::MAX,
+            ..running.clone()
+        };
+        assert_eq!(sent.running_ms_at(later), u64::MAX);
+        for state in [
+            ActivityState::Idle,
+            ActivityState::RequiresAction { reason: None },
+        ] {
+            let resting = AgentSlot {
+                state,
+                ..running.clone()
+            };
+            assert_eq!(resting.running_ms_at(later), 1_000, "{:?}", resting.state);
         }
     }
 

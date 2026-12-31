@@ -97,8 +97,8 @@ judge the rest. `.github/workflows/pages.yml` deploys.
   - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme`,
     `__pixScrollspy()`, `__pixTransition()`, `__pixTabs()` and `__pixKeys`.
     Never derive the night window, the theme's background map, the section
-    being read, a view transition's guard, a tab list's keys or a key
-    shortcut's guard again inline.
+    being read, a view transition's guard, a tab list's keys and mark or a
+    key shortcut's guard again inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor
     roll, and `__pixEngineReady` lets the splash lift straight into it.
 - **Effects.** The CRT power-on, the hero's pixel dust and the dimmer, all
@@ -112,10 +112,12 @@ judge the rest. `.github/workflows/pages.yml` deploys.
 ## Demo art
 
 `public/demos/*` is generated and git-ignored, never placed by hand. From the
-repo root, `just site-demos` renders it when it is missing or its manifests
-change, and `just gen-media --only site` renders it again after a change to
-the look. Both run `scripts/gen-media.py` over `scripts/media.json`, through
-the real TuiRenderer; a clip is encoded to `.mp4` and `.webm` with a poster.
+repo root, `just site-demos` renders it when it is missing, or when
+`scripts/gen-media.py`, `scripts/media.json` or a session it names changed, and
+`just gen-media --only site` renders it again after a change to the look. Both
+run that script over `scripts/media.json`, through the real TuiRenderer, or
+pixtuoid-web's `hero_still` for a `wasm-still` job; a clip is encoded to `.mp4`
+and `.webm` with a poster.
 
 Pixel art lives in `public/`, which Astro leaves unprocessed
 ([Images](https://docs.astro.build/en/guides/images/#src-vs-public)), not in `src/assets/`,

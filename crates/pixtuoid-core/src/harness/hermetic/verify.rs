@@ -29,7 +29,6 @@ use crate::harness::{
 };
 use crate::source::ToolDetail;
 use crate::source::decoder::UNNAMED_TOOL;
-use crate::source::registry::ChildEndInference;
 use crate::state::{SlotLabel, ToolKind};
 use crate::{AgentEvent, AgentId};
 
@@ -743,18 +742,19 @@ fn judge(
         let body = WireBody::unchecked(std::fs::read(&file)?);
         files.push((file, body));
     }
-    // A seeded transcript's drive reads its meta file itself.
+    // A registering drive reads its meta file itself.
     for (t, body) in &files {
         let Some(drive) = Drive::for_file(p.source, t)
             .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
         else {
             continue;
         };
-        let driven = drive.seeded().body(body);
+        let driven = drive.registering().body(body);
         cut_off.extend(calls_cut_off(&driven.events));
         absorb(&t.display().to_string(), driven, findings);
     }
-    for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
+    let ends = crate::harness::merge::child_ends(p.source, &files)?;
+    for call in ends.calls_after {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
     }
 
@@ -810,53 +810,32 @@ fn judge(
                 manifest.capture.note_survived,
                 findings,
             );
-            subagent(
-                &events,
-                &reaches,
-                p.descriptor().caps().child_end_inference,
-                ChildStart::Called,
-                findings,
-            );
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
             child_waited(&events, &reaches, waits, scenario.waits(), findings);
         }
-        Shape::Subagent => subagent(
-            &events,
-            &reaches,
-            p.descriptor().caps().child_end_inference,
-            ChildStart::Called,
-            findings,
-        ),
+        Shape::Subagent => subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings),
         Shape::NestedSubagent => {
-            subagent(
-                &events,
-                &reaches,
-                p.descriptor().caps().child_end_inference,
-                ChildStart::Called,
-                findings,
-            );
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
             nested(&events, findings);
         }
         Shape::Fleet => subagent(
             &events,
             &reaches,
-            p.descriptor().caps().child_end_inference,
+            &ends.ended,
             ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
-        Shape::ChildError | Shape::ChildCancel => child_ended_early(
-            &events,
-            &reaches,
-            p.descriptor().caps().child_end_inference,
-            findings,
-        ),
+        Shape::ChildError | Shape::ChildCancel => {
+            child_ended_early(&events, &reaches, &ends.ended, findings)
+        }
         Shape::Succession => succession(&events, findings),
         Shape::ModelSwitch => switched(&events, findings),
     }
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
     }
-    let prefix = format!("{}{}", p.descriptor().label_prefix, SlotLabel::SEP);
+    let prefix = SlotLabel::join(p.descriptor().label_prefix, "");
     let (who, owed) = match scenario.shape {
         Shape::Permission => (Some(prefix.as_str()), scenario.waits()),
         // The child waits under its own label.
@@ -871,8 +850,8 @@ fn judge(
     Ok(())
 }
 
-/// Each type a run in `dir` left unread that `baseline`, its recording's,
-/// never did: New.
+/// Each value [`Dropped::new_in`] finds in a run in `dir` against `baseline`,
+/// its recording's: New.
 fn new_types(
     p: &Profile,
     dir: &Path,
@@ -1228,107 +1207,20 @@ fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
 }
 
 /// Each (child, parent) of a delegating run, once what every delegation shows
-/// is judged: the child registered under its parent and ended, and the parent
+/// is judged: the child registered under its parent and has ended
+/// ([`ChildEnds::ended`](crate::harness::merge::ChildEnds::ended)), and the parent
 /// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    inference: ChildEndInference,
+    ended: &BTreeSet<AgentId>,
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let children = children_of(events);
-    let tasks: BTreeSet<(AgentId, &str)> = events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::ToolUseStart {
-                agent_id,
-                tool_use_id: Some(t),
-                detail: Some(d),
-                ..
-            } if d.is_task() => Some((*agent_id, t.as_str())),
-            _ => None,
-        })
-        .collect();
-    let own_turn_ends = match inference {
-        // No run deletes a durable child, so its turn's end is the end a run
-        // sees, as it is for a child its own turn end ends.
-        ChildEndInference::Durable | ChildEndInference::OwnTurnEnd => true,
-        ChildEndInference::None | ChildEndInference::TaskDrain | ChildEndInference::AnyTaskEnd => {
-            false
-        }
-    };
-    // The reducer's untracked site (`Reducer::end_item`): an end naming no call
-    // while an id-less Task stands.
-    let mut standing = BTreeSet::new();
-    let mut untracked_ends = BTreeSet::new();
-    for e in events {
-        match e {
-            AgentEvent::ToolUseStart {
-                agent_id,
-                tool_use_id: None,
-                detail: Some(d),
-                ..
-            } if d.is_task() => {
-                standing.insert(*agent_id);
-            }
-            AgentEvent::ToolUseStart { agent_id, .. } => {
-                standing.remove(agent_id);
-            }
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: None,
-            }
-            | AgentEvent::TurnEnd { agent_id, .. } => {
-                untracked_ends.extend(standing.take(agent_id));
-            }
-            AgentEvent::ToolUseEnd { agent_id, .. } => {
-                standing.remove(agent_id);
-            }
-            _ => {}
-        }
-    }
-    // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
-    // child, unless its parent said the child runs on past it. Order-free,
-    // where the reducer and `merge::calls_after_child_end` read that word only
-    // ahead of the end: `events` are the hook payloads and then each
-    // transcript, so a word a transcript states after a hook's end may have come
-    // first.
-    let ran_on = |child: AgentId, parent: AgentId| {
-        events.iter().any(|e| {
-            matches!(e, AgentEvent::ParentLink { agent_id, parent_id }
-                if *agent_id == child && *parent_id == parent)
-        })
-    };
-    let dispatched = |child: AgentId, parent: AgentId, call: &str| {
-        !ran_on(child, parent)
-            && events.iter().any(|e| {
-                matches!(e, AgentEvent::Dispatched { agent_id, parent_id, tool_use_id }
-                    if *agent_id == child && *parent_id == parent && tool_use_id == call)
-            })
-    };
-    let ended = |child: AgentId, parent: AgentId| {
-        (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
-            || events.iter().any(|e| match e {
-                AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
-                AgentEvent::ToolUseEnd {
-                    agent_id,
-                    tool_use_id: Some(t),
-                } if dispatched(child, *agent_id, t) => true,
-                // The reducer's b1 cascade walks a drained Task's subtree out.
-                AgentEvent::ToolUseEnd {
-                    agent_id,
-                    tool_use_id: Some(t),
-                } if inference.dispatch_end_ends_child(true) => {
-                    *agent_id == parent && tasks.contains(&(parent, t.as_str()))
-                }
-                AgentEvent::TurnEnd { agent_id, .. } if own_turn_ends => *agent_id == child,
-                _ => false,
-            })
-    };
     if children.is_empty() {
         findings.push((Label::Fail, "no session started as another's child".into()));
-    } else if !children.iter().all(|&(child, parent)| ended(child, parent)) {
+    } else if !children.iter().all(|(child, _)| ended.contains(child)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
     if child_start == ChildStart::Called
@@ -1344,11 +1236,11 @@ fn delegated(
 fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    inference: ChildEndInference,
+    ended: &BTreeSet<AgentId>,
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, inference, child_start, findings);
+    let children = delegated(events, reaches, ended, child_start, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1412,12 +1304,12 @@ fn nested(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 fn child_ended_early(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
-    inference: ChildEndInference,
+    ended: &BTreeSet<AgentId>,
     findings: &mut Vec<(Label, String)>,
 ) {
     // Its turn's end, or its session's where the end of a headless run is
     // the session's own (copilot's plain `-p` writes no `session.task_complete`).
-    let ended = |parent: AgentId| {
+    let parent_ended = |parent: AgentId| {
         events.iter().any(|e| match e {
             AgentEvent::TurnEnd { agent_id, .. } | AgentEvent::SessionEnd { agent_id, .. } => {
                 *agent_id == parent
@@ -1425,9 +1317,9 @@ fn child_ended_early(
             _ => false,
         })
     };
-    if !delegated(events, reaches, inference, ChildStart::Called, findings)
+    if !delegated(events, reaches, ended, ChildStart::Called, findings)
         .iter()
-        .all(|&(_, parent)| ended(parent))
+        .all(|&(_, parent)| parent_ended(parent))
     {
         findings.push((
             Label::Fail,
@@ -1652,10 +1544,8 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::hermetic::PROFILES;
-    use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::harness::{CaptureRecord, ProcessExit, ServerStop, capture_workspace_tail};
     use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
-
-    const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
     /// A run directory built from a committed recording of `source`'s tool run,
     /// judged as if the tier had just produced it.
@@ -1709,7 +1599,9 @@ mod tests {
             source: source.into(),
             scenario: "tool-run".into(),
             capture: CaptureRecord {
-                workspace: PathBuf::from(RECORDED_WORKSPACE),
+                // A recording holds this one or macOS's `/private` name for it,
+                // which [`canonical`] folds into it.
+                workspace: Path::new("/tmp").join(capture_workspace_tail()),
                 cli: "test".into(),
                 version: "test".into(),
                 end: ProcessExit::Exited(0),
@@ -1876,8 +1768,8 @@ mod tests {
     fn every_step_outcome_is_a_contract_token() {
         let schema: Value = serde_json::from_str(
             &std::fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../integrations/raycast/contract/outcome-row.schema.json"),
+                crate::harness::repo_root()
+                    .join("integrations/raycast/contract/outcome-row.schema.json"),
             )
             .expect("the contract reads"),
         )
@@ -1938,6 +1830,8 @@ mod tests {
         "agents=[ag\u{b7}proj@0:running(read_file: NOTE.txt)]\nagents=[] daemons=[]\n";
     const GK_DELEGATE_SCENE: &str = "agents=[gk\u{b7}proj@0:running(Delegating), \
                                      Read the note@1:running(read_file)]\nagents=[] daemons=[]\n";
+    const KM_DELEGATE_SCENE: &str = "agents=[km\u{b7}proj@0:running(Delegating), \
+         km\u{b7}proj@1:running(Read)]\nagents=[] daemons=[]\n";
     const RX_DELEGATE_SCENE: &str = "agents=[rx\u{b7}proj@0:running(Delegating), \
                                      rx\u{b7}proj@1:running(read_file)]\nagents=[] daemons=[]\n";
     const OM_NEW_SCENE: &str = "agents=[om\u{b7}proj@0:idle]\n\
@@ -2639,141 +2533,6 @@ mod tests {
         );
     }
 
-    /// `events` judged with each child reaching Running and each parent
-    /// Delegating.
-    fn subagent_findings(
-        events: &[AgentEvent],
-        inference: ChildEndInference,
-    ) -> Vec<(Label, String)> {
-        let reaches: Vec<(AgentId, Reach)> = events
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::SessionStart {
-                    agent_id,
-                    parent_id: Some(parent),
-                    ..
-                } => Some([(*agent_id, Reach::Running), (*parent, Reach::Delegating)]),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        let mut findings = Vec::new();
-        subagent(
-            events,
-            &reaches,
-            inference,
-            ChildStart::Called,
-            &mut findings,
-        );
-        findings
-    }
-
-    fn child_unended(events: &[AgentEvent], inference: ChildEndInference) -> bool {
-        subagent_findings(events, inference)
-            .iter()
-            .any(|f| f.1.contains("never ended"))
-    }
-
-    #[test]
-    fn an_untracked_task_end_ends_the_child_only_where_any_task_end_does() {
-        use crate::source::ToolDetail;
-        let (parent, child) = (
-            AgentId::from_parts("reasonix", "p"),
-            AgentId::from_parts("reasonix", "p:subagent:call_1"),
-        );
-        let session = |agent_id, id: &str, parent_id| AgentEvent::SessionStart {
-            agent_id,
-            source: "reasonix".into(),
-            session_id: id.into(),
-            cwd: PathBuf::from("/proj"),
-            parent_id,
-        };
-        let started = |agent_id, detail| AgentEvent::ToolUseStart {
-            agent_id,
-            tool_use_id: None,
-            detail: Some(detail),
-            copy_id: None,
-        };
-        let end = |agent_id| AgentEvent::ToolUseEnd {
-            agent_id,
-            tool_use_id: None,
-        };
-        let read = || ToolDetail::from("read_file");
-        // As a reasonix dispatch decodes: no call id, and its return re-states
-        // the Task its end closes.
-        let run = vec![
-            session(parent, "p", None),
-            started(parent, ToolDetail::Task),
-            session(child, "p:subagent:call_1", Some(parent)),
-            started(child, read()),
-            end(child),
-            started(parent, ToolDetail::Task),
-            end(parent),
-        ];
-        assert_eq!(
-            subagent_findings(&run, ChildEndInference::AnyTaskEnd),
-            vec![]
-        );
-        let mut turn_ended = run.clone();
-        turn_ended[6] = AgentEvent::turn_end(parent);
-        assert_eq!(
-            subagent_findings(&turn_ended, ChildEndInference::AnyTaskEnd),
-            vec![],
-            "a turn's end is an id-less end too"
-        );
-        for inference in [ChildEndInference::None, ChildEndInference::TaskDrain] {
-            assert!(child_unended(&run, inference), "{inference:?}");
-        }
-        let mut own_tool = run.clone();
-        own_tool[5] = started(parent, read());
-        assert!(
-            child_unended(&own_tool, ChildEndInference::AnyTaskEnd),
-            "the parent's own tool ending is no dispatch's"
-        );
-    }
-
-    #[test]
-    fn a_tracked_dispatch_end_ends_the_child_only_under_task_drain_or_any_task_end() {
-        use crate::source::ToolDetail;
-        let (parent, child) = (
-            AgentId::from_parts("copilot", "root"),
-            AgentId::from_parts("copilot", "call_1"),
-        );
-        let session = |agent_id, id: &str, parent_id| AgentEvent::SessionStart {
-            agent_id,
-            source: "copilot".into(),
-            session_id: id.into(),
-            cwd: PathBuf::from("/proj"),
-            parent_id,
-        };
-        let started = |agent_id, id: &str, detail| AgentEvent::ToolUseStart {
-            agent_id,
-            tool_use_id: Some(id.into()),
-            detail: Some(detail),
-            copy_id: None,
-        };
-        let run = vec![
-            session(parent, "root", None),
-            started(parent, "call_1", ToolDetail::Task),
-            session(child, "call_1", Some(parent)),
-            started(child, "view_1", "view".into()),
-            AgentEvent::ToolUseEnd {
-                agent_id: parent,
-                tool_use_id: Some("call_1".into()),
-            },
-        ];
-        for inference in [ChildEndInference::TaskDrain, ChildEndInference::AnyTaskEnd] {
-            assert_eq!(subagent_findings(&run, inference), vec![], "{inference:?}");
-        }
-        for inference in [
-            ChildEndInference::None,
-            ChildEndInference::Durable,
-            ChildEndInference::OwnTurnEnd,
-        ] {
-            assert!(child_unended(&run, inference), "{inference:?}");
-        }
-    }
-
     #[test]
     fn a_child_error_takes_no_child_work_but_the_parents_end() {
         use crate::source::ToolDetail;
@@ -2809,16 +2568,17 @@ mod tests {
             },
             AgentEvent::turn_end(parent),
         ];
-        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)], inference| {
+        let ended = BTreeSet::from([child]);
+        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)]| {
             let mut findings = Vec::new();
-            child_ended_early(events, reaches, inference, &mut findings);
+            child_ended_early(events, reaches, &ended, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
-        let (delegating, drain) = ([(parent, Reach::Delegating)], ChildEndInference::TaskDrain);
-        assert_eq!(judged(&run, &delegating, drain), Vec::<String>::new());
+        let delegating = [(parent, Reach::Delegating)];
+        assert_eq!(judged(&run, &delegating), Vec::<String>::new());
         let unended = &run[..run.len() - 1];
         assert_eq!(
-            judged(unended, &delegating, drain),
+            judged(unended, &delegating),
             ["the parent's turn or session never ended"]
         );
         let shut_down: Vec<_> = unended
@@ -2829,90 +2589,16 @@ mod tests {
                 as_child: false,
             }])
             .collect();
-        assert_eq!(judged(&shut_down, &delegating, drain), Vec::<String>::new());
-        // Where no dispatch end ends a child, only its own end does.
-        let mut unended = run.clone();
-        unended.remove(3);
-        assert_eq!(
-            judged(&unended, &delegating, ChildEndInference::None),
-            ["the child session never ended"]
-        );
-        assert_eq!(
-            judged(&run, &[], drain),
-            ["the parent never went Delegating"]
-        );
-    }
-
-    /// A background word anywhere in the run spares the child its dispatch's
-    /// end, though `events` hold it after that end: verify reads no time order.
-    #[test]
-    fn a_background_word_anywhere_spares_a_dispatched_child_its_calls_end() {
-        let (parent, child) = (
-            AgentId::from_parts("claude-code", "s"),
-            AgentId::from_parts("claude-code", "agent-a1"),
-        );
-        let run = |late: Option<AgentEvent>| {
-            let mut events = vec![
-                AgentEvent::SessionStart {
-                    agent_id: parent,
-                    source: "claude-code".into(),
-                    session_id: "s".into(),
-                    cwd: PathBuf::from("/proj"),
-                    parent_id: None,
-                },
-                AgentEvent::SessionStart {
-                    agent_id: child,
-                    source: "claude-code".into(),
-                    session_id: "agent-a1".into(),
-                    cwd: PathBuf::from("/proj"),
-                    parent_id: Some(parent),
-                },
-                AgentEvent::Dispatched {
-                    agent_id: child,
-                    parent_id: parent,
-                    tool_use_id: "toolu_a".into(),
-                },
-                AgentEvent::ToolUseEnd {
-                    agent_id: parent,
-                    tool_use_id: Some("toolu_a".into()),
-                },
-            ];
-            events.extend(late);
-            let mut findings = Vec::new();
-            delegated(
-                &events,
-                &[],
-                ChildEndInference::None,
-                ChildStart::Scripted,
-                &mut findings,
-            );
-            findings
-        };
-        assert_eq!(run(None), vec![]);
-        let late = AgentEvent::ParentLink {
-            agent_id: child,
-            parent_id: parent,
-        };
-        assert_eq!(
-            run(Some(late)),
-            [(Label::Fail, "the child session never ended".to_owned())]
-        );
+        assert_eq!(judged(&shut_down, &delegating), Vec::<String>::new());
+        assert_eq!(judged(&run, &[]), ["the parent never went Delegating"]);
     }
 
     #[test]
-    fn only_a_durable_or_own_turn_ended_child_ends_with_its_own_turn() {
-        use crate::source::ToolDetail;
+    fn a_class_one_slot_reached_is_not_anothers() {
         let (parent, child) = (
             AgentId::from_parts("opencode", "ses_parent"),
             AgentId::from_parts("opencode", "ses_child"),
         );
-        let started = |agent_id, id: &str, detail| AgentEvent::ToolUseStart {
-            agent_id,
-            tool_use_id: Some(id.into()),
-            detail: Some(detail),
-            copy_id: None,
-        };
-        let turn_end = AgentEvent::turn_end;
         let session = |agent_id, id: &str, parent_id| AgentEvent::SessionStart {
             agent_id,
             source: "opencode".into(),
@@ -2920,16 +2606,11 @@ mod tests {
             cwd: PathBuf::from("/proj"),
             parent_id,
         };
-        let run = vec![
+        let run = [
             session(parent, "ses_parent", None),
-            started(parent, "dispatch", ToolDetail::Task),
             session(child, "ses_child", Some(parent)),
-            started(child, "read", "read".into()),
-            turn_end(child),
+            AgentEvent::tool_use_start(child, Some("read".into()), Some("read".into())),
         ];
-        for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
-            assert_eq!(subagent_findings(&run, inference), vec![], "{inference:?}");
-        }
         for (reaches, missing) in [
             (
                 [(parent, Reach::Running), (parent, Reach::Delegating)],
@@ -2944,42 +2625,11 @@ mod tests {
             subagent(
                 &run,
                 &reaches,
-                ChildEndInference::Durable,
+                &BTreeSet::from([child]),
                 ChildStart::Called,
                 &mut findings,
             );
-            assert!(
-                findings.iter().any(|f| f.1 == missing),
-                "a class one slot reached is not another's: {findings:?}"
-            );
-        }
-        let parent_turn: Vec<_> = run[..run.len() - 1]
-            .iter()
-            .cloned()
-            .chain([turn_end(parent)])
-            .collect();
-        for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
-            assert!(
-                child_unended(&parent_turn, inference),
-                "{inference:?}: only the child's own turn ends it"
-            );
-        }
-        for inference in [
-            ChildEndInference::None,
-            ChildEndInference::TaskDrain,
-            ChildEndInference::AnyTaskEnd,
-        ] {
-            assert!(child_unended(&run, inference), "{inference:?}");
-            let mut ended = run.clone();
-            ended.push(AgentEvent::SessionEnd {
-                agent_id: child,
-                as_child: true,
-            });
-            assert_eq!(
-                subagent_findings(&ended, inference),
-                vec![],
-                "{inference:?}"
-            );
+            assert_eq!(findings, [(Label::Fail, missing.to_owned())]);
         }
     }
 
@@ -2992,32 +2642,49 @@ mod tests {
 
     #[test]
     fn a_child_that_names_no_parent_or_never_ends_fails() {
-        // The lines that end each child: dsh's own end, reasonix's dispatch
+        // The lines that end each child: dsh's own end; reasonix's dispatch
         // return and its turn's end (either ends the parent's id-less Task,
-        // under AnyTaskEnd), and claude-code's notice on its root's transcript.
-        let dsh: fn(&Value) -> bool =
-            |v| v["type"] == "session_end" && v.get("parentSession").is_some();
-        let reasonix: fn(&Value) -> bool = |v| {
-            v["event"] == "Stop" || (v["event"] == "PostToolUse" && v["toolName"] == "spawn_agents")
+        // under UntrackedTaskEnd); opencode's settle of the child's one turn;
+        // codex's turn ends; and claude-code's notice on its root's transcript.
+        // The root's own end still takes the child along, where it has one.
+        let dsh: fn(&Path) = |d| {
+            let end = |v: &Value| v["type"] == "session_end" && v.get("parentSession").is_some();
+            edit_hooks(d, |v| (!end(&v)).then_some(v));
         };
+        let reasonix: fn(&Path) = |d| {
+            let returned =
+                |v: &Value| v["event"] == "PostToolUse" && v["toolName"] == "spawn_agents";
+            edit_hooks(d, |v| (v["event"] != "Stop" && !returned(&v)).then_some(v));
+        };
+        let opencode: fn(&Path) = |d| {
+            let mut child = None;
+            edit_hooks(d, |v| {
+                let session = v["data"]["sessionID"].as_str().map(str::to_owned);
+                if v["data"].get("parentID").is_some() {
+                    child.clone_from(&session);
+                }
+                let settle = v["type"] == "session.execution.succeeded";
+                (!(settle && session == child)).then_some(v)
+            });
+        };
+        let codex: fn(&Path) = |d| edit_transcripts(d, |line| !line.contains("task_complete"));
+        let claude_code: fn(&Path) =
+            |d| edit_transcripts(d, |line| !line.contains("task-notification"));
         let never = "child session never ended";
-        for (source, scene, end) in [
+        for (source, scene, drop_ends) in [
             ("dsh", DS_DELEGATE_SCENE, dsh),
             ("reasonix", RX_DELEGATE_SCENE, reasonix),
+            ("opencode", OC_DELEGATE_SCENE, opencode),
+            ("codex", CX_DELEGATE_SCENE, codex),
+            ("claude-code", CC_DELEGATE_SCENE, claude_code),
         ] {
             let d = recorded(source, "subagent", scene);
             let v = verify(d.path()).expect("verify");
             assert!(!has(&v, Label::Fail, never), "{source}: {:?}", v.findings());
-            edit_hooks(d.path(), |v| (!end(&v)).then_some(v));
+            drop_ends(d.path());
             let v = verify(d.path()).expect("verify");
             assert!(has(&v, Label::Fail, never), "{source}: {:?}", v.findings());
         }
-        let d = recorded("claude-code", "subagent", CC_DELEGATE_SCENE);
-        let v = verify(d.path()).expect("verify");
-        assert!(!has(&v, Label::Fail, never), "{:?}", v.findings());
-        edit_transcripts(d.path(), |line| !line.contains("task-notification"));
-        let v = verify(d.path()).expect("verify");
-        assert!(has(&v, Label::Fail, never), "{:?}", v.findings());
         let d = recorded("dsh", "subagent", DS_DELEGATE_SCENE);
         edit_hooks(d.path(), |mut v| {
             if let Some(o) = v.as_object_mut() {
@@ -3028,6 +2695,62 @@ mod tests {
         let v = verify(d.path()).expect("verify");
         assert!(
             has(&v, Label::Fail, "as another's child"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// A stop its hook blocked starts the child a further turn, so the office
+    /// holds it again until that turn ends too.
+    #[test]
+    fn a_child_whose_end_its_next_turn_undid_fails_until_it_ends_again() {
+        let d = recorded("kimi", "subagent-stop-hook", KM_DELEGATE_SCENE);
+        let v = verify(d.path()).expect("verify");
+        assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
+        reorder_hooks(d.path(), |lines| {
+            let last = lines.pop().expect("a payload");
+            let of_child = last["agent_id"].as_str().is_some_and(|a| !a.is_empty());
+            assert!(last["hook_event_name"] == "Stop" && of_child, "{last}");
+        });
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "child session never ended"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// A dispatch whose result says its child runs on is no end of that child's,
+    /// whatever its meta file pairs it with, so the child owes one of its own.
+    #[test]
+    fn a_child_its_dispatch_left_running_fails_with_no_end_of_its_own() {
+        let d = recorded("claude-code", "subagent-stop-hook-fg", CC_DELEGATE_SCENE);
+        let mut child = Value::Null;
+        let mut ran_on = Value::Null;
+        edit_hooks(d.path(), |mut v| {
+            if let Some(agent) = v.get("agent_id") {
+                child = agent.clone();
+            } else if v["hook_event_name"] == "PostToolUse" {
+                ran_on = serde_json::json!({"status": "async_launched", "agentId": child});
+                v["tool_response"] = ran_on.clone();
+            }
+            Some(v)
+        });
+        for t in crate::harness::transcripts_in("claude-code", d.path()) {
+            let text = std::fs::read_to_string(&t).expect("read");
+            let of_root = !t.to_string_lossy().contains("subagents");
+            let lines = text.lines().map(|line| {
+                let mut v: Value = serde_json::from_str(line).expect("json");
+                if of_root && v.get("toolUseResult").is_some() {
+                    v["toolUseResult"] = ran_on.clone();
+                }
+                format!("{v}\n")
+            });
+            std::fs::write(&t, lines.collect::<String>()).expect("write");
+        }
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "child session never ended"),
             "{:?}",
             v.findings()
         );
@@ -4148,6 +3871,50 @@ mod tests {
         let v = new();
         assert!(
             has(&v, Label::New, "/type: `agent-meta`"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    /// The blob is a 2.1.358 run's, its ids and text cut; in a line of a type a
+    /// decoder reads, or in place of the line's own type, a new type is New.
+    #[test]
+    fn a_type_inside_a_line_of_a_type_no_decoder_names_is_not_new() {
+        let p = profile("claude-code").expect("profile");
+        let s = p.scenario("subagent-permission").expect("scenario");
+        let baseline = dropped::baseline_of(p, s).expect("read").expect("recorded");
+        let new_with = |line: &str| {
+            let d = recorded("claude-code", "subagent-permission", "");
+            let transcript = crate::harness::transcripts_in("claude-code", d.path())
+                .into_iter()
+                .next()
+                .expect("a transcript");
+            let mut text = std::fs::read_to_string(&transcript).expect("read");
+            text.push_str(line);
+            text.push('\n');
+            std::fs::write(transcript, text).expect("write");
+            let mut findings = Vec::new();
+            new_types(p, d.path(), &baseline, &mut findings).expect("judge");
+            findings
+        };
+        let blob = r#"{"type":"api-request-blob","sessionId":"s","hash":"h","message":{"role":"user","content":[{"tool_use_id":"toolu_TN62AfantT_SFg-o","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully."}]}]}}"#;
+        assert_eq!(new_with(blob), vec![]);
+        for ty in ["user", "assistant"] {
+            let line = format!(
+                r#"{{"type":"{ty}","timestamp":"2026-12-30T22:23:47.680Z","message":{{"role":"{ty}","content":[{{"type":"brand_new"}}]}}}}"#
+            );
+            let v = Verdict::new(new_with(&line));
+            assert!(
+                has(&v, Label::New, "/message/content/*/type: `brand_new`"),
+                "{ty}: {:?}",
+                v.findings()
+            );
+        }
+        let v = Verdict::new(new_with(
+            &blob.replace("api-request-blob", "api-request-new"),
+        ));
+        assert!(
+            has(&v, Label::New, "/type: `api-request-new`"),
             "{:?}",
             v.findings()
         );

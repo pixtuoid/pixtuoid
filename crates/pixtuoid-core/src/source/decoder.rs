@@ -642,7 +642,7 @@ pub(crate) fn hook_tool_id_key(
 /// session's first sight (an activity event or a turn end). `cwd` is on the
 /// wire for CC tool hooks but absent on e.g. Codex `PermissionRequest` — absent
 /// or empty maps to `None`, so the reducer's cwd-less registration path
-/// (ordinal label, reap-exempt) applies.
+/// (bare-prefix label, reap-exempt) applies.
 pub(crate) fn hook_identity(
     agent_id: AgentId,
     source: &str,
@@ -664,7 +664,9 @@ pub(crate) fn hook_identity(
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own.
+/// child past its cascade. A source's own arms set their own. Whichever arm
+/// decodes it, each start of a source whose hooks name its pid gets one more
+/// behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -710,8 +712,8 @@ impl<'a> Hook<'a> {
 
     /// The session the payload names, refused when missing or EMPTY: an empty
     /// id keys no session. An arm reads it only where it uses it, as its key or
-    /// a child's parent: a subagent's end keys on the child alone, so a wire that
-    /// leaves it off there costs nothing.
+    /// a child's parent: a CC-shaped `SubagentStop` keys on the child alone, so a
+    /// wire that leaves it off there costs nothing.
     pub(crate) fn session(&self) -> DecodeResult<&'a str> {
         let SessionField { within, field } = self.session_field;
         required_or_err(self.source, Some(self.event), field, |k| match within {
@@ -744,7 +746,36 @@ pub(crate) fn decode_hook_object(
         },
         None => shared_hook_arms(&hook, desc)?,
     };
-    decoded.ok_or_else(|| refuse_unknown_event(&hook))
+    let evs = decoded.ok_or_else(|| refuse_unknown_event(&hook))?;
+    if !desc.is_some_and(|d| d.focus_channel().stamps_focus_pid()) {
+        return Ok(evs);
+    }
+    Ok(evs
+        .into_iter()
+        .flat_map(|ev| {
+            let carrier = pid_carrier(&ev);
+            std::iter::once(ev).chain(carrier)
+        })
+        .collect())
+}
+
+/// The `Identity` that goes behind `ev` where it is a start: the listener stamps
+/// a focus pid onto an `Identity` alone, so without it a click finds no pid until
+/// the session's next `Identity`. Behind, since the reducer refuses one for a
+/// session that has just ended until its start brings it back.
+fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
+    let AgentEvent::SessionStart {
+        agent_id,
+        source,
+        session_id,
+        cwd,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    let cwd = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
+    Some(AgentEvent::identity(*agent_id, source, session_id, cwd))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered
@@ -844,8 +875,8 @@ pub(crate) fn shared_hook_arms(
         }
         // A failed call fires PostToolUseFailure in PostToolUse's place
         // (<https://code.claude.com/docs/en/hooks#posttoolusefailure>;
-        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:347-361`
-        // at `@moonshot-ai/kimi-code@2.8.0`), and a call auto mode denies,
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:616-631`
+        // at `@moonshot-ai/kimi-code@2.12.0`), and a call auto mode denies,
         // which never runs, PermissionDenied
         // (<https://code.claude.com/docs/en/hooks#permissiondenied>).
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => {
@@ -875,8 +906,8 @@ pub(crate) fn shared_hook_arms(
         // Stop ends a turn, not the session: it fires per turn
         // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
         // completed turn's end
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
-        // at `@moonshot-ai/kimi-code@2.8.0`).
+        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:680-703`
+        // at `@moonshot-ai/kimi-code@2.12.0`).
         "Stop" => vec![AgentEvent::turn_end(agent_id)],
         "SessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
@@ -902,7 +933,7 @@ pub(crate) const SUBAGENT_ID: &str = "agent_id";
 /// (`Ok(None)`).
 pub(crate) fn subagent_fired(
     hook: &Hook<'_>,
-    child_session: fn(&str) -> String,
+    child_session: impl Fn(&str) -> String,
 ) -> DecodeResult<Option<Vec<AgentEvent>>> {
     let Some(agent) = non_empty(hook.obj, SUBAGENT_ID) else {
         return Ok(None);
@@ -914,7 +945,12 @@ pub(crate) fn subagent_fired(
         .ok_or_else(|| refuse_unknown_event(hook))?;
     for e in &mut evs {
         if let AgentEvent::SessionStart { parent_id, .. } = e {
-            // Read for a start alone: no other arm names the root.
+            // Read for a start alone: no other arm names the root. A child an
+            // `Identity` registers is left unlinked here, by which the reducer
+            // tells its delayed start from its next turn's
+            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
+            // Kimi's decoder links each child itself, so a drawn child's start that
+            // lands after its own end reads as that child's next turn.
             *parent_id = hook
                 .session()
                 .ok()
@@ -970,9 +1006,8 @@ pub(crate) const UNNAMED_TOOL: &str = "?";
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
 /// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
 /// tool emitting `subagent_type: null` is still caught AND still breadcrumbs the
-/// drift. The reducer keys Delegating, an unnamed child's suppression and
-/// Task-drain completion on `is_task()`, so a missed dispatch silently disables
-/// them.
+/// drift. The reducer keys Delegating on `is_task()`, so a missed dispatch
+/// silently disables it.
 pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
     let has_subagent_type = input.and_then(|v| v.get("subagent_type")).is_some();
     let known_name = tool_name == DISPATCH_TOOL;
@@ -1735,7 +1770,7 @@ mod tests {
     }
 
     /// Kimi names Claude Code's tools and gives their file under `path`
-    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>).
+    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.12.0/docs/en/reference/tools.md>).
     #[test]
     fn a_shared_hook_call_shows_its_target() {
         for (source, tool, input, shown) in [
@@ -1899,6 +1934,7 @@ mod tests {
     fn a_tool_s_kind_is_its_own_clis_to_say() {
         for (source, tool, kind) in [
             ("claude-code", "PowerShell", ToolKind::Shell),
+            ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
             ("grok", "write", ToolKind::Edit),
@@ -1908,6 +1944,12 @@ mod tests {
             ("codex", "exec", ToolKind::Shell),
             ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
+            ("codewhale", "Run", ToolKind::Shell),
+            ("codewhale", "execute_tools", ToolKind::Shell),
+            ("dsh", "run_code", ToolKind::Shell),
+            ("hermes", "execute_code", ToolKind::Shell),
+            ("omp", "eval", ToolKind::Shell),
+            ("opencode", "execute", ToolKind::Shell),
             ("copilot", "write_bash", ToolKind::Shell),
             ("copilot", "write_agent", ToolKind::Other),
             ("copilot", "read_agent", ToolKind::Other),
@@ -2118,7 +2160,7 @@ mod tests {
                 }),
             ),
             (
-                // kimi's `extend` arms decline PreToolUse, so the shared arm's cap applies.
+                // kimi's `extend` hands PreToolUse to the shared arm, whose cap applies.
                 kimi::SOURCE_NAME,
                 Box::new(|| {
                     test_decode(
@@ -2338,7 +2380,7 @@ mod tests {
             ),
             (
                 // hermes may add kinds
-                // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1666>),
+                // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1670>),
                 // so the reason must route through `ellipsize` too.
                 hermes::SOURCE_NAME,
                 ReasonKind::Wire,
@@ -2519,7 +2561,7 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root
-            // (`10-hooks.md:491` of the user guide grok unpacks).
+            // (`10-hooks.md:508` of the user guide grok 2.0.31 unpacks).
             (
                 grok::SOURCE_NAME,
                 json!({

@@ -1,6 +1,6 @@
 //! Jcode hook-only source. The shim forwards selected environment fields, never tool inputs.
 //!
-//! Cites are `1jehuang/jcode` at `v1.0.3`.
+//! Cites are `1jehuang/jcode` at `v1.12.0`.
 
 use std::path::PathBuf;
 
@@ -18,10 +18,10 @@ use crate::source::registry::{
 /// The Jcode CLI source's registry name.
 pub const SOURCE_NAME: &str = "jcode";
 
-/// <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>.
+/// `crates/jcode-app-core/src/tool/mod.rs:453-577`.
 const TOOLS: Tools = Tools {
-    // None of its own tools (`crates/jcode-app-core/src/tool/mod.rs:390-404`, `:451-623`,
-    // `:1373-1416` at v1.11.7) always waits for a person: `applet` does on `wait` alone
+    // None of its own tools (`crates/jcode-app-core/src/tool/mod.rs:390-404`, `:453-633`,
+    // `:1403-1446`) always waits for a person: `applet` does on `wait` alone
     // (`tool/applet.rs:227`), and `request_permission` only queues
     // (`crates/jcode-base/src/safety.rs:187-199`).
     asking: &[],
@@ -47,22 +47,21 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: None,
         }),
         caps: SourceCaps {
-            // `session_end` fires on a normal close alone (`docs/HOOKS.md:102-103`):
+            // `session_end` fires on a normal close alone (`docs/HOOKS.md:104-105`):
             // a crash marks the session crashed and fires none
-            // (`crates/jcode-app-core/src/agent.rs:1238-1255`, `:1274-1287`), and no
+            // (`crates/jcode-app-core/src/agent.rs:1061-1075`, `:1093-1102`), and no
             // pid channel watches the shared server.
             exits_can_go_unseen: true,
             // A prompt typed into an ambient cycle's window
             // (`src/cli/commands/ambient.rs:46-56`) runs in the TUI's own loop, which
             // fires no turn hook, only its calls' (`crates/jcode-tui/src/tui/app/turn.rs:25`,
-            // `:1170`, all at v1.12.0).
+            // `:1170`).
             re_registers_each_turn: false,
             // It mints no `Task`, so no slot ever delegates.
             delegations_are_hook_silent: false,
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
-            // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:391-394`,
-            // `:413-417`), and each observer is a detached process
+            // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:410-413`,
+            // `:432-436`), and each observer is a detached process
             // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.
             brackets_turns: false,
             asking_calls_run_alone: false,
@@ -155,7 +154,7 @@ pub(crate) fn decode_jcode_hook_payload(hook: &Hook<'_>) -> DecodeResult<Option<
 }
 
 /// The memorable word of a `session_<word>_<ms>_<hex>` id
-/// (`crates/jcode-core/src/id.rs:270`), else the whole id.
+/// (`crates/jcode-core/src/id.rs:272-277`), else the whole id.
 fn session_label(id: &str) -> String {
     let name = id
         .strip_prefix("session_")

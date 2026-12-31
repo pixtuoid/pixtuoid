@@ -1,0 +1,19 @@
+---
+import { CLIP_SOURCES } from '../../config/clip-sources.mjs';
+import { demo } from '../demos';
+
+interface Props {
+  clip: string;
+  /** Holds each URL in `data-src`, which `hydrate` in Showcase.astro and
+   *  ProofSplit.astro promotes to `src`, so an offscreen clip fetches nothing. */
+  deferred?: boolean;
+}
+const { clip, deferred = false } = Astro.props;
+---
+
+{CLIP_SOURCES.map(({ ext, type }) => {
+  const url = demo(`${clip}.${ext}`);
+  return (
+    <source src={deferred ? undefined : url} data-src={deferred ? url : undefined} type={type} />
+  );
+})}

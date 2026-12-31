@@ -45,14 +45,15 @@ use crate::state::TurnKey;
 /// The opencode CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "opencode";
 
-/// <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>.
+/// <https://github.com/anomalyco/opencode/tree/v2.7.0/packages/core/src/tool/plugin>, and
+/// `execute` beside it in `packages/core/src/codemode/tool.ts:1164`.
 const TOOLS: Tools = Tools {
     // A question fires `form.created`.
     asking: &[],
     edit: &["edit", "write", "patch"],
     read: &["read"],
     search: &["glob", "grep"],
-    shell: &["shell"],
+    shell: &["execute", "shell"],
     targets: &[],
 };
 
@@ -84,7 +85,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/core/src/tool/plugin/subagent.ts:216-217` at v2.4.1),
             // and a session ends only by `session.deleted`.
             child_end_inference: ChildEndInference::Durable,
-            child_hooks_unnamed: false,
             brackets_turns: true,
             asking_calls_run_alone: false,
         },

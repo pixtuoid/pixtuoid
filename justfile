@@ -142,8 +142,8 @@ shfmt-fix:
 shellcheck:
     shellcheck -x {{ SHELL_SOURCES }}
 
-# action_behavior_test.sh runs the workflows' own shell against stubs, which no
-# static contract can do.
+# action_behavior_test.sh runs what no static contract can: the workflows' own
+# shell against stubs, this justfile in a fresh checkout, and api-leaks.jq.
 [doc('Check the CI contracts actionlint and zizmor cannot see')]
 [group('rust')]
 ci-observability:
@@ -566,7 +566,7 @@ hawk *args: _hawk-toolchain
     if [ ! -x "$bin/cargo-hawk" ]; then
         installer="$(mktemp)"
         trap 'rm -f "$installer"' EXIT
-        curl --proto '=https' --tlsv1.2 -fsSL -o "$installer" \
+        curl --proto '=https' --tlsv1.2 -fsSL --speed-time 30 --retry 5 --retry-all-errors -o "$installer" \
             "https://github.com/astral-sh/hawk/releases/download/{{ HAWK_VERSION }}/cargo-hawk-installer.sh"
         # The installer pins each archive's hash; this pins the installer.
         echo "{{ HAWK_INSTALLER_SHA256 }}  $installer" | shasum -a 256 -c - >/dev/null
@@ -756,7 +756,7 @@ hermetic-build:
 hermetic *args: hermetic-build
     cargo run --release -q -p pixtuoid-core --example hermetic -- "$@"
 
-# The nightly's bump leg: snapshots rewritten for the re-recorded fixtures.
+# The nightly's bump job: snapshots rewritten for the re-recorded fixtures.
 [doc('Re-record a source at a release, moving its pin, and write the bump as a patch')]
 [group('rust')]
 hermetic-bump source release out: (hermetic "--cli" release "--record" source)
@@ -781,15 +781,16 @@ site-setup:
     npm --prefix site ci
     npx --prefix site playwright install chromium chromium-headless-shell
 
-# The site's config asserts each demo the manifests name exists, and they are
+# A page that names an absent demo throws (site/src/demos.ts), and the demos are
 # gitignored; a look change re-renders with `just gen-media --only site`.
-[doc('Render site/public/demos when absent or its manifests changed')]
+[doc('Render site/public/demos when absent, or when scripts/gen-media.py, scripts/media.json or a session it names changed')]
 [group('site')]
 site-demos:
     #!/usr/bin/env bash
-    set -eu
+    set -euo pipefail
     stamp=target/site-demos.inputs
-    want=$(cat scripts/media.json scripts/gen-media.py site/src/themes.json site/src/weather.json | shasum | cut -d' ' -f1)
+    sessions=$(jq -r '.[].session // empty' scripts/media.json)
+    want=$(cat scripts/media.json scripts/gen-media.py $sessions | shasum | cut -d' ' -f1)
     # The rendered listing rides in the stamp, so a lost or half-written demo
     # re-renders instead of passing on the inputs alone.
     have() { find site/public/demos -type f -exec cksum {} + 2>/dev/null | sort | shasum | cut -d' ' -f1; }
@@ -1055,7 +1056,10 @@ crate-licenses dir:
     # its version
     # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
     if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
-        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
+        {
+            echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)"
+            echo "6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  $(command -v yq)"
+        } | sha256sum -c -
     fi
     mkdir -p "$1"
     targets=$(yq -e '.jobs.build.strategy.matrix.include[].target' .github/workflows/release.yml)

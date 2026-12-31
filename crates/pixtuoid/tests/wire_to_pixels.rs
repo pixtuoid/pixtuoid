@@ -82,14 +82,14 @@ enum Wire {
     /// The fixture is a transcript, driven through the source's registry
     /// `LineDecoder` on `Transport::Jsonl`.
     Transcript {
-        /// Seed the `SessionStart` the watcher's first-sight would emit. Needed
+        /// Lead with the `SessionStart` the watcher's first-sight would emit. Needed
         /// for a transcript that carries only activity: a JSONL event for an
         /// unknown id is a documented no-op, so without it the wire drives
         /// nothing. False where the fixture's own head line registers the session.
-        seeded: bool,
+        registering: bool,
     },
     /// The fixture is a `hook-payloads.jsonl`, driven through the shared
-    /// `decode_hook_payload` on `Transport::Hook`. Never seeded: a hook that may
+    /// `decode_hook_payload` on `Transport::Hook`. Never registering: a hook that may
     /// register carries its identity, and a registration would hide one that doesn't.
     Hooks,
 }
@@ -120,14 +120,18 @@ fn fixture_path(case: &WireCase) -> PathBuf {
 fn assert_reaches_the_screen(case: &WireCase) {
     let path = fixture_path(case);
     let drive = match case.wire {
-        Wire::Transcript { seeded } => {
+        Wire::Transcript { registering } => {
             let drive = Drive::transcript_at(case.source, &path).unwrap_or_else(|| {
                 panic!(
                     "{}: source {:?} has no line_decoder",
                     case.name, case.source
                 )
             });
-            if seeded { drive.seeded() } else { drive }
+            if registering {
+                drive.registering()
+            } else {
+                drive
+            }
         }
         Wire::Hooks => Drive::hooks(),
     };
@@ -185,14 +189,14 @@ fn agent_cases() -> Vec<WireCase> {
             name: "claude_code",
             source: "claude-code",
             fixture: "claude_code/fixtures/tool-run-hermetic",
-            wire: Wire::Transcript { seeded: true },
+            wire: Wire::Transcript { registering: true },
             must_reach: &[Reach::Running],
         },
         WireCase {
             name: "codex",
             source: "codex",
             fixture: "codex/fixtures/permission-hermetic",
-            wire: Wire::Transcript { seeded: true },
+            wire: Wire::Transcript { registering: true },
             must_reach: &[Reach::Running],
         },
         WireCase {
@@ -206,14 +210,14 @@ fn agent_cases() -> Vec<WireCase> {
             name: "copilot",
             source: "copilot",
             fixture: "copilot/fixtures/tool-run-hermetic",
-            wire: Wire::Transcript { seeded: false },
+            wire: Wire::Transcript { registering: false },
             must_reach: &[Reach::Running],
         },
         WireCase {
             name: "omp",
             source: "omp",
             fixture: "omp/fixtures/tool-run-hermetic",
-            wire: Wire::Transcript { seeded: false },
+            wire: Wire::Transcript { registering: false },
             must_reach: &[Reach::Running],
         },
         WireCase {
@@ -222,7 +226,7 @@ fn agent_cases() -> Vec<WireCase> {
             // The approval round its transcript records must survive all the way
             // to pixels.
             fixture: "omp/fixtures/approve-hermetic",
-            wire: Wire::Transcript { seeded: false },
+            wire: Wire::Transcript { registering: false },
             must_reach: &[Reach::RequiresAction],
         },
         WireCase {

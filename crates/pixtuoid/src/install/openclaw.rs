@@ -512,9 +512,10 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
 /// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
 /// `Unknown` and `verify_target` reads it from that file instead. A HARD
-/// check is a config fact that keeps the plugin from loading: ONE enabled entry,
-/// under any key [`is_plugin_id`] accepts, its `load.paths` dir registration, and
-/// no `allow` or `deny` list that shuts it out.
+/// check is a config fact that keeps this plugin alone from loading: ONE enabled
+/// entry, under any key [`is_plugin_id`] accepts, its `load.paths` dir
+/// registration, and no `allow` or `deny` list that shuts it out. The user's own
+/// `plugins.enabled = false` is a NOTE.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {

@@ -11,6 +11,7 @@
 mod delivery;
 
 use pixtuoid_core::source::{drift, registry};
+use pixtuoid_core::state::SlotLabel;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct LogScanResult {
@@ -372,7 +373,9 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!("{:<12}", row.state().word());
+    /// The longest [`ConnState::word`](crate::sources::ConnState::word).
+    const STATE_W: usize = crate::sources::ConnState::Disconnected.word().len();
+    let conn = format!("{:<STATE_W$}", row.state().word());
     let conn = if row.state() == crate::sources::ConnState::Connected {
         conn
     } else {
@@ -387,10 +390,9 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
     let mut out = format!(
-        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {}",
+        "{DETAIL_INDENT}{} {} {} {}",
         verdict_glyph(row, ink),
-        row.desc.label_prefix,
-        row.desc.name,
+        name_column(row.desc),
         conn,
         version
     );
@@ -657,7 +659,7 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, whether it moved the root)` — the override that may explain a
+    /// `(env var, whether it decides the root)` — the override that may explain a
     /// missing one.
     env: Option<(&'static str, bool)>,
 }
@@ -668,7 +670,7 @@ impl RootStatus {
     }
 
     /// Whether there is something to mend: a home that resolves to none, or a
-    /// missing root that source's override moved.
+    /// missing root that source's override decides.
     fn alarms(&self) -> bool {
         self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
     }
@@ -767,22 +769,24 @@ fn probe_terminal_caps(
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
 fn collect_roots() -> Vec<RootStatus> {
+    use pixtuoid_core::source::omp;
     registry::REGISTRY
         .iter()
         .filter(|d| d.has_root())
         .filter_map(|d| {
             let resolved = pixtuoid_core::source::resolved_source_root(d.name);
             let env = d.home_env.map(|v| {
-                // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
-                // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
-                let set = pixtuoid_core::platform::path_env(v);
-                // omp alone may ignore its override, under a named profile, and it takes one
-                // unexpanded.
-                let ignored = |dir: &std::path::PathBuf| {
-                    d.name == pixtuoid_core::source::omp::SOURCE_NAME
-                        && !resolved.as_ref().is_some_and(|root| root.starts_with(dir))
+                // Only omp's resolver can drop its override (`omp::resolve_omp_agent_dir_parts`)
+                // or read it from a file (`omp::with_omp_dotenv`).
+                let decides = if d.name == omp::SOURCE_NAME {
+                    omp::omp_agent_dir_is_overridden()
+                } else {
+                    // Agrees with each resolver on what is set (hermes's `path_env_trimmed`
+                    // too): `env::var` reads a non-UTF-8 override as UNSET, silencing the ⚠
+                    // when the root IS wrong (#172).
+                    pixtuoid_core::platform::path_env(v).is_some()
                 };
-                (v, set.is_some_and(|dir| !ignored(&dir)))
+                (v, decides)
             });
             let root = match resolved {
                 Some(root) => {
@@ -957,6 +961,17 @@ const CONT_INDENT: &str = "          ";
 /// The column a source's registry name fills.
 const SOURCE_W: usize = 13;
 
+/// A source as a detail row names it: `cc·claude-code`.
+fn prefixed_name(d: &registry::SourceDescriptor) -> String {
+    format!("{}{}{}", d.label_prefix, SlotLabel::SEP, d.name)
+}
+
+/// [`prefixed_name`], its name padded to [`SOURCE_W`].
+fn name_column(d: &registry::SourceDescriptor) -> String {
+    let short = SOURCE_W.saturating_sub(d.name.len());
+    prefixed_name(d) + &" ".repeat(short)
+}
+
 fn terminal_category(r: &DoctorReport) -> Category {
     let verdict = crate::term::truecolor_verdict(r.colorterm_env.as_deref(), r.truecolor_probe);
     let refused = matches!(
@@ -1090,8 +1105,8 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
     }
     let row = |(r, installed): &(&DoctorSourceRow, semver::Version), tail: String| {
         format!(
-            "{DETAIL_INDENT}{:<15} {} installed \u{b7} {} verified{tail}",
-            format!("{}\u{b7}{}", r.desc.label_prefix, r.desc.name),
+            "{DETAIL_INDENT}{} {} installed \u{b7} {} verified{tail}",
+            name_column(r.desc),
             installed,
             r.desc.verified_version
         )
@@ -1182,9 +1197,15 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
+                // Only omp's resolver reads a file for its override (`omp::with_omp_dotenv`).
+                let places = if r.source == pixtuoid_core::source::omp::SOURCE_NAME {
+                    ", in your shell or in the .env of omp's default agent dir, its config dir or your home"
+                } else {
+                    ""
+                };
                 line.push_str(&format!(
-                    "\n{CONT_INDENT}\u{21b3} ${var} is set but that root does not exist — if this \
-                     source's sprite never appears, that env var is the first thing to check"
+                    "\n{CONT_INDENT}\u{21b3} ${var} decides this root, which does not exist — if this \
+                     source's sprite never appears, check that variable first{places}"
                 ));
             }
             _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
@@ -1233,9 +1254,8 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
         });
         let row = format!(
-            "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
-            p.source.label_prefix,
-            p.source.name,
+            "{DETAIL_INDENT}{} — pid probe{}",
+            prefixed_name(p.source),
             if fallback {
                 " (stamp-less fallback)"
             } else {
@@ -1272,15 +1292,15 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         if d.is_daemon() {
             continue;
         }
-        let tag = format!("{}\u{b7}{}", d.label_prefix, d.name);
+        let named = prefixed_name(d);
         match d.focus_channel() {
-            FocusChannel::ShimStamp(_) => shim_stamp.push(tag),
-            FocusChannel::PluginStamp => plugin_stamp.push(tag),
+            FocusChannel::ShimStamp(_) => shim_stamp.push(named),
+            FocusChannel::PluginStamp => plugin_stamp.push(named),
             // Its probe row is above, where this build has the probe.
             FocusChannel::TranscriptProbe if r.probes.iter().any(|p| p.source.name == d.name) => {}
             FocusChannel::TranscriptProbe
             | FocusChannel::Unsupported
-            | FocusChannel::ServerStamp => no_channel.push(tag),
+            | FocusChannel::ServerStamp => no_channel.push(named),
         }
     }
     if !shim_stamp.is_empty() {
@@ -2019,7 +2039,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      cp\u{b7}copilot      {newer_v} installed \u{b7} {pin} verified"
+                "      cp\u{b7}copilot       {newer_v} installed \u{b7} {pin} verified"
             )),
             "the PARSED pair that was compared, not the raw banner: {out}"
         );
@@ -2054,7 +2074,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      oc\u{b7}opencode     {v1_v} installed \u{b7} {} verified — \
+                "      oc\u{b7}opencode      {v1_v} installed \u{b7} {} verified — \
                  unsupported, upgrade opencode",
                 registered("opencode").verified_version
             )),
@@ -2139,18 +2159,19 @@ mod tests {
 
     #[test]
     fn omps_override_explains_its_root_only_where_omp_reads_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let env_of_omp = |profile: Option<&str>| {
+        let var = "PI_CODING_AGENT_DIR";
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let env_of_omp = |dir: Option<&str>, profile: Option<&str>| {
             temp_env::with_vars(
                 [
-                    ("HOME", Some(tmp.path().as_os_str())),
-                    ("USERPROFILE", Some(tmp.path().as_os_str())),
-                    (
-                        "PI_CODING_AGENT_DIR",
-                        Some(tmp.path().join("agent").as_os_str()),
-                    ),
+                    ("HOME", Some(home.as_os_str())),
+                    ("USERPROFILE", Some(home.as_os_str())),
+                    (var, dir.map(|d| home.join(d)).as_deref().map(AsRef::as_ref)),
                     ("OMP_PROFILE", profile.map(std::ffi::OsStr::new)),
                     ("PI_PROFILE", None),
+                    ("PI_CONFIG_DIR", None),
+                    ("XDG_DATA_HOME", None),
                 ],
                 || {
                     let roots = collect_roots();
@@ -2159,9 +2180,22 @@ mod tests {
                 },
             )
         };
-        let var = "PI_CODING_AGENT_DIR";
-        assert_eq!(env_of_omp(None), (Some((var, true)), true));
-        assert_eq!(env_of_omp(Some("work")), (Some((var, false)), false));
+        let (moved, unmoved) = ((Some((var, true)), true), (Some((var, false)), false));
+        assert_eq!(env_of_omp(Some("agent"), None), moved);
+        assert_eq!(env_of_omp(None, None), unmoved);
+        assert_eq!(env_of_omp(Some("agent"), Some("work")), unmoved);
+        assert_eq!(
+            env_of_omp(Some(".omp"), Some("work")),
+            unmoved,
+            "an ignored override the profile's own root sits under"
+        );
+        let dotenv = format!("{var}={}\n", home.join("agent").display());
+        std::fs::write(home.join(".env"), dotenv).unwrap();
+        assert_eq!(
+            env_of_omp(None, None),
+            moved,
+            "set in omp's own `.env` alone"
+        );
     }
 
     #[test]
@@ -2190,9 +2224,25 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("\n          ↳ $HERMES_HOME is set but that root does not exist"),
+            out.contains("\n          ↳ $HERMES_HOME decides this root, which does not exist"),
             "{out}"
         );
+        assert!(
+            !out.contains(".env"),
+            "only omp's resolver reads one: {out}"
+        );
+
+        r.roots[1].source = pixtuoid_core::source::omp::SOURCE_NAME;
+        r.roots[1].env = Some(("PI_CODING_AGENT_DIR", true));
+        let out = render(&r);
+        assert!(
+            out.contains(
+                "check that variable first, in your shell or in the .env of omp's default \
+                 agent dir, its config dir or your home\n"
+            ),
+            "{out}"
+        );
+        r.roots[1].source = "hermes";
 
         // The same missing root WITHOUT an override is the ordinary
         // never-ran-that-CLI state — a fact, not an alarm.
@@ -2966,6 +3016,25 @@ mod tests {
             format_doctor_row(&row, &Ink { on: false }),
             "      \u{25cb} cc\u{b7}claude-code   disconnected unknown"
         );
+    }
+
+    #[test]
+    fn every_state_leaves_the_version_in_one_column() {
+        let version_col = |(connected, cli_present)| {
+            let row = DoctorSourceRow {
+                connected,
+                cli_present,
+                installed_version: InstalledVersion::Unasked,
+                ..summary_row("claude-code")
+            };
+            let s = format_doctor_row(&row, &Ink { on: false });
+            let (before, _) = s.split_once("unknown").expect("the version");
+            before.chars().count()
+        };
+        let col = version_col((true, true));
+        for state in [(true, false), (false, true), (false, false)] {
+            assert_eq!(version_col(state), col, "(connected, present): {state:?}");
+        }
     }
 
     /// Copilot is connected by pixtuoid's own flag, which outlives Copilot's folder.

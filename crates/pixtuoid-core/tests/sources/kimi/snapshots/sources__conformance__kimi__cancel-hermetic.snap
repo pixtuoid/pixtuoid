@@ -3,22 +3,38 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 8539020766611127838
+    agent_id: 10690600014731991826
     source: kimi
-    session_id: session_5980b25e-43f3-4f45-83c2-dac7faaa2a70
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
+- Identity:
+    agent_id: 10690600014731991826
+    source: kimi
+    session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
+    cwd: /tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 8539020766611127838
+    agent_id: 10690600014731991826
     model: __kimi_env_model__
     effort: ~
-- Identity:
-    agent_id: 8539020766611127838
+- SessionStart:
+    agent_id: 10690600014731991826
     source: kimi
-    session_id: session_5980b25e-43f3-4f45-83c2-dac7faaa2a70
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 10690600014731991826
+    source: kimi
+    session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
+    cwd: /tmp/pixtuoid-capture/proj
+- Identity:
+    agent_id: 10690600014731991826
+    source: kimi
+    session_id: session_cb482b2e-0716-4762-b6f0-81ab04cf8ad4
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 8539020766611127838
+    agent_id: 10690600014731991826
 - SessionEnd:
-    agent_id: 8539020766611127838
+    agent_id: 10690600014731991826
     as_child: false

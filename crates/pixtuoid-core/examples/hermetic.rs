@@ -2,6 +2,7 @@
 //! install through its lifecycle (`<source> lifecycle`), and a daemon's live
 //! tier beside it, with a headless pixtuoid on the same run, and judge the result.
 //! Profiles, scripts and the judgement: `pixtuoid_core::harness::hermetic`.
+//! A `scripts/install.sh` or `scripts/install.ps1` cite with no release of its own is jcode's at `v1.12.0`.
 //!
 //! `--cli pinned` (the default) installs each CLI at its registry
 //! `verified_version`, a release's end-to-end gate; `--cli latest` installs
@@ -33,9 +34,8 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
@@ -55,8 +55,8 @@ mod run {
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
-        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
-        wait_until,
+        capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
+        version_answer, wait_until,
     };
     use semver::Version;
 
@@ -267,7 +267,8 @@ mod run {
             Ok(a) => a,
             Err(e) => {
                 eprintln!(
-                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]"
+                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--shard <n> | <source> [<scenario>]]\n       \
+                     hermetic --record [[--cli latest|<release>] <source>]"
                 );
                 std::process::exit(2);
             }
@@ -308,10 +309,9 @@ mod run {
             &not_run(&args, cfg!(windows)),
         );
         std::fs::write(runs.join(REPORT), &report)?;
-        std::fs::write(runs.join(bump::MOVED), serde_json::to_string(&moved)?)?;
         std::fs::write(
-            runs.join(issues::VERDICTS),
-            serde_json::to_string(&verdicts(args.shard.map(|(n, _)| n), &entries))?,
+            runs.join(night::VERDICTS),
+            serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
         Ok(entries.iter().all(|e| e.verdict.passed()))
@@ -518,7 +518,7 @@ mod run {
         let banner = cli_version(&sandbox, p, &cli.launch)?;
         let status = sandbox
             .command("bash")
-            .arg(bump::repo_root().join(live.script))
+            .arg(repo_root().join(live.script))
             .args(extra.iter().map(u16::to_string))
             .env(LIVE_PIXTUOID_ENV, &ctx.built.pixtuoid)
             .current_dir(sandbox.dir.path())
@@ -693,12 +693,9 @@ mod run {
         }
     }
 
-    /// `entries` as [`issues::VERDICTS`] holds them, from the leg running
-    /// [`SHARDS`]' `shard`th.
-    fn verdicts(shard: Option<usize>, entries: &[Entry]) -> Verdicts {
+    /// `entries` and `moved` as [`night::VERDICTS`] holds them.
+    fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
-            os: std::env::consts::OS.to_owned(),
-            shard,
             runs: entries
                 .iter()
                 .map(|e| RunVerdict {
@@ -709,6 +706,7 @@ mod run {
                     findings: e.verdict.findings().to_vec(),
                 })
                 .collect(),
+            moved,
         }
     }
 
@@ -906,18 +904,15 @@ mod run {
         c
     }
 
-    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
-    /// writes there too, any bytes it likes.
-    fn last_line(log: &[u8]) -> String {
-        String::from_utf8_lossy(log)
-            .lines()
-            .rfind(|l| !l.trim().is_empty())
-            .unwrap_or_default()
-            .to_owned()
-    }
-
-    /// How many times curl retries a transient failure.
+    /// How many times curl retries a failed transfer.
     const CURL_RETRIES: &str = "3";
+
+    /// How long a transfer may bring less than a byte a second, `--speed-time`'s
+    /// default floor, before curl aborts it as a timeout, which `--retry` counts
+    /// as transient; with no such limit, one that stops moving never ends
+    /// (<https://curl.se/docs/manpage.html#--speed-time>,
+    /// <https://curl.se/docs/manpage.html#--retry>).
+    const CURL_STALL: Duration = Duration::from_secs(30);
 
     /// Which part of a response curl fetches, and its flags: [`curl_get`]
     /// reads any, and [`curl_download`] saves a `Body`.
@@ -925,7 +920,7 @@ mod run {
         /// The headers, redirects unfollowed: a redirect's `location` is the answer.
         Headers,
         /// Whether the file answers at the end of its redirects, as jcode's
-        /// installer probes an asset (`scripts/install.sh:250` at v1.1.2).
+        /// installer probes an asset (`scripts/install.sh:250`).
         Probe,
         Body,
     }
@@ -933,9 +928,9 @@ mod run {
     impl Curl {
         const fn flags(&self) -> &'static str {
             match self {
-                Self::Headers => "-fsSI",
-                Self::Probe => "-fsSIL",
-                Self::Body => "-fsSL",
+                Self::Headers => "-sSI",
+                Self::Probe => "-sSIL",
+                Self::Body => "-sSL",
             }
         }
     }
@@ -945,8 +940,8 @@ mod run {
     /// (<https://curl.se/docs/manpage.html#--write-out>).
     const RESPONSE_CODE: &str = "%{response_code}";
 
-    /// The lowest HTTP status `--fail` takes as an error
-    /// (<https://curl.se/docs/manpage.html#--fail>).
+    /// The lowest status of an HTTP error
+    /// (<https://www.rfc-editor.org/rfc/rfc9110.html#section-15>).
     const HTTP_ERROR: u16 = 400;
 
     /// What [`RESPONSE_CODE`] reads when no response arrived: the code "is zero
@@ -971,20 +966,29 @@ mod run {
     /// file, and none it wrote to stdout
     /// (<https://curl.se/docs/manpage.html#--retry>).
     fn curl(url: &str, part: Curl, to: &Path) -> std::io::Result<()> {
-        let out = tool(CURL)
-            .arg(part.flags())
-            .arg("-o")
-            .arg(to)
-            .args(["--retry", CURL_RETRIES, "--write-out", RESPONSE_CODE, url])
+        let out = curl_command(url, part, to, CURL_STALL)
             .output()
             .map_err(|e| std::io::Error::other(format!("curl {url}: {e}")))?;
         curl_answer(url, out.status, &out.stdout, &out.stderr)
     }
 
+    /// [`curl`]'s command, giving up an attempt once it stalls for `stall`.
+    fn curl_command(url: &str, part: Curl, to: &Path, stall: Duration) -> Command {
+        let mut c = tool(CURL);
+        c.arg(part.flags()).arg("-o").arg(to);
+        c.arg("--speed-time").arg(stall.as_secs().to_string());
+        // `--retry` alone gives up on a dropped connection, and curl 8.14 then
+        // exits 0 over the cut-off body
+        // (<https://github.com/curl/curl/blob/curl-8_14_1/src/tool_operate.c>'s
+        // `retrycheck`). No `--fail`, which would make a 404 an error to retry.
+        c.args(["--retry", CURL_RETRIES, "--retry-all-errors"]);
+        c.args(["--write-out", RESPONSE_CODE, url]);
+        c
+    }
+
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
-    /// failed, if it did: an HTTP error or no response is a failure though
-    /// curl exited 0, as curl 8.14 does under `--retry`
-    /// (<https://github.com/curl/curl/issues/17554>).
+    /// failed, if it did: curl's own failure, an HTTP error, which it exits 0
+    /// over without `--fail`, or no response code.
     fn curl_answer(
         url: &str,
         status: ExitStatus,
@@ -1316,15 +1320,15 @@ mod run {
         };
         let listed = String::from_utf8_lossy(&listed);
         match fallback {
-            // `scripts/install.sh:244-256` at v1.1.2.
+            // `scripts/install.sh:244-256`.
             Fallback::Newest => digest::lists(&listed, asset) && fetch(asset, Curl::Probe).is_ok(),
-            // `scripts/install.ps1:149-160` at v1.1.2.
+            // `scripts/install.ps1:149-160`.
             Fallback::First => names_artifact(&listed, asset),
         }
     }
 
     /// What install.ps1's sums check takes after an artifact's name
-    /// (`scripts/install.ps1:155` at v1.1.2).
+    /// (`scripts/install.ps1:155`).
     const PS1_EXTENSION: &str = r"\.(zip|tar\.gz|exe)\b";
 
     /// Whether `sums` names `asset`'s artifact, `asset` short of the
@@ -1341,11 +1345,11 @@ mod run {
     /// As many releases as a page of GitHub's listing holds
     /// (<https://docs.github.com/en/rest/releases/releases#list-releases--parameters>), as both of
     /// jcode's installers read a page (`scripts/install.sh:393`,
-    /// `scripts/install.ps1:173` at v1.1.2).
+    /// `scripts/install.ps1:173`).
     const RELEASES_PER_PAGE: usize = 100;
 
     /// The most pages of releases both of jcode's installers read
-    /// (`scripts/install.sh:391`, `scripts/install.ps1:171` at v1.1.2).
+    /// (`scripts/install.sh:391`, `scripts/install.ps1:171`).
     const RELEASE_PAGES: usize = 5;
 
     fn releases_page(repo: &str, page: u32) -> Result<Vec<ListedRelease>, String> {
@@ -1357,7 +1361,7 @@ mod run {
     }
 
     /// What both of jcode's installers read of a listed release
-    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184` at v1.1.2).
+    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184`).
     #[derive(serde::Deserialize)]
     struct ListedRelease {
         tag_name: String,
@@ -1392,13 +1396,13 @@ mod run {
             let page = page?;
             let mut stable: Vec<Version> = page.iter().filter_map(ListedRelease::stable).collect();
             let reads_on = match fallback {
-                // `scripts/install.sh:398-399` at v1.1.2.
+                // `scripts/install.sh:398-399`.
                 Fallback::Newest if stable.is_empty() => break,
                 Fallback::Newest => {
                     stable.sort_unstable_by(|a, b| b.cmp(a));
                     true
                 }
-                // `scripts/install.ps1:198` at v1.1.2.
+                // `scripts/install.ps1:198`.
                 Fallback::First => page.len() == RELEASES_PER_PAGE,
             };
             if let Some(v) = stable.into_iter().find(|v| v != marked && carries(v)) {
@@ -1452,7 +1456,7 @@ mod run {
     /// Installs a download's binary at `to`: a tarball's `member`, else the
     /// download itself. The tarball's other files land beside it: jcode's x86_64
     /// Linux `member` only execs one, which its installer copies too
-    /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
+    /// (`scripts/install.sh:516-521`).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {
@@ -1566,7 +1570,7 @@ mod run {
                     succeed(clone)?;
                     // A workspace's members, a Python of uv's own at the tag's pin and
                     // no operator's uv config, as hermes's installer syncs
-                    // (`pm/environment.py:406-409`, `scripts/install.sh:21` at v0.22.2);
+                    // (`pm/environment.py:655-656`, `scripts/install.sh:21` at v1.1.2);
                     // `UV_NO_CONFIG` is `--no-config`
                     // (https://docs.astral.sh/uv/reference/environment/#uv_no_config),
                     // which disables `.python-version` discovery too
@@ -2019,8 +2023,13 @@ mod run {
             let health = match step {
                 Step::Disconnect => None,
                 Step::Connect => match pixtuoid(&["sources", "--json"])? {
-                    (Some(r), _) if r["connected"] == true => field(&Some(r), "health"),
-                    (Some(_), _) => Some("sources --json shows it disconnected".into()),
+                    (Some(r), _) if r["connected"] != true => {
+                        Some("sources --json shows it disconnected".into())
+                    }
+                    (Some(r), _) if r["cli_present"] != true => {
+                        Some("sources --json doesn't find its CLI".into())
+                    }
+                    (Some(r), _) => field(&Some(r), "health"),
                     (None, e) => Some(format!("sources --json has no row for it: {e}")),
                 },
             };
@@ -2036,6 +2045,16 @@ mod run {
             serde_json::to_string_pretty(&records)?,
         )?;
         turn(ctx, p, scenario, run, dir)
+    }
+
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// `scenario`'s turn in `run`'s sandbox, connected or not: the scripted
@@ -2067,7 +2086,7 @@ mod run {
                 // Codex's subagent tools are namespaced Responses tools
                 // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
+                // (https://github.com/CopilotKit/aimock/blob/v1.62.0/CHANGELOG.md?plain=1#L585).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)
@@ -2365,8 +2384,8 @@ mod run {
 
     /// The requests aimock answered and those no script line matched, every
     /// GET aside: a GET is a model catalog's, which no script answers (hermes
-    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:745` at
-    /// v0.22.2).
+    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:758` at
+    /// v1.1.2).
     fn model_requests(journal: &[serde_json::Value]) -> (usize, usize) {
         let requests: Vec<_> = journal.iter().filter(|e| e["method"] != "GET").collect();
         let unmatched = requests
@@ -2718,11 +2737,13 @@ mod run {
                 Some("1.0.0".into()),
                 Verdict::new(vec![(Label::Blocked, "npm view failed".into())]),
             );
+            let moved = vec![Moved {
+                source: "kimi".into(),
+                version: "2.0.0".into(),
+            }];
             assert_eq!(
-                verdicts(Some(2), &[blocked]),
+                verdicts(&[blocked], moved.clone()),
                 Verdicts {
-                    os: std::env::consts::OS.into(),
-                    shard: Some(2),
                     runs: vec![RunVerdict {
                         source: "opencode".into(),
                         key: "opencode/tool-run".into(),
@@ -2730,6 +2751,7 @@ mod run {
                         label: Label::Blocked,
                         findings: vec![(Label::Blocked, "npm view failed".into())],
                     }],
+                    moved,
                 }
             );
         }
@@ -3876,6 +3898,82 @@ mod run {
             // Windows one is the exit code itself.
             let exit_1 = if cfg!(unix) { 1 << 8 } else { 1 };
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))
+        }
+
+        const BODY: &str = "whole";
+
+        /// An HTTP response promising [`BODY`] and sending `sent` of it.
+        fn response(status: &str, sent: &str) -> String {
+            let len = BODY.len();
+            format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\n\r\n{sent}")
+        }
+
+        /// A server's URL, and word of each request as it comes: the first gets
+        /// `first`, its connection then `held` open or closed, and the second
+        /// all of [`BODY`].
+        fn serve(first: String, held: bool) -> (String, std::sync::mpsc::Receiver<()>) {
+            let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let url = format!("http://{}/", server.local_addr().expect("bound"));
+            let (asked, requests) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut open = Vec::new();
+                for reply in [first, response("200 OK", BODY)] {
+                    let (mut client, _) = server.accept().expect("a request");
+                    assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
+                    // Before the reply: curl can exit once it has it, and a test
+                    // counts the requests then.
+                    if asked.send(()).is_err() {
+                        return;
+                    }
+                    client.write_all(reply.as_bytes()).expect("reply");
+                    if held {
+                        open.push(client);
+                    }
+                }
+            });
+            (url, requests)
+        }
+
+        /// [`curl_command`] for `url`'s body, written to `answer` in `dir`, with
+        /// no proxy and no config of the developer's.
+        fn curl_alone(url: &str, dir: &Path) -> Command {
+            std::fs::write(dir.join(".curlrc"), "").expect("no config");
+            let to = dir.join("answer");
+            let mut c = curl_command(url, Curl::Body, &to, Duration::from_secs(1));
+            c.env_remove("no_proxy")
+                .env("NO_PROXY", "*")
+                .env("CURL_HOME", dir);
+            c
+        }
+
+        #[test]
+        fn a_transfer_that_stalls_or_drops_is_retried() {
+            for held in [true, false] {
+                let (url, requests) = serve(response("200 OK", ""), held);
+                let dir = tempfile::tempdir().expect("tempdir");
+                let mut curl = curl_alone(&url, dir.path()).spawn().expect("curl runs");
+                for request in ["the first", "the retry"] {
+                    if requests.recv_timeout(Duration::from_secs(30)).is_err() {
+                        curl.kill().expect("kill");
+                        curl.wait().expect("reap");
+                        panic!("held: {held}: {request} never came");
+                    }
+                }
+                assert!(curl.wait().expect("curl exits").success(), "held: {held}");
+                let got = std::fs::read_to_string(dir.path().join("answer")).expect("the body");
+                assert_eq!(got, BODY, "held: {held}");
+            }
+        }
+
+        #[test]
+        fn a_file_that_is_not_there_is_asked_for_once() {
+            let (url, requests) = serve(response("404 Not Found", BODY), false);
+            let dir = tempfile::tempdir().expect("tempdir");
+            let out = curl_alone(&url, dir.path()).output().expect("curl runs");
+            let why =
+                curl_answer(&url, out.status, &out.stdout, &out.stderr).expect_err("an HTTP error");
+            assert!(why.to_string().contains("HTTP 404"), "{why}");
+            assert_eq!(requests.try_iter().count(), 1);
         }
 
         #[test]

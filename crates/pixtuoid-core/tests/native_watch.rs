@@ -14,6 +14,12 @@ use tokio::sync::mpsc;
 mod wait;
 use wait::{collect_for, collect_until};
 
+#[cfg(target_os = "linux")]
+#[path = "watcher/sealed.rs"]
+mod sealed;
+#[cfg(target_os = "linux")]
+use sealed::Sealed;
+
 /// Past any native watch setup, short of hanging CI: every wait's hang guard.
 const DEADLINE: Duration = Duration::from_secs(30);
 
@@ -266,17 +272,12 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
-    use std::os::unix::fs::PermissionsExt;
-
     use pixtuoid_core::source::jsonl::ProbeSnapshot;
     let dir = TempDir::new().unwrap();
-    let sealed = dir.path().join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
     // A root reads it anyway, and then this proves nothing.
-    if std::fs::read_dir(&sealed).is_ok() {
+    let Some(_sealed) = Sealed::within(dir.path()) else {
         return;
-    }
+    };
     let uuid = "ff000000-0000-7000-8000-0000000000f8";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(
@@ -295,7 +296,6 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
         passes == 2
     })
     .await;
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
     handle.abort();
 }
 

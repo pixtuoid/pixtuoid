@@ -3,12 +3,11 @@
 //! two sprites, which the conformance harness's one-AgentId rule cannot hold
 //! (the same reason `grok.rs` exists).
 
-use pixtuoid_core::harness::{Drive, Driven};
+use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS};
 
 fn hooks() -> Driven {
     let d = Drive::hooks().lines(super::captures::fixture_lines(
-        &super::captures::sources_root()
-            .join("opencode/fixtures/subagent-hermetic/hook-payloads.jsonl"),
+        &super::captures::scenario_dir("opencode", "subagent-hermetic").join(HOOK_PAYLOADS),
     ));
     d.assert_clean("opencode subagent hooks");
     d

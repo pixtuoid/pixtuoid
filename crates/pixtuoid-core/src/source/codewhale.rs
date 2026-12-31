@@ -1,38 +1,45 @@
 //! CodeWhale source — HOOK-ONLY. There is no tailable per-session transcript
 //! to watch: a saved session is its `{id}.json`, rewritten whole
-//! (`crates/engine/src/session_manager.rs:2583-2586`, `:4112-4114`), and headless
-//! `codewhale exec` fires no session lifecycle (`docs/HOOKS.md:42-48`). Cites are
-//! `codewhale-hq/Codewhale` at `v0.10.4`.
+//! (`crates/engine/src/session_manager.rs:2947-2950`, `:5228-5230`), and headless
+//! `codewhale exec` fires no session lifecycle (`docs/HOOKS.md:49-57`). Cites are
+//! `codewhale-hq/Codewhale` at `v0.10.6`.
 //!
 //! CodeWhale's hooks DON'T hand the command a CC-shaped JSON payload on stdin —
-//! identity travels as ENV VARS (`docs/HOOKS.md:298-322`). So the shim runs in
+//! identity travels as ENV VARS (`docs/HOOKS.md:308-332`). So the shim runs in
 //! **env-mode** (`pixtuoid-hook --event <name>`): it reads the env vars and
 //! synthesizes this payload, stamped `_pixtuoid_source: "codewhale"`:
 //!
 //! ```json
-//! {"event":"tool_call_before","session_id":"sess_1a2b3c4d","cwd":"/repo","tool":"exec_shell","tool_args":"{\"command\":\"ls -la\"}","tool_call_id":"7f7a…"}
+//! {"event":"tool_call_before","session_id":"sess_1a2b3c4d","cwd":"/repo","tool":"bash","tool_args":"{\"command\":\"ls -la\"}","tool_call_id":"7f7a…"}
 //! ```
 //!
 //! - **Key on `session_id`.** Every event of one TUI session carries the same
 //!   `CODEWHALE_SESSION_ID` (`crates/engine/src/hooks/executor.rs:416-419`), so two
-//!   sessions in one workspace are two sprites. A tool call's before and after
-//!   share `CODEWHALE_TOOL_CALL_ID` (`:372-375`).
+//!   sessions in one workspace are two sprites. A tool call's before and after share
+//!   `CODEWHALE_TOOL_CALL_ID` (`:372-375`). A desktop or web thread's calls start
+//!   under the `codewhale app-server`'s one id
+//!   (`crates/engine/src/runtime_threads/manager.rs:4262-4282`) and end under the
+//!   thread's own (`:332-384`), so its threads share one sprite.
 //!
 //! - **[`AgentEvent::UserActionRequest`].** `waiting_for_user` fires as an approval prompt opens, a
-//!   question is asked or a goal continuation parks (`docs/HOOKS.md:255`); its
-//!   `reason` rides stdin (`:258-259`), which env-mode never reads, so every wait
+//!   question is asked or a goal continuation parks (`docs/HOOKS.md:264`); its
+//!   `reason` rides stdin (`:268-269`), which env-mode never reads, so every wait
 //!   reads alike. An answer the turn goes on after fires `session_busy`, and one
 //!   that leaves nothing to do `session_idle`
 //!   (`crates/tui/src/tui/ui/observer_hooks.rs:178-196`).
 //!
 //! - **Exit profile.** `session_end` fires on a graceful shutdown
-//!   (`docs/HOOKS.md:243`). An ABRUPT exit fires none — the shim resolves
+//!   (`docs/HOOKS.md:252`). An ABRUPT exit fires none — the shim resolves
 //!   CodeWhale's pid by walking past the runner's shell (`sh -c`, or `cmd /C` on
-//!   Windows: `crates/engine/src/hooks/executor.rs:1651-1666`; #528) and
-//!   `hook::HookPidWatch` ends the sprite when that pid dies. A desktop or web
-//!   thread fires only engine events, none at its end (`docs/HOOKS.md:22-30`), and
-//!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
-//!   outlives it.
+//!   Windows: `crates/engine/src/hooks/executor.rs:1662-1677`; #528) and
+//!   `hook::HookPidWatch` ends the sprite when that pid dies, once two hooks in a
+//!   row have named it ([`Corroboration::Twice`]). A desktop or web thread fires
+//!   only engine events, none at its end (`docs/HOOKS.md:26-36`), and runs in the
+//!   `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which outlives it. An
+//!   editor's ACP session and `codewhale exec --hooks` fire `tool_call_before` and
+//!   no tool end (`docs/HOOKS.md:39`, `:35`), so their last tool shows until the
+//!   next, their process's exit or the stale sweep, and a run of one call shows it
+//!   until the sweep.
 
 use crate::source::decoder::{
     DecodeResult as Result, Hook, TargetKey, Tools, generic_keyed_detail, non_empty, required,
@@ -50,7 +57,8 @@ use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 /// The CodeWhale CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codewhale";
 
-/// <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>.
+/// `crates/engine/src/tools/registry.rs:978-1081`, which reserves retired names too
+/// (`js_execution`: `CHANGELOG.md:1042`).
 const TOOLS: Tools = Tools {
     // A question fires `waiting_for_user`.
     asking: &[],
@@ -64,7 +72,14 @@ const TOOLS: Tools = Tools {
     ],
     read: &["read", "read_file"],
     search: &["file_search", "grep_files"],
-    shell: &["bash", "terminal_run", "terminal_send"],
+    shell: &[
+        "Run",
+        "bash",
+        "code_execution",
+        "execute_tools",
+        "terminal_run",
+        "terminal_send",
+    ],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),
@@ -92,7 +107,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The module doc's exit profile.
             exits_can_go_unseen: true,
             // A TUI's `message_submit` re-emits SessionStart, but a desktop or web
-            // thread fires only engine events (`docs/HOOKS.md:22-30`), so a swept
+            // thread fires only engine events (`docs/HOOKS.md:26-36`), so a swept
             // one returns on its next tool call alone.
             re_registers_each_turn: false,
             // The recorded dispatch (`codewhale/fixtures/child-error-hermetic`)
@@ -102,7 +117,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `agent start` returns at dispatch, its child running on until its
             // own `subagent_complete` (the same recording).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -115,23 +129,32 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 
 /// CodeWhale's one sub-agent tool; its `action` picks the verb
 /// (`parse_agent_tool_action`, `codewhale-hq/Codewhale`
-/// `crates/engine/src/tools/subagent/mod.rs:14607`). The CHILD gets its own sprite from the
+/// `crates/engine/src/tools/subagent/mod.rs:14613`). The CHILD gets its own sprite from the
 /// `subagent_spawn`/`subagent_complete` observer hooks.
 pub(crate) const SUBAGENT_TOOL: &str = "agent";
 
 /// The [`SUBAGENT_TOOL`] actions that hand the turn to a child, so the PARENT
-/// reads "Delegating": upstream's `Start` aliases dispatch one and its `Wait`
-/// aliases block on it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14611-L14626>),
-/// while the other actions only read or steer one.
-pub(crate) const DELEGATING_ACTIONS: &[&str] =
-    &["start", "spawn", "run", "wait", "join", "await", "block"];
+/// reads "Delegating": upstream's `Start` aliases dispatch one, its `Wait` aliases
+/// block on it and its `WaitBoard` aliases on what one posts
+/// (`crates/engine/src/tools/subagent/mod.rs:14617-14631`), while the other
+/// actions only read or steer one.
+pub(crate) const DELEGATING_ACTIONS: &[&str] = &[
+    "start",
+    "spawn",
+    "run",
+    "wait",
+    "join",
+    "await",
+    "block",
+    "wait_board",
+    "board_wait",
+    "park",
+];
 
 /// Whether an [`SUBAGENT_TOOL`] call is one of the [`DELEGATING_ACTIONS`].
 /// Mirrors upstream's resolver: the first non-null, non-blank `action`/`op`,
 /// case-folded, and start when absent
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14607-L14611>,
-/// `#L19218-L19242`).
+/// (`crates/engine/src/tools/subagent/mod.rs:14613-14617`, `:20302-20326`).
 fn agent_call_delegates(args: Option<&Value>) -> bool {
     let action = ["action", "op"]
         .into_iter()
@@ -147,7 +170,7 @@ fn agent_call_delegates(args: Option<&Value>) -> bool {
 }
 
 /// Where env-mode's synthesized payload names its event and session: field
-/// names the raw subagent hooks share too (`docs/HOOKS.md:658-665`).
+/// names the raw subagent hooks share too (`docs/HOOKS.md:672-679`).
 const ENVELOPE: Envelope = Envelope {
     event_field: "event",
     session_field: SessionField {
@@ -159,9 +182,9 @@ const ENVELOPE: Envelope = Envelope {
 /// Decode one CodeWhale hook payload (already identified by
 /// `_pixtuoid_source == "codewhale"`), keyed on `session_id`.
 ///
-/// The activity arms prepend an [`AgentEvent::Identity`]: CodeWhale is
-/// HOOK-ONLY, so the identity is the one claim that registers a session first
-/// seen mid-turn.
+/// Every arm but a start, a tool's end and a session's carries an [`AgentEvent::Identity`]:
+/// CodeWhale is HOOK-ONLY, so the identity is the one claim that registers a
+/// session first seen mid-turn.
 ///
 /// # Errors
 ///
@@ -188,7 +211,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     };
 
     Ok(Some(match event {
-        // message_submit (every TUI prompt: `docs/HOOKS.md:245`) re-registers a swept TUI
+        // message_submit (every TUI prompt: `docs/HOOKS.md:254`) re-registers a swept TUI
         // session.
         "session_start" | "message_submit" => vec![AgentEvent::SessionStart {
             agent_id,
@@ -210,23 +233,22 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 },
             ]
         }
-        "tool_call_after" => vec![
-            identity(),
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: tool_use_id(),
-            },
-        ],
+        // No `Identity`: a desktop or web thread's call ends under the thread's own
+        // id (the module doc), which one would register as a second sprite.
+        "tool_call_after" => vec![AgentEvent::ToolUseEnd {
+            agent_id,
+            tool_use_id: tool_use_id(),
+        }],
         // Its exit hook is submitted at least one loop pass later, and both drain one FIFO across
-        // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2384`, `observer_hooks.rs:178-196`,
-        // `hooks/executor.rs:1189-1250`), so only a cancel pending as the dialog opens can land
+        // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2467`, `observer_hooks.rs:178-196`,
+        // `hooks/executor.rs:1187-1248`), so only a cancel pending as the dialog opens can land
         // this after its exit; the next `session_busy`, `session_idle` or end clears that
         // RequiresAction.
         "waiting_for_user" => vec![
             identity(),
             AgentEvent::user_action_request(agent_id, None, RequestKeys::default()),
         ],
-        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:256`).
+        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:265`).
         "session_busy" => vec![
             identity(),
             AgentEvent::UserActionResolved {
@@ -246,7 +268,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 /// CodeWhale's `subagent_spawn` / `subagent_complete` observer hooks, forwarded
 /// RAW from stdin so the payload is CodeWhale's own shape: `agent_id` = the
 /// CHILD, `session_id` = its parent's session, `workspace` = the parent's cwd
-/// (`docs/HOOKS.md:658-675`). `Ok(None)` for any other event.
+/// (`docs/HOOKS.md:672-689`). `Ok(None)` for any other event.
 fn decode_cw_subagent(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
     let is_spawn = match event {
@@ -300,10 +322,11 @@ mod tests {
         test_decode(SOURCE_NAME, &v).expect("decodes")
     }
 
-    /// The payload's MAIN event: the LAST decoded one, since activity arms
-    /// prepend an `Identity`.
+    /// The payload's MAIN event: the LAST decoded one but an `Identity`.
     fn decode(v: Value) -> AgentEvent {
-        decode_all(v).pop().expect("at least one event")
+        (decode_all(v).into_iter())
+            .rfind(|e| !matches!(e, AgentEvent::Identity { .. }))
+            .expect("a main event")
     }
 
     #[test]
@@ -323,6 +346,7 @@ mod tests {
             json!({"action": " Wait "}),
             json!({"action": "", "op": "join"}),
             json!({"action": null, "op": "spawn"}),
+            json!({"action": "wait_board"}),
         ] {
             assert!(is_task("agent", args.clone()), "{args}");
         }
@@ -338,6 +362,18 @@ mod tests {
         for tool in ["agent_spawn", "spawn_agent", "read_file"] {
             assert!(!is_task(tool, json!({"prompt": "x"})), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_tool_s_end_registers_no_session() {
+        let thread_end = json!({
+            "event": "tool_call_after", "session_id": "thr_1", "cwd": "/r", "tool_call_id": "c1"
+        });
+        let events = decode_all(thread_end);
+        assert!(
+            matches!(events.as_slice(), [AgentEvent::ToolUseEnd { .. }]),
+            "{events:?}"
+        );
     }
 
     #[test]
@@ -445,11 +481,11 @@ mod tests {
     fn malformed_tool_args_string_degrades_to_no_target() {
         let ev = decode(json!({
             "event": "tool_call_before", "session_id": "s", "cwd": "/r",
-            "tool": "exec_shell", "tool_args": "not json {"
+            "tool": "bash", "tool_args": "not json {"
         }));
         assert!(
             matches!(ev, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "exec_shell")
+            if d.display() == "bash")
         );
     }
 }

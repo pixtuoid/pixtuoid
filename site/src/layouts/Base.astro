@@ -22,6 +22,7 @@ import {
 } from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
+import { demo } from '../demos';
 import sources from '../sources.json';
 
 const CLI_COUNT = sources.filter((s) => s.status === 'supported').length;
@@ -42,7 +43,7 @@ const {
 } = Astro.props;
 
 const SITE = Astro.site;
-const ogImage = new URL(asset('demos/hero-poster.png'), SITE).href;
+const ogImage = new URL(demo('hero-poster.png'), SITE).href;
 // Astro.url.pathname includes the configured base in the static build, so /config
 // doesn't self-declare the homepage as canonical.
 const canonical = new URL(Astro.url.pathname, SITE).href;
@@ -115,8 +116,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // Runs `swap` under a view transition where there is one. A second one skips the first, whose `ready`
-      // rejects if it had not begun to animate
+      // Runs `swap` under a view transition, unless motion is reduced or the browser has none. A second one
+      // skips the first, whose `ready` rejects if it had not begun to animate
       // (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap` throws
       // still surfaces, through `updateCallbackDone`.
       window.__pixTransition = function (swap) {
@@ -142,7 +143,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
               Home: 0,
               End: tabs.length - 1,
             }[e.key];
-            if (to === undefined) return;
+            if (to === undefined || !window.__pixKeys.claimable(e)) return;
             e.preventDefault();
             tabs[to].focus();
             select(tabs[to]);
@@ -204,7 +205,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         window.addEventListener('scroll', sync, { passive: true });
         window.addEventListener('resize', sync);
         window.addEventListener('hashchange', sync); // at the page's end a link may scroll nothing
-        sync();
+        // A panel that opens or a late image moves the sections with no scroll. It fires on starting too
+        // (https://drafts.csswg.org/resize-observer/#intro), the first `sync`.
+        new ResizeObserver(sync).observe(document.body);
       };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).

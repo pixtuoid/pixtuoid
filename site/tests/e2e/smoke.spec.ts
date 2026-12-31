@@ -2126,7 +2126,7 @@ test('reduced motion stays on the still poster without errors', async ({ browser
   // The poster first: it auto-waits for the observers, so the source count below
   // is read AFTER they had their chance to hydrate.
   await expect(proofVid).toHaveAttribute('poster', /proof-poster/);
-  expect(await proofVid.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
+  expect(await proofVid.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => proofVid.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
   expect(errors()).toEqual([]);
   await context.close();
@@ -2653,7 +2653,7 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('tabs: the install switcher has one tab stop, arrows select, quick picks throw nothing, and every tab list underlines its picked tab', async ({
+test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
   page,
 }) => {
   const errors = watchErrors(page);
@@ -2681,6 +2681,16 @@ test('tabs: the install switcher has one tab stop, arrows select, quick picks th
   await page.keyboard.press('ArrowLeft');
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  // A modifier chord is left to the browser.
+  const uncancelled = await tabs
+    .first()
+    .evaluate((tab) =>
+      tab.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true })
+      )
+    );
+  expect(uncancelled).toBe(true);
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   // Two picks in one task: the second skips the first's view transition before it is ready.
   await tabs.evaluateAll((els) => els.slice(0, 2).forEach((el) => (el as HTMLElement).click()));
@@ -2771,6 +2781,11 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
   page,
 }) => {
   const errors = watchErrors(page);
+  const clips = new Set<string>();
+  page.on('request', (r) => {
+    const m = /\/demos\/(?!proof)(.+)\.(?:webm|mp4)$/.exec(r.url());
+    if (m) clips.add(m[1]);
+  });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./#showcase-spaces');
   await expect(page.locator('[data-stage="spaces"]')).toBeVisible();
@@ -2808,7 +2823,11 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     'src',
     /space_pantry\.png/
   );
-  // Muted autoplay is gesture-free in chromium, so the clip plays inline.
+  expect([...clips], 'no clip is fetched before its channel is picked').toEqual([]);
+  // Chrome plays a muted clip without a gesture (https://developer.chrome.com/blog/autoplay).
+  // play() sets `paused` false before any source decodes
+  // (https://html.spec.whatwg.org/multipage/media.html#internal-play-steps),
+  // so only a moving `currentTime` shows that it does.
   await page.locator('button.mon[data-ch="agents"]').click();
   await page.evaluate(() =>
     document.getElementById('studio')!.scrollIntoView({ block: 'center', behavior: 'instant' })
@@ -2817,7 +2836,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     .poll(() =>
       page
         .locator('[data-stage="agents"] video')
-        .evaluate((v) => !(v as HTMLVideoElement).paused && !v.hasAttribute('controls'))
+        .evaluate((v) => (v as HTMLVideoElement).currentTime > 0 && !v.hasAttribute('controls'))
     )
     .toBe(true);
   const clipPaused = () =>
@@ -2830,6 +2849,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: false } }))
   );
   await expect.poll(clipPaused).toBe(false);
+  expect([...clips], 'the picked channel alone fetches its clip').toEqual(['multi-floor']);
   expect(errors()).toEqual([]);
 });
 
@@ -2976,7 +2996,51 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
     .poll(() => page.evaluate(() => scrollY + innerHeight - document.documentElement.scrollHeight))
     .toBeGreaterThan(-1);
   const last = page.locator(`[id="${await slugOf(links.last())}"]`);
-  expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
+  const { y } = (await last.boundingBox())!;
+  expect(y, 'the page ends before the last heading can land').toBeGreaterThan(200);
+});
+
+test('a resize, with no scroll, clears the lit entry when no section is in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1440 });
+  await page.goto('./how-we-build/');
+  const lit = page.locator('.wing__toc [aria-current]');
+  const first = page.locator('[data-toc-link]').first();
+  const { y } = (await page
+    .locator(`[id="${await first.getAttribute('data-toc-link')}"]`)
+    .boundingBox())!;
+  await expect(lit).toHaveCount(1);
+  // As tall as the first section is far, so it is more than half a viewport ahead.
+  await page.setViewportSize({ width: 1280, height: Math.floor(y) });
+  await expect(lit).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('a panel opened above a heading, with no scroll, lights the entry before it', async ({
+  page,
+}) => {
+  await gotoJourney(page);
+  const lit = page.locator('.wing__toc [aria-current]');
+  const heading = page.locator('.fig--journey ~ h2').first();
+  // Low in the viewport, so its section lights only just.
+  await heading.evaluate((h) => {
+    const { top } = h.getBoundingClientRect();
+    scrollTo({ top: top + scrollY - innerHeight * 0.55, behavior: 'instant' });
+  });
+  await expect(lit).toHaveAttribute('data-toc-link', (await heading.getAttribute('id'))!);
+  // Clicked in the page: Playwright's own click may scroll.
+  const scrolled = await page
+    .locator('.fig-journey__why summary')
+    .last()
+    .evaluate(async (summary: HTMLElement) => {
+      const parked = scrollY;
+      summary.click();
+      await new Promise(requestAnimationFrame);
+      return scrollY - parked;
+    });
+  expect(scrolled).toBe(0);
+  await expect(lit).toHaveAttribute('data-toc-link', 'one-hook-five-stops');
 });
 
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
@@ -4360,7 +4424,10 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   );
   const vid = page.locator('.proof__video--wide');
   await expect(page.locator('.proof__video--tall')).toBeHidden();
-  await expect.poll(() => vid.evaluate((v) => !(v as HTMLVideoElement).paused)).toBe(true);
+  await expect
+    .poll(() => vid.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  expect(await vid.evaluate((v) => (v as HTMLVideoElement).currentSrc)).toMatch(/proof\.webm$/);
   const paused = () => vid.evaluate((v) => (v as HTMLVideoElement).paused);
   await page.evaluate(() =>
     document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: true } }))
@@ -4422,6 +4489,42 @@ test('proof split: without JS the poster still shows, as a plain image', async (
   await expect(fallback).toBeVisible();
   await expect(page.locator('.proof__video--wide')).toBeHidden();
   await expect(page.locator('.proof__video--tall')).toBeHidden();
+  await context.close();
+});
+
+test("a demo waits in a box of its own image's size", async ({ browser }) => {
+  // Script off, so the proof's <noscript> image is in the DOM, as the test above finds it.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  for (const path of ['./', './no-such-desk/']) {
+    await page.goto(path);
+    const boxes = await page
+      // The live channel's box holds the office's own units, not its poster's pixels.
+      .locator(
+        '.proof__video, .pantry__still img, .terminal__screen:not([data-units-w], [data-vibing-poster])'
+      )
+      .evaluateAll((els) =>
+        Promise.all(
+          els.map(async (el) => {
+            const url = ['data-poster', 'poster', 'data-src', 'src']
+              .map((name) => el.getAttribute(name))
+              .find(Boolean)!;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            return {
+              url,
+              box: [el.getAttribute('width'), el.getAttribute('height')],
+              image: [`${image.naturalWidth}`, `${image.naturalHeight}`],
+            };
+          })
+        )
+      );
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(boxes.map(({ url, box }) => ({ url, box }))).toEqual(
+      boxes.map(({ url, image }) => ({ url, box: image }))
+    );
+  }
   await context.close();
 });
 
@@ -4536,8 +4639,8 @@ test('proof split: narrow + reduced motion shows the tall poster, not a blank bo
   await expect(tall).toBeVisible();
   await expect(wide).toBeHidden();
   await expect(tall).toHaveAttribute('poster', /proof-tall-poster/);
-  expect(await tall.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
-  expect(await wide.evaluate((v) => v.querySelectorAll('source').length)).toBe(0);
+  expect(await tall.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
+  expect(await wide.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => tall.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
   await context.close();
 });

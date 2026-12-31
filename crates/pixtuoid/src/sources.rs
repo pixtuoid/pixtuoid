@@ -13,6 +13,7 @@ use pixtuoid_core::remote::{Changed, Outcome};
 use pixtuoid_core::remote::{SourceRow, SourceState};
 use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
+use pixtuoid_scene::display::Icon;
 
 use crate::config;
 use crate::install::verify::{Repair, SchemaVerifyResult};
@@ -139,11 +140,12 @@ impl OutcomeRow {
 pub(crate) struct SourceStatus {
     pub id: String,
     pub display_name: String,
+    /// Whether pixtuoid has it connected, its CLI present or not.
     pub connected: bool,
     pub cli_present: bool,
     /// The source's worst issue as one line, then the command to run next, where there
-    /// is one, or `null` if none was found: a broken install or decode drift, set for
-    /// a source connected in config, its CLI present or not.
+    /// is one, or `null` if none was found: a `connected` source's broken install or
+    /// decode drift.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -715,11 +717,20 @@ pub enum ConnState {
 
 impl ConnState {
     /// The word each of pixtuoid's own surfaces shows it by.
-    pub(crate) fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::Disconnected => "disconnected",
             Self::NoCli { .. } => "no CLI",
+        }
+    }
+
+    /// Whether the source is connected, its CLI present or not.
+    pub(crate) fn is_connected(self) -> bool {
+        match self {
+            Self::Connected => true,
+            Self::Disconnected => false,
+            Self::NoCli { connected } => connected,
         }
     }
 }
@@ -778,9 +789,10 @@ impl Health {
     /// As one line: the defect, then its [`remedy`](Self::remedy), a reconnect
     /// worded as `reconnect`, the surface's own way to it.
     pub(crate) fn line(&self, state: ConnState, reconnect: &str) -> String {
+        let sign = Icon::Warning.terminal();
         let defect = match self {
-            Self::Broken { summary, .. } => format!("⚠ {summary}"),
-            Self::Drift(n) => format!("⚠ {n} decode drift"),
+            Self::Broken { summary, .. } => format!("{sign} {summary}"),
+            Self::Drift(n) => format!("{sign} {n} decode drift"),
         };
         match self.remedy(state) {
             Some(Remedy::Reconnect) => format!("{defect} — {reconnect}"),
@@ -917,15 +929,11 @@ pub(crate) fn build_rows(connected: &HashSet<String>, log: &str) -> Vec<Connecti
     build_rows_from(inputs)
 }
 
-/// The wire `connected` is deliberately PRESENT-AND-BOUND (`state == Connected`),
-/// NOT [`ConnState::NoCli`]'s own `connected`, which stays `true` for a
-/// connected-but-absent source. Changing it is a `--json`
-/// contract change needing `gen-contract`.
 fn status_from_row(r: &ConnectionRow) -> SourceStatus {
     SourceStatus {
         id: r.source_id.to_string(),
         display_name: r.display_name.to_string(),
-        connected: matches!(r.state, ConnState::Connected),
+        connected: r.state.is_connected(),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
         health: r.health_line(&connect_command(&[r.source_id])),
     }
@@ -936,9 +944,9 @@ pub(crate) fn died(source_id: &str, deaths: &[SourceDeath]) -> bool {
     deaths.iter().any(|death| death.source == source_id)
 }
 
-/// What a paired device learns of `row`, not [`SourceStatus`], which can't tell
-/// a connected absent CLI from a disconnected one. No `..`: a field added to
-/// [`ConnectionRow`] must be ruled in or out here.
+/// What a paired device learns of `row`, not [`SourceStatus`], whose `health` can
+/// quote a path. No `..`: a field added to [`ConnectionRow`] must be ruled in or
+/// out here.
 #[cfg(feature = "serve")]
 fn device_row(row: &ConnectionRow, deaths: &[SourceDeath], drifted: &[&str]) -> SourceRow {
     let ConnectionRow {
@@ -1608,27 +1616,20 @@ mod tests {
         assert!(cut.is_empty(), "{cut:#?}");
     }
 
+    /// The two bits are independent, so a consumer can offer the disconnect of a
+    /// source whose CLI was uninstalled.
     #[test]
-    fn status_from_row_connected_is_present_and_bound() {
-        let row = |state| ConnectionRow {
-            source_id: "claude-code",
-            label_prefix: "cc",
-            display_name: "Claude Code",
-            state,
-            config_path: None,
-            target: None,
-            health: None,
-        };
-        let connected = status_from_row(&row(ConnState::Connected));
-        assert!(connected.connected, "Connected → wire connected:true");
-        assert!(connected.cli_present, "Connected → present");
-
-        let nocli_hooked = status_from_row(&row(ConnState::NoCli { connected: true }));
-        assert!(
-            !nocli_hooked.connected,
-            "an absent CLI's installed hooks must NOT leak as wire connected"
-        );
-        assert!(!nocli_hooked.cli_present, "an absent CLI is not present");
+    fn status_from_row_publishes_the_connection_whether_or_not_the_cli_is_present() {
+        for no_cli in [false, true] {
+            for connected in [false, true] {
+                let status = status_from_row(&plain_row(conn_state(no_cli, connected)));
+                assert_eq!(
+                    (status.connected, status.cli_present),
+                    (connected, !no_cli),
+                    "{status:?}"
+                );
+            }
+        }
     }
 
     /// What each surface prescribes, by the one decision.
@@ -1716,7 +1717,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "serve")]
     fn plain_row(state: ConnState) -> ConnectionRow {
         ConnectionRow {
             source_id: "claude-code",
@@ -2332,8 +2332,8 @@ mod tests {
     /// the Raycast types generated from it.
     fn assert_contract(schema: &schemars::Schema, file: &str) {
         let generated = serde_json::to_string_pretty(schema).unwrap() + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../integrations/raycast/contract")
+        let path = pixtuoid_core::harness::repo_root()
+            .join("integrations/raycast/contract")
             .join(file);
         let committed = snapbox::Data::read_from(&path, Some(snapbox::data::DataFormat::Text));
         snapbox::assert_data_eq!(generated, committed.raw());

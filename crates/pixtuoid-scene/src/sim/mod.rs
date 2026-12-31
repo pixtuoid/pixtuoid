@@ -26,7 +26,7 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
-use crate::footer::RungKind;
+use crate::footer::{RungKind, activity};
 use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
 use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
@@ -560,7 +560,8 @@ fn pet_placement(
         None => {
             let all_idle = agents
                 .iter()
-                .all(|a| matches!(a.state, ActivityState::Idle));
+                .filter_map(activity)
+                .all(|doing| matches!(doing, ActivityState::Idle));
             let anim = if petted.is_none()
                 && (all_idle || (kind.sleeps_near_idle() && naps_here(layout, agents, at)))
             {
