@@ -220,8 +220,8 @@ impl Pickup {
             Pickup::Watches => None,
             Pickup::NextStart => Some(RESTART_STEP),
             Pickup::Plugin(host) => match host.refresh {
-                // A connect runs the reload.
-                Refresh::Reload(_) => None,
+                // A running session loads the rewrite itself, or a connect runs the reload.
+                Refresh::Watches | Refresh::Reload(_) => None,
                 Refresh::NextStart | Refresh::Recopy(_) => Some(RESTART_STEP),
             },
         }
@@ -347,7 +347,7 @@ impl HostRegistration {
     pub(crate) fn copy(&self) -> Option<&PluginCopy> {
         match &self.refresh {
             Refresh::Recopy(copy) => Some(copy),
-            Refresh::NextStart | Refresh::Reload(_) => None,
+            Refresh::NextStart | Refresh::Watches | Refresh::Reload(_) => None,
         }
     }
 }
@@ -356,6 +356,8 @@ impl HostRegistration {
 pub(crate) enum Refresh {
     /// Its next start loads the files in place.
     NextStart,
+    /// A running session loads the files in place again once they change.
+    Watches,
     Recopy(PluginCopy),
     Reload(PluginReload),
 }

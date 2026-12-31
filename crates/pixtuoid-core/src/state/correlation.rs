@@ -292,7 +292,8 @@ pub(super) struct Correlation {
     last_gc_at: Option<SystemTime>,
     /// When [`Correlation::gc`] last found that the machine had slept, the process
     /// had been stopped or the clock had been set: no agent's silence counts from
-    /// before it.
+    /// before it, nor does a child end's age against [`CHILD_END_GATE_TTL`] or
+    /// [`CHILD_END_RELINK_TTL`].
     woke_at: Option<SystemTime>,
 }
 
@@ -340,6 +341,12 @@ impl Correlation {
 /// routes through, so the strict-`<` boundary can't drift across the sites.
 pub(super) fn is_fresh(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
     now.duration_since(ts).is_ok_and(|d| d < ttl)
+}
+
+/// Where the awake time since `at` counts from: `woke_at`, the last wake, if it
+/// came later, as nothing is read asleep.
+fn awake_since(woke_at: Option<SystemTime>, at: SystemTime) -> SystemTime {
+    woke_at.map_or(at, |woke| woke.max(at))
 }
 
 /// Whether `ttl` has ELAPSED since `ts` — the `>=` (inclusive) complement of
@@ -413,7 +420,7 @@ impl Correlation {
         self.lifecycles
             .get(&id)
             .and_then(|l| l.child_end)
-            .filter(|end| is_fresh(now, end.at(), CHILD_END_GATE_TTL))
+            .filter(|end| is_fresh(now, awake_since(self.woke_at, end.at()), CHILD_END_GATE_TTL))
     }
 
     /// The parent `id` was last linked under, for a parentless new life to
@@ -494,7 +501,11 @@ impl Correlation {
         self.lifecycles.retain(|_, l| {
             let child = match l.child_end {
                 None => l.parent_id.is_some(),
-                Some(end) => is_fresh(now, end.at(), CHILD_END_RELINK_TTL),
+                Some(end) => is_fresh(
+                    now,
+                    awake_since(self.woke_at, end.at()),
+                    CHILD_END_RELINK_TTL,
+                ),
             };
             child
                 || l.hook_ended_at
@@ -504,8 +515,8 @@ impl Correlation {
 
     /// How long an agent last heard at `heard_at` has been silent awake.
     pub(super) fn silence(&self, heard_at: SystemTime, now: SystemTime) -> Duration {
-        let from = self.woke_at.map_or(heard_at, |woke| woke.max(heard_at));
-        now.duration_since(from).unwrap_or(Duration::ZERO)
+        now.duration_since(awake_since(self.woke_at, heard_at))
+            .unwrap_or(Duration::ZERO)
     }
 
     /// Whether `id` holds a FRESH probe vouch. The single freshness predicate
@@ -747,33 +758,6 @@ mod tests {
         holders.release(b, t0() + COPY_RETENTION / 2);
         holders.expire(t0() + COPY_RETENTION * 2);
         assert!(holders.claim(&omp, c, Some(&id)), "forgotten");
-    }
-
-    #[test]
-    fn the_parent_link_outlives_the_end_gate_that_stops_gating() {
-        let child = AgentId::from_parts("claude-code", "child");
-        let parent = AgentId::from_parts("claude-code", "parent");
-        let mut corr = Correlation::default();
-        corr.link_applied_parent(child, parent, LinkedLife::Live);
-        corr.note_end(child, Transport::Hook, true, t0());
-
-        let after_gate = t0() + CHILD_END_GATE_TTL + Duration::from_secs(1);
-        corr.gc(after_gate);
-        assert!(
-            corr.recent_child_end(child, after_gate).is_none(),
-            "the end gate must have lapsed"
-        );
-        assert_eq!(
-            corr.remembered_parent(child),
-            Some(parent),
-            "the re-link memory must survive the gate it does not share a purpose with"
-        );
-
-        corr.gc(t0() + CHILD_END_RELINK_TTL);
-        assert!(
-            !corr.lifecycles.contains_key(&child),
-            "the relink memory must still expire at its own budget"
-        );
     }
 
     #[test]

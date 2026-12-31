@@ -38,7 +38,7 @@ impl Weather {
     /// All variants, in canonical order. The site's gallery manifest
     /// (site/src/weather.json) mirrors it; `weather_gallery_manifest_matches_the_weather_enum`
     /// fails on any add/rename here until the manifest follows.
-    pub(crate) const ALL: [Weather; 8] = [
+    pub const ALL: [Weather; 8] = [
         Weather::Clear,
         Weather::Rain,
         Weather::Storm,
@@ -50,7 +50,7 @@ impl Weather {
     ];
 
     /// Lowercase CLI name (`Weather::Rain` → `"rain"`).
-    pub(crate) const fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Weather::Clear => "clear",
             Weather::Rain => "rain",
@@ -70,12 +70,6 @@ impl Weather {
             Weather::Rain | Weather::Storm | Weather::Windy | Weather::Snow
         )
     }
-
-    /// Parse a CLI name (case-insensitive) back to a variant.
-    pub(crate) fn from_name(s: &str) -> Option<Weather> {
-        let s = s.trim().to_ascii_lowercase();
-        Weather::ALL.into_iter().find(|w| w.name() == s)
-    }
 }
 
 /// Which weather a frame shows: an input of every frame, so two offices
@@ -91,21 +85,6 @@ pub enum WeatherPolicy {
 }
 
 impl WeatherPolicy {
-    /// The policy a CLI or page names: a [`Weather`]'s name, case-insensitive,
-    /// or `None` for the clock.
-    ///
-    /// # Errors
-    ///
-    /// If `name` is `Some` but no [`Weather`]'s name; the `Err` carries them all.
-    pub fn from_name(name: Option<&str>) -> Result<Self, Vec<&'static str>> {
-        match name {
-            None => Ok(Self::Clock),
-            Some(s) => Weather::from_name(s)
-                .map(Self::Forced)
-                .ok_or_else(weather_names),
-        }
-    }
-
     /// The weather at `now` under this policy.
     fn weather_at(self, now: SystemTime) -> WeatherMix {
         match self {
@@ -472,11 +451,6 @@ const NEW_MOON_EPOCH_UNIX_DAYS: f32 = 18_227.123;
 /// consumer can't drift from a second hardcoded copy.
 pub fn hour_is_day(h: f32) -> bool {
     (SUN_RISE_H..SUN_SET_H).contains(&h)
-}
-
-/// The weather names [`WeatherPolicy::from_name`] accepts, canonical order.
-pub(crate) fn weather_names() -> Vec<&'static str> {
-    Weather::ALL.iter().map(|w| w.name()).collect()
 }
 
 /// What a wall clock reads at `now`, local time.

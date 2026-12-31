@@ -191,7 +191,10 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — CodeWhale always
     // embeds the absolute path, so the flag changes nothing here.
     let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, pixtuoid_core::source::codewhale::SOURCE_NAME)
+    Ok(crate::install::hook_cmd::shell_hook_command(
+        p,
+        pixtuoid_core::source::codewhale::SOURCE_NAME,
+    ))
 }
 
 pub(crate) fn merge_install(content: &str, base_cmd: &str) -> Result<MergeOutcome> {

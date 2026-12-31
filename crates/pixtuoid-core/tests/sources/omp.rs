@@ -141,9 +141,11 @@ fn a_resumed_session_re_registers_after_its_earlier_end() {
 fn a_task_round_is_two_linked_lifecycles_under_one_pid() {
     const TASK: &str = "subagent-hermetic";
     let evs = events(TASK);
+    // Each session's first: a prompt starts its session again.
+    let mut seen = std::collections::BTreeSet::new();
     let starts: Vec<&AgentEvent> = evs
         .iter()
-        .filter(|e| matches!(e, AgentEvent::SessionStart { .. }))
+        .filter(|e| matches!(e, AgentEvent::SessionStart { .. }) && seen.insert(e.agent_id()))
         .collect();
     let [
         AgentEvent::SessionStart {

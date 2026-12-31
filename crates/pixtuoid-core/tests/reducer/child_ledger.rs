@@ -5,7 +5,9 @@ use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::sweep_through;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::SceneState;
-use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
+use pixtuoid_core::state::reducer::{
+    CHILD_END_GATE_TTL, CHILD_END_RELINK_TTL, Reducer, STRAGGLER_TTL,
+};
 
 use crate::{
     HOOK_AND_TRANSCRIPT, apply_hook_payload, cc_notice, delegating_pair, identity,
@@ -125,6 +127,8 @@ fn child_session_start_past_the_straggler_window_registers() {
 
     start_at(&mut r, &mut scene, parent, t0);
     sess_end(&mut r, &mut scene, child, true, t0, Transport::Hook);
+    let past = t0 + CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, t0, past);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
@@ -134,7 +138,7 @@ fn child_session_start_past_the_straggler_window_registers() {
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
         },
-        t0 + CHILD_END_GATE_TTL + Duration::from_secs(1),
+        past,
         Transport::Hook,
     );
     assert!(
@@ -325,16 +329,32 @@ fn a_late_transcript_restart_of_an_ended_child_is_gated_by_the_child_end_gate() 
         !scene.agents.contains_key(&child),
         "a late transcript restart of an ENDED child inside the end gate must not re-register a phantom"
     );
-    omp_transcript_start(
-        &mut r,
-        &mut scene,
-        ids,
-        stop + CHILD_END_GATE_TTL + Duration::from_secs(1),
-    );
+    let past = stop + CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, stop, past);
+    omp_transcript_start(&mut r, &mut scene, ids, past);
     assert!(
         scene.agents.contains_key(&child),
         "past CHILD_END_GATE_TTL the registration resumes"
     );
+}
+
+/// The watcher reads nothing while the machine sleeps, so its late first sight
+/// of an ended child comes that much later, and so does the child's next turn.
+#[test]
+fn a_sleep_ages_no_childs_end() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let (root, child, stop) = ended_omp_child(&mut r, &mut scene);
+    let shut = stop + Duration::from_secs(20);
+    sweep_through(&mut r, &mut scene, stop, shut);
+    let woke = shut + CHILD_END_RELINK_TTL;
+    omp_transcript_start(&mut r, &mut scene, (root, child), woke);
+    assert!(!scene.agents.contains_key(&child));
+    let turn = woke + CHILD_END_GATE_TTL;
+    sweep_through(&mut r, &mut scene, woke, turn);
+    identity(&mut r, &mut scene, child, "omp", turn);
+    let parent = scene.agents.get(&child).map(|slot| slot.parent_id);
+    assert_eq!(parent, Some(Some(root)));
 }
 
 /// A reasonix child its parent's dispatch return walked out (b1) and the sweep
@@ -787,12 +807,9 @@ fn a_grok_childs_tool_hook_past_the_end_gate_registers_under_its_remembered_pare
     let (parent, child_sess, child, end) = ended_grok_child(&mut r, &mut scene);
     let mut tool = grok_hook("pre_tool_use", child_sess);
     tool["toolName"] = "read_file".into();
-    apply_hook_payload(
-        &mut r,
-        &mut scene,
-        tool,
-        end + CHILD_END_GATE_TTL + Duration::from_secs(1),
-    );
+    let past = end + CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, end, past);
+    apply_hook_payload(&mut r, &mut scene, tool, past);
     assert_eq!(
         scene.agents.get(&child).map(|s| s.parent_id),
         Some(Some(parent)),
@@ -849,6 +866,7 @@ fn a_multi_turn_child_idle_past_the_end_gate_still_revives_adopted_not_orphaned(
         );
 
         let revival = end + CHILD_END_GATE_TTL + Duration::from_secs(1);
+        sweep_through(&mut r, &mut scene, end, revival);
         let start = |agent_id| AgentEvent::SessionStart {
             agent_id,
             source: "codex".into(),
@@ -898,12 +916,9 @@ fn a_multi_turn_child_idle_past_the_end_gate_still_revives_adopted_not_orphaned(
             &mut scene2,
             end + EXIT_GRACE_WINDOW + Duration::from_secs(1),
         );
-        r2.apply(
-            &mut scene2,
-            start(child),
-            end + CHILD_END_RELINK_TTL + Duration::from_secs(1),
-            transport,
-        );
+        let forgotten = end + CHILD_END_RELINK_TTL + Duration::from_secs(1);
+        sweep_through(&mut r2, &mut scene2, end, forgotten);
+        r2.apply(&mut scene2, start(child), forgotten, transport);
         assert_eq!(
             scene2.agents.get(&child).map(|s| s.parent_id),
             Some(None),
@@ -967,10 +982,12 @@ fn an_adopted_remembered_parent_still_runs_the_cycle_filter() {
         "precondition: P now dangles on the dead X"
     );
 
+    let revival = t0 + Duration::from_secs(2) + CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, t0 + Duration::from_secs(10), revival);
     r.apply(
         &mut scene,
         session_start(x, "x-child", None),
-        t0 + Duration::from_secs(2) + CHILD_END_GATE_TTL + Duration::from_secs(1),
+        revival,
         Transport::Jsonl,
     );
     let slot = scene.agents.get(&x).expect("X re-registers");
@@ -1301,7 +1318,7 @@ fn a_revived_subagent_keeps_its_parent_memory_past_the_old_ends_ttl() {
     cc.notice(&mut r, &mut scene, noticed);
     cc.start(&mut r, &mut scene, noticed + Duration::from_millis(37));
     let later = noticed + CHILD_END_RELINK_TTL + Duration::from_secs(1);
-    r.tick(&mut scene, later);
+    sweep_through(&mut r, &mut scene, noticed, later);
     cc.notice(&mut r, &mut scene, later);
     r.tick(
         &mut scene,
@@ -2241,7 +2258,7 @@ fn a_codex_child_comes_back_by_no_attempt_under_a_root_that_walks_out_or_left() 
                 Transport::Hook,
             );
             let at = end + after;
-            r.tick(&mut scene, at);
+            sweep_through(&mut r, &mut scene, end + ROOT_LAG, at);
             assert!(!scene.agents.contains_key(&cx.child), "its walkout ended");
             assert_eq!(
                 scene.agents.contains_key(&cx.root),

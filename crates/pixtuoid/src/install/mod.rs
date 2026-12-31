@@ -575,6 +575,9 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
             crate::display_path(&p)
         );
     }
+    if cfg!(windows) {
+        hook_cmd::refuse_unnameable(&p.to_string_lossy())?;
+    }
     if !p.is_relative() {
         return Ok(p);
     }

@@ -935,9 +935,16 @@ fn started_in(
         }
         cwds.extend(own);
     }
+    // omp's `/move` rewrites the header its start is read from
+    // (`omp/fixtures/move-hermetic`).
+    let moved_to = |to: &PathBuf| {
+        to.starts_with(&want)
+            && (events.iter())
+                .any(|e| matches!(e, AgentEvent::Cwd { cwd, .. } if canonical(cwd) == *to))
+    };
     if !started {
         findings.push((Label::Fail, "no SessionStart decoded".into()));
-    } else if let Some(bad) = cwds.iter().find(|c| **c != want) {
+    } else if let Some(bad) = cwds.iter().find(|c| **c != want && !moved_to(c)) {
         findings.push((
             Label::Fail,
             format!(
@@ -3020,6 +3027,31 @@ mod tests {
             &mut f,
         );
         assert!(has(&Verdict::new(f), Label::Fail, "is not the workspace"));
+    }
+
+    #[test]
+    fn a_start_in_a_folder_of_the_workspace_passes_only_if_a_move_names_it() {
+        let agent_id = crate::AgentId::from_parts("omp", "s");
+        let start = |cwd: &str| AgentEvent::SessionStart {
+            agent_id,
+            source: "omp".into(),
+            session_id: "s".into(),
+            cwd: cwd.into(),
+            parent_id: None,
+        };
+        let moved = |cwd: &str| AgentEvent::Cwd {
+            agent_id,
+            cwd: cwd.into(),
+        };
+        for (events, passes) in [
+            (vec![start("/w/moved"), moved("/w/moved")], true),
+            (vec![start("/w/moved"), moved("/w/other")], false),
+            (vec![start("/elsewhere"), moved("/elsewhere")], false),
+        ] {
+            let mut f = Vec::new();
+            started_in(&events, Path::new("/w"), 1, false, &mut f);
+            assert_eq!(f.is_empty(), passes, "{events:?}: {f:?}");
+        }
     }
 
     #[test]

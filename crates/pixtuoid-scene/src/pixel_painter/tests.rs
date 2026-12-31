@@ -5,6 +5,7 @@ use crate::anim::{Motion, epoch_ms};
 use crate::character::test_support::{color_of, make_slot, make_slot_cwd};
 use crate::character::{HAIR_KEY, PANTS_KEY, SHIRT_KEY, SKIN_KEY, work_glow_tint};
 use crate::cutaway::wall::paint_wall;
+use crate::display::compose::tests::empty_frame;
 use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
@@ -1650,29 +1651,6 @@ fn every_hover_size_is_its_painted_sprite_size() {
     }
 }
 
-/// A frame with nobody in it, for `layout`.
-fn empty_frame(layout: &SceneLayout) -> SimFrame {
-    SimFrame {
-        floor_place: crate::floor::FloorPlace::at(0, 1),
-        agents: Vec::new(),
-        poses: HashMap::new(),
-        seated_agents: HashMap::new(),
-        characters: Vec::new(),
-        indoor_scale: 0.0,
-        neon: crate::floor::NeonLevels::VACANT,
-        neon_stutter: false,
-        chitchat_bubbles: Vec::new(),
-        new_coffee_carriers: Vec::new(),
-        occupied_waypoints: Default::default(),
-        pet: None,
-        mascots: Vec::new(),
-        desks: vec![Default::default(); layout.home_desks.len()],
-        door_frame: 0,
-        occasion: Default::default(),
-        next_change: None,
-    }
-}
-
 /// The classic's queue of `layout`'s fixtures on `frame`.
 fn queued(layout: &SceneLayout, frame: &SimFrame) -> Furnishings<'static> {
     let pack = crate::pack::test_office();
@@ -2273,7 +2251,7 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
         .collect();
     assert_eq!(
         ids,
-        crate::sky::weather_names(),
+        crate::sky::Weather::ALL.map(|w| w.name()),
         "site/src/weather.json ids must match Weather::ALL names in order — \
          update the manifest when the enum changes"
     );
@@ -6569,6 +6547,7 @@ fn the_classics_dark_carries_past_the_insets() {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
         let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
         let frame = SimFrame {
+            indoor_scale: 0.0,
             neon: crate::floor::NeonLevels {
                 alert: 0.0,
                 power: 0.0,
@@ -6611,10 +6590,7 @@ fn light_and_shadows_fall_on_the_rugs() {
         0,
     )
     .expect("192x160 fits");
-    let frame = SimFrame {
-        indoor_scale: 1.0,
-        ..empty_frame(&layout)
-    };
+    let frame = empty_frame(&layout);
     let paint = |theme, hour| {
         let now = crate::localclock::at_hour(hour);
         paint_empty_office(&layout, &pack, theme, now, &frame)

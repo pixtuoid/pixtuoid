@@ -176,8 +176,8 @@ export default {
                 location: event.location && { directory: event.location.directory },
                 turn,
                 data,
-                // The opencode server's pid; the daemon's HookPidWatch ends every
-                // sprite bound to it when it dies.
+                // The opencode server's pid; the daemon's HookPidWatch ends a
+                // sprite once the last such pid bound to it dies.
                 _pid: process.pid,
               }),
             )

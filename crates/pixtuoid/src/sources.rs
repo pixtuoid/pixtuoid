@@ -265,6 +265,7 @@ fn converge_owned_with(
             Pickup::Watches => false,
             Pickup::Plugin(host) => match &host.refresh {
                 Refresh::NextStart => rewrote,
+                Refresh::Watches => false,
                 Refresh::Recopy(copy) => recopy(host, copy, t).unwrap_or_else(|e| {
                     tracing::warn!(cli = t.name, error = ?e, "could not re-copy the plugin to this build");
                     false
@@ -1171,6 +1172,23 @@ mod tests {
                 "enabled {enabled}, stale {stale}, errs {errs}"
             );
         }
+    }
+
+    /// A host whose running sessions load the rewrite has nothing left to load.
+    #[test]
+    fn a_launch_announces_no_host_that_watches_its_plugin() {
+        let refreshed = converge_owned_with(
+            &[&crate::install::target::ANTIGRAVITY],
+            &set(&["antigravity"]),
+            |_| Ok(false),
+            |_| {
+                Ok(Some(install::Converged {
+                    rewritten: vec![(PathBuf::from("/x/hooks.json"), String::new())],
+                    failed: Vec::new(),
+                }))
+            },
+        );
+        assert!(refreshed.is_empty());
     }
 
     static RELOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

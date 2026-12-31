@@ -43,10 +43,10 @@ pub use crate::source::decoder::{IdDeriver, TailActivity};
 /// `omp/fixtures/subagent-hermetic`).
 pub(crate) type PathLabel = fn(&Path) -> Option<String>;
 
-/// Reads a transcript tail into a [`TailActivity`] verdict. Only **CC**
-/// supplies one (see `claude_code::cc_activity_recency` for the write that made
-/// mtime lie); every other source keeps the mtime proxy until such a write is
-/// OBSERVED on its wire — supplying one is a per-source wire fact, not a policy.
+/// Reads a transcript tail into a [`TailActivity`] verdict. A source supplies one
+/// once a write that is not its session's is OBSERVED on its wire
+/// (`claude_code::cc_activity_recency`, `omp::omp_activity_recency`): a per-source
+/// wire fact, not a policy. Every other source keeps the mtime proxy.
 pub(crate) type ActivityRecency = fn(&[u8]) -> TailActivity;
 
 fn no_activity_recency(_tail: &[u8]) -> TailActivity {

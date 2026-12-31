@@ -97,7 +97,7 @@ pub(crate) fn detect_installed() -> bool {
 /// the to_string_lossy dead-hook).
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
+    Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
 
 pub(crate) fn merge_install(content: &str, hook_cmd: &str) -> Result<MergeOutcome> {

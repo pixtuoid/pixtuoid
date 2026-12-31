@@ -62,6 +62,7 @@
         "session_start",
         "session_switch",
         "session_branch",
+        "agent_start",
         "session_shutdown",
         "plan_review_requested",
         "plan_review_resolved"

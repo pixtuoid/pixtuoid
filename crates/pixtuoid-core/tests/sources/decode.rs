@@ -759,10 +759,8 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
         let path = pixtuoid_core::harness::transcript_in(source, &scenario_dir(source, scenario))
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
-        let content = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
-        let got = content.lines().find_map(|l| {
-            serde_json::from_str::<serde_json::Value>(l)
+        let got = super::captures::fixture_lines(&path).iter().find_map(|l| {
+            serde_json::from_str::<serde_json::Value>(l.as_str())
                 .ok()
                 .and_then(|v| extract(&v))
         });

@@ -11,7 +11,8 @@ use pixtuoid_core::{AgentId, Reducer, SceneState};
 
 use crate::{
     TRAIL, Watched, a_replay_closes, append, cc_watcher, collect_for, collect_until,
-    copilot_start_line, copilot_tool_line, spawn_copilot, starts_call, write_lines,
+    copilot_start_line, copilot_tool_line, recorded, spawn_copilot, split_before_last, stage,
+    starts_call, text, today::spawn_source, write_lines,
 };
 
 #[tokio::test]
@@ -459,5 +460,38 @@ async fn a_claude_code_session_goes_by_the_last_folder_it_moved_to() {
         .until("a hook-registered desk", a_replay_closes())
         .await;
     assert_eq!(goes_by(&resumed), goes_by(&live));
+    handle.abort();
+}
+
+/// The new path's first sight reads the folder left, as it can until omp has
+/// rewritten the header (`SESSION_MOVE` in `source/omp.rs`).
+#[tokio::test]
+async fn an_omp_session_goes_by_the_folder_its_move_names() {
+    let (transcript, dir) = recorded("omp", "move-hermetic");
+    let line_and_before = |is: fn(&AgentEvent) -> bool| {
+        let (before, mut line) = split_before_last("omp", &transcript, is);
+        line.truncate(1);
+        (text(&line), text(&before))
+    };
+    let is_call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    let (moves, head) = line_and_before(|e| matches!(e, AgentEvent::Cwd { .. }));
+    let (call, _) = line_and_before(is_call);
+    let (root, path) = stage(&transcript, &dir, &head.replace("/moved\"", "\""));
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_source("omp", root.path().to_path_buf(), tx);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let folders = |fold: &Watched| -> Vec<PathBuf> {
+        (fold
+            .scene
+            .agents
+            .values()
+            .map(|slot| slot.cwd.to_path_buf()))
+        .collect()
+    };
+    fold.until("the folder left", a_replay_closes()).await;
+    let left = folders(&fold);
+    append(&path, &format!("{moves}{call}"));
+    fold.until("its next call", is_call).await;
+    assert_eq!(folders(&fold), [left[0].join("moved")]);
     handle.abort();
 }

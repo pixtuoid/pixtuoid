@@ -909,6 +909,7 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
 #[test]
 fn child_lifecycle_is_stamped_on_sweep_and_pruned_by_gc() {
     use crate::AgentId;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::state::SceneState;
     use crate::state::correlation::ChildEnd;
@@ -968,20 +969,16 @@ fn child_lifecycle_is_stamped_on_sweep_and_pruned_by_gc() {
         "sweep_exited must stamp an inferred end for a child whose end wasn't as_child"
     );
 
-    r.tick(
-        &mut scene,
-        swept + super::CHILD_END_GATE_TTL + Duration::from_secs(1),
-    );
+    let past_gate = swept + super::CHILD_END_GATE_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, swept, past_gate);
     assert_eq!(
         r.corr.lifecycles.get(&child).and_then(|e| e.parent_id),
         Some(parent),
         "the parent link must outlive the end GATE it does not share a purpose with"
     );
 
-    r.tick(
-        &mut scene,
-        swept + super::CHILD_END_RELINK_TTL + Duration::from_secs(1),
-    );
+    let past_relink = swept + super::CHILD_END_RELINK_TTL + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, past_gate, past_relink);
     assert!(
         !r.corr.lifecycles.contains_key(&child),
         "gc must prune an ended entry past CHILD_END_RELINK_TTL"

@@ -1,11 +1,10 @@
 //! Hook-`command` quoting: `sh` on Unix, cmd or PowerShell on Windows, and the POSIX
 //! splitting Jcode's runner does on both; and telling the shim in a hook a config holds.
 
-use anyhow::Result;
 use serde_json::Value;
 
 mod windows;
-pub(crate) use windows::{is_windows_hook_command, windows_program};
+pub(crate) use windows::{is_windows_hook_command, refuse_unnameable, windows_program};
 #[cfg(windows)]
 pub(crate) use windows::{windows_short_path, windows_word};
 
@@ -39,17 +38,14 @@ pub(crate) fn shell_single_quote(s: &str) -> String {
 ///
 /// `source` is a registered source name: `every_registered_source_name_is_a_plain_identifier`
 /// pins it shell/cmd-safe, so it splices unquoted.
-pub(crate) fn shell_hook_command(path: &str, source: &str) -> Result<String> {
+pub(crate) fn shell_hook_command(path: &str, source: &str) -> String {
     #[cfg(windows)]
     {
         windows::windows_hook_command(path, source)
     }
     #[cfg(unix)]
     {
-        Ok(format!(
-            "{SOURCE_ENV}={source} {}",
-            shell_single_quote(path)
-        ))
+        format!("{SOURCE_ENV}={source} {}", shell_single_quote(path))
     }
 }
 
@@ -273,11 +269,11 @@ mod tests {
     #[test]
     fn valid_source_keeps_the_env_prefix_form_byte_for_byte() {
         assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "codex").unwrap(),
+            shell_hook_command("/opt/bin/pixtuoid-hook", "codex"),
             "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'"
         );
         assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "claude-code").unwrap(),
+            shell_hook_command("/opt/bin/pixtuoid-hook", "claude-code"),
             "PIXTUOID_SOURCE=claude-code '/opt/bin/pixtuoid-hook'"
         );
     }

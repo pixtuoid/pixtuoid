@@ -115,8 +115,7 @@ fn decode_window(
     // (`source::drift`: "Breadcrumb the condition that costs events"): past a
     // gate, a drifted folder line costs the desk's folder alone.
     tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        crate::source::admit::lines(window)
-            .filter_map(|line| serde_json::from_str(line.ok()?).ok())
+        crate::source::admit::parsed(window)
             .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
             .collect()
     })
@@ -839,9 +838,7 @@ async fn rescan_skipped_tail(
     let mut reviewers: Vec<AgentEvent> = Vec::new();
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
-    let parsed = crate::source::admit::lines(&buf)
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line.ok()?).ok());
-    for v in parsed {
+    for v in crate::source::admit::parsed(&buf) {
         for ev in (decoders.decode_line)(&transcript_path_str, ctx.source, v) {
             match &ev {
                 AgentEvent::ToolUseStart {

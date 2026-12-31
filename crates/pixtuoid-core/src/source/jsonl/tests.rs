@@ -366,9 +366,21 @@ async fn walk_decoded(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
+    walk_vouched("test", path, window, decoders, &[], cursors, seen).await
+}
+
+async fn walk_vouched(
+    source: &str,
+    path: &Path,
+    window: Duration,
+    decoders: SourceDecoders,
+    live_ids: &[&str],
+    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
+    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
+) -> Vec<(Transport, AgentEvent)> {
     collected(async |tx: &TaggedSender| {
-        let source: Arc<str> = Arc::from("test");
-        let live = Arc::new(Mutex::new(HashSet::new()));
+        let source: Arc<str> = Arc::from(source);
+        let live = Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
         let ctx = WatchCtx {
             source: &source,
             cursors,
@@ -415,27 +427,13 @@ async fn first_sight_cwd_falls_back_to_the_path_deriver_when_content_has_none() 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("updates.jsonl");
         std::fs::write(&path, format!("{line}\n")).unwrap();
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-        let source: Arc<str> = Arc::from("test");
         let decoders = SourceDecoders {
             cwd_derive: derived_cwd,
             ..t_decoders()
         };
-        let cursors = Arc::new(Mutex::new(HashMap::new()));
-        let seen = Arc::new(Mutex::new(HashMap::new()));
-        let live = Arc::new(Mutex::new(HashSet::new()));
-        let ctx = WatchCtx {
-            source: &source,
-            cursors: &cursors,
-            seen: &seen,
-            tx: &tx,
-            window: Duration::from_secs(3600),
-            live: &live,
-            follower: None,
-        };
-        walk_jsonl(&path, decoders, &ctx, false).await;
-        drop(tx);
-        while let Ok((_, ev)) = rx.try_recv() {
+        let window = Duration::from_secs(3600);
+        for (_, ev) in walk_decoded(&path, window, decoders, &Arc::default(), &Arc::default()).await
+        {
             if let AgentEvent::SessionStart { cwd, .. } = ev {
                 return cwd;
             }
@@ -460,27 +458,12 @@ async fn walk_once_live(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
-    let live: Arc<Mutex<HashSet<String>>> =
-        Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
     let decoders = SourceDecoders {
         decode_line: t_decode_stem_keyed,
         id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
         ..t_decoders()
     };
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window,
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    drain_events(&mut rx)
+    walk_vouched("test", path, window, decoders, live_ids, cursors, seen).await
 }
 
 fn backdate_one_hour(path: &Path) {
@@ -591,6 +574,44 @@ async fn a_turnless_tail_gates_even_though_the_newest_turn_is_off_window() {
             .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
         "a tail of nothing but sidecar lines is EVIDENCE the recent write was \
          metadata, not an absence of evidence"
+    );
+}
+
+/// Its writer's process vouches for it, so no metadata before a half-written line
+/// has the walk park past that line.
+#[tokio::test]
+async fn a_live_sessions_half_written_line_behind_metadata_is_read_once_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
+    let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}"#;
+    let (half, rest) = line.split_at(line.len() / 2);
+    let decoders = SourceDecoders {
+        decode_line: decode_cc_line,
+        activity_recency: cc_activity_recency,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
+        ..t_decoders()
+    };
+    let (cursors, seen) = (Arc::default(), Arc::default());
+    let walk = async |body: String| {
+        tokio::fs::write(&path, body).await.unwrap();
+        let window = Duration::from_secs(3600);
+        walk_vouched(
+            "test",
+            &path,
+            window,
+            decoders,
+            &[LIVE_UUID],
+            &cursors,
+            &seen,
+        )
+        .await
+    };
+    let before = cc_metadata_touched_transcript();
+    walk(format!("{before}{half}")).await;
+    let events = walk(format!("{before}{half}{rest}\n")).await;
+    assert!(
+        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
+        "{events:?}"
     );
 }
 
@@ -726,54 +747,6 @@ async fn gated_fixture(
 }
 
 #[tokio::test]
-async fn walk_jsonl_honors_the_classifier() {
-    fn skip_full(p: &Path) -> PathKind {
-        if p.file_name().and_then(|s| s.to_str()) == Some("transcript_full.jsonl") {
-            PathKind::Ignored
-        } else {
-            PathKind::Session
-        }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let kept = dir.path().join("transcript.jsonl");
-    let dropped = dir.path().join("transcript_full.jsonl");
-    tokio::fs::write(&kept, "{\"type\":\"x\"}\n").await.unwrap();
-    tokio::fs::write(&dropped, "{\"type\":\"x\"}\n")
-        .await
-        .unwrap();
-
-    let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let decoders = SourceDecoders {
-        classifier: skip_full,
-        ..t_decoders()
-    };
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(60),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(dir.path(), decoders, &ctx, false).await;
-
-    let cursors = cursors.lock().await;
-    assert!(
-        cursors.contains_key(&kept),
-        "the admitted transcript.jsonl must be processed"
-    );
-    assert!(
-        !cursors.contains_key(&dropped),
-        "transcript_full.jsonl must be filtered before any cursor work"
-    );
-}
-
-#[tokio::test]
 async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_record() {
     // A title line decides nothing, as omp's title slot doesn't.
     fn head(bytes: &[u8]) -> HeadVerdict {
@@ -795,26 +768,13 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
         .await
         .unwrap();
 
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
+    let (cursors, seen) = (Arc::default(), Arc::default());
     let decoders = SourceDecoders {
         head_filter: Some(head),
         ..t_decoders()
     };
-    let walk = async |tx: &TaggedSender| {
-        let ctx = WatchCtx {
-            source: &source,
-            cursors: &cursors,
-            seen: &seen,
-            tx,
-            window: Duration::from_secs(60),
-            live: &live,
-            follower: None,
-        };
-        walk_jsonl(dir.path(), decoders, &ctx, false).await;
-    };
+    let window = Duration::from_secs(60);
+    let walk = || walk_decoded(dir.path(), window, decoders, &cursors, &seen);
     let started = |events: Vec<(Transport, AgentEvent)>| -> Vec<AgentId> {
         (events.into_iter())
             .filter(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }))
@@ -822,7 +782,7 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
             .collect()
     };
 
-    assert_eq!(started(collected(walk).await), []);
+    assert_eq!(started(walk().await), []);
     assert_eq!(seen.lock().await.get(&sidecar), Some(&Sight::Refused));
     assert!(
         !cursors.lock().await.contains_key(&born),
@@ -837,7 +797,7 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
     append(&sidecar, "{\"type\":\"call\"}\n");
     append(&born, "{\"type\":\"header\"}\n");
     let id = |path: &Path| AgentId::from_parts("test", &default_id_from_path(path));
-    assert_eq!(started(collected(walk).await), [id(&born)]);
+    assert_eq!(started(walk().await), [id(&born)]);
 }
 
 #[tokio::test]
@@ -851,25 +811,13 @@ async fn a_header_past_the_first_read_is_still_found() {
     )
     .await
     .unwrap();
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
+    let (cursors, seen) = (Arc::default(), Arc::default());
     let decoders = SourceDecoders {
         head_filter: Some(crate::source::omp::omp_head),
         ..t_decoders()
     };
-    let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(60),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(dir.path(), decoders, &ctx, false).await;
+    let window = Duration::from_secs(60);
+    walk_decoded(dir.path(), window, decoders, &cursors, &seen).await;
     assert!(cursors.lock().await.contains_key(&late));
 }
 
@@ -897,19 +845,9 @@ async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
         std::fs::write(dir.path().join(name), &line).unwrap();
         let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
         let decoders = watcher.expect("it has transcripts").decoders;
-        let events = collected(async |tx: &TaggedSender| {
-            let ctx = WatchCtx {
-                source: &Arc::from(source),
-                cursors: &Default::default(),
-                seen: &Default::default(),
-                tx,
-                window: Duration::from_secs(60),
-                live: &Default::default(),
-                follower: None,
-            };
-            walk_jsonl(dir.path(), decoders, &ctx, false).await;
-        })
-        .await;
+        let window = Duration::from_secs(60);
+        let (cursors, seen) = (Arc::default(), Arc::default());
+        let events = walk_vouched(source, dir.path(), window, decoders, &[], &cursors, &seen).await;
         let started = (events.iter()).any(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }));
         assert_eq!(started, shows, "{source}");
     }
@@ -1009,25 +947,11 @@ async fn walk_once_with_head_label(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(64);
-    let source: Arc<str> = Arc::from("test");
     let decoders = SourceDecoders {
         head_label: Some(t_head_label),
         ..t_decoders()
     };
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    drain_events(&mut rx)
+    walk_decoded(path, Duration::from_secs(3600), decoders, cursors, seen).await
 }
 
 const CODEX_CHILD: &str = "01a14e51-6b67-7d71-bf09-674db3be3c5e";
@@ -1052,37 +976,24 @@ async fn codex_first_sights(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(AgentId, Option<AgentId>)> {
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(64);
-    let source: Arc<str> = Arc::from(crate::source::codex::SOURCE_NAME);
+    let codex = crate::source::codex::SOURCE_NAME;
     let decoders = SourceDecoders {
         decode_line: crate::source::codex::decode_codex_line,
         id_derive: super::folded::FoldedDeriver::new(crate::source::codex::codex_id_from_path),
         ..t_decoders()
     };
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    let mut starts = Vec::new();
-    while let Ok((_, e)) = rx.try_recv() {
-        if let AgentEvent::SessionStart {
-            agent_id,
-            parent_id,
-            ..
-        } = e
-        {
-            starts.push((agent_id, parent_id));
-        }
-    }
-    starts
+    let window = Duration::from_secs(3600);
+    let events = walk_vouched(codex, path, window, decoders, &[], cursors, seen).await;
+    (events.into_iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::SessionStart {
+                agent_id,
+                parent_id,
+                ..
+            } => Some((agent_id, parent_id)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn the_parented_child() -> Vec<(AgentId, Option<AgentId>)> {
@@ -1879,23 +1790,7 @@ async fn known_oversized_tail_emits_session_end_if_the_skipped_span_ended() {
 
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), seeded)])));
     let seen = Arc::new(Mutex::new(HashMap::new()));
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
-    let decoders = t_decoders();
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(&path, decoders, &ctx, false).await;
-    drop(tx);
-
-    let events = drain_events(&mut rx);
+    let events = walk_once(&path, Duration::from_secs(3600), &cursors, &seen).await;
     let expected = AgentId::from_parts("test", &default_id_from_path(&path));
     assert!(
         events.iter().any(

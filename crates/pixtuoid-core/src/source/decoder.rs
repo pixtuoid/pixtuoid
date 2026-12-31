@@ -425,11 +425,11 @@ pub(crate) fn non_blank(s: &str) -> Option<&str> {
 pub enum TailActivity {
     /// Newest agent-activity line in the tail, epoch seconds.
     At(u64),
-    /// The tail parses and NONE of it is agent activity — positive evidence the
-    /// recent bytes were not the session writing.
+    /// The tail parses and NONE of it is agent activity, so the recent bytes don't
+    /// show the session at work.
     SidecarOnly,
-    /// No verdict: no probe supplied, nothing parseable, or activity lines with no
-    /// readable stamp. The gate keeps mtime's answer.
+    /// No verdict: no probe supplied, nothing parseable, or a tail the probe neither
+    /// dates nor finds free of agent activity. The gate keeps mtime's answer.
     Unknown,
 }
 

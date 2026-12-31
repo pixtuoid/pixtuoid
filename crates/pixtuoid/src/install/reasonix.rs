@@ -226,7 +226,10 @@ const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
     // embeds the absolute path, so the flag changes nothing here.
-    shell_hook_command(merge::hook_path_str(resolved)?, SOURCE_NAME)
+    Ok(shell_hook_command(
+        merge::hook_path_str(resolved)?,
+        SOURCE_NAME,
+    ))
 }
 
 pub(crate) fn render_manifest(hook_cmd: &str) -> Result<String> {

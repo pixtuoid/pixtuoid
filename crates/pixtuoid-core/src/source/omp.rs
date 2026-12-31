@@ -26,6 +26,8 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
+#[cfg(any(feature = "native", test))]
+use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
     HeadVerdict, Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, approved, asked,
     ellipsize, extract_top_level_cwd, first_target, generic_tool_detail, non_empty, required,
@@ -95,10 +97,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // the bridge never stamped rides the open-fd probe, which enumerates
             // nothing off macOS/Linux (`fd_probe`).
             exits_can_go_unseen: true,
-            // A user message and a text reply decode to no life (the `MESSAGE`
-            // arm), and the bridge's `session_start` fires only at a start, a
-            // `--resume` (`omp/fixtures/resume-hermetic`) or a `/reload`, so
-            // within a turn only a tool call's line re-registers a swept session.
+            // The bridge's `agent_start` re-registers a swept session at each
+            // prompt, but under `--no-extensions`, or in a session older than the
+            // install, only the transcript is heard, whose user message and text
+            // reply decode to no life (the `MESSAGE` arm): there only a tool
+            // call's line does.
             re_registers_each_turn: false,
             // The `task` dispatch emits a toolCall/toolResult pair on the parent
             // AND the child persists its own parent-linked transcript
@@ -118,12 +121,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
-        // click-time compare refuses a recycled pid (#527). The flip also
-        // puts omp on `HookPidWatch` (prompt exits) and makes a bridge-only,
-        // never-persisted session focusable from birth. Stamp-less shapes —
-        // `--no-extensions`, a session predating the bridge install — still
-        // focus through its `NATIVE` focus probe, which `resolve_pid` reads
-        // with no channel gate.
+        // click-time compare refuses a recycled pid (#527). The stamp also
+        // puts omp on `HookPidWatch` (prompt exits). A click asks the `NATIVE`
+        // focus probe first, and takes the stamp where that finds no process
+        // holding the session's file, as for a bridge-only, never-persisted one.
         focus: FocusChannel::PluginStamp,
     },
     #[cfg(feature = "native")]
@@ -704,6 +705,18 @@ const MODEL_USAGE: &str = "model_usage";
 /// `tool_use_id` would double-count `tool_call_count`.
 const CUSTOM: &str = "custom";
 
+/// A line of omp's own to the model.
+const CUSTOM_MESSAGE: &str = "custom_message";
+
+/// The `customType` of the line a `/move` or `/wt` writes once the session is in
+/// its new folder, which its `details` name
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-move-notice.ts#L48-L55>).
+/// The header alone would not do: omp
+/// [renames the file](https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L3699)
+/// before it [rewrites it](https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L3798),
+/// so the new path's first sight can read the folder left.
+const SESSION_MOVE: &str = "session-move";
+
 /// A `--thinking` pin change, forwarded RAW: the dossier shows the wire's own
 /// word, so translating would be a second vocabulary to
 /// keep in sync. Its `configured` field is the user's PIN, not the turn's level.
@@ -714,6 +727,23 @@ const TITLE_CHANGE: &str = "title_change";
 /// to match the `title` entry type today; keep the authorities separate so one
 /// upstream rename cannot silently rewrite both surfaces.
 const TITLE_FIELD: &str = "title";
+
+/// A read of renames alone doesn't show its session running: omp writes one as it
+/// titles a session, and its session picker appends one to a session no process runs
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L4698-L4727>).
+/// Accepted residual: a running session renamed right after a line longer than the
+/// tail read stays hidden from a pixtuoid started since, until it writes more than
+/// a rename, if the open-file probe doesn't vouch for it (on Windows it never does)
+/// or its transcript is over `MAX_PENDING_BYTES`.
+#[cfg(any(feature = "native", test))]
+pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
+    let mut lines = crate::source::admit::parsed(tail).peekable();
+    if lines.peek().is_some() && lines.all(|line| line["type"] == TITLE_CHANGE) {
+        TailActivity::SidecarOnly
+    } else {
+        TailActivity::Unknown
+    }
+}
 
 /// The `customType` marking a clean teardown — the ONLY structural end omp writes.
 /// The guard falls through to `_ => vec![]`: rename it upstream and no omp
@@ -938,6 +968,17 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
             }
             _ => vec![],
         },
+        CUSTOM_MESSAGE if obj.get("customType").and_then(|c| c.as_str()) == Some(SESSION_MOVE) => {
+            required(source, SESSION_MOVE, "cwd", |k| {
+                non_empty(obj.get("details")?.as_object()?, k)
+            })
+            .map(|cwd| AgentEvent::Cwd {
+                agent_id: acting,
+                cwd: cwd.into(),
+            })
+            .into_iter()
+            .collect()
+        }
         THINKING_LEVEL_CHANGE => AgentEvent::model_info(
             acting,
             None,
@@ -1037,12 +1078,13 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 // --- extension-bridge hook payloads (#951) ---------------------------------
 
 /// The bridge extension's event names, verbatim from omp's extension API
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>,
-/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1791-L1818>),
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/shared-events.ts#L36-L260>,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/types.ts#L1812-L1834>),
 /// forwarded by `install/omp_extension.ts`.
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
 const HOOK_SESSION_BRANCH: &str = "session_branch";
+const HOOK_AGENT_START: &str = "agent_start";
 const HOOK_SESSION_SHUTDOWN: &str = "session_shutdown";
 const HOOK_PLAN_REVIEW_REQUESTED: &str = "plan_review_requested";
 const HOOK_PLAN_REVIEW_RESOLVED: &str = "plan_review_resolved";
@@ -1056,6 +1098,7 @@ pub const DECODED_HOOK_EVENTS: &[&str] = &[
     HOOK_SESSION_START,
     HOOK_SESSION_SWITCH,
     HOOK_SESSION_BRANCH,
+    HOOK_AGENT_START,
     HOOK_SESSION_SHUTDOWN,
     HOOK_PLAN_REVIEW_REQUESTED,
     HOOK_PLAN_REVIEW_RESOLVED,
@@ -1124,7 +1167,9 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        HOOK_SESSION_START => vec![session_start()],
+        // A prompt can be the first event to stamp a fork (`install/omp_extension.ts`). It ends
+        // no other session: the one that fork left is still another omp's.
+        HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start()],
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -1284,6 +1329,20 @@ mod tests {
             assert!(drive(ty), "{ty} must reach a real arm");
         }
         assert!(!drive("checkpoint"), "an unread entry type reaches neither");
+    }
+
+    #[test]
+    fn a_read_of_renames_alone_does_not_show_its_session_running() {
+        let line = |ty: &str| format!("{}\n", json!({"type": ty}));
+        let (turn, rename) = (line(MESSAGE), line(TITLE_CHANGE));
+        for (lines, says) in [
+            (format!("{rename}{rename}"), TailActivity::SidecarOnly),
+            (format!("{turn}{rename}"), TailActivity::Unknown),
+            (format!("{rename}{turn}"), TailActivity::Unknown),
+            (String::new(), TailActivity::Unknown),
+        ] {
+            assert_eq!(omp_activity_recency(lines.as_bytes()), says, "{lines}");
+        }
     }
 
     /// A side call's spend reads as a turn's, named by its own entry, so a
@@ -2978,28 +3037,30 @@ mod tests {
 
     #[test]
     fn hook_session_start_registers_with_path_keyed_identity() {
-        let evs = hook(serde_json::json!({
-            "type": "session_start", "sessionFile": HOOK_ROOT,
-            "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
-        }));
-        match &evs[..] {
-            [
-                AgentEvent::SessionStart {
-                    agent_id,
-                    source,
-                    session_id,
-                    cwd,
-                    parent_id,
-                },
-                AgentEvent::Identity { pid: None, .. },
-            ] => {
-                assert_eq!(*agent_id, hook_id(HOOK_ROOT));
-                assert_eq!(source, "omp");
-                assert_eq!(session_id, &hook_key(HOOK_ROOT));
-                assert_eq!(cwd, &std::path::PathBuf::from("/repo"));
-                assert_eq!(*parent_id, None);
+        for ty in [HOOK_SESSION_START, HOOK_AGENT_START] {
+            let evs = hook(serde_json::json!({
+                "type": ty, "sessionFile": HOOK_ROOT,
+                "sessionId": "01a05668-057f-7559-8fed-f28ff062e3ca", "cwd": "/repo",
+            }));
+            match &evs[..] {
+                [
+                    AgentEvent::SessionStart {
+                        agent_id,
+                        source,
+                        session_id,
+                        cwd,
+                        parent_id,
+                    },
+                    AgentEvent::Identity { pid: None, .. },
+                ] => {
+                    assert_eq!(*agent_id, hook_id(HOOK_ROOT));
+                    assert_eq!(source, "omp");
+                    assert_eq!(session_id, &hook_key(HOOK_ROOT));
+                    assert_eq!(cwd, &std::path::PathBuf::from("/repo"));
+                    assert_eq!(*parent_id, None);
+                }
+                other => panic!("{ty}: unexpected: {other:?}"),
             }
-            other => panic!("unexpected: {other:?}"),
         }
     }
 

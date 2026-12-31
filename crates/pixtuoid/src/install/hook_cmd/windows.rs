@@ -6,12 +6,8 @@ use anyhow::Result;
 /// The Windows hook `command`, `<path> --source <name>`. The source rides a flag, since the
 /// env prefix that the Unix form puts it in is POSIX shell syntax
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01>).
-pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
-    Ok(format!(
-        "{}{}{source}",
-        windows_word(path)?,
-        super::SOURCE_FLAG
-    ))
+pub(super) fn windows_hook_command(path: &str, source: &str) -> String {
+    format!("{}{}{source}", windows_word(path), super::SOURCE_FLAG)
 }
 
 /// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
@@ -21,9 +17,7 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
     let path = windows_program(command);
     let bare = format!("{path}{}{source}", super::SOURCE_FLAG);
-    is_absolute(&path)
-        && (command == bare
-            || windows_hook_command(&path, source).is_ok_and(|written| command == written))
+    is_absolute(&path) && (command == bare || command == windows_hook_command(&path, source))
 }
 
 /// Whether `path` starts at a drive's root or a network share. `Path::is_absolute` goes by
@@ -56,11 +50,23 @@ fn is_absolute(path: &str) -> bool {
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2956-L2960>,
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
 ///   and cmd would take any escape of one as part of the path.
-pub(crate) fn windows_word(path: &str) -> Result<String> {
-    // No file has one
-    // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
-    // but an override can name a missing file, and one of these would end the quoted
-    // path or the line.
+pub(crate) fn windows_word(path: &str) -> String {
+    let mut rest = path.chars();
+    match rest.next() {
+        Some(first) if !path.chars().all(reads_literally) => {
+            format!("{first}\"{}\"", rest.as_str())
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// Refuse a `path` that holds a `"` or a control character, which no Windows file
+/// name can
+/// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>)
+/// but an override can: cmd's `set PIXTUOID_HOOK="C:\..."` keeps its quotes
+/// (<https://ss64.com/nt/set.html>). One would end [`windows_word`]'s quoted path or
+/// the line, and a path that starts with a quote is relative.
+pub(crate) fn refuse_unnameable(path: &str) -> Result<()> {
     if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
         anyhow::bail!(
             "the hook binary path {} contains {bad:?}, which no Windows file name can; \
@@ -69,13 +75,7 @@ pub(crate) fn windows_word(path: &str) -> Result<String> {
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
-    let mut rest = path.chars();
-    Ok(match rest.next() {
-        Some(first) if !path.chars().all(reads_literally) => {
-            format!("{first}\"{}\"", rest.as_str())
-        }
-        _ => path.to_string(),
-    })
+    Ok(())
 }
 
 /// Whether cmd and PowerShell both take `c` as itself inside an unquoted path. An
@@ -152,7 +152,7 @@ mod tests {
             r"C:\Users\José王\h.exe",
             r"\\srv\share\h.exe",
         ] {
-            assert_eq!(windows_word(bare).unwrap(), bare);
+            assert_eq!(windows_word(bare), bare);
         }
         for (path, word) in [
             (r"C:\Files (x86)\h.exe", r#"C":\Files (x86)\h.exe""#),
@@ -161,7 +161,7 @@ mod tests {
             (r"C:/tools/h.exe", r#"C":/tools/h.exe""#),
             (r"\\srv\a b\h.exe", r#"\"\srv\a b\h.exe""#),
         ] {
-            assert_eq!(windows_word(path).unwrap(), word);
+            assert_eq!(windows_word(path), word);
         }
     }
 
@@ -179,7 +179,7 @@ mod tests {
             "Jos\u{C3}\u{81}",
         ] {
             let path = format!(r"C:\{dir}\pixtuoid-hook.exe");
-            let command = windows_hook_command(&path, "codewhale").unwrap();
+            let command = windows_hook_command(&path, "codewhale");
             for command in [format!("{command}{EVENT_FLAG}session_start"), command] {
                 assert_eq!(
                     shell_shim_ref(&command),
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn a_path_no_windows_file_can_have_is_refused_without_terminal_unsafe_chars() {
         for bad in ['"', '\n', '\r', '\x1A', '\x1B'] {
-            let err = windows_hook_command(&format!("C:\\a{bad}\u{202E}b\\h.exe"), "codex")
+            let err = refuse_unnameable(&format!("C:\\a{bad}\u{202E}b\\h.exe"))
                 .unwrap_err()
                 .to_string();
             assert!(
@@ -264,7 +264,7 @@ mod tests {
             std::fs::copy(&exe, &shim).unwrap();
             let shim = shim.to_str().unwrap();
             for path in [shim.to_string(), shim.replace('\\', "/")] {
-                let command = windows_hook_command(&path, "codex").unwrap();
+                let command = windows_hook_command(&path, "codex");
                 for (host, mut shell) in host_shells(&command) {
                     let out = shell.output().unwrap();
                     if out.status.code() != RAN {
