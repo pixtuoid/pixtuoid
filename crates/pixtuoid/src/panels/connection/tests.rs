@@ -285,10 +285,7 @@ fn build_rows_honors_the_connected_set() {
                 std::fs::create_dir(home.path().join("session-state")).unwrap();
             }
             for r in build_rows(&set, "") {
-                let on = matches!(
-                    r.state,
-                    ConnState::Connected | ConnState::NoCli { connected: true }
-                );
+                let on = r.state.is_connected();
                 assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
                 if r.source_id == "copilot" {
                     assert_eq!(r.state, state);

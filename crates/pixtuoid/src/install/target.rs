@@ -493,7 +493,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:319-320,351-352`, `docs/HOOKS.md:36`, `docs/INSTALL.md:42-44` @ v0.10.6)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/PLUGINS.md?plain=1#L320-L321, `#L352-L353`, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/HOOKS.md?plain=1#L36, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/INSTALL.md?plain=1#L42-L44)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
@@ -564,7 +564,7 @@ pub(crate) const GROK: Target = Target {
     presence_probe: crate::install::grok::detect_installed,
     own_step: None,
     // Hooks reload mid-session only on the user's `r` in its Hooks tab
-    // (`10-hooks.md:944-946` of the user guide grok unpacks).
+    // (`10-hooks.md:978-980` of the user guide grok 2.0.31 unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),
@@ -632,7 +632,7 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md#L11)",
+        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,

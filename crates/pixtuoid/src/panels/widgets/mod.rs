@@ -16,7 +16,7 @@ pub(crate) use dashboard::paint_dashboard;
 pub(crate) use footer::footer_context;
 pub(crate) use footer::paint_footer;
 pub(crate) use help::{Shortcut, paint_help_overlay, shortcut};
-pub(crate) use panel::{Overflow, Panel, PanelGeometry, borderless_panel};
+pub(crate) use panel::{Overflow, Panel, PanelGeometry};
 pub(crate) use tooltip::{TooltipAt, paint_host_text, paint_tooltip, star_area};
 pub(crate) use version_popup::{paint_version_popup, release_url, version_popup_url_rect};
 pub(crate) use welcome::{paint_welcome, rows_shown_after};
@@ -29,6 +29,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Clear};
 
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::display::cells::{CARD_SHADOW, CellGrid};
 use pixtuoid_scene::display::text::{cells, clusters, fitting, truncate};
 use pixtuoid_scene::theme::Theme;
@@ -254,12 +255,36 @@ const SOURCE_TAG_W: usize = 1 + "cc".len();
 /// A row's source: a [`BADGE_MARKER`] in the source's hue, which may fall
 /// below text contrast, then its two letters in the panel's text ink. Never
 /// REVERSED on a selected row, so the marker keeps the ground it reads on.
-fn source_tag(prefix: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
+fn source_tag(letters: &'static str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
     let ink = |rgb| Style::default().fg(to_color(rgb));
     [
-        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(prefix))),
-        ratatui::text::Span::styled(format!("{prefix:<2}"), ink(theme.ui.tooltip_text)),
+        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(letters))),
+        ratatui::text::Span::styled(letters, ink(theme.ui.tooltip_text)),
     ]
+}
+
+/// A list row's cursor cell: [`Icon::Pointer`] on the selected row, else
+/// blank.
+fn cursor(is_selected: bool) -> &'static str {
+    if is_selected {
+        Icon::Pointer.terminal()
+    } else {
+        " "
+    }
+}
+
+/// A key hint's up and down arrows.
+fn up_down() -> String {
+    [Icon::ArrowUp, Icon::ArrowDown]
+        .map(Icon::terminal)
+        .concat()
+}
+
+/// A key hint's left and right arrows.
+fn left_right() -> String {
+    [Icon::ArrowLeft, Icon::ArrowRight]
+        .map(Icon::terminal)
+        .concat()
 }
 
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:
@@ -321,6 +346,15 @@ fn marquee_or_truncate(s: &str, width: usize, selected: bool, now: SystemTime) -
     } else {
         truncate(s, width)
     }
+}
+
+/// `s` padded to `width` cells. `format!`'s `{:<N}` counts chars
+/// (<https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/fmt/mod.rs#L1930-L1938>),
+/// and a wide one takes two cells.
+fn pad(mut s: String, width: usize) -> String {
+    let short = width.saturating_sub(cells(&s).into());
+    s.extend(std::iter::repeat_n(' ', short));
+    s
 }
 
 #[cfg(test)]

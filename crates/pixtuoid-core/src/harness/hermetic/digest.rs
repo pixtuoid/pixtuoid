@@ -20,7 +20,7 @@ fn digests<'a>(sums: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
         let digest = cols.next()?;
         let listed = cols.next()?;
         // A binary-mode line marks its name with one `*`, which jcode's
-        // installer accepts (`scripts/install.sh:249` at v1.1.2).
+        // installer accepts (`scripts/install.sh:249` at v1.12.0).
         (listed.strip_prefix('*').unwrap_or(listed) == name).then_some(digest)
     })
 }

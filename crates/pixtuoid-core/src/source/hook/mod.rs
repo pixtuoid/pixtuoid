@@ -293,8 +293,8 @@ impl Drop for UndeliveredEvents {
 /// sighting of that pid whatever it decodes to: registering a slot is the
 /// reducer's business. Binding an agent with no slot is harmless, since its exit
 /// `SessionEnd` is a reducer no-op. At most one target per agent: a payload must
-/// not corroborate its own pid, and omp pairs `SessionStart` + `Identity` in one
-/// batch.
+/// not corroborate its own pid, and a decoded start can have its `Identity`
+/// behind it.
 ///
 /// Dispatches on the same `FocusChannel` as [`patch_identity_pids`], which
 /// reads a narrower fact off it: a `ServerStamp` pid ends sessions but is no
@@ -319,8 +319,8 @@ fn bind_targets(
 }
 
 /// Stamp the connection's peeked `_pid` onto every `Identity` event of a decoded
-/// batch — the per-source decoders never see the payload's `_pid` key, so this single
-/// patch point IS the whole focus-jump wiring.
+/// batch — the per-source decoders never see the payload's `_pid` key, so this is the
+/// single patch point; [`decode_hook_object`] gives each start an `Identity` for it.
 ///
 /// The gate is the registry's [`FocusChannel`] capability. `TranscriptProbe`
 /// sources are skipped: the shim's resolved pid is the nearest non-shell ancestor, not necessarily the CLI,
@@ -463,8 +463,7 @@ async fn handle_conn(
     }
 }
 
-/// What [`handle_conn`] sends for a connection of `bytes`, for the test holding
-/// the hook fuzz target to the listener's framing (`harness::fuzz`).
+/// What [`handle_conn`] sends for a connection of `bytes`.
 #[cfg(all(test, feature = "harness"))]
 pub(crate) async fn conn_events(bytes: &[u8]) -> Vec<AgentEvent> {
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
@@ -611,9 +610,9 @@ mod tests {
         assert_eq!(target("jcode"), None);
     }
 
-    /// omp is the first decoder that really pairs `SessionStart` + `Identity`
-    /// in one batch, so the collapse the guard above pinned synthetically is
-    /// now load-bearing — and a PluginStamp pid needs no corroboration.
+    /// A real start's batch pairs it with an `Identity`, so the collapse the guard
+    /// above pinned synthetically is load-bearing — and a PluginStamp pid needs no
+    /// corroboration.
     #[test]
     fn an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted() {
         let evs = test_decode(crate::source::omp::SOURCE_NAME, &serde_json::json!({
@@ -1213,42 +1212,40 @@ mod tests {
         assert!(matches!(ev, AgentEvent::ToolUseStart { .. }), "got {ev:?}");
     }
 
+    /// What a click focuses on a session resumed as soon as it ended, which no tool
+    /// call has named yet.
+    #[cfg(feature = "harness")]
     #[tokio::test]
-    async fn handle_conn_stamps_a_tool_less_antigravity_session_s_pid() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
-        let (mut client, server) = tokio::io::duplex(4096);
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        for event in ["SessionStart", "Stop"] {
-            let line = serde_json::json!({
-                SOURCE_STAMP: "antigravity",
-                "hookEventName": event,
-                "conversationId": "c1",
-                "workspacePaths": ["/repo"],
-                "_pid": i32::MAX,
-            });
-            client
-                .write_all(format!("{line}\n").as_bytes())
-                .await
-                .unwrap();
+    async fn a_recorded_start_leaves_its_pid_on_its_slot() {
+        use crate::harness::{HOOK_PAYLOADS, WireLine, fixtures_dir, sources_root};
+        let now = std::time::SystemTime::UNIX_EPOCH;
+        let stamped = crate::source::registry::REGISTRY
+            .iter()
+            .filter(|d| d.focus_channel().stamps_focus_pid())
+            .map(|d| d.name);
+        for source in stamped {
+            let recording = fixtures_dir(&sources_root(), source)
+                .join("tool-run-hermetic")
+                .join(HOOK_PAYLOADS);
+            let lines = WireLine::read_recorded(&recording).unwrap();
+            let start = lines[0].as_str();
+            let payload: serde_json::Value = serde_json::from_str(start).unwrap();
+            let mut scene = crate::state::SceneState::uniform(1);
+            let mut reducer = crate::state::reducer::Reducer::new();
+            let events = conn_events(start.as_bytes()).await;
+            let ended = AgentEvent::SessionEnd {
+                agent_id: events[0].agent_id(),
+                as_child: false,
+            };
+            for event in std::iter::once(ended).chain(events) {
+                reducer.apply(&mut scene, event, now, Transport::Hook);
+            }
+            let pids: Vec<_> = (scene.agents.values())
+                .map(|slot| slot.pid.map(|p| i64::from(p.pid)))
+                .collect();
+            let recorded = payload[PID_STAMP].as_i64().expect(source);
+            assert_eq!(pids, [Some(recorded)], "{source}");
         }
-        drop(client);
-        task.await.unwrap();
-
-        let mut events = Vec::new();
-        while let Ok((_, ev)) = rx.try_recv() {
-            events.push(ev);
-        }
-        assert!(
-            events.iter().any(|ev| matches!(ev,
-                AgentEvent::Identity { pid: Some(p), .. } if p.pid == i32::MAX)),
-            "{events:?}"
-        );
     }
 
     #[tokio::test]
@@ -1267,7 +1264,7 @@ mod tests {
         // unallocatable one guarantees `started: None`.
         let line = format!(
             "{{\"{SOURCE_STAMP}\":\"codewhale\",\"event\":\"tool_call_before\",\
-             \"session_id\":\"sess_t\",\"cwd\":\"/repo\",\"tool\":\"exec_shell\",\"_pid\":{}}}\n",
+             \"session_id\":\"sess_t\",\"cwd\":\"/repo\",\"tool\":\"bash\",\"_pid\":{}}}\n",
             i32::MAX
         );
         client.write_all(line.as_bytes()).await.unwrap();

@@ -125,13 +125,10 @@ fn no_figure_is_drawn_under_an_inset() {
     use crate::hit::HoverTarget;
     use crate::interact::Figure;
     use crate::layout::Insets;
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let mut scene = office(t0);
-    let gateway = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        pixtuoid_core::state::DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
+    let gateway = crate::creatures::openclaw_key("18789");
     apply_presence(
         &mut scene,
         &gateway,

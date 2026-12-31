@@ -7,7 +7,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 
-use super::to_color;
+use super::{to_color, up_down};
 use crate::panels::keys;
 use crate::panels::ui_state::RenderFrames;
 
@@ -18,11 +18,11 @@ fn hint(key: crossterm::event::KeyCode, word: &str) -> String {
     format!("[{key}]{}", word.strip_prefix(key.as_str()).unwrap_or(word))
 }
 
-/// The bare office's stats-tier keys, the pause key hinted as `pause`.
-fn office_keys(pause: &str) -> String {
+/// The bare office's stats-tier keys, the pause key hinted as `pause_word`.
+fn office_keys(pause_word: &str) -> String {
     let hints = [
         (keys::HELP, "help"),
-        (keys::PAUSE, pause),
+        (keys::PAUSE, pause_word),
         (keys::APPEARANCE, "theme"),
         (keys::QUIT, "quit"),
     ];
@@ -35,6 +35,7 @@ fn key_hints(frames: &RenderFrames) -> KeyHints<'static> {
     static RUNNING: LazyLock<String> = LazyLock::new(|| office_keys("pause"));
     static PAUSED: LazyLock<String> = LazyLock::new(|| office_keys("play"));
     static QUIT: LazyLock<String> = LazyLock::new(|| format!(" {} ", hint(keys::QUIT, "quit")));
+    static FLOORS: LazyLock<String> = LazyLock::new(|| format!(" [{}]", up_down()));
     if frames.any_open() {
         return KeyHints {
             stats: &QUIT,
@@ -45,7 +46,7 @@ fn key_hints(frames: &RenderFrames) -> KeyHints<'static> {
     KeyHints {
         stats: if frames.paused { &PAUSED } else { &RUNNING },
         alert: &QUIT,
-        floors: " [\u{2191}\u{2193}]",
+        floors: &FLOORS,
     }
 }
 

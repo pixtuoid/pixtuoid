@@ -163,10 +163,9 @@ fn the_footer_under_a_panel_names_only_the_keys_that_still_work() {
     }
 }
 
-/// The body row is the destination a mouse-less terminal copies, and a
-/// `Paragraph` clips a too-wide line silently — so the tail is what disappears,
-/// on the composed frame no string-equality test can see. Swept from the
-/// narrowest office the terminal lays out upward.
+/// The body row is the destination a mouse-less terminal copies, and a panel
+/// too narrow for it cuts its tail, so the repository's address must fit the
+/// narrowest office the terminal lays out. Swept from there upward.
 #[test]
 fn the_popup_body_reaches_the_frame_at_every_office_width() {
     let version = env!("CARGO_PKG_VERSION");
@@ -432,13 +431,7 @@ fn coffee_machine_tooltip_on_hover() {
 fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
     use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
     let scene = scene_with(vec![idle("/tt/k.jsonl", 0, t0())], 16);
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>, ui: &mut crate::panels::ui_state::UiState| {

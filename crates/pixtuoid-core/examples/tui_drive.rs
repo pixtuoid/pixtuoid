@@ -32,7 +32,7 @@ const QUIT_GRACE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_millis(100);
 /// The pause between two writes, so a TUI reads keys one at a time, never as
 /// a paste: past codewhale's `PASTE_ENTER_SUPPRESS_WINDOW`, in which an Enter
-/// after typed text is a newline (`crates/tui/src/tui/paste_burst.rs:7` at v0.10.2).
+/// after typed text is a newline (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui-kit/src/paste_burst.rs#L8>).
 const KEY_GAP: Duration = Duration::from_millis(200);
 /// A size every CLI lays out in: a 0x0 pty renders nothing at all.
 const SIZE: PtySize = PtySize {

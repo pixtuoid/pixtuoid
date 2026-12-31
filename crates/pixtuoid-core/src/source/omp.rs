@@ -46,14 +46,14 @@ pub use native::OmpSource;
 /// The Oh My Pi (omp) source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "omp";
 
-/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>.
+/// <https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/tools/builtin-names.ts>.
 const TOOLS: Tools = Tools {
     // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
     asking: &["ask"],
     edit: &["edit", "write", "ast_edit"],
     read: &["read"],
     search: &["glob", "grep", "find", "ast_grep"],
-    shell: &["bash"],
+    shell: &["bash", "eval"],
     targets: &[
         TargetKey::Text("command"),
         TargetKey::Text("pattern"),
@@ -1121,11 +1121,6 @@ const SESSION_FILE: &str = "sessionFile";
 /// `v19.2.1`) is deliberately dropped — the End+Start pair keys on
 /// `previousSessionFile` alone, identically for all three.
 ///
-/// Every arm that starts a session trails an [`AgentEvent::Identity`]: the router
-/// stamps pids onto Identity events only, and the focus stamp must arm from
-/// BIRTH to cover a bridge-only (never-persisted) session — the exit watch
-/// needs no help, `SessionStart` is already a bind target.
-///
 /// # Errors
 ///
 /// If the payload names neither `sessionFile` nor `sessionId`.
@@ -1151,16 +1146,13 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
-        // The trailing `identity()` is the focus-pid carrier (the declaration
-        // doc owns the story).
-        HOOK_SESSION_START => vec![session_start(), identity()],
+        HOOK_SESSION_START => vec![session_start()],
         // The bridge forwards a prompt's start only once omp gave its session another file
         // or folder (`install/omp_extension.ts`), and it ends no other session: the file a
         // fork left is another omp's, and a `/move` keeps the id. The folder rides a `Cwd`
         // of its own, since a registration moves no desk that has one.
         HOOK_AGENT_START => std::iter::once(session_start())
             .chain(cwd().map(|cwd| AgentEvent::Cwd { agent_id, cwd }))
-            .chain([identity()])
             .collect(),
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
@@ -1180,7 +1172,6 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
                 }
             }
             evs.push(session_start());
-            evs.push(identity());
             evs
         }
         HOOK_SESSION_SHUTDOWN => vec![AgentEvent::SessionEnd {
@@ -3183,8 +3174,8 @@ mod tests {
         assert!(
             matches!(&evs[..], [
                 AgentEvent::SessionStart { agent_id: started, .. },
-                AgentEvent::Cwd { agent_id: moved, cwd },
                 AgentEvent::Identity { agent_id: stamped, .. },
+                AgentEvent::Cwd { agent_id: moved, cwd },
             ] if *started == hook_id(HOOK_ROOT) && stamped == started && moved == started
                 && cwd == Path::new("/repo")),
             "{evs:?}"

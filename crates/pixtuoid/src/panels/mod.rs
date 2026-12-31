@@ -2112,7 +2112,6 @@ mod dispatch_tests {
     #[test]
     fn a_job_runs_as_handed_then_reads_the_rows() {
         use super::{JobDone, JobInput, PanelJob, run_job};
-        use crate::sources::ConnState;
         use pixtuoid_core::remote::{Changed, Outcome};
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = tmp.path().join("config.toml");
@@ -2143,12 +2142,7 @@ mod dispatch_tests {
         // Its connection, whichever CLIs this machine has.
         let copilot_on = |done: &JobDone| {
             let row = done.rows.iter().find(|r| r.source_id == "copilot");
-            row.map(|r| {
-                matches!(
-                    r.state,
-                    ConnState::Connected | ConnState::NoCli { connected: true }
-                )
-            })
+            row.map(|r| r.state.is_connected())
         };
 
         let refreshed = run(PanelJob::Refresh);

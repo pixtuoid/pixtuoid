@@ -6,6 +6,8 @@ use pixtuoid_core::source::claude_code::decode_cc_line;
 use pixtuoid_core::source::decoder::decode_hook_payload;
 use serde_json::json;
 
+use super::captures::scenario_dir;
+
 /// A decode fixture, read off the corpus root rather than the runner's cwd.
 fn fixture(kind: &str, name: &str) -> serde_json::Value {
     read_json(&sources_root().join(format!("decode/fixtures/{kind}/{name}.json"))).unwrap()
@@ -746,34 +748,16 @@ async fn hook_and_watcher_keys_coalesce_for_one_file() {
 
 #[test]
 fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
-    use std::path::PathBuf;
-    let sources = pixtuoid_core::harness::sources_root();
-    // A recording names its transcript after its session, which every
-    // re-record changes.
-    let transcript_of = |source: &str, capture: &str| {
-        pixtuoid_core::harness::transcript_in(source, &sources.join(capture))
-            .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"))
-    };
-    let agy = transcript_of("antigravity", "antigravity/fixtures/tool-run-hermetic");
-    let cases: [(&str, PathBuf, bool); 4] = [
-        (
-            "claude-code",
-            transcript_of("claude-code", "claude_code/fixtures/tool-run-hermetic"),
-            true,
-        ),
-        (
-            "codex",
-            transcript_of("codex", "codex/fixtures/permission-hermetic"),
-            true,
-        ),
-        (
-            "copilot",
-            transcript_of("copilot", "copilot/fixtures/tool-run-hermetic"),
-            true,
-        ),
-        ("antigravity", agy, false),
-    ];
-    for (source, path, has_cwd) in cases {
+    for (source, scenario, has_cwd) in [
+        ("claude-code", "tool-run-hermetic", true),
+        ("codex", "permission-hermetic", true),
+        ("copilot", "tool-run-hermetic", true),
+        ("antigravity", "tool-run-hermetic", false),
+    ] {
+        // A recording names its transcript after its session, which every
+        // re-record changes.
+        let path = pixtuoid_core::harness::transcript_in(source, &scenario_dir(source, scenario))
+            .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
         let got = super::captures::fixture_lines(&path).iter().find_map(|l| {
             serde_json::from_str::<serde_json::Value>(l.as_str())

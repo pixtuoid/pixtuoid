@@ -8,9 +8,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::{Overflow, Panel, source_tag, to_color};
+use super::{Overflow, Panel, cursor, source_tag, to_color, up_down};
 use crate::panels::keys;
 use crate::panels::welcome::OnboardingFrame;
+use pixtuoid_scene::display::Icon;
 use pixtuoid_scene::theme::Theme;
 
 const WELCOME_W: u16 = 54;
@@ -83,7 +84,7 @@ pub(crate) fn paint_welcome(
             }
             let [marker, letters] = source_tag(row.label_prefix, theme);
             Line::from(vec![
-                Span::raw(if is_sel { "  \u{25b8} " } else { "    " }),
+                Span::raw(format!("  {} ", cursor(is_sel))),
                 marker,
                 letters,
                 Span::raw(" "),
@@ -110,7 +111,8 @@ pub(crate) fn paint_welcome(
         Line::from(Span::styled(
             // The legend's keys are lower case.
             format!(
-                "  \u{2191}\u{2193} move \u{00b7} {} toggle \u{00b7} enter connect \u{00b7} esc skip",
+                "  {} move \u{00b7} {} toggle \u{00b7} enter connect \u{00b7} esc skip",
+                up_down(),
                 keys::ONBOARDING_TOGGLE.to_string().to_lowercase()
             ),
             dim,
@@ -122,10 +124,11 @@ pub(crate) fn paint_welcome(
         // A busy card takes no mute key, so it offers none.
         below.push(if shown_hints && !busy {
             Line::from(Span::styled(
-                // Must fit WELCOME_W incl. the 2-col indent, or it clips mid-word.
+                // Must fit WELCOME_W incl. the 2-col indent, or it is cut.
                 // Absent on no-audio builds: a dead mute key reads as broken.
                 format!(
-                    "  \u{2669} office sound \u{2014} press {} anytime",
+                    "  {} office sound \u{2014} press {} anytime",
+                    Icon::Sound.terminal(),
                     keys::MUTE
                 ),
                 dim,

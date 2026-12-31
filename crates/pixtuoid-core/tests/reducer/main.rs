@@ -40,6 +40,17 @@ fn start_as_at(
     );
 }
 
+fn apply_hook_payload(
+    r: &mut Reducer,
+    scene: &mut SceneState,
+    payload: serde_json::Value,
+    now: SystemTime,
+) {
+    for ev in pixtuoid_core::source::decoder::decode_hook_payload(payload).expect("decodes") {
+        r.apply(scene, ev, now, Transport::Hook);
+    }
+}
+
 /// A claude-code background child's end: its run's notice on its root's
 /// transcript, as CC writes one for an idle root
 /// (`claude_code/fixtures/subagent-hermetic`).

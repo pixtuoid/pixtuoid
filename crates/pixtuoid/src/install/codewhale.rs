@@ -1,18 +1,17 @@
-//! CodeWhale hook install target.
+//! CodeWhale hook install target. Cites are `codewhale-hq/Codewhale` at `v0.10.6`.
 //!
 //! The `[hooks]` table holds a single `hooks` ARRAY of `{event, command}`
-//! entries (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L355-L358>, `#L244-L251`) — NOT Codex's
+//! entries (`crates/config/src/hooks.rs:358-361`, `:247-254`) — NOT Codex's
 //! per-event group keys, NOT Claude's nested `{matcher, hooks}`.
 //!
 //! - **Per-event command.** CodeWhale sets no event env var
-//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/hooks/executor.rs#L366-L451>), so the event name
+//!   (`crates/engine/src/hooks/executor.rs:366-451`), so the event name
 //!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
 //!   returns the BASE command and `merge_install` appends the suffix.
 //! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
-//!   defaulting true (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L361-L362>, `#L383-L385`, `#L497-L500`).
+//!   defaulting true (`crates/config/src/hooks.rs:364-365`, `:386-388`, `:500-503`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
-//!   `deny_unknown_fields`
-//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L242-L244>),
+//!   `deny_unknown_fields` (`crates/config/src/hooks.rs:245-247`),
 //!   so the marker round-trips; managed-entry detection keys on it (the per-event
 //!   command's last token is the event name, not the binary, so a Codex-style
 //!   command-basename fallback wouldn't apply).
@@ -50,7 +49,7 @@ pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
 /// `$CODEWHALE_HOME/config.toml`, else `<OS home>/.codewhale/config.toml`, else
 /// the legacy `<OS home>/.deepseek/config.toml` when only that exists. That start
 /// moves the legacy file to `.codewhale/`, but never over one already there
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L267-L286>),
+/// (`crates/config/src/legacy_migration.rs:267-286`),
 /// so a fresh one of ours would strand the user's provider/key config.
 ///
 /// The OS home comes from [`cw_home`] (`HOME` FIRST), NOT pixtuoid's generic
@@ -79,8 +78,7 @@ const HOME_ENV: &str = "CODEWHALE_HOME";
 const OS_HOME_ENV: &str = "HOME";
 const PROFILE_ENV: &str = "USERPROFILE";
 
-/// The OS home as CodeWhale resolves it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L106-L117>):
+/// The OS home as CodeWhale resolves it (`crates/paths/src/lib.rs:106-117`):
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
@@ -112,8 +110,7 @@ enum CwHomeUnresolved {
     RelativeHome(PathBuf),
 }
 
-/// A CodeWhale path variable as CodeWhale reads it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L165-L174>):
+/// A CodeWhale path variable as CodeWhale reads it (`crates/paths/src/lib.rs:166-174`):
 /// blank is unset, text is trimmed, and a leading `~` expands against the OS home.
 /// One still relative CodeWhale refuses, as the install's refusal does.
 fn cw_env(name: &str, home: Option<&Path>) -> Option<PathBuf> {
@@ -142,15 +139,14 @@ fn resolve_config_path(
     if let Some(p) = deepseek_config_env {
         return Ok(p);
     }
-    // An explicit CODEWHALE_HOME is final
-    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L82-L87).
+    // An explicit CODEWHALE_HOME is final (`crates/config/src/legacy_migration.rs:82-87`).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }
     let home = match os_home {
         Ok(home) => home,
         // CodeWhale's own error for it (`crates/paths/src/lib.rs:142-150`, its
-        // text `:59-64` @ v0.10.4).
+        // text `:59-64`).
         Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
             "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
             crate::display_path(&home)
@@ -245,10 +241,6 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
-fn is_managed_entry(entry: &toml::Value) -> bool {
-    entry.get(SENTINEL_KEY).and_then(|v| v.as_bool()) == Some(true)
-}
-
 fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Table {
     // env-mode events bake `--event <name>` (the shim reads CodeWhale's hook env);
     // the subagent observer events forward the raw stdin JSON, so no `--event`.
@@ -270,14 +262,15 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 /// the other checks miss.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-    let Ok(doc) = toml::from_str::<toml::Value>(content) else {
+    let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
-    let hooks = doc.get("hooks").and_then(|h| h.as_table());
-    let entries: Vec<&toml::Value> = hooks
-        .and_then(|h| h.get("hooks"))
-        .and_then(|a| a.as_array())
-        .map(|a| a.iter().filter(|e| is_managed_entry(e)).collect())
+    let mut hooks = doc.get_mut("hooks").and_then(merge::open_toml_table);
+    let entries: Vec<&toml_edit::Table> = hooks
+        .as_deref_mut()
+        .and_then(|h| h.get_mut("hooks"))
+        .and_then(merge::open_toml_tables)
+        .map(|a| a.iter().filter(|e| merge::is_toml_managed(e)).collect())
         .unwrap_or_default();
     let mut missing = Vec::new();
     let mut shim = ShimRef::Unknown;
@@ -637,7 +630,7 @@ command = "echo hi"
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(is_managed_entry),
+                .any(|e| e.get(SENTINEL_KEY).is_some()),
             "our managed entries are still installed (they just won't fire until the user enables hooks)"
         );
 
@@ -651,10 +644,6 @@ command = "echo hi"
         let arr = v["hooks"]["hooks"].as_array().unwrap();
         assert_eq!(arr.len(), 1, "only the user's own hook remains");
         assert_eq!(arr[0]["command"].as_str(), Some("my-own-hook"));
-        assert!(
-            !arr.iter().any(is_managed_entry),
-            "none of our managed entries survive disconnect"
-        );
     }
 
     #[test]
@@ -734,22 +723,27 @@ command = "echo hi"
     #[test]
     fn verify_schema_flags_partial_install_missing_events() {
         use crate::install::verify::ShimRef;
-        let cfg = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n";
-        let res = verify_schema(cfg);
         let absent: Vec<&str> = CODEWHALE_EVENTS
             .iter()
             .map(|&(ev, _)| ev)
             .filter(|ev| *ev != "session_start")
             .collect();
-        assert_eq!(
-            res.issues,
-            [format!(
-                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
-                 config-schema change: {}",
-                absent.join(", ")
-            )]
-        );
-        assert_ne!(res.shim, ShimRef::Unknown);
+        for cfg in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n",
+            "hooks = { hooks = [{ event = \"session_start\", command = \"x\", _pixtuoid = true }] }\n",
+        ] {
+            let res = verify_schema(cfg);
+            assert_eq!(
+                res.issues,
+                [format!(
+                    "missing hook entries after a hand edit, an older pixtuoid install or an \
+                     upstream config-schema change: {}",
+                    absent.join(", ")
+                )],
+                "{cfg}"
+            );
+            assert_ne!(res.shim, ShimRef::Unknown, "{cfg}");
+        }
     }
 
     #[test]
