@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-use pixtuoid_core::harness::hermetic::bump::repo_root;
+use pixtuoid_core::harness::repo_root;
 use pixtuoid_core::harness::z_fields;
 use serde_json::Value;
 

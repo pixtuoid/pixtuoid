@@ -411,16 +411,16 @@ pub(crate) fn derive_room_walls(
         let b = room.bounds;
         requests.push(WallRequest {
             run: Run::V {
-                x: b.x + b.width,
+                x: b.right(),
                 y0: b.y,
-                y1: b.y + b.height,
+                y1: b.bottom(),
             },
             doors: vec![DoorAt::Centered],
         });
         let south = Run::H {
-            y: b.y + b.height,
+            y: b.bottom(),
             x0: b.x,
-            x1: b.x + b.width,
+            x1: b.right(),
         };
         let below_meeting = meeting_rooms
             .get(i + 1)
@@ -437,7 +437,7 @@ pub(crate) fn derive_room_walls(
                 run: Run::H {
                     y: b.y,
                     x0: b.x,
-                    x1: b.x + b.width,
+                    x1: b.right(),
                 },
                 doors: vec![], // meeting↔meeting: solid (no door)
             });
@@ -450,7 +450,7 @@ pub(crate) fn derive_room_walls(
                 run: Run::H {
                     y: p.y,
                     x0: p.x,
-                    x1: p.x + p.width,
+                    x1: p.right(),
                 },
                 doors: vec![DoorAt::Pct(60)],
             });
@@ -464,7 +464,7 @@ pub(crate) fn derive_room_walls(
 
 /// `below` sits directly under `above` (same column, touching edges).
 fn stacked(above: Bounds, below: Bounds) -> bool {
-    below.y == above.y + above.height && below.x == above.x && below.width == above.width
+    below.y == above.bottom() && below.x == above.x && below.width == above.width
 }
 
 fn resolve(requests: Vec<WallRequest>) -> (Vec<WallSegment>, Vec<Doorway>) {

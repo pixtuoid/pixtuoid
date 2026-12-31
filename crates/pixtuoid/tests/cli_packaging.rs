@@ -359,7 +359,7 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
 /// `usage_exit` on an unknown flag, and starts its fatal report with the prefix.
 #[test]
 fn the_floating_launch_contract_holds() {
-    let path = pixtuoid_core::harness::hermetic::bump::repo_root()
+    let path = pixtuoid_core::harness::repo_root()
         .join("integrations/raycast/contract/floating-launch.json");
     let contract: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("the contract")).expect("json");

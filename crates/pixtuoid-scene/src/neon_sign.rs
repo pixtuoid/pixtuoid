@@ -569,7 +569,7 @@ impl BoardModel {
         let run = |below, align, spans, role| TextRun {
             at: Point {
                 x: match align {
-                    Align::Right => board.x + board.width,
+                    Align::Right => board.right(),
                     _ => board.x,
                 },
                 y: board.y,
@@ -604,7 +604,7 @@ impl BoardModel {
             ),
         ];
         let row = |y| map.cell_of(Point { x: board.x, y }).1;
-        let last = row(board.y + board.height - CELL_ROWS) - row(board.y);
+        let last = row(board.bottom() - CELL_ROWS) - row(board.y);
         runs.retain(|run| run.below <= last);
         runs
     }
