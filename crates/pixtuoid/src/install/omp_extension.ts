@@ -49,9 +49,8 @@ type Observed = Fields<
 >
 
 export default ((pi: ExtensionAPI) => {
-  // The file and folder the last payload named: a `--no-session` one has no file, so a `/move`
-  // changes its folder alone.
-  let named: string | undefined
+  // The file the last payload named.
+  let named: unknown
   const forward = async (type: string, ev: Observed, ctx: ExtensionContext) => {
     try {
       const payload: Record<string, unknown> = { type }
@@ -60,9 +59,8 @@ export default ((pi: ExtensionAPI) => {
       try {
         payload.sessionFile = ctx.sessionManager.getSessionFile()
       } catch {}
-      const at = JSON.stringify([payload.sessionFile, ctx.cwd])
-      if (type === "agent_start" && at === named) return
-      named = at
+      if (type === "agent_start" && payload.sessionFile === named) return
+      named = payload.sessionFile
       try {
         payload.sessionId = ctx.sessionManager.getSessionId()
       } catch {}

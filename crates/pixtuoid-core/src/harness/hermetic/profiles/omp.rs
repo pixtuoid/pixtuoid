@@ -307,8 +307,8 @@ startup:
         },
     ],
     script_vars: &[],
-    // A prompt is forwarded only once omp gave its session another file or folder, which no
-    // scenario does.
+    // A prompt is forwarded only once omp gave its session another file, which no scenario
+    // does.
     not_yet: &["session_branch", "agent_start"],
     event_name: type_field,
     not_yet_fields: &[],
