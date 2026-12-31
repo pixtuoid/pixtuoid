@@ -173,7 +173,6 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         const v = st.querySelector('video');
         if (!v) return;
         if (mq.matches) {
-          v.removeAttribute('autoplay');
           v.pause();
           v.setAttribute('controls', '');
           return;
