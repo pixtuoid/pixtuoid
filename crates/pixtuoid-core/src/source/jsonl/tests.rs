@@ -1831,7 +1831,7 @@ async fn walk_jsonl_gates_a_first_sight_ended_file() {
         let (events, cursor) = first_sight_walk(&path, Duration::from_secs(3600)).await;
         assert!(
             events.is_empty(),
-            "a never-seeded ENDED file must not emit SessionStart, got {events:?}"
+            "a never-registered ENDED file must not emit SessionStart, got {events:?}"
         );
         assert_eq!(
             cursor,
@@ -1854,7 +1854,7 @@ async fn walk_jsonl_gates_a_first_sight_stale_file() {
     let (events, cursor) = first_sight_walk(&path, Duration::from_secs(60)).await;
     assert!(
         events.is_empty(),
-        "a never-seeded STALE file must not emit SessionStart, got {events:?}"
+        "a never-registered STALE file must not emit SessionStart, got {events:?}"
     );
     assert_eq!(cursor, Some(len), "stale file must be seeded at EOF");
 }
@@ -2946,11 +2946,11 @@ async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
     }
 }
 
-/// A path no claim holds, gated at first sight or un-claimed by its process's
-/// exit, comes back in the last folder its transcript names, not the one it
-/// opens with.
+/// A session gated at first sight, ended or idle past the window, comes back in
+/// the last folder its transcript named before, not the one it opens with,
+/// however much its next read holds.
 #[tokio::test]
-async fn an_unclaimed_path_comes_back_in_the_last_folder_its_transcript_names() {
+async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let decoders = SourceDecoders {
         decode_line: crate::source::copilot::decode_copilot_line,
         id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
@@ -2968,41 +2968,35 @@ async fn an_unclaimed_path_comes_back_in_the_last_folder_its_transcript_names() 
         "session.context_changed",
         serde_json::json!({"cwd": "/work/b"}),
     );
-    let ended = format!("{moved}{}", line("session.shutdown", serde_json::json!({})));
-    let resumed = line(
+    let shutdown = line("session.shutdown", serde_json::json!({}));
+    let call = line(
         "tool.execution_start",
         serde_json::json!({"toolCallId": "t", "toolName": "view"}),
     );
-    for (case, before, exits) in [("gated", ended, false), ("un-claimed", moved, true)] {
+    let past_the_window = "\n".repeat(super::walk::SKIP_RESCAN_BYTES as usize);
+    let recent = Duration::from_secs(3600);
+    for (case, before, window, next) in [
+        ("ended", format!("{moved}{shutdown}"), recent, call.clone()),
+        ("idle", moved.clone(), Duration::ZERO, call.clone()),
+        (
+            "a long read",
+            moved,
+            Duration::ZERO,
+            format!("{past_the_window}{call}"),
+        ),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sid").join("events.jsonl");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, before).unwrap();
         let (cursors, seen) = Default::default();
-        let window = Duration::from_secs(3600);
-        let first = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert_eq!(first.is_empty(), !exits, "premise, {case}: {first:?}");
-        if exits {
-            collected(async |tx: &TaggedSender| {
-                let ctx = WatchCtx {
-                    source: &Arc::from("test"),
-                    cursors: &cursors,
-                    seen: &seen,
-                    tx,
-                    window,
-                    live: &Arc::default(),
-                    follower: None,
-                };
-                emit_session_exit(&decoders.id_derive.id_for(&path), decoders, &ctx).await;
-            })
-            .await;
-        }
-        assert!(seen.lock().await.is_empty(), "premise, {case}: no claim");
+        let gated = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+        assert!(gated.is_empty(), "premise, {case}: {gated:?}");
         let mut file = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
             .unwrap();
-        file.write_all(resumed.as_bytes()).unwrap();
+        file.write_all(next.as_bytes()).unwrap();
         let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
         assert_eq!(
             folders(&events),

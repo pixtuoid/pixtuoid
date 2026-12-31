@@ -1180,8 +1180,8 @@ impl Reducer {
             if pid.is_some() {
                 slot.pid = pid;
             }
-            // Identity is hook-only, so the process is alive: an unknown-cwd
-            // flag the watcher's registration set must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
+            // Identity is hook-only, so the process is alive: a registration that
+            // named no cwd must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
             slot.unknown_cwd = false;
         } else {
             let attempt = self.attempt(agent_id, AttemptKind::Identity, None);

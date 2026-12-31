@@ -112,7 +112,8 @@ fn decode_window(
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     // A verdict, not a read: the read that sends these lines' events
     // breadcrumbs their drift, and a line no read sends costs no events
-    // (`source::drift`: "Breadcrumb the condition that costs events").
+    // (`source::drift`: "Breadcrumb the condition that costs events"): past a
+    // gate, a drifted folder line costs the desk's folder alone.
     tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
         crate::source::admit::lines(window)
             .filter_map(|line| serde_json::from_str(line.ok()?).ok())
@@ -570,9 +571,10 @@ pub(super) async fn walk_jsonl(
             {
                 let head = extract_head_fields(&head, extract, decoders.head_label, parent);
                 let skipped = cursor_now > 0;
-                // The lines between can have moved it.
+                // The lines between can have moved it; `life` says what this
+                // read's own did.
                 let tail = match skipped {
-                    true => read_tail(path, SKIP_RESCAN_BYTES).await,
+                    true => read_before(path, cursor_now, SKIP_RESCAN_BYTES).await,
                     false => None,
                 };
                 let moved = tail.and_then(|tail| {
@@ -771,18 +773,23 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
 /// its last line possibly unterminated, so every reader of a tail judges the
 /// same lines. `None` on any I/O error — callers treat that as "nothing to scan".
 async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
-    let meta = tokio::fs::metadata(path).await.ok()?;
-    let file_len = meta.len();
+    let file_len = tokio::fs::metadata(path).await.ok()?.len();
+    read_before(path, file_len, bytes).await
+}
+
+/// [`read_tail`] of the file as it was when it ended at `end`.
+async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await.ok()?;
-    let start = file_len.saturating_sub(bytes);
+    let start = end.saturating_sub(bytes);
     file.seek(SeekFrom::Start(start)).await.ok()?;
-    let mut buf = Vec::with_capacity(bytes.min(file_len) as usize);
-    file.read_to_end(&mut buf).await.ok()?;
+    let mut buf = Vec::with_capacity((end - start) as usize);
+    file.take(end - start).read_to_end(&mut buf).await.ok()?;
     buf.drain(..crate::source::admit::first_whole_line(&buf, start == 0));
     Some(buf)
 }
 
-/// How far back from EOF an oversized skip is rescanned for what it buried.
+/// How far back a walk looks for what lines it never sent said: from EOF, an
+/// oversized skip's; from its cursor, a gated session's last folder.
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span for what the skip buried: its IN-FLIGHT
