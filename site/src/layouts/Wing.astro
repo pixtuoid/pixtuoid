@@ -137,41 +137,17 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
 </script>
 
 <script is:inline>
-  // Scrollspy: light the TOC entry whose heading crosses the upper reading band.
   (function () {
-    const links = document.querySelectorAll('[data-toc-link]');
-    if (!links.length || !('IntersectionObserver' in window)) return;
-    const bySlug = {};
-    links.forEach(function (a) {
-      bySlug[a.dataset.tocLink] = a;
+    const links = Array.from(document.querySelectorAll('[data-toc-link]'));
+    const headings = links.map(function (a) {
+      return document.getElementById(a.dataset.tocLink);
     });
-    function setActive(slug) {
-      links.forEach(function (a) {
-        if (a.dataset.tocLink === slug) a.setAttribute('aria-current', 'location');
+    window.__pixScrollspy(headings, function (current) {
+      links.forEach(function (a, i) {
+        if (i === current) a.setAttribute('aria-current', 'location');
         else a.removeAttribute('aria-current');
       });
-    }
-    const io = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting && bySlug[e.target.id]) setActive(e.target.id);
-        });
-      },
-      { rootMargin: '-15% 0px -75% 0px', threshold: 0 }
-    );
-    Object.keys(bySlug).forEach(function (slug) {
-      const h = document.getElementById(slug);
-      if (h) io.observe(h);
     });
-    // An INSTANT jump (reduced-motion click, deep-linked #anchor load) can park
-    // the heading outside the band, where no entry fires — sync explicitly instead.
-    links.forEach(function (a) {
-      a.addEventListener('click', function () {
-        setActive(a.dataset.tocLink);
-      });
-    });
-    const fromHash = location.hash.slice(1);
-    if (fromHash && bySlug[fromHash]) setActive(fromHash);
   })();
 </script>
 
@@ -387,7 +363,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     fill: var(--led);
     visibility: hidden;
   }
-  /* Plays once the figure is in view, and ends inside blog.spec.ts's MOTION_LIMIT_S. */
+  /* Plays once the figure is in view, and ends inside tests/e2e/motion.ts's MOTION_LIMIT_S. */
   .wing :global(.reveal.in .fig-budget__now) {
     animation: fig-now 4s linear;
   }

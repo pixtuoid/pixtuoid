@@ -173,40 +173,35 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         const v = st.querySelector('video');
         if (!v) return;
         if (mq.matches) {
-          v.removeAttribute('autoplay');
           v.pause();
           v.setAttribute('controls', '');
           return;
         }
         v.removeAttribute('controls');
         if (!st.hidden && inView && !userPaused) {
-          const p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          v.play().catch(function () {});
         } else {
           v.pause();
         }
       });
     }
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(
-        function (entries) {
-          inView = entries[0].isIntersecting;
-          syncVideos();
-          syncCanvas();
-        },
-        { threshold: 0.15 }
-      ).observe(studio);
-    }
-    if (mq.addEventListener)
-      mq.addEventListener('change', function () {
+    new IntersectionObserver(
+      function (entries) {
+        inView = entries[0].isIntersecting;
         syncVideos();
         syncCanvas();
-      });
+      },
+      { threshold: 0.15 }
+    ).observe(studio);
+    mq.addEventListener('change', function () {
+      syncVideos();
+      syncCanvas();
+    });
     // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): the clips carry no visible
     // controls in normal motion, so the page-wide #office-pause button IS their pause
     // affordance.
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       syncVideos();
       syncCanvas();
     });
@@ -372,51 +367,35 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       }
     }
 
+    // The last pick, whose swap may not have run yet.
+    let picked = studio.querySelector('[data-stage]:not([hidden])').dataset.stage;
+    const markPicked = window.__pixTabs(monitors, function (m) {
+      tune(m.dataset.ch);
+    });
     function tune(id, silent) {
+      if (id === picked) return;
+      picked = id;
       const next = studio.querySelector('[data-stage="' + id + '"]');
-      if (!next || !next.hidden) return;
+      const monitor = studio.querySelector('button.mon[data-ch="' + id + '"]');
       hydrate(next);
       function swap() {
         stages.forEach(function (s) {
           s.hidden = s !== next;
         });
-        monitors.forEach(function (m) {
-          const on = m.dataset.ch === id;
-          m.setAttribute('aria-selected', on ? 'true' : 'false');
-          m.tabIndex = on ? 0 : -1;
-          if (on) dialDesc.textContent = m.dataset.desc || '';
-        });
+        markPicked(monitor);
+        dialDesc.textContent = monitor.dataset.desc || '';
         dialDesc.classList.remove('dial__desc--pulse');
         void dialDesc.offsetWidth;
         dialDesc.classList.add('dial__desc--pulse');
         syncVideos();
         syncCanvas();
       }
-      if (!mq.matches && document.startViewTransition) document.startViewTransition(swap);
-      else swap();
+      window.__pixTransition(swap);
       if (!silent) history.replaceState(null, '', '#showcase-' + id);
     }
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
-    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
-    monitors.forEach(function (m, i) {
-      m.addEventListener('click', function () {
-        tune(m.dataset.ch);
-      });
-      m.addEventListener('keydown', function (e) {
-        const to = {
-          ArrowLeft: (i - 1 + monitors.length) % monitors.length,
-          ArrowRight: (i + 1) % monitors.length,
-          Home: 0,
-          End: monitors.length - 1,
-        }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        monitors[to].focus();
-        tune(monitors[to].dataset.ch);
-      });
+    monitors.forEach(function (m) {
       function warm() {
-        const st = studio.querySelector('[data-stage="' + m.dataset.ch + '"]');
-        if (st) hydrate(st);
+        hydrate(studio.querySelector('[data-stage="' + m.dataset.ch + '"]'));
       }
       m.addEventListener('pointerenter', warm);
       m.addEventListener('focus', warm);
