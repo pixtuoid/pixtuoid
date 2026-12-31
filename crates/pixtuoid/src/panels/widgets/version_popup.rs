@@ -50,9 +50,8 @@ const VERSION_POPUP_W: u16 = 56;
 /// The popup's rows: a leading blank, the body, a trailing blank, and the link.
 const FRAME_ROWS: u16 = 4;
 
-/// THE version-popup geometry authority. BOTH `paint_version_popup` and
-/// `version_popup_url_rect` ride this with the same `bounds`, so the painted
-/// link and its click target can't drift apart.
+/// The popup's geometry, for its title's width and its link's click target:
+/// [`Panel::paint`] frames the popup by the same width and [`FRAME_ROWS`].
 fn version_geometry(bounds: Rect) -> Option<PanelGeometry> {
     // The title TEXT is irrelevant to geometry — only the reserved title row
     // (is_some) matters here; the painter draws the real title into it.
@@ -85,7 +84,7 @@ pub(crate) fn paint_version_popup(
         return;
     };
 
-    let items = vec![
+    let items: [Line<'static>; FRAME_ROWS as usize] = [
         Line::from(""),
         Line::from(Span::styled(
             body_row(version),
@@ -108,7 +107,7 @@ pub(crate) fn paint_version_popup(
         title: Some(&title),
         content_w: VERSION_POPUP_W,
         above: Vec::new(),
-        list: items,
+        list: items.into(),
         below: Vec::new(),
         overflow: Overflow::None,
     }
@@ -116,8 +115,6 @@ pub(crate) fn paint_version_popup(
 }
 
 /// The screen rect of the clickable link, or `None` when it isn't rendered.
-/// Derived from the SAME `version_geometry` the painter uses, so a click can
-/// never land where the link isn't painted.
 pub(crate) fn version_popup_url_rect(bounds: Rect) -> Option<Rect> {
     version_geometry(bounds)?.cell_rect(FRAME_ROWS - 1, INDENT.len() as u16, cells(&link_label()))
 }
@@ -210,14 +207,17 @@ mod tests {
         assert_eq!(rect.width, cells(&link_label()));
     }
 
-    /// The link — the CTA, not filler — must survive the height clamp. Below the
-    /// office's own floor on purpose, where the geometry does the most clamping.
+    /// On a terminal narrower than the measure, the release URL shows its cut
+    /// and the link, the popup's CTA, stays whole.
     #[test]
-    fn the_popup_renders_whole_on_a_narrow_terminal() {
-        let bounds = Rect::new(0, 0, 32, 31);
-        let inner = version_geometry(bounds).expect("renders").inner();
-        assert!(FRAME_ROWS <= inner.height);
-        assert!(version_popup_url_rect(bounds).is_some());
+    fn a_narrow_popup_marks_its_url_and_keeps_its_link() {
+        let screen = painted("1.2.3", Rect::new(0, 0, 32, 31));
+        let url = (screen.iter().find(|r| r.contains("github.com"))).expect("the URL");
+        assert!(url.trim_end().ends_with('\u{2026}'), "{url:?}");
+        assert!(
+            screen.iter().any(|r| r.contains(&link_label())),
+            "{screen:#?}"
+        );
     }
 
     #[test]

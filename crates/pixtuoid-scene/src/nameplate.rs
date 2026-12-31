@@ -12,6 +12,8 @@ use pixtuoid_core::id::splitmix64;
 use pixtuoid_core::state::SlotLabel;
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
+use crate::display::text;
+
 /// What tells an agent from its namesakes: 16 bits of its [`AgentId`], which
 /// crosses the wire, so a device and its host show one. Displays as its 4 hex
 /// digits.
@@ -64,7 +66,7 @@ impl Nameplate {
     /// It in `cells` terminal cells, and as many chars. A suffix is kept by
     /// cutting the label, as a suffix cut short tells nothing
     /// (`TikTok-Android·a`); a name with none is cut from its end.
-    pub fn fit(&self, cells: u16) -> Cow<'_, str> {
+    pub(crate) fn fit(&self, cells: u16) -> Cow<'_, str> {
         let Some(suffix) = self.suffix else {
             return Cow::Borrowed(bare(&self.label, cells));
         };
@@ -79,6 +81,16 @@ impl Nameplate {
             return Cow::Owned(format!("{base}{tail}"));
         }
         Cow::Owned(take_span(&whole, cells).to_owned())
+    }
+
+    /// [`fit`](Self::fit) for a list's row, which a `…` marks where it is cut.
+    pub fn truncate(&self, max: usize) -> String {
+        let tail = self.suffix.map(Suffix::tail).unwrap_or_default();
+        let tail_cells = usize::from(text::cells(&tail));
+        if tail_cells < max {
+            return text::truncate(&self.label, max - tail_cells) + &tail;
+        }
+        text::truncate(&self.to_string(), max)
     }
 }
 
@@ -96,7 +108,7 @@ impl fmt::Display for Nameplate {
 /// zero-width marks has more.
 fn span(text: &str) -> u16 {
     let chars = u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
-    crate::display::text::cells(text).max(chars)
+    text::cells(text).max(chars)
 }
 
 /// The longest start of `text` whose [`span`] fits `budget`, its clusters
@@ -320,6 +332,14 @@ mod tests {
         let cells = 4;
         let start: String = name.to_string().chars().take(usize::from(cells)).collect();
         assert_eq!(name.fit(cells), start);
+    }
+
+    /// A list's row cut the same way still shows that it is cut.
+    #[test]
+    fn a_truncate_too_narrow_for_the_tail_marks_the_whole_names_cut() {
+        let name = plate("x", true);
+        let start: String = name.to_string().chars().take(3).collect();
+        assert_eq!(name.truncate(4), start + "\u{2026}");
     }
 
     /// The budget is in cells, which a CJK character takes two of: a wide name

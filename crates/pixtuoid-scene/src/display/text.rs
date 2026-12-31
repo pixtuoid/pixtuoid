@@ -153,9 +153,9 @@ pub fn truncate_start(s: &str, max: usize) -> String {
         .collect()
 }
 
-/// [`truncate`] for a row of `runs` laid left to right: every row of a panel or
-/// a card passes through it, so none is cut with no mark. Blanks alone past the
-/// edge lose nothing, and get none.
+/// [`truncate`] for a row of `runs` laid left to right: the run it is cut in
+/// ends in the `…`, and those past it are empty. Blanks alone past the edge
+/// lose nothing, so they get no `…`.
 pub fn truncate_row<'a>(runs: impl IntoIterator<Item = &'a mut String>, max: usize) {
     let runs: Vec<_> = runs.into_iter().collect();
     let text: String = runs.iter().map(|run| run.as_str()).collect();

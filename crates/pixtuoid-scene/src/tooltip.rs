@@ -92,7 +92,7 @@ fn width(spans: &[TipSpan]) -> u16 {
     (spans.iter()).fold(0, |w, s| w.saturating_add(cells(&s.text)))
 }
 
-/// Cut `spans` to `room` cells, the run that gives way before the row's end.
+/// Cut `spans` to `room` cells: first the run that gives way, then the row's end.
 fn fit(spans: &mut [TipSpan], room: u16) {
     let over = width(spans).saturating_sub(room);
     let gives = (spans.iter_mut()).find_map(|s| s.gives.map(|end| (&mut s.text, end)));
@@ -217,38 +217,37 @@ const CARD_PAD: u16 = 1;
 const HEADING_GAP: u16 = 2;
 /// The narrowest an agent's card is, in cells.
 pub(crate) const MIN_CARD_W: u16 = 20;
-/// The widest: its stats row at its longest, so a long name makes no card wider
-/// (`a_card_holds_its_own_rows_whole`).
+/// The widest an agent's card is, in cells: what the stats row of a week's
+/// session needs (`a_card_holds_its_own_rows_whole`), so a long name makes no
+/// card wider.
 const MAX_CARD_W: u16 = 50;
 /// The line a [`TipRow::Rule`] draws, a cell at a time.
 const RULE: &str = "\u{2500}";
 
-/// Where a card of `card` cells opens by the pointer at `pointer` inside
-/// `area`, all in cells: an agent's card (at least `MIN_CARD_W` wide) below
-/// the pointer, flipping above when it would cross the bottom; a label
-/// above, flipping below when it would cross the top; either just right of
-/// the pointer, flipping left when it would cross the right edge. The card
-/// is at most `area` big; a painter clips what still overflows.
+/// Where a card of `card` cells, [laid out](Tooltip::card) for `area`'s width,
+/// opens by the pointer at `pointer` inside `area`: an agent's card below the
+/// pointer, flipping above when it would cross the bottom; a label above,
+/// flipping below when it would cross the top; either just right of the
+/// pointer, flipping left when it would cross the right edge. The card is at
+/// most `area` tall; a painter clips what still overflows.
 pub fn place(card: CellRect, pointer: (u16, u16), area: CellRect, anchor: TipAnchor) -> CellRect {
     let (mx, my) = pointer;
-    let h = card.h.min(area.h);
-    let (w, y) = match anchor {
+    let (w, h) = (card.w, card.h.min(area.h));
+    let y = match anchor {
         TipAnchor::Below => {
             let below = my.saturating_add(1);
-            let y = if below.saturating_add(h) > area.y + area.h {
+            if below.saturating_add(h) > area.y + area.h {
                 my.saturating_sub(h).max(area.y)
             } else {
                 below
-            };
-            (card.w.min(area.w).max(MIN_CARD_W), y)
+            }
         }
         TipAnchor::Above => {
-            let y = if my < area.y + h {
+            if my < area.y + h {
                 my.saturating_add(1)
             } else {
                 my.saturating_sub(h)
-            };
-            (card.w.min(area.w), y)
+            }
         }
     };
     let right = mx.saturating_add(POINTER_GAP);
@@ -359,13 +358,19 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
             dim(agent.cwd.to_string_lossy().into_owned()).giving(End::First),
         ]));
     }
-    let star: Vec<&str> = (agent.model.as_deref().into_iter())
-        .chain(shown_effort(agent, now))
-        .collect();
-    if !star.is_empty() {
-        let sign = Icon::Star.terminal();
-        let star = star.join(" \u{b7} ");
-        rows.push(TipRow::Spans(vec![dim(format!("{sign} {star}"))]));
+    let model = agent.model.as_deref().unwrap_or_default();
+    let effort = shown_effort(agent, now).unwrap_or_default();
+    if !(model.is_empty() && effort.is_empty()) {
+        let sep = if model.is_empty() || effort.is_empty() {
+            ""
+        } else {
+            " \u{b7} "
+        };
+        rows.push(TipRow::Spans(vec![
+            dim(format!("{} ", Icon::Star.terminal())),
+            dim(model.to_owned()).giving(End::Last),
+            dim(format!("{sep}{effort}")),
+        ]));
     }
     let session_secs = now
         .duration_since(agent.created_at)
@@ -757,8 +762,8 @@ mod tests {
     }
 
     /// A row wider than its card says it was cut, whatever it holds and however
-    /// narrow the area; what tells it apart is kept: a name's suffix, a folder's
-    /// end.
+    /// narrow the area; what a cut would hide is kept: a name's suffix, a
+    /// folder's end, the effort.
     #[test]
     fn every_row_of_a_card_fits_it_or_shows_its_cut() {
         let tip = long_card();
@@ -777,7 +782,7 @@ mod tests {
                 "\u{2026}".to_owned(),
                 tail("lead"),
                 "/app".to_owned(),
-                "\u{2026}".to_owned(),
+                "max".to_owned(),
             ];
             for (row, end) in rows.iter().zip(&ends) {
                 assert!(

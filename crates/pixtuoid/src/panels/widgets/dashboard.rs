@@ -16,9 +16,8 @@ use super::{
 };
 use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
 use pixtuoid_scene::display::Icon;
-use pixtuoid_scene::display::text::{cells, one_line, truncate};
+use pixtuoid_scene::display::text::{cells, one_line};
 use pixtuoid_scene::footer::{FooterTone, RungKind};
-use pixtuoid_scene::nameplate::Suffix;
 use pixtuoid_scene::theme::Theme;
 
 /// The floor cell of an unseated agent, on no floor yet.
@@ -65,7 +64,7 @@ pub(crate) fn paint_dashboard(
         return;
     };
     let title = format!(
-        " Agents ({})  [{} {} {} {} esc] ",
+        " Agents ({})  [{} {} {} {} esc]",
         rows.len(),
         up_down(),
         left_right(),
@@ -116,19 +115,13 @@ fn dashboard_line(
     } else {
         (format!("{} ", Icon::Fold.terminal()), String::new())
     };
-    let whole = row.name.to_string();
     let shown = if is_selected {
-        whole
+        row.name.to_string()
     } else {
-        // A row the marquee doesn't scroll is cut as a badge is, so a namesake
+        // A row the marquee doesn't scroll is cut in its label, so a namesake
         // keeps the suffix that tells it apart.
-        let room = name_w.saturating_sub(usize::from(cells(&prefix) + cells(&count)));
-        let fit = row.name.fit(u16::try_from(room).unwrap_or(u16::MAX));
-        let tail = (row.name.suffix().map(Suffix::tail))
-            .filter(|tail| fit.ends_with(tail.as_str()))
-            .unwrap_or_default();
-        let label = whole.strip_suffix(&tail).unwrap_or(&whole);
-        truncate(label, room - usize::from(cells(&tail))) + &tail
+        let around = usize::from(cells(&prefix) + cells(&count));
+        row.name.truncate(name_w.saturating_sub(around))
     };
     let label = format!("{prefix}{shown}{count}");
     let label_cell = pad(

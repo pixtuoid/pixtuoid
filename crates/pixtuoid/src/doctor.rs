@@ -957,7 +957,8 @@ fn prefixed_name(d: &registry::SourceDescriptor) -> String {
 
 /// [`prefixed_name`], its name padded to [`SOURCE_W`].
 fn name_column(d: &registry::SourceDescriptor) -> String {
-    format!("{}{}{:<SOURCE_W$}", d.label_prefix, SlotLabel::SEP, d.name)
+    let short = SOURCE_W.saturating_sub(d.name.len());
+    prefixed_name(d) + &" ".repeat(short)
 }
 
 fn terminal_category(r: &DoctorReport) -> Category {
