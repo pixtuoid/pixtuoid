@@ -48,7 +48,7 @@
     "hast-util-from-html": "^2.1.0",
     "hast-util-to-text": "^4.0.5",
     "hastscript": "^9.0.3",
-    "knip": "^6.57.0",
+    "knip": "^6.58.0",
     "mdast-util-from-markdown": "^2.1.0",
     "playwright": "^1.62.1",
     "prettier": "^3.10.3",
