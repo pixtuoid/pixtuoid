@@ -245,7 +245,6 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     }
     if CLI.find()?.is_none() {
         // A marketplace Codex still lists must keep its manifest.
-        tracing::warn!("codex not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }
     if installed {

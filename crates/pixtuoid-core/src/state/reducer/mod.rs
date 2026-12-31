@@ -28,8 +28,8 @@ pub const EXIT_GRACE_WINDOW: Duration = Duration::from_millis(4500);
 // spans, or an exiting slot's end would expire before its slot does.
 const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 
-/// Defers a drained parent's b1 cascade (#151): one FSEvents coalescing hop,
-/// deliberately NOT the `DEFAULT_POLL_INTERVAL` backstop.
+/// Defers a drained parent's b1 cascade (#151), so a dispatch that soon follows
+/// the return cancels it.
 #[doc(hidden)]
 pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
 

@@ -1,7 +1,7 @@
 //! The `winit` window for `pixtuoid floating`.
 //!
-//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless,
-//! always-on-top window + its GPU surface, renders the latest `watch`ed scene's
+//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless
+//! window + its GPU surface, renders the latest `watch`ed scene's
 //! cutaway at the pack's densest art, composes it with the chrome, and presents it
 //! upscaled a whole number of times ([`super::geometry::window_geometry`]).
 //!
