@@ -2,15 +2,14 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::source::decoder::decode_hook_payload;
 use pixtuoid_core::source::{AgentEvent, Resolution, ToolDetail, Transport};
 use pixtuoid_core::state::reducer::{B1_CASCADE_GRACE, Reducer};
 use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, start_as_at, start_at, tool_use_end,
-    tool_use_start, turn_end, user_action_request, user_action_request_for,
+    HOOK_AND_TRANSCRIPT, apply_hook_payload, cc_notice, delegating_pair, start_as_at, start_at,
+    tool_use_end, tool_use_start, turn_end, user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -192,9 +191,7 @@ fn feed_reasonix(
         "event": event, "sessionId": session, "cwd": "/repo",
         "toolName": tool, "_pixtuoid_source": "reasonix",
     });
-    for ev in decode_hook_payload(payload).expect("reasonix payload decodes") {
-        r.apply(scene, ev, t, Transport::Hook);
-    }
+    apply_hook_payload(r, scene, payload, t);
 }
 
 /// Two reasonix skill calls overlap. The first return walks out the other's
@@ -1479,9 +1476,7 @@ fn a_claude_code_background_child_outlives_its_launch() {
         v["session_id"] = json!(SID);
         v["cwd"] = json!("/repo");
         v["_pixtuoid_source"] = json!("claude-code");
-        for ev in decode_hook_payload(v).expect("a recorded CC payload decodes") {
-            r.apply(scene, ev, at, Transport::Hook);
-        }
+        apply_hook_payload(r, scene, v, at);
     };
     let launch = json!({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
         "tool_input": {"description": "Child", "prompt": "p", "subagent_type": "general-purpose"}});
@@ -1677,14 +1672,12 @@ fn fold_hooks(payloads: &[serde_json::Value]) -> (ActivityState, u32) {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let mut id = None;
     for (n, v) in (0u64..).zip(payloads) {
-        for ev in decode_hook_payload(v.clone()).expect("decodes") {
-            id.get_or_insert(ev.agent_id());
-            r.apply(&mut scene, ev, t0 + Duration::from_secs(n), Transport::Hook);
-        }
+        let at = t0 + Duration::from_secs(n);
+        apply_hook_payload(&mut r, &mut scene, v.clone(), at);
     }
-    let slot = &scene.agents[&id.expect("a payload")];
+    assert_eq!(scene.agents.len(), 1, "one session's hooks");
+    let slot = scene.agents.values().next().expect("the parent");
     (slot.state.clone(), slot.tool_call_count)
 }
 
@@ -1828,7 +1821,7 @@ fn each_question_of_a_call_is_answered_by_its_own_reply_or_the_calls_end() {
 #[test]
 fn an_answer_naming_no_call_answers_whatever_waits() {
     let hook = |event: &str, call: &str| {
-        json!({"event": event, "session_id": "sess_1", "cwd": "/repo", "tool": "exec_shell",
+        json!({"event": event, "session_id": "sess_1", "cwd": "/repo", "tool": "bash",
                "tool_args": "{}", "tool_call_id": call, "_pixtuoid_source": "codewhale"})
     };
     let before = |call| hook("tool_call_before", call);

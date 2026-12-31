@@ -1,4 +1,5 @@
-//! Test fixtures the floating modules' tests share.
+//! Test fixtures the floating modules' tests share; the Sources panel's test
+//! reads [`smallest_window`] too.
 
 use pixtuoid_core::state::SceneState;
 use pixtuoid_scene::layout::Size;
@@ -6,7 +7,7 @@ use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::sprite::format::Density;
 use winit::dpi::LogicalSize;
 
-use super::geometry::ScaledWindow;
+use super::geometry::{ScaledWindow, Zoom, min_window, window_geometry};
 
 /// The bundled pack's densest art, which the window draws at.
 pub(super) fn density() -> Density {
@@ -15,6 +16,13 @@ pub(super) fn density() -> Density {
 
 pub(super) fn window_1x(w: u32, h: u32) -> ScaledWindow {
     ScaledWindow::on_screen(LogicalSize::new(w, h), 1.0)
+}
+
+/// The smallest window a user can drag to, in px, and where it draws.
+pub(crate) fn smallest_window() -> ((u32, u32), PixelFit) {
+    let window = ScaledWindow::on_screen(min_window(density()), 1.0);
+    let at = window_geometry(window, density(), Zoom::default());
+    (window.physical.into(), at)
 }
 
 /// The window's geometry for an office `size` units big, at the test

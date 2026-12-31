@@ -617,8 +617,8 @@ pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
 
 /// `dir` and every directory under it given back to its owner, for a tree a
 /// CLI made read-only: codewhale's plugin snapshots
-/// (`crates/plugins/src/registry.rs:3063-3067` at `codewhale-hq/Codewhale`
-/// v0.10.5). Each gets rwx: listing a directory needs its read bit, and
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/plugins/src/registry.rs#L3038-L3042>).
+/// Each gets rwx: listing a directory needs its read bit, and
 /// removing an entry its write and search bits, never the entry's own mode
 /// (POSIX.1-2024 `opendir`, `unlink`, `rmdir` EACCES,
 /// <https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html>).
@@ -1066,7 +1066,7 @@ mod tests {
         assert!(removed.is_ok() && calls == 1, "{removed:?} after {calls}");
     }
 
-    /// codewhale 0.10.5 publishes its plugin snapshots as 0o500 directories.
+    /// codewhale 0.10.6 publishes its plugin snapshots as 0o500 directories.
     /// The test adds a directory no bit opens, a symlink out to a read-only
     /// directory and a hard link to a read-only file, the last two of which
     /// must keep their modes.

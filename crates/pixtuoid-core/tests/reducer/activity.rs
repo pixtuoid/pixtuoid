@@ -6,8 +6,8 @@ use pixtuoid_core::state::reducer::Reducer;
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, start_as_at, start_at, tool_use_end, tool_use_start, turn_end,
-    user_action_request,
+    HOOK_AND_TRANSCRIPT, apply_hook_payload, start_as_at, start_at, tool_use_end, tool_use_start,
+    turn_end, user_action_request,
 };
 
 #[test]
@@ -719,7 +719,6 @@ fn an_answered_omp_ask_shows_the_sibling_call_still_running() {
 /// the call still running beside it.
 #[test]
 fn an_answered_cc_prompt_shows_the_parallel_call_still_running() {
-    use pixtuoid_core::source::decoder::decode_hook_payload;
     use serde_json::json;
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
@@ -729,9 +728,7 @@ fn an_answered_cc_prompt_shows_the_parallel_call_still_running() {
         v["_pixtuoid_source"] = json!("claude-code");
         v["session_id"] = json!("ses_par");
         v["cwd"] = json!("/repo");
-        for ev in decode_hook_payload(v).expect("decodes") {
-            r.apply(scene, ev, t0, Transport::Hook);
-        }
+        apply_hook_payload(r, scene, v, t0);
     };
     let pre = |tool: &str, call: &str| {
         json!({"hook_event_name": "PreToolUse", "tool_name": tool,
@@ -774,17 +771,16 @@ fn an_answered_cc_prompt_shows_the_parallel_call_still_running() {
 #[test]
 fn an_answered_agy_question_clears_requires_action_on_either_transport() {
     use pixtuoid_core::source::antigravity::{SOURCE_NAME, decode_ag_line};
-    use pixtuoid_core::source::decoder::decode_hook_payload;
     use serde_json::{Value, json};
     const TRANSCRIPT: &str =
         "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl";
     fn feed(r: &mut Reducer, scene: &mut SceneState, wire: &[(Value, Transport)], at: SystemTime) {
         for (v, tp) in wire {
-            let events = match tp {
-                Transport::Hook => decode_hook_payload(v.clone()).expect("agy's hook decodes"),
-                _ => decode_ag_line(TRANSCRIPT, SOURCE_NAME, v.clone()),
-            };
-            for ev in events {
+            if *tp == Transport::Hook {
+                apply_hook_payload(r, scene, v.clone(), at);
+                continue;
+            }
+            for ev in decode_ag_line(TRANSCRIPT, SOURCE_NAME, v.clone()) {
                 r.apply(scene, ev, at, *tp);
             }
         }
@@ -1472,7 +1468,7 @@ fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
 }
 
 /// grok's report of a turn's end can land past the next turn's start
-/// (`10-hooks.md:684` of the user guide it unpacks).
+/// (`10-hooks.md:702` of the user guide 2.0.31 unpacks).
 #[test]
 fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
@@ -2125,9 +2121,8 @@ fn an_unnamed_start_answers_a_keyless_wait_only_on_its_transport() {
     ));
 }
 
-/// One CC hook payload, decoded by the real decoder: a Bash call unless
-/// `extra` says otherwise.
-fn cc_hook(event: &str, extra: serde_json::Value) -> Vec<AgentEvent> {
+/// One CC hook payload: a Bash call unless `extra` says otherwise.
+fn cc_hook(event: &str, extra: serde_json::Value) -> serde_json::Value {
     use serde_json::json;
     let mut v = json!({"hook_event_name": event, "session_id": "sess-cc", "cwd": "/repo",
                        "tool_name": "Bash", "tool_input": {"command": "rm NOTE.txt"},
@@ -2135,13 +2130,7 @@ fn cc_hook(event: &str, extra: serde_json::Value) -> Vec<AgentEvent> {
     v.as_object_mut()
         .expect("an object")
         .extend(extra.as_object().expect("an object").clone());
-    pixtuoid_core::source::decoder::decode_hook_payload(v).expect("decodes")
-}
-
-fn feed(r: &mut Reducer, scene: &mut SceneState, evs: Vec<AgentEvent>, at: SystemTime) {
-    for ev in evs {
-        r.apply(scene, ev, at, Transport::Hook);
-    }
+    v
 }
 
 #[test]
@@ -2159,9 +2148,9 @@ fn a_cc_notification_waits_only_where_somebody_must_act() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts("claude-code", "sess-cc");
-        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
         let notice = json!({"notification_type": kind, "message": "m"});
-        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
         assert_eq!(requires_action(&scene, id), waits, "{kind}");
     }
 }
@@ -2184,8 +2173,8 @@ fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
     ] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
-        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-        feed(
+        apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        apply_hook_payload(
             &mut r,
             &mut scene,
             cc_hook("SubagentStart", by_child.clone()),
@@ -2193,7 +2182,7 @@ fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
         );
         if child_asks {
             let ask = cc_hook("PermissionRequest", by_child.clone());
-            feed(&mut r, &mut scene, ask, t0);
+            apply_hook_payload(&mut r, &mut scene, ask, t0);
         }
         let later = t0 + Duration::from_secs(6);
         if child_left {
@@ -2204,7 +2193,7 @@ fn a_cc_notice_of_a_subagents_prompt_is_no_wait_of_its_parents() {
             r.apply(&mut scene, end, later, Transport::Jsonl);
         }
         let notice = json!({"notification_type": kind, "message": "m"});
-        feed(&mut r, &mut scene, cc_hook("Notification", notice), later);
+        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), later);
         let case = format!("{kind}, the child asks: {child_asks}, and left: {child_left}");
         assert_eq!(requires_action(&scene, root), root_waits, "{case}");
         if !child_left {
@@ -2220,13 +2209,13 @@ fn a_cc_answer_to_a_form_ends_its_wait() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
     for (kind, waits) in [
         ("elicitation_dialog", true),
         ("elicitation_response", false),
     ] {
         let notice = json!({"notification_type": kind, "message": "m"});
-        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
         assert_eq!(requires_action(&scene, id), waits, "{kind}");
     }
 }
@@ -2251,11 +2240,11 @@ fn a_cc_answer_to_a_form_leaves_a_calls_prompt() {
         ("PermissionRequest", json!({})),
         ("Notification", notice("elicitation_response")),
     ] {
-        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook(event, extra), t0);
     }
     assert!(requires_action(&scene, id), "Bash's prompt still waits");
     let bash = json!({"tool_use_id": "t1"});
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
     assert!(!requires_action(&scene, id));
 }
 
@@ -2294,7 +2283,7 @@ fn a_cc_elicitation_waits_apart_from_any_other_prompt() {
         let form_tool = json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"});
         let calls = [("PreToolUse", bash()), ("PreToolUse", form_tool)];
         for (event, extra) in calls.into_iter().chain(events).chain([then]) {
-            feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+            apply_hook_payload(&mut r, &mut scene, cc_hook(event, extra), t0);
         }
         let asks = match &scene.agents[&id].state {
             ActivityState::RequiresAction { reason } => reason.as_deref(),
@@ -2330,8 +2319,7 @@ impl Grok {
         v["cwd"] = "/repo".into();
         v["_pixtuoid_source"] = "grok".into();
         self.at += Duration::from_millis(50);
-        let evs = pixtuoid_core::source::decoder::decode_hook_payload(v).expect("decodes");
-        feed(&mut self.r, &mut self.scene, evs, self.at);
+        apply_hook_payload(&mut self.r, &mut self.scene, v, self.at);
     }
 
     fn starts(&mut self, session: &str, tool: &str, call: &str) {
@@ -2538,7 +2526,7 @@ fn a_cc_agent_needs_input_registers_no_session() {
     use serde_json::json;
     let mut scene = SceneState::uniform(4);
     let notice = json!({"notification_type": "agent_needs_input", "message": "m"});
-    feed(
+    apply_hook_payload(
         &mut Reducer::new(),
         &mut scene,
         cc_hook("Notification", notice),
@@ -2554,10 +2542,10 @@ fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
     for (kind, waits) in [("elicitation_dialog", true), ("idle_prompt", false)] {
         let notice = json!({"notification_type": kind, "message": "m"});
-        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
         assert_eq!(requires_action(&scene, id), waits, "{kind}");
     }
 }
@@ -2569,7 +2557,7 @@ fn a_cc_idle_prompt_brings_a_swept_session_back() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut scene = SceneState::uniform(4);
     let notice = json!({"notification_type": "idle_prompt", "message": "m"});
-    feed(
+    apply_hook_payload(
         &mut Reducer::new(),
         &mut scene,
         cc_hook("Notification", notice),
@@ -2593,21 +2581,21 @@ fn a_cc_prompt_holds_its_tools_pending_call() {
     start_at(&mut r, &mut scene, id, t0);
     let read = json!({"tool_name": "Read", "tool_use_id": "r1"});
     let bash = json!({"tool_use_id": "t1"});
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", bash.clone()), t0);
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", read.clone()), t0);
-    feed(
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", bash.clone()), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", read.clone()), t0);
+    apply_hook_payload(
         &mut r,
         &mut scene,
         cc_hook("PermissionRequest", json!({})),
         t0,
     );
     assert!(requires_action(&scene, id));
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", read), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", read), t0);
     assert!(
         requires_action(&scene, id),
         "another tool's end answers nothing"
     );
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
@@ -2637,15 +2625,15 @@ fn a_cc_form_outlasts_another_calls_prompt() {
         ("PermissionRequest", json!({})),
         ("Notification", notice("permission_prompt", "the command")),
     ] {
-        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+        apply_hook_payload(&mut r, &mut scene, cc_hook(event, extra), t0);
     }
     assert_eq!(scene.agents[&id].state, asking("the command"));
     let later = t0 + Duration::from_secs(1);
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), later);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", bash), later);
     assert_eq!(scene.agents[&id].state, asking("the form"));
     assert_eq!(scene.agents[&id].state_started_at, t0, "it waits on");
     let next = json!({"tool_use_id": "t2"});
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", next), later);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", next), later);
     assert!(!requires_action(&scene, id));
 }
 
@@ -2661,18 +2649,18 @@ fn a_cc_pre_use_delivered_after_its_prompt_joins_it() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     start_at(&mut r, &mut scene, id, t0);
     let bash = json!({"tool_use_id": "t1"});
-    feed(
+    apply_hook_payload(
         &mut r,
         &mut scene,
         cc_hook("PermissionRequest", json!({})),
         t0,
     );
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", bash.clone()), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", bash.clone()), t0);
     assert!(requires_action(&scene, id), "its pre-use is no answer");
     let read = json!({"tool_name": "Read", "tool_use_id": "r1"});
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", read.clone()), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", read.clone()), t0);
     assert!(requires_action(&scene, id), "nor is another tool's start");
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
     assert!(
         matches!(
             &scene.agents[&id].state,
@@ -2683,7 +2671,7 @@ fn a_cc_pre_use_delivered_after_its_prompt_joins_it() {
         "the Read still runs: {:?}",
         scene.agents[&id].state
     );
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", read), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", read), t0);
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
@@ -2699,11 +2687,11 @@ fn a_pre_use_decoded_after_its_calls_end_holds_no_later_prompt() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     start_at(&mut r, &mut scene, id, t0);
     let (old, new) = (json!({"tool_use_id": "t1"}), json!({"tool_use_id": "t2"}));
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", old.clone()), t0);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", old.clone()), t0);
     let late = t0 + Duration::from_secs(10 * 60);
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", old), late);
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", new.clone()), late);
-    feed(
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", old), late);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PreToolUse", new.clone()), late);
+    apply_hook_payload(
         &mut r,
         &mut scene,
         cc_hook("PermissionRequest", json!({})),
@@ -2713,7 +2701,7 @@ fn a_pre_use_decoded_after_its_calls_end_holds_no_later_prompt() {
         requires_action(&scene, id),
         "premise: the new call is gated"
     );
-    feed(&mut r, &mut scene, cc_hook("PostToolUse", new), late);
+    apply_hook_payload(&mut r, &mut scene, cc_hook("PostToolUse", new), late);
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
@@ -2886,8 +2874,7 @@ fn a_codex_post_tool_use_ends_the_call_its_rollout_started() {
     let post = serde_json::json!({"hook_event_name": "PostToolUse", "session_id": CODEX_SESSION,
         "turn_id": "t1", "cwd": "/repo", "tool_name": "Bash", "tool_use_id": "c",
         "_pixtuoid_source": "codex"});
-    let post = pixtuoid_core::source::decoder::decode_hook_payload(post).expect("decodes");
-    feed(&mut r, &mut scene, post, ran);
+    apply_hook_payload(&mut r, &mut scene, post, ran);
     let slot = &scene.agents[&id];
     assert_eq!(slot.state, ActivityState::Running { item: None });
     assert_eq!(slot.state_started_at, ran);

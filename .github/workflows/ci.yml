@@ -73,7 +73,11 @@ jobs:
     name: ci-gate
     if: ${{ always() }}
     needs: [lint, builds, tests, site, raycast, hermetic]
-    runs-on: ubuntu-latest
+    # Seconds of work that can wait minutes for one of the org's hosted runners
+    # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners),
+    # so a repository variable can name a runner outside that limit. Every merge
+    # needs this job, so leaving a dead runner is a setting to delete, not a PR to merge.
+    runs-on: ${{ vars.SHORT_JOB_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       full: *full

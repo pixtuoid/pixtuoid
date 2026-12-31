@@ -7,7 +7,7 @@ use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS, Reach, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use serde_json::Value;
 
-use super::captures::{fixture_lines, sources_root};
+use super::captures::{fixture_lines, scenario_dir};
 
 /// The recording's lines, the parent and child its `subagent_start` names, and
 /// the child's own session id.
@@ -19,11 +19,7 @@ struct Recording {
 }
 
 fn recording() -> Recording {
-    let lines = fixture_lines(
-        &sources_root()
-            .join("hermes/fixtures/subagent-hermetic")
-            .join(HOOK_PAYLOADS),
-    );
+    let lines = fixture_lines(&scenario_dir("hermes", "subagent-hermetic").join(HOOK_PAYLOADS));
     let start =
         payloads(&lines).swap_remove(at(&lines, |v| v["hook_event_name"] == "subagent_start"));
     let session = |key: &str| start[key].as_str().expect("an id").to_owned();

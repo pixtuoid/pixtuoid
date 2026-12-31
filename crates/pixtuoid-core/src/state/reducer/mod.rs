@@ -43,7 +43,7 @@ pub const STALE_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// For a prompt that waits for its person, and a hook-silent delegation.
 #[doc(hidden)]
 pub const STALE_BLOCKED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-/// A slot that never named its cwd is a seeding ghost.
+/// A slot that never named its cwd is a ghost of its transcript's registration.
 #[doc(hidden)]
 pub const STALE_UNKNOWN_CWD_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
@@ -1138,9 +1138,10 @@ impl Reducer {
     }
 
     /// The `Identity` arm — #221: the identity context a hook decoder attaches
-    /// ahead of an event that may be its session's first sight. Register-or-
-    /// back-fill, NOTHING else: no activity-state change, no `last_event_at`
-    /// refresh. The paired event right behind it carries those.
+    /// ahead of an event that may be its session's first sight, or the decode
+    /// entry behind a start. Register-or-back-fill, NOTHING else: no
+    /// activity-state change, no `last_event_at` refresh. The paired event
+    /// carries those.
     fn apply_identity(
         &mut self,
         scene: &mut SceneState,
@@ -1163,8 +1164,8 @@ impl Reducer {
             if pid.is_some() {
                 slot.pid = pid;
             }
-            // Identity is hook-only, so the process is alive: a JSONL-seeded
-            // unknown-cwd flag must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
+            // Identity is hook-only, so the process is alive: a registration that
+            // named no cwd must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
             slot.unknown_cwd = false;
         } else {
             let attempt = self.attempt(agent_id, AttemptKind::Identity, None);

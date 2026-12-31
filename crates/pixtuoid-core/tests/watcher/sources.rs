@@ -500,7 +500,7 @@ async fn omp_source_rescan_hot_plugs_a_profile_created_mid_run() {
 
     // A second profile re-lists the first: the already-bound root must not be
     // disturbed. (Watcher-count dedup itself is not observable here — one
-    // watcher already emits SessionStart twice, seed + decoded header.)
+    // watcher already emits SessionStart twice, registration + decoded header.)
     let later =
         write_profile_session(dir.path(), "later", "0197f0aa-0000-7000-8000-000000000023").await;
     collect_until(&mut rx, "a second profile must gain a watcher too", |e| {
@@ -667,7 +667,7 @@ async fn omp_source_run_never_registers_the_change_journal() {
 }
 
 #[tokio::test]
-async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_seeds() {
+async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers() {
     use pixtuoid_core::source::omp::OmpSource;
 
     fast_watch();
@@ -683,7 +683,7 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_seeds() {
         let cwd_dir = sessions_root.join("-dev-proj");
         tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
         // Pre-existing, mtime "now" — inside the default initial window, so
-        // ONLY the ended-marker gate can suppress the seed.
+        // ONLY the ended-marker gate can suppress the registration.
         std::fs::write(
             cwd_dir.join("2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001.jsonl"),
             &content,

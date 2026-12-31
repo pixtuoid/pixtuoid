@@ -168,14 +168,14 @@ pub enum Latest {
 
 /// The release jcode's installers fall back to when GitHub's marked latest
 /// lacks their platform's asset: the first other stable `v<semver>` release
-/// that carries it.
+/// that carries it. Cites are jcode's at `v1.12.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fallback {
-    /// `scripts/install.sh:381-421` at v1.1.2: each page newest first, a
+    /// `scripts/install.sh:381-421`: each page newest first, a
     /// release carrying the asset and its line in the sums file, until a page
     /// holds no stable release.
     Newest,
-    /// `scripts/install.ps1:162-201` at v1.1.2: each page in listing order, a
+    /// `scripts/install.ps1:162-201`: each page in listing order, a
     /// release whose sums file names the asset's artifact, while a page is
     /// full.
     First,
@@ -643,7 +643,8 @@ pub struct StepRecord {
     /// Its row's `message`, else its stderr.
     pub message: Option<String>,
     /// After a connect, what `sources --json` finds wrong with the install:
-    /// its `health`, or no connected row; `None` for a sound one.
+    /// its `health`, or no row with it connected and its CLI present; `None` for
+    /// a sound one.
     pub health: Option<String>,
 }
 
@@ -1791,7 +1792,7 @@ mod tests {
                     s.name
                 );
                 // codewhale hands its parent a child's failure in a user-role
-                // message (`crates/tui/src/runtime_handoff.rs:3-4`, `:556-567` at v0.10.2).
+                // message (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_handoff.rs#L3-L4, `#L1041-L1053`).
                 let waits = |f: &Value| {
                     ["toolResultContains", "userMessage"].iter().any(|k| {
                         f["match"][k]

@@ -5,12 +5,12 @@
 //! `DEFAULT_POLL_INTERVAL` after it or a line above it was, behind every such
 //! line, since the watcher reads a file in order. A line's write stamp dates
 //! its write, or for a line with none, the stamped lines around it do. By the
-//! same stamps, [`calls_after_child_end`], a corpus rule, folds a recorded
-//! run's every file to list the calls a child makes once the reducer ended it,
-//! and [`write_windows`] dates a capture's bytes.
+//! same stamps, [`child_ends`] folds a recorded run's every file to say which
+//! children ended and which made calls after the reducer ended them, and
+//! [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
@@ -20,8 +20,9 @@ use super::reads::{Spelling, WRITE_STAMPS};
 use super::{BreadcrumbSink, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
+use crate::source::registry::{ChildEndInference, descriptor_for};
 use crate::state::{ActivityState, SceneState};
-use crate::{AgentEvent, Transport};
+use crate::{AgentEvent, AgentId, Transport};
 
 /// One event a merge applied.
 #[derive(Debug, Clone)]
@@ -207,7 +208,7 @@ impl Stamp {
 
 /// The instants each unit ([`wire_units`](super::wire_units)) of a `source`
 /// capture's `file` could have been written at, by the stamp
-/// [`calls_after_child_end`] orders it by; a unit with none names none.
+/// [`child_ends`] orders it by; a unit with none names none.
 ///
 /// # Errors
 ///
@@ -508,18 +509,30 @@ impl Iterator for Merges {
     }
 }
 
-/// Each call a recorded run's child makes once the reducer has ended it, by
-/// the file and unit ([`wire_units`](super::wire_units)) that names it. The
-/// run's `files` (`capture_files_under`), each with its bytes, fold through one
-/// [`Fold`] unit by unit in the order their stamps (`Stamp`) say they
-/// were written, one with none at its file's nearest stamp before it, or at its
-/// first where none comes before. The reducer is the one authority on a
-/// child's end, so a decoder's end at a stop whose hook kept the turn going,
-/// and an end its source's `child_end_inference` draws for a child that runs
-/// on, are each found by the calls the child goes on to make, until a unit
-/// shows it again with none of its ended life's work. Two files' units that share a stamp,
-/// or of which one has none, are no evidence of their order: a call counts
-/// only after an end its own file brought, or one stamped before it.
+/// What one fold of a recorded run shows of its children's ends.
+#[derive(Debug)]
+pub struct ChildEnds {
+    /// Each call a child makes once the reducer has ended it, by the file and
+    /// unit ([`wire_units`](super::wire_units)) that names it.
+    pub calls_after: Vec<String>,
+    /// Each child that has ended when the run does: one the reducer took out
+    /// while its parent stood, or by an end that names it, and that nothing
+    /// brought back. No run deletes a [`ChildEndInference::Durable`] child, so
+    /// one has ended while it stands Idle. A root that an end names is in it too.
+    pub(crate) ended: BTreeSet<AgentId>,
+}
+
+/// How a recorded run's children end. The run's `files` (`capture_files_under`),
+/// each with its bytes, fold through one [`Fold`] unit by unit in the order their
+/// stamps (`Stamp`) say they were written, one with none at its file's nearest
+/// stamp before it, or at its first where none comes before. The reducer is the
+/// one authority on a child's end, so a decoder's end at a stop whose hook kept
+/// the turn going, and an end its source's `child_end_inference` draws for a
+/// child that runs on, are each found by the calls the child goes on to make,
+/// until a unit shows it again with none of its ended life's work. Two files'
+/// units that share a stamp, or of which one has none, are no evidence of their
+/// order: a call counts only after an end its own file brought, or one stamped
+/// before it.
 ///
 /// # Errors
 ///
@@ -528,11 +541,12 @@ impl Iterator for Merges {
 /// # Panics
 ///
 /// As [`Fold::feed`].
-pub fn calls_after_child_end(
+pub fn child_ends(
     source: &str,
     files: &[(std::path::PathBuf, WireBody)],
-) -> std::io::Result<Vec<String>> {
-    use std::collections::{HashMap, HashSet};
+) -> std::io::Result<ChildEnds> {
+    let durable = descriptor_for(source)
+        .is_some_and(|d| d.caps().child_end_inference == ChildEndInference::Durable);
     let mut units: Vec<(Option<Duration>, usize, usize, WireLine)> = Vec::new();
     // Each file with a decoder, by the drive that reads it.
     let mut drives = Vec::new();
@@ -571,18 +585,17 @@ pub fn calls_after_child_end(
     // Each child the reducer ended in its current life, by the file and stamp
     // of the unit it first stood ended at, as a later end never stands in for
     // the first.
-    let mut ended: HashMap<crate::AgentId, (usize, Option<Duration>)> = HashMap::new();
+    let mut first_ends: HashMap<AgentId, (usize, Option<Duration>)> = HashMap::new();
     let mut found = Vec::new();
+    let mut ended = BTreeSet::new();
     for (stamp, ix, unit_ix, unit) in units {
         let (file, drive) = &drives[ix];
         if let Some(stamp) = stamp {
             at = at.max(SystemTime::UNIX_EPOCH + stamp);
         }
-        let shown = |d: &Driven, child: &crate::AgentId| {
-            (d.scene.agents.get(child)).is_some_and(|s| s.exiting_at.is_none())
-        };
-        let hidden: HashSet<_> = (ended.keys())
-            .filter(|child| !shown(fold.driven(), child))
+        let stood = standing(fold.driven());
+        let hidden: HashSet<_> = (first_ends.keys())
+            .filter(|child| !stood.contains(child))
             .copied()
             .collect();
         let seen = fold.driven().events.len();
@@ -620,7 +633,7 @@ pub fn calls_after_child_end(
             let after = |&(end_ix, end): &(usize, Option<Duration>)| {
                 end_ix == ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
             };
-            if ended.get(agent_id).is_some_and(after) {
+            if first_ends.get(agent_id).is_some_and(after) {
                 let name = file.file_name().unwrap_or_default();
                 found.push(format!(
                     "{} unit {}: the child's call {call:?} after its own end",
@@ -632,19 +645,56 @@ pub fn calls_after_child_end(
         // The unit that shows a hidden child again starts its next life unless
         // it carries the child's work too: reasonix leads a child's tool and
         // ask hooks with a start that only registers it.
-        ended.retain(|child, _| {
-            !hidden.contains(child) || !shown(driven, child) || worked.contains(child)
+        let stands = standing(driven);
+        first_ends.retain(|child, _| {
+            !hidden.contains(child) || !stands.contains(child) || worked.contains(child)
         });
         let exiting = (driven.scene.agents.values())
             .filter(|s| s.parent_id.is_some() && s.exiting_at.is_some())
             .map(|s| s.agent_id);
         for child in exiting.chain(slotless) {
-            ended.entry(child).or_insert((ix, stamp));
+            first_ends.entry(child).or_insert((ix, stamp));
         }
+        for (child, slot) in &driven.scene.agents {
+            let Some(parent) = &slot.parent_id else {
+                continue;
+            };
+            let has_ended = if stands.contains(child) {
+                durable && slot.state == ActivityState::Idle
+            } else if stood.contains(child) {
+                stands.contains(parent)
+            } else {
+                continue;
+            };
+            if has_ended {
+                ended.insert(*child);
+            } else {
+                ended.remove(child);
+            }
+        }
+        // Even one its parent's end took out first: a Workflow journal's units
+        // carry no stamp, so they fold last.
+        ended.extend(driven.events[seen..].iter().filter_map(|e| match e {
+            AgentEvent::SessionEnd { agent_id, .. } => {
+                (!stands.contains(agent_id)).then_some(*agent_id)
+            }
+            _ => None,
+        }));
     }
     // A hook that announces a call before it starts states both of one call.
     found.dedup();
-    Ok(found)
+    Ok(ChildEnds {
+        calls_after: found,
+        ended,
+    })
+}
+
+/// The agents of `d`'s scene that aren't walking out.
+fn standing(d: &Driven) -> HashSet<AgentId> {
+    (d.scene.agents.values())
+        .filter(|s| s.exiting_at.is_none())
+        .map(|s| s.agent_id)
+        .collect()
 }
 
 #[cfg(test)]
@@ -1085,9 +1135,9 @@ mod tests {
         cc_hook("SubagentStart", ms, true, json!({}))
     }
 
-    /// The corpus rule's findings over a claude-code run whose child starts
-    /// before anything else: the root's transcript `s1.jsonl` then the hooks,
-    /// each its units one per line.
+    /// The calls [`child_ends`] finds after a child's end, over a claude-code
+    /// run whose child starts before anything else: the root's transcript
+    /// `s1.jsonl` then the hooks, each its units one per line.
     fn cc_found(transcript: Vec<Value>, hooks: Vec<Value>) -> Vec<String> {
         let hooks = [vec![cc_child_start(500)], hooks].concat();
         let text = |units: Vec<Value>| units.iter().map(|u| format!("{u}\n")).collect();
@@ -1095,13 +1145,13 @@ mod tests {
         calls_over("claude-code", &files)
     }
 
-    /// The corpus rule's findings over a `source` run of `files`, each
-    /// `(path, text)`.
+    /// The calls [`child_ends`] finds after a child's end, over a `source` run
+    /// of `files`, each `(path, text)`.
     fn calls_over(source: &str, files: &[(&str, String)]) -> Vec<String> {
         let files: Vec<_> = (files.iter())
             .map(|(name, text)| (name.into(), WireBody::unchecked(text.clone().into_bytes())))
             .collect();
-        calls_after_child_end(source, &files).expect("UTF-8")
+        (child_ends(source, &files).expect("UTF-8")).calls_after
     }
 
     /// The child `a1`'s notice on its root's transcript, written at `ms`.
