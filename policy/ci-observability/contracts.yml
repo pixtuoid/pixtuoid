@@ -528,9 +528,9 @@
   why: >-
     These jobs publish or force-push, so a fork must not run them: every entry
     job (one with no `needs`; the rest inherit its skip) gates on the
-    repository's id rather than its owner/name. A transfer keeps the id (the
-    old name 301s to /repositories/<id>), while a name gate would skip every
-    release after one, silently.
+    repository's id rather than its owner/name. The id is immutable
+    (https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims),
+    while a name gate would skip every release after a transfer, silently.
   assert: |
     [.jobs[] | select(has("needs") | not) | .if // ""] as $entries
     | ($entries | length > 0)
