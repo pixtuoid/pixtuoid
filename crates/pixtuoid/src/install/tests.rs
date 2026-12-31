@@ -3362,15 +3362,14 @@ fn antigravity_reports_what_agy_lists() {
     });
 }
 
-/// A launch asks before it draws, so a hung `agy` holds the office no longer
-/// than `io::SHORT_RUN_LIMIT`.
+/// A launch asks before it draws, so a hung `agy` holds the office no longer than a check.
 #[cfg(unix)]
 #[test]
 fn antigravity_gives_up_on_an_agy_that_never_answers() {
     with_fake_hosts(|fake| {
         std::fs::write(fake.join("agy"), "#!/bin/sh\nexec sleep 600\n").unwrap();
         let e = (ANTIGRAVITY.host().unwrap().is_registered)(fake).unwrap_err();
-        let limit = format!("did not finish within {:?}", io::SHORT_RUN_LIMIT);
+        let limit = format!("did not finish within {:?}", io::CHECK_LIMIT);
         assert!(format!("{e:#}").contains(&limit), "{e:#}");
     });
 }

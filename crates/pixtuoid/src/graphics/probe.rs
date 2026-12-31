@@ -7,7 +7,6 @@ use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
 
 use super::wire::{self, Answer, Passthrough, Question, Reader, ReportedCell};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv};
-use crate::install::io::child_output;
 
 /// The capability query's kitty image: kitty's own example's id
 /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
@@ -288,9 +287,12 @@ fn passthrough_off(env: &TermEnv, read: impl FnOnce() -> Option<bool>) -> bool {
 
 /// Our pane's `allow-passthrough`, inherited value included
 /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
-/// say in time.
+/// say.
 fn tmux_passthrough() -> Option<bool> {
-    let out = child_output("tmux", &["show-options", "-Apv", "allow-passthrough"])?;
+    let out = std::process::Command::new("tmux")
+        .args(["show-options", "-Apv", "allow-passthrough"])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }

@@ -34,7 +34,7 @@ impl LogScanResult {
 
 const SAMPLE_CAP: usize = 5;
 
-use crate::install::io::SHORT_RUN_LIMIT;
+use crate::install::io::CHECK_LIMIT;
 use crate::strip_control_chars as sanitize;
 
 struct DriftLine<'a> {
@@ -894,7 +894,7 @@ fn collect(
         })
         .unzip();
     let user_home = pixtuoid_core::platform::user_home_opt();
-    let versions = probe_versions(&probes, user_home.as_deref(), SHORT_RUN_LIMIT);
+    let versions = probe_versions(&probes, user_home.as_deref(), CHECK_LIMIT);
     for (row, version) in rows.iter_mut().zip(versions) {
         row.installed_version = version;
     }
@@ -2374,7 +2374,7 @@ mod tests {
             Some(vec![failed.as_str(), "--version"]),
             Some(vec![missing.as_str(), "--version"]),
         ];
-        let got = probe_versions(&probes, Some(dir.path()), SHORT_RUN_LIMIT);
+        let got = probe_versions(&probes, Some(dir.path()), CHECK_LIMIT);
         assert_eq!(got[0], InstalledVersion::Unasked);
         assert_eq!(got[1], InstalledVersion::Read("1.2.3".into()));
         let why = |v: &InstalledVersion| match v {
@@ -2462,7 +2462,7 @@ mod tests {
         let was = std::env::current_dir().unwrap();
         std::env::set_current_dir(typed_in.path()).unwrap();
         let got = temp_env::with_var("PATH", Some("bin"), || {
-            probe_versions(&[Some(["cli"])], Some(home.path()), SHORT_RUN_LIMIT)
+            probe_versions(&[Some(["cli"])], Some(home.path()), CHECK_LIMIT)
         });
         std::env::set_current_dir(was).unwrap();
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));

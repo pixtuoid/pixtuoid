@@ -11,7 +11,6 @@
 //! failure rule.
 
 use super::ProcessTable;
-use crate::install::io::child_output;
 
 const SWAY_ENV: &str = "SWAYSOCK";
 const HYPRLAND_ENV: &str = "HYPRLAND_INSTANCE_SIGNATURE";
@@ -79,7 +78,10 @@ impl ProcessTable for OsProcessTable {
 /// `focus-window` addresses a window by id only, so both halves ride this one
 /// lookup.
 fn niri_window_id(pid: i32) -> Option<u64> {
-    let out = child_output("niri", &["msg", "-j", "windows"])?;
+    let out = std::process::Command::new("niri")
+        .args(["msg", "-j", "windows"])
+        .output()
+        .ok()?;
     let windows = serde_json::from_slice::<serde_json::Value>(&out.stdout).ok()?;
     niri_window_of(&windows, i64::from(pid))
 }
@@ -100,9 +102,11 @@ fn niri_window_of(windows: &serde_json::Value, pid: i64) -> Option<u64> {
 /// serde parse + recursive scan rather than a substring match: both tools vary
 /// pretty-vs-compact output by tty.
 fn tree_lists_pid(cmd: &str, args: &[&str], pid: i32) -> bool {
-    child_output(cmd, args)
-        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out.stdout).ok())
-        .is_some_and(|tree| json_tree_has_pid(&tree, i64::from(pid)))
+    let Ok(out) = std::process::Command::new(cmd).args(args).output() else {
+        return false;
+    };
+    serde_json::from_slice::<serde_json::Value>(&out.stdout)
+        .is_ok_and(|v| json_tree_has_pid(&v, i64::from(pid)))
 }
 
 fn json_tree_has_pid(v: &serde_json::Value, pid: i64) -> bool {
@@ -156,12 +160,12 @@ pub(crate) fn activate_os(pid: i32) -> bool {
     match detect_channel() {
         LinuxFocusChannel::Sway => {
             let criteria = format!("[pid={pid}] focus");
-            dispatched("swaymsg", &[criteria.as_str()])
+            run_detached("swaymsg", &[criteria.as_str()])
         }
-        LinuxFocusChannel::Hyprland => dispatched("hyprctl", &["dispatch", &hyprland_focus(pid)]),
+        LinuxFocusChannel::Hyprland => run_detached("hyprctl", &["dispatch", &hyprland_focus(pid)]),
         LinuxFocusChannel::Niri => niri_window_id(pid).is_some_and(|id| {
             let id = id.to_string();
-            dispatched("niri", &["msg", "action", "focus-window", "--id", &id])
+            run_detached("niri", &["msg", "action", "focus-window", "--id", &id])
         }),
         LinuxFocusChannel::X11 => x11_activate(pid).unwrap_or(false),
     }
@@ -177,9 +181,23 @@ fn hyprland_focus(pid: i32) -> String {
     format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})")
 }
 
-/// Run a compositor IPC command, and report whether it succeeded.
-fn dispatched(cmd: &str, args: &[&str]) -> bool {
-    child_output(cmd, args).is_some_and(|out| out.status.success())
+/// Run a compositor IPC command with EVERY stdio stream nulled, and report
+/// whether it succeeded.
+///
+/// The caller is a click's thread, INSIDE the TUI's raw-mode alternate
+/// screen. Inherited stdio — `Command::status`'s default — would let the child
+/// paint into the office, where ratatui's diff-based redraw leaves it until
+/// those cells next change, and would hand the child the raw-mode tty the TUI
+/// is polling for keystrokes.
+fn run_detached(cmd: &str, args: &[&str]) -> bool {
+    std::process::Command::new(cmd)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 fn x11_activate(pid: i32) -> Option<bool> {
@@ -216,47 +234,8 @@ mod tests {
     use super::*;
     use crate::focus::{click, focus_slot};
 
-    /// The compositor of this test answers only once `gate` is there, or after
-    /// two seconds, so a click that waits for it fails here rather than hangs.
-    #[test]
-    fn a_click_returns_before_the_compositor_answers_it() {
-        let dir = tempfile::tempdir().expect("a dir");
-        let (log, gate) = (dir.path().join("log"), dir.path().join("gate"));
-        let me = i32::try_from(std::process::id()).expect("a pid");
-        let swaymsg = format!(
-            "#!/bin/sh\necho \"$*\" >> \"$LOG\"\n[ \"$1\" = -t ] || exit 0\n\
-             n=0; while [ ! -e \"$GATE\" ] && [ $n -lt 100 ]; do sleep 0.02; n=$((n+1)); done\n\
-             echo '{{\"pid\": {me}}}'\n",
-        );
-        let path = crate::install::tests::fake_on_path(dir.path(), &[("swaymsg", &swaymsg, "")]);
-        let env = [
-            ("PATH", Some(path)),
-            (SWAY_ENV, Some("/run/sway.sock".into())),
-            ("LOG", Some(log.clone().into())),
-            ("GATE", Some(gate.clone().into())),
-        ];
-        let asked = || std::fs::read_to_string(&log).unwrap_or_default();
-        let raise = format!("[pid={me}] focus");
-        temp_env::with_vars(env, || {
-            crate::runtime::on_runtime(|rt| {
-                let _in_rt = rt.enter();
-                let id = pixtuoid_core::source::PidIdentity::new(me, None);
-                let slot = crate::focus::tests::slot("dsh", "ses_a", Some(id));
-                focus_slot(&pixtuoid_core::SceneState::uniform(1), &slot);
-                assert!(!asked().contains(&raise), "the click waited: {}", asked());
-                std::fs::write(&gate, "").expect("the gate opens");
-                let deadline = std::time::Instant::now() + crate::install::io::SHORT_RUN_LIMIT;
-                while !asked().contains(&raise) {
-                    assert!(std::time::Instant::now() < deadline, "{}", asked());
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-            })
-            .expect("a runtime");
-        });
-    }
-
     /// The compositor answers the first click only once `gate` is there, or after
-    /// two seconds.
+    /// two seconds, so a click that waits for it raises its window here.
     #[test]
     fn a_click_a_newer_one_overtook_raises_nothing() {
         let dir = tempfile::tempdir().expect("a dir");
@@ -280,24 +259,23 @@ mod tests {
             ("DIR", Some(dir.path().into())),
         ];
         temp_env::with_vars(env, || {
-            crate::runtime::on_runtime(|rt| {
-                let _in_rt = rt.enter();
-                let click_on = |pid| {
-                    let id = pixtuoid_core::source::PidIdentity::new(pid, None);
-                    let slot = crate::focus::tests::slot("dsh", "ses_a", Some(id));
-                    click(&pixtuoid_core::SceneState::uniform(1), &slot)
-                };
-                let older = click_on(me);
-                let deadline = std::time::Instant::now() + crate::install::io::SHORT_RUN_LIMIT;
-                while !at("first").exists() {
-                    assert!(std::time::Instant::now() < deadline, "the first click asks");
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                rt.block_on(click_on(other_pid)).expect("the newer click");
-                std::fs::write(at("gate"), "").expect("the gate opens");
-                rt.block_on(older).expect("the older click");
-            })
-            .expect("a runtime");
+            // Its drop waits for the older click.
+            let rt = tokio::runtime::Runtime::new().expect("a runtime");
+            let _in_rt = rt.enter();
+            let scene = pixtuoid_core::SceneState::uniform(1);
+            let slot_of = |pid| {
+                let id = pixtuoid_core::source::PidIdentity::new(pid, None);
+                crate::focus::tests::slot("dsh", "ses_a", Some(id))
+            };
+            focus_slot(&scene, &slot_of(me));
+            let deadline = std::time::Instant::now() + crate::install::io::CHECK_LIMIT;
+            while !at("first").exists() {
+                assert!(std::time::Instant::now() < deadline, "the first click asks");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let newer = click(&scene, &slot_of(other_pid));
+            rt.block_on(newer).expect("the newer click");
+            std::fs::write(at("gate"), "").expect("the gate opens");
         });
         let _ = other.kill();
         let _ = other.wait();

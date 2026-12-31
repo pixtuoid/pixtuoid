@@ -533,10 +533,10 @@ impl HostCli {
     }
 }
 
-/// How long a child that only answers a question or raises a window may run. Far
-/// past the shim's own send bound, whose clock starts only once it runs, since a
-/// first launch can stall in the OS before that.
-pub(crate) const SHORT_RUN_LIMIT: Duration = Duration::from_secs(5);
+/// How long a check's run may take, a shim's, a CLI's `--version` or its plugin
+/// list: far past the shim's own send bound, whose clock starts only once it runs,
+/// since a first launch can stall in the OS before that.
+pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
 
 /// How long each run of a host CLI may take in a change to its plugins: two of
 /// Claude Code's own marketplace git timeouts, a refresh and the re-clone that
@@ -549,17 +549,6 @@ const HOST_CLI_LIMIT: Duration = Duration::from_secs(300);
 /// A run polls `try_wait`, which answers an exit and never a stop, so a stopped
 /// host CLI still meets the kill.
 const EXIT_POLL: Duration = Duration::from_millis(20);
-
-/// What `cmd` says, `None` when it doesn't run or finish within
-/// [`SHORT_RUN_LIMIT`]. No stream of it is the terminal: a child that inherits
-/// them paints into the TUI's alternate screen, where ratatui's diffed redraw
-/// leaves it, and reads the TUI's keys.
-#[cfg(unix)]
-pub(crate) fn child_output(cmd: &str, args: &[&str]) -> Option<std::process::Output> {
-    let mut command = std::process::Command::new(cmd);
-    command.args(args);
-    output_within(command, SHORT_RUN_LIMIT).ok()?
-}
 
 /// `command`'s output with stdin null, or `None` past `limit`. Past it, or on an
 /// error, its process group (Unix) or Job Object (Windows) is killed: a launcher
