@@ -115,8 +115,8 @@ impl PantryRoom {
         let x = if r.x + r.width / 2 < counter.x + counter.width / 2 {
             (counter.x - b.x >= r.width).then(|| counter.x - r.width)
         } else {
-            let east_end = counter.x + counter.width;
-            (b.x + b.width - east_end >= r.width).then_some(east_end)
+            let east_end = counter.right();
+            (b.right() - east_end >= r.width).then_some(east_end)
         };
         x.map(|x| Bounds { x, ..r })
     }
@@ -149,7 +149,7 @@ impl PantryRoom {
             return None;
         }
         self.off_the_counter(Bounds {
-            x: b.x + b.width - EAST_GAP - WATER_COOLER.w,
+            x: b.right() - EAST_GAP - WATER_COOLER.w,
             y: b.y + BASE_DY - WATER_COOLER.h,
             width: WATER_COOLER.w,
             height: WATER_COOLER.h,
@@ -169,7 +169,7 @@ impl PantryRoom {
         }
         self.off_the_counter(Bounds {
             x: b.x + 3,
-            y: b.y + b.height - 14,
+            y: b.bottom() - 14,
             width: 4,
             height: 5,
         })
@@ -234,7 +234,7 @@ pub(crate) fn place_kitchen_island(
     let stand_dx = half_w + island.pad + 1;
     let counter_north = PantryRoom::counter_north(pr, counter);
     let min_x = pr.x + clr + stand_dx;
-    let max_x = (pr.x + pr.width).saturating_sub(clr + stand_dx);
+    let max_x = pr.right().saturating_sub(clr + stand_dx);
     // The bartenders' approach lane — the walkable row above the body's padded
     // strip — must be in-room too.
     let min_y = pr.y + clr + half_h + island.pad;

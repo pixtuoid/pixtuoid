@@ -139,7 +139,7 @@ impl Bounds {
         let x = self.x.saturating_sub(dx);
         Bounds {
             x,
-            width: self.x + self.width + dx - x,
+            width: self.right() + dx - x,
             ..self
         }
     }
