@@ -630,14 +630,15 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (`docs/HOOKS.md:11` @ v0.99.1)",
+        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md#L11)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     own_step: None,
-    // Each hook lookup reads a config it reloads once the file's mtime or length
-    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
-    // `:416-418` @ v1.0.3).
+    // Each hook lookup (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230)
+    // reads a config it reloads once the file's mtime or length changes
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L245-L256,
+    // #L329-L337).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),
