@@ -5,10 +5,10 @@
 use std::time::SystemTime;
 
 use crate::sprite::Rgb;
-use pixtuoid_core::source::registry::descriptor_for;
 use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
+use crate::badge::source_letters;
 use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, one_line, truncate, truncate_row, truncate_start};
 use crate::display::{BADGE_MARKER, GatewayCard, Icon};
@@ -324,12 +324,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         _ => {}
     }
     let dim = |text: String| TipSpan::new(text, TipTone::Dim);
-    let prefix = descriptor_for(agent.source.as_ref()).map_or("??", |d| d.label_prefix);
+    let letters = source_letters(&agent.source);
     let mut rows = vec![
         TipRow::Heading {
             left: vec![
-                TipSpan::new(BADGE_MARKER, TipTone::Source(prefix)),
-                TipSpan::new(format!("{prefix:<2} {}", agent.label), TipTone::Title),
+                TipSpan::new(BADGE_MARKER, TipTone::Source(letters)),
+                TipSpan::new(format!("{letters} {}", agent.label), TipTone::Title),
             ],
             right: TipSpan::new(Suffix::of(agent.agent_id).tail(), TipTone::Dim),
         },
@@ -392,9 +392,7 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
     }
     // Fresh agents show no running-% meter — the % is noise before ~5s of accounting.
     if kind == RungKind::Running && session_secs >= 5 {
-        // `running_ms` takes in a span only when it ends.
-        let running_ms = agent.running_ms + crate::anim::elapsed_ms(now, agent.state_started_at);
-        let pct = ((running_ms / 1000) * 100 / session_secs).min(100);
+        let pct = ((agent.running_ms_at(now) / 1000) * 100 / session_secs).min(100);
         let filled = (pct as usize * 5).div_ceil(100).min(5);
         let meter =
             Icon::MeterOn.terminal().repeat(filled) + &Icon::MeterOff.terminal().repeat(5 - filled);

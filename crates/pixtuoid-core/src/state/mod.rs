@@ -338,7 +338,8 @@ pub struct AgentSlot {
     /// Monotonic count of the tool calls pixtuoid has read from this agent, short
     /// of its session's own when the first read skipped a long transcript.
     pub tool_call_count: u32,
-    /// Cumulative milliseconds spent in the `Running` state.
+    /// Milliseconds spent in the `Running` spans that have ended;
+    /// [`Self::running_ms_at`] adds the open one.
     pub running_ms: u64,
     /// Whether `cwd` is empty, with no parent at the session's start and no
     /// hook's [`Identity`](crate::AgentEvent::Identity) since, so that the stale
@@ -389,6 +390,19 @@ impl AgentSlot {
     /// out without a desk never takes one: seated, it would appear partway through its exit.
     pub fn claims_a_desk(&self) -> bool {
         self.desk.is_some() || self.exiting_at.is_none()
+    }
+
+    /// Milliseconds spent `Running` up to `now`, the open span included.
+    pub fn running_ms_at(&self, now: SystemTime) -> u64 {
+        let open = match self.state {
+            ActivityState::Running { .. } => now
+                .duration_since(self.state_started_at)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            ActivityState::Idle | ActivityState::RequiresAction { .. } => 0,
+        };
+        // A device's `running_ms` is whatever its server sent.
+        self.running_ms.saturating_add(open)
     }
 
     /// Whether its exit walk has had [`EXIT_GRACE_WINDOW`](reducer::EXIT_GRACE_WINDOW)
@@ -892,6 +906,37 @@ mod tests {
             ultracode: false,
             tokens_used: 0,
             last_usage: None,
+        }
+    }
+
+    #[test]
+    fn the_time_running_counts_the_open_span_only_while_running() {
+        use std::time::Duration;
+        let slot = make_slot(AgentId::from_transcript_path("/p/run.jsonl"), 0);
+        let running = AgentSlot {
+            state: ActivityState::Running { item: None },
+            running_ms: 1_000,
+            ..slot
+        };
+        let entered = running.state_started_at;
+        let later = entered + Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(later), 3_000);
+        let backward = entered - Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(backward), 1_000, "a backward clock");
+        let sent = AgentSlot {
+            running_ms: u64::MAX,
+            ..running.clone()
+        };
+        assert_eq!(sent.running_ms_at(later), u64::MAX);
+        for state in [
+            ActivityState::Idle,
+            ActivityState::RequiresAction { reason: None },
+        ] {
+            let resting = AgentSlot {
+                state,
+                ..running.clone()
+            };
+            assert_eq!(resting.running_ms_at(later), 1_000, "{:?}", resting.state);
         }
     }
 

@@ -53,6 +53,12 @@ pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
     }
 }
 
+/// The letters a tag names `source` by, after its [`BADGE_MARKER`]: `??` for
+/// one the registry has no row for.
+pub fn source_letters(source: &str) -> &'static str {
+    descriptor_for(source).map_or("??", |d| d.label_prefix)
+}
+
 /// The cells of a badge its marker leaves the name.
 pub(crate) fn name_cells() -> u16 {
     let marker = crate::display::text::cells(BADGE_MARKER.encode_utf8(&mut [0; 4]));
@@ -74,7 +80,7 @@ pub(crate) fn badge_plate_colour(theme: &Theme) -> Rgb {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge_ink, badge_text};
+    use super::{badge_ink, badge_text, source_letters};
     use crate::footer::RungKind;
     use crate::nameplate::{Namesakes, Suffix};
     use pixtuoid_core::AgentId;
@@ -208,6 +214,18 @@ mod tests {
         let theme = &crate::theme::NORMAL;
         let ink = badge_ink(&of("unregistered", "cc\u{b7}repo", running()), theme);
         assert_eq!(ink.marker, theme.ui.label_running);
+    }
+
+    /// Two cells each, the width a panel's columns leave a tag's letters.
+    #[test]
+    fn every_source_has_two_letters_an_unregistered_one_included() {
+        let registered = pixtuoid_core::source::registry::REGISTRY
+            .iter()
+            .map(|d| (d.name, d.label_prefix));
+        for (source, letters) in registered.chain([("unregistered", "??")]) {
+            assert_eq!(source_letters(source), letters, "{source}");
+            assert_eq!(crate::display::text::cells(letters), 2, "{source}");
+        }
     }
 
     /// A namesake's badge, as every painter builds it, is its whole nameplate

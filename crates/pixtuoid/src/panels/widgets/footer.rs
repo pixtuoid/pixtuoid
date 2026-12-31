@@ -18,11 +18,11 @@ fn hint(key: crossterm::event::KeyCode, word: &str) -> String {
     format!("[{key}]{}", word.strip_prefix(key.as_str()).unwrap_or(word))
 }
 
-/// The bare office's stats-tier keys, the pause key hinted as `pause`.
-fn office_keys(pause: &str) -> String {
+/// The bare office's stats-tier keys, the pause key hinted as `pause_word`.
+fn office_keys(pause_word: &str) -> String {
     let hints = [
         (keys::HELP, "help"),
-        (keys::PAUSE, pause),
+        (keys::PAUSE, pause_word),
         (keys::APPEARANCE, "theme"),
         (keys::QUIT, "quit"),
     ];
