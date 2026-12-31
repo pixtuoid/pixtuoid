@@ -2636,15 +2636,15 @@ test('tabs: the install switcher has one tab stop, arrows select but a chord doe
   await expect(tabs.nth(n - 1)).toBeFocused(); // wraps
   await page.keyboard.press('Home');
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
-  // Alt+Left is the browser's Back.
-  const goesBack = await tabs
+  // A modifier chord is left to the browser.
+  const uncancelled = await tabs
     .first()
     .evaluate((tab) =>
       tab.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, cancelable: true })
       )
     );
-  expect(goesBack).toBe(true);
+  expect(uncancelled).toBe(true);
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   // Two picks in one task: the second skips the first's view transition before it is ready.
   await tabs.evaluateAll((els) => els.slice(0, 2).forEach((el) => (el as HTMLElement).click()));
@@ -2950,7 +2950,8 @@ test('each TOC link lights its own entry once its scroll ends, down the page and
     .poll(() => page.evaluate(() => scrollY + innerHeight - document.documentElement.scrollHeight))
     .toBeGreaterThan(-1);
   const last = page.locator(`[id="${await slugOf(links.last())}"]`);
-  expect((await last.boundingBox())!.y, 'the last section fills the viewport').toBeGreaterThan(200);
+  const { y } = (await last.boundingBox())!;
+  expect(y, 'the page ends before the last heading can land').toBeGreaterThan(200);
 });
 
 test('a resize, with no scroll, clears the lit entry when no section is in view', async ({
