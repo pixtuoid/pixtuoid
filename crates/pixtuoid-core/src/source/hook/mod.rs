@@ -403,7 +403,7 @@ async fn handle_conn(
                 // The shim-supplied CLI pid, deliberately NOT gated on `pid_watch`:
                 // a platform with no exit-watch backend, or one that failed to
                 // init, must not take the slot's focus stamp down with it —
-                // only the BIND below needs the watch.
+                // only the bind and unbind below need the watch.
                 let pid = obj
                     .get(PID_STAMP)
                     .and_then(serde_json::Value::as_i64)

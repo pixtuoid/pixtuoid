@@ -547,9 +547,9 @@ impl CopyId {
 /// ([`pid_start_marker`]) — together they name ONE process incarnation, so a
 /// focus click can refuse a RECYCLED pid: re-read the marker, and a mismatch
 /// (or a dead pid) means this is not the process the hook came from.
-/// `started: None` = no marker was readable at stamp time (non-unix daemon,
-/// EPERM); the click-time guard then skips the identity check, so a markerless
-/// stamp retains a recycled-pid residual until the stale sweep.
+/// `started: None` = that read found no marker; the click-time guard then skips
+/// the identity check, so a markerless stamp retains a recycled-pid residual
+/// until the stale sweep.
 ///
 /// `non_exhaustive`: cross-crate construction goes through
 /// [`PidIdentity::new`], so a future identity component is a non-breaking add.
