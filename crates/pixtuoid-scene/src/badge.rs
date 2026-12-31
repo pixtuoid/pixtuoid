@@ -85,7 +85,7 @@ mod tests {
     use crate::nameplate::{Namesakes, Suffix};
     use pixtuoid_core::AgentId;
     use pixtuoid_core::state::{
-        ActivityState, AgentSlot, FloorDesk, SceneState, ToolKind, ToolUse,
+        ActivityState, AgentSlot, CalledTool, FloorDesk, SceneState, ToolUse,
     };
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -134,8 +134,7 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some("Edit".into()),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit".into()),
             }),
         }
     }

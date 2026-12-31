@@ -62,6 +62,8 @@ pub const SOURCE_NAME: &str = "codewhale";
 const TOOLS: Tools = Tools {
     // A question fires `waiting_for_user`.
     asking: &[],
+    // `agent`'s `action` says whether a call dispatches (`cw_tool_detail`).
+    dispatch: &[],
     edit: &[
         "edit",
         "write",

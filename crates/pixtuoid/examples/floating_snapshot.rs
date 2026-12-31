@@ -15,7 +15,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
 use pixtuoid::dev::{OfficeRenderer, ScaledWindow, WindowFrame, XrgbSurface, window_geometry};
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::cutaway::chrome_cell;
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PetInputs};
@@ -31,8 +31,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_a".into()),
-                    detail: Some("Write: src/foo.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Write: src/foo.rs".into()),
                 }),
             },
         ),
@@ -48,8 +47,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
-                    detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Shell,
+                    tool: CalledTool::Detail("Bash: cargo test".into()),
                 }),
             },
         ),
@@ -59,8 +57,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_e".into()),
-                    detail: Some("Grep: TODO".into()),
-                    kind: ToolKind::Search,
+                    tool: CalledTool::Detail("Grep: TODO".into()),
                 }),
             },
         ),

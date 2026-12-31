@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use pixtuoid_core::source::{AgentEvent, claude_code};
-use pixtuoid_core::state::{ActivityState, SlotLabel, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SlotLabel, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, Reducer, SceneState, Transport};
 use pixtuoid_scene::layout::Facing;
 use tokio::sync::{RwLock, mpsc};
@@ -238,8 +238,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_a".into()),
-                    detail: Some("Write: src/foo.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Write: src/foo.rs".into()),
                 }),
             },
             D::from_millis(0),
@@ -268,8 +267,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_c".into()),
-                    detail: Some("Read: README.md".into()),
-                    kind: ToolKind::Read,
+                    tool: CalledTool::Detail("Read: README.md".into()),
                 }),
             },
             D::from_millis(140),
@@ -288,8 +286,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
-                    detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Shell,
+                    tool: CalledTool::Detail("Bash: cargo test".into()),
                 }),
             },
             D::from_millis(140),
@@ -306,8 +303,7 @@ fn fill_sample_agents(s: &mut SceneState, now: SystemTime, desks: std::ops::Rang
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_e".into()),
-                    detail: Some("Grep: TODO".into()),
-                    kind: ToolKind::Search,
+                    tool: CalledTool::Detail("Grep: TODO".into()),
                 }),
             },
             D::from_millis(280),
@@ -573,7 +569,7 @@ pub(crate) fn meeting_scene(
 
 pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
     use pixtuoid_core::source::{codex, reasonix};
-    use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
     use std::time::Duration as D;
 
     // Named to satisfy clippy::type_complexity (a 6-field tuple trips the lint):
@@ -600,8 +596,7 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu0".into()),
-                    detail: Some("Edit: reducer.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Edit: reducer.rs".into()),
                 }),
             },
             None,
@@ -614,8 +609,7 @@ pub(crate) fn dashboard_scene(now: SystemTime) -> SceneState {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu1".into()),
-                    detail: Some("Grep: TODO".into()),
-                    kind: ToolKind::Search,
+                    tool: CalledTool::Detail("Grep: TODO".into()),
                 }),
             },
             Some(cc_root_id),

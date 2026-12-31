@@ -22,9 +22,9 @@ use thiserror::Error;
 use crate::AgentId;
 use crate::source::decoder::display_safe;
 use crate::state::{
-    ActivityState, AgentSlot, DaemonInstanceId, DaemonLiveness, DaemonPresence, DaemonRoster,
-    DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel, Today, ToolKind,
-    ToolUse, TurnKey, UsageObservation,
+    ActivityState, AgentSlot, CalledTool, DaemonInstanceId, DaemonLiveness, DaemonPresence,
+    DaemonRoster, DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel,
+    Today, ToolKind, ToolUse, TurnKey, UsageObservation,
 };
 
 mod change;
@@ -338,7 +338,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         activity: match state {
             ActivityState::Idle => Activity::Idle,
             ActivityState::Running { item } => Activity::Running {
-                tool: item.as_ref().map(|use_| use_.kind.into()),
+                tool: item.as_ref().map(|use_| use_.tool.kind().into()),
             },
             ActivityState::RequiresAction { reason: _ } => Activity::RequiresAction,
         },
@@ -1024,8 +1024,7 @@ fn inflate_agent(
             Activity::Running { tool } => ActivityState::Running {
                 item: tool.map(|tool| ToolUse {
                     tool_use_id: None,
-                    detail: None,
-                    kind: tool.into(),
+                    tool: CalledTool::Kind(tool.into()),
                 }),
             },
             Activity::RequiresAction => ActivityState::RequiresAction { reason: None },
@@ -1144,8 +1143,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("toolu_1")),
-                detail: Some("Edit: /Users/someone/work/secret.rs".into()),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit: /Users/someone/work/secret.rs".into()),
             }),
         };
         let mut lead = slot("lead", running);
@@ -1175,8 +1173,7 @@ mod tests {
         ] {
             let item = Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind,
+                tool: CalledTool::Kind(kind),
             });
             let s = slot(name, ActivityState::Running { item });
             scene.agents.insert(s.agent_id, s);
@@ -1268,7 +1265,7 @@ mod tests {
             lead.state,
             ActivityState::Running {
                 item: Some(ToolUse {
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Kind(ToolKind::Edit),
                     ..
                 })
             }
@@ -2393,7 +2390,7 @@ mod tests {
             agents[1].state,
             ActivityState::Running {
                 item: Some(ToolUse {
-                    kind: ToolKind::Other,
+                    tool: CalledTool::Kind(ToolKind::Other),
                     ..
                 })
             }

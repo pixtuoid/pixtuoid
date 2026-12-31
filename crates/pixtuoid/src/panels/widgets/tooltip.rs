@@ -1085,13 +1085,12 @@ mod tests {
     /// A card over a narrow office is laid out for it, not cut by its edge.
     #[test]
     fn a_card_fits_the_office_it_opens_over() {
-        use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+        use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
         let tool = format!("mcp__{}", "x".repeat(80));
         let slot = slot_with(
             ActivityState::Running {
                 item: Some(ToolUse {
-                    detail: Some(tool.as_str().into()),
-                    kind: ToolKind::Other,
+                    tool: CalledTool::Detail(tool.as_str().into()),
                     tool_use_id: None,
                 }),
             },

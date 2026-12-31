@@ -38,7 +38,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use pixtuoid::dev::{Protocol, frame_clock, render, renderer};
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::anim::{Motion, PAINT_FRAME, frames_in};
 use pixtuoid_scene::look::spans;
@@ -166,8 +166,7 @@ fn office(start: SystemTime) -> SceneState {
                 ActivityState::Running {
                     item: Some(ToolUse {
                         tool_use_id: Some(format!("tu_{i}").into()),
-                        detail: Some("Edit: src/lib.rs".into()),
-                        kind: ToolKind::Edit,
+                        tool: CalledTool::Detail("Edit: src/lib.rs".into()),
                     }),
                 },
                 long_ago,

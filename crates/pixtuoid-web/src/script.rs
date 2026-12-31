@@ -377,8 +377,13 @@ mod tests {
                     continue;
                 };
                 calls += 1;
-                let tool = item.detail.as_ref().map(ToolDetail::tool);
-                assert_ne!(item.kind, ToolKind::Other, "{}: {tool:?}", slot.source);
+                let tool = item.tool.detail().map(ToolDetail::tool);
+                assert_ne!(
+                    item.tool.kind(),
+                    ToolKind::Other,
+                    "{}: {tool:?}",
+                    slot.source
+                );
             }
         }
         assert!(calls > 0, "the hero calls no tool");

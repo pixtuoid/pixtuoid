@@ -15,13 +15,13 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::{
     HEAD_BYTES, HeadVerdict, Hook, Tools, asked, every_path_a_session, generic_tool_detail,
-    hook_identity, hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
+    hook_identity, hook_tool_id_key, hook_tool_name, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
     ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -41,6 +41,8 @@ const TOOLS: Tools = Tools {
     // rollout leaves out the event that says so
     // (`codex-rs/rollout/src/policy.rs:227-228`), all at rust-v0.180.0.
     asking: &["request_plugin_install", "request_user_input"],
+    // `multi_agent_v1`'s.
+    dispatch: &["spawn_agent"],
     edit: &["apply_patch"],
     read: &[],
     search: &[],
@@ -149,9 +151,6 @@ fn is_uuid(s: &str) -> bool {
             _ => c.is_ascii_hexdigit(),
         })
 }
-
-/// The subagent dispatch tool, `multi_agent_v1`'s `spawn_agent`.
-pub(crate) const DISPATCH_TOOL: &str = "spawn_agent";
 
 /// The `session_meta` field naming a child rollout's parent.
 const PARENT_THREAD_ID: &str = "parent_thread_id";
@@ -544,11 +543,10 @@ fn codex_tool_start(
         agent_id,
         tool_use_id,
         detail: Some(match name {
-            DISPATCH_TOOL => ToolDetail::Task,
             CODE_MODE_TOOL => {
                 generic_tool_detail(SOURCE_NAME, name, field("input").and_then(cell_tool))
             }
-            _ => make_tool_detail(SOURCE_NAME, name, None),
+            _ => generic_tool_detail(SOURCE_NAME, name, None),
         }),
         copy_id: None,
     }
@@ -1009,19 +1007,19 @@ mod tests {
     #[test]
     fn a_spawn_agent_call_is_a_task_on_the_rollout_and_only_pending_on_the_hook() {
         const CALL: &str = "call_Fxnld0qmszdIwSfB";
-        let spawn = json!({"tool_name": DISPATCH_TOOL, "tool_use_id": CALL,
+        let spawn = json!({"tool_name": "spawn_agent", "tool_use_id": CALL,
                            "tool_input": {"message": "CHILD-TASK"}});
         for child in [false, true] {
             let evs = hook("PreToolUse", child, spawn.clone());
             assert!(
                 matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::ToolUsePending {
                     tool_use_id, tool_name, .. }]
-                    if tool_use_id == CALL && tool_name.as_deref() == Some(DISPATCH_TOOL)),
+                    if tool_use_id == CALL && tool_name.as_deref() == Some("spawn_agent")),
                 "child={child}: {evs:?}"
             );
         }
         let line = json!({"type": "response_item", "payload": {"type": "function_call",
-            "name": DISPATCH_TOOL, "namespace": "multi_agent_v1",
+            "name": "spawn_agent", "namespace": "multi_agent_v1",
             "arguments": "{\"message\":\"CHILD-TASK\"}", "call_id": CALL}});
         let evs = decode_codex_line("/p/rollout-2026-10-18T01-52-34-x.jsonl", "codex", line);
         assert!(

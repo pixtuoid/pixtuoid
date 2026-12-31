@@ -50,6 +50,7 @@ pub const SOURCE_NAME: &str = "omp";
 const TOOLS: Tools = Tools {
     // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
     asking: &["ask"],
+    dispatch: &["task"],
     edit: &["edit", "write", "ast_edit"],
     read: &["read"],
     search: &["glob", "grep", "find", "ast_grep"],
@@ -976,13 +977,9 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
     }
 }
 
-/// omp's tool-detail dispatch. The subagent dispatch is the `task` tool,
-/// detected by NAME only: `arguments` are model-authored, so a hallucinated
-/// `subagent_type` key must not flip an ordinary tool to Delegating.
+/// [`generic_keyed_detail`](crate::source::decoder::generic_keyed_detail), with
+/// the call's intent where no argument names its target.
 fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> ToolDetail {
-    if tool == "task" {
-        return ToolDetail::Task;
-    }
     // The intent sits LAST, below every concrete target — a path beats a
     // paraphrase of that path. It earns its place on the tools with no keyed
     // target at all (`edit`, `todo`, `job`, `hub`, …).

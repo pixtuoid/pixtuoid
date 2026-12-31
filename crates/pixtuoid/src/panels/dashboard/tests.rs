@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, AgentSlot, CalledTool, FloorDesk, ToolUse};
 
 use crate::panels::ui_state::UiState;
 
@@ -499,8 +499,7 @@ fn build_rows_carries_requires_action_and_running_state() {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: None,
-                    detail: Some("Edit: x".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Edit: x".into()),
                 }),
             },
         ),

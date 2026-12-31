@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use pixtuoid_core::state::{ActivityState, MAX_FLOORS, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, MAX_FLOORS, ToolUse};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -135,9 +135,11 @@ fn dashboard_line(
     let rung = RungKind::from(row.activity.as_ref());
     let text = match &row.activity {
         Some(ActivityState::Running {
-            item: Some(ToolUse {
-                detail: Some(d), ..
-            }),
+            item:
+                Some(ToolUse {
+                    tool: CalledTool::Detail(d),
+                    ..
+                }),
         }) => one_line(&d.display()),
         Some(ActivityState::RequiresAction { reason: Some(why) }) => one_line(why),
         _ => rung.word().to_lowercase(),
@@ -191,8 +193,9 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: detail.map(Into::into),
-                kind: ToolKind::Other,
+                tool: detail.map_or(CalledTool::Kind(ToolKind::Other), |d| {
+                    CalledTool::Detail(d.into())
+                }),
             }),
         }
     }

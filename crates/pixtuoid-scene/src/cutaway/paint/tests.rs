@@ -4194,8 +4194,9 @@ fn a_sitters_fingerprint_moves_with_everything_their_figure_paints_from() {
                 a.state = pixtuoid_core::state::ActivityState::Running {
                     item: Some(pixtuoid_core::state::ToolUse {
                         tool_use_id: None,
-                        detail: None,
-                        kind: pixtuoid_core::state::ToolKind::Read,
+                        tool: pixtuoid_core::state::CalledTool::Kind(
+                            pixtuoid_core::state::ToolKind::Read,
+                        ),
                     }),
                 };
             },

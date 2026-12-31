@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
 use pixtuoid_core::source::claude_code;
-use pixtuoid_core::state::{ActivityState, SceneState, SlotLabel, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, SlotLabel, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PerFloor, PerOffice, project_floor_scene};
 use pixtuoid_scene::hit::HoverTarget;
@@ -44,8 +44,7 @@ fn populate(scene: &mut SceneState, now: SystemTime, n: usize, repos: &[String],
             0 => ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(format!("tu_{i}").into()),
-                    detail: Some("Edit: src/lib.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Edit: src/lib.rs".into()),
                 }),
             },
             1 => ActivityState::Idle,
