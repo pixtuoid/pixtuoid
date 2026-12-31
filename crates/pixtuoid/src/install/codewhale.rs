@@ -187,9 +187,7 @@ pub(crate) fn detect_installed() -> bool {
 }
 
 /// The BASE hook command — no `--event`, which `merge_install` appends per event.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    // `_explicit` is Claude's bare-name-vs-absolute switch — CodeWhale always
-    // embeds the absolute path, so the flag changes nothing here.
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
     Ok(crate::install::hook_cmd::shell_hook_command(
         p,
@@ -673,7 +671,7 @@ command = "echo hi"
     #[cfg(unix)]
     #[test]
     fn hook_command_is_the_base_env_prefix_form_without_event() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
+        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap();
         assert_eq!(cmd, "PIXTUOID_SOURCE=codewhale '/opt/bin/pixtuoid-hook'");
         assert!(
             !cmd.contains("--event"),
@@ -684,7 +682,7 @@ command = "echo hi"
     #[test]
     #[cfg(windows)]
     fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
+        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codewhale");
     }
 
@@ -693,20 +691,18 @@ command = "echo hi"
     fn hook_command_errors_on_non_utf8_path() {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
+        assert!(hook_command(bad).is_err());
     }
 
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
-        use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[test]
     fn verify_schema_flags_partial_install_missing_events() {
-        use crate::install::verify::ShimRef;
         let absent: Vec<&str> = CODEWHALE_EVENTS
             .iter()
             .map(|&(ev, _)| ev)
@@ -726,13 +722,12 @@ command = "echo hi"
                 )],
                 "{cfg}"
             );
-            assert_ne!(res.shim, ShimRef::Unknown, "{cfg}");
+            assert_ne!(res.shim, None, "{cfg}");
         }
     }
 
     #[test]
     fn verify_schema_flags_enabled_false_and_passes_full_install() {
-        use crate::install::verify::ShimRef;
         let full = merge_install("", BASE).unwrap().content;
         let sound = verify_schema(&full);
         assert!(
@@ -741,8 +736,7 @@ command = "echo hi"
             sound
         );
         assert_ne!(
-            sound.shim,
-            ShimRef::Unknown,
+            sound.shim, None,
             "a full install must resolve a shim ref from its managed commands"
         );
 

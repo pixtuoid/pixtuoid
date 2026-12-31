@@ -24,7 +24,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use target::{BinaryStrategy, Primary, Target};
+use target::{Primary, Target};
 
 /// The key that marks a hook entry as pixtuoid's in CodeWhale's config, whose install,
 /// uninstall and detection read it. Of the files pixtuoid owns whole only grok's carries
@@ -81,7 +81,6 @@ pub(crate) fn verify_target(
     t: &'static Target,
     primary: &InstalledPrimary,
 ) -> verify::SchemaVerifyResult {
-    use verify::ShimRef;
     let path = primary.0.as_path();
     let content = match io::read_config(path) {
         Ok(c) => c,
@@ -100,21 +99,10 @@ pub(crate) fn verify_target(
     let mut issues = Vec::new();
     let mut by_hand = parse.by_hand;
     let mut notes = parse.notes;
-    let mut shims = vec![parse.shim.clone()];
-    match parse.shim {
-        ShimRef::Absolute(p) => check_shim_binary(&p, &mut issues),
-        ShimRef::BareName => {
-            // A doctor-process PATH miss is NOT proof the CLI can't resolve the bare
-            // `pixtuoid-hook` → soft note only.
-            if io::hook_on_path().is_none() {
-                notes.push(
-                    "pixtuoid-hook is under no absolute entry of this process's PATH (the CLI's \
-                     PATH may differ)"
-                        .into(),
-                );
-            }
-        }
-        ShimRef::Unknown => {}
+    let mut shims = Vec::new();
+    if let Some(shim) = parse.shim {
+        check_shim_binary(&shim, &mut issues);
+        shims.push(shim);
     }
     let name = t.display_name();
     if let Primary::Config {
@@ -127,7 +115,7 @@ pub(crate) fn verify_target(
     // SOFT, not hard: a novel-but-valid command shape lands here, and the genuine
     // no-hooks case is already a HARD issue from the primary's verify. A beside
     // file that bakes the shim answers for a config that carries none.
-    if shims.iter().all(|s| *s == ShimRef::Unknown) {
+    if shims.is_empty() {
         notes.push("could not read the shim path from the managed hook command".into());
     }
     let owned = (t.primary.owned_files())
@@ -199,8 +187,6 @@ struct Preflight {
     /// Its primary.
     path: PathBuf,
     hook_cmd: String,
-    /// Whether the [`io::HOOK_OVERRIDE_ENV`] override chose its shim.
-    explicit_hook: bool,
     /// A config primary's files beside it, rendered.
     beside: Vec<(PathBuf, String)>,
 }
@@ -215,9 +201,8 @@ fn connect_preflight(
     env_hook: Option<PathBuf>,
 ) -> Result<Preflight> {
     let path = write_path(t, config)?;
-    let (binary, explicit_hook) =
-        resolve_hook_binary_from(t.binary_strategy, env_hook, io::default_hook_binary)?;
-    let hook_cmd = (t.hook_command)(&binary, explicit_hook)?;
+    let binary = resolve_hook_binary_from(env_hook, io::default_hook_binary)?;
+    let hook_cmd = (t.hook_command)(&binary)?;
     let beside = match t.primary {
         Primary::Config {
             beside: Some(render),
@@ -239,7 +224,6 @@ fn connect_preflight(
     Ok(Preflight {
         path,
         hook_cmd,
-        explicit_hook,
         beside,
     })
 }
@@ -254,7 +238,7 @@ fn verify_beside(
     issues: &mut Vec<String>,
     by_hand: &mut Vec<String>,
     notes: &mut Vec<String>,
-    shims: &mut Vec<verify::ShimRef>,
+    shims: &mut Vec<PathBuf>,
 ) {
     // A placeholder hook arg yields the real install locations WITHOUT resolving the
     // binary: a read-only check must not hard-error just because it isn't locatable.
@@ -292,7 +276,7 @@ fn check_beside_shim(
     installed: &str,
     intended: &str,
     issues: &mut Vec<String>,
-) -> Option<verify::ShimRef> {
+) -> Option<PathBuf> {
     if !intended.contains(verify::BAKED_HOOK_MARKER) {
         return None;
     }
@@ -306,18 +290,15 @@ fn check_beside_shim(
         return None;
     };
     check_shim_binary(&baked, issues);
-    Some(verify::ShimRef::Absolute(baked))
+    Some(baked)
 }
 
-/// The shim a connect that embeds its path would bake here
-/// ([`resolve_hook_binary_from`]).
+/// The shim a connect would bake here.
 pub(crate) fn located_shim() -> Result<PathBuf> {
     resolve_hook_binary_from(
-        BinaryStrategy::EmbedAbsolute,
         pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV),
         io::default_hook_binary,
     )
-    .map(|(shim, _)| shim)
 }
 
 /// `shim`, about to run as `source`'s hook.
@@ -339,7 +320,7 @@ fn verify_owned_drift(
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
-    let state = match owned_state(files, t.hook_command, primary, std::convert::identity) {
+    let state = match owned_state(files, t.hook_command, primary, Some) {
         Ok(state) => state,
         Err(e) => {
             notes.push(format!(
@@ -382,16 +363,17 @@ pub(crate) fn owned_state(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
-    bake: fn(verify::ShimRef) -> verify::ShimRef,
+    bake: fn(PathBuf) -> Option<PathBuf>,
 ) -> Result<OwnedState> {
     let located = files.render(primary, io::HOOK_BIN)?;
     let Some((entry, _)) = located.first() else {
         return Ok(OwnedState::Unknown);
     };
-    let shim = bake(files.installed_shim(&io::read_config(entry)?));
-    let Some(hook) = rehook(hook_command, &shim)? else {
+    let installed = files.installed_shim(&io::read_config(entry)?);
+    let Some(shim) = installed.and_then(bake) else {
         return Ok(OwnedState::Unknown);
     };
+    let hook = hook_command(&shim)?;
     let differs: Vec<_> = files
         .render(primary, &hook)?
         .into_iter()
@@ -407,14 +389,14 @@ pub(crate) fn owned_state(
 /// The shim to bake into files that bake `installed`: that one while it is there, so a
 /// build run from elsewhere (a worktree) never re-points a real plugin at its own, else
 /// the one [`located_shim`] finds, since no hook runs from a path nothing is at.
-fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
-    match installed {
-        verify::ShimRef::Absolute(p) if shim_is_gone(&p) => (located_shim().ok())
-            // `PIXTUOID_HOOK` may name nothing either.
-            .filter(|p| !shim_is_gone(p))
-            .map_or(verify::ShimRef::Unknown, verify::ShimRef::Absolute),
-        kept => kept,
+fn shim_to_bake(installed: PathBuf) -> Option<PathBuf> {
+    // A relative one names no single file: which one a hook runs turns on its CLI's
+    // PATH or folder. v0.24.0 baked the bare name into Claude Code's.
+    if installed.is_absolute() && !shim_is_gone(&installed) {
+        return Some(installed);
     }
+    // `PIXTUOID_HOOK` may name nothing either.
+    located_shim().ok().filter(|p| !shim_is_gone(p))
 }
 
 /// Whether no program is at `shim`: nothing, a folder, or a path no file can have, as a
@@ -487,17 +469,6 @@ pub(crate) fn put_back(rewritten: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The hook command this binary writes for `shim`: a path is embedded, as a connect
-/// embeds an explicit one, and a PATH-resolved bare name stays bare, while the
-/// command's shape is this binary's.
-fn rehook(hook_command: target::HookCommand, shim: &verify::ShimRef) -> Result<Option<String>> {
-    Ok(match shim {
-        verify::ShimRef::Absolute(p) => Some(hook_command(p, true)?),
-        verify::ShimRef::BareName => Some(hook_command(std::path::Path::new(io::HOOK_BIN), false)?),
-        verify::ShimRef::Unknown => None,
-    })
-}
-
 /// The HARD issue(s) for missing code artifacts, collapsed when they share a
 /// directory — the whole plugin dir being gone is ONE fact, and listing every
 /// absolute path overran the Sources panel's detail line into a marquee crawl.
@@ -532,7 +503,9 @@ fn missing_artifact_issue(missing: &[PathBuf]) -> Vec<String> {
 /// differently.
 pub(crate) fn check_shim_binary(p: &std::path::Path, issues: &mut Vec<String>) {
     let shown = crate::display_path(p);
-    if shim_is_gone(p) {
+    if !p.is_absolute() {
+        issues.push(format!("shim path is not absolute: {shown}"));
+    } else if shim_is_gone(p) {
         issues.push(format!("shim binary missing: {shown}"));
     } else if let Err(e) = std::fs::metadata(p) {
         issues.push(format!("shim binary unreadable: {shown} ({e})"));
@@ -593,35 +566,27 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
     Ok(cwd.join(&p))
 }
 
-/// The [`io::HOOK_OVERRIDE_ENV`] override always wins, and the returned bool reports
-/// that, so `install_target` EMBEDS it rather than discarding the user's choice for a
-/// bare PATH-resolved name. A `locate` failure is fatal only for targets that EMBED the
-/// path (`BinaryStrategy::EmbedAbsolute`); the bare-name/PATH ones fall back to it so a
-/// fresh-machine install still succeeds.
+/// The shim a connect embeds: the [`io::HOOK_OVERRIDE_ENV`] override, else the one
+/// `locate` finds.
 fn resolve_hook_binary_from(
-    strategy: BinaryStrategy,
     env_hook: Option<PathBuf>,
     locate: impl FnOnce() -> Result<PathBuf>,
-) -> Result<(PathBuf, bool)> {
-    if let Some(p) = env_hook {
-        let origin = io::HOOK_OVERRIDE_ENV;
-        let p = absolute_hook_override(p)?;
-        if shim_is_gone(&p) {
-            // tracing, not println!: install runs under the TUI alt-screen, where a stdout
-            // write corrupts the frame. `?` escapes — `connect`/`setup` route to RAW stderr.
-            tracing::warn!(
-                %origin,
-                path = ?p,
-                "hook binary does not exist yet; connect again once it does"
-            );
-        }
-        return Ok((p, true));
+) -> Result<PathBuf> {
+    let Some(p) = env_hook else {
+        return locate();
+    };
+    let origin = io::HOOK_OVERRIDE_ENV;
+    let p = absolute_hook_override(p)?;
+    if shim_is_gone(&p) {
+        // tracing, not println!: install runs under the TUI alt-screen, where a stdout
+        // write corrupts the frame. `?` escapes — `connect`/`setup` route to RAW stderr.
+        tracing::warn!(
+            %origin,
+            path = ?p,
+            "hook binary does not exist yet; connect again once it does"
+        );
     }
-    match locate() {
-        Ok(p) => Ok((p, false)),
-        Err(e) if strategy == BinaryStrategy::EmbedAbsolute => Err(e),
-        Err(_) => Ok((PathBuf::from(io::HOOK_BIN), false)),
-    }
+    Ok(p)
 }
 
 #[derive(Debug)]
@@ -633,9 +598,6 @@ pub(crate) enum InstallOutcome {
 #[derive(Debug)]
 pub(crate) struct InstallReport {
     pub outcome: InstallOutcome,
-    /// True when the bare `pixtuoid-hook` is under no absolute PATH entry
-    /// (Claude/Unix, no explicit hook).
-    pub path_warning: bool,
     /// [`Target::step_after`] this connect.
     pub step: Option<&'static str>,
 }
@@ -691,7 +653,6 @@ fn install_target_from(
     let Preflight {
         path,
         hook_cmd,
-        explicit_hook,
         beside,
     } = connect_preflight(t, config, env_hook)?;
     // Lost-update TOCTOU: two concurrent pixtuoid runs would otherwise interleave
@@ -715,12 +676,6 @@ fn install_target_from(
         }
     };
     let plugin = write_beside(&beside)?;
-    // Independent of whether the content changed — a no-op re-install where no
-    // absolute PATH entry holds pixtuoid-hook would otherwise warn nothing.
-    // Skipped for an embedded path.
-    let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
-        && !explicit_hook
-        && io::hook_on_path().is_none();
     if outcome.changed {
         lock.write_atomic(&outcome.content)?;
     }
@@ -748,7 +703,6 @@ fn install_target_from(
         } else {
             InstallOutcome::AlreadyUpToDate
         },
-        path_warning,
         step: t.step_after(&outcome.content, outcome.changed, plugin),
     })
 }

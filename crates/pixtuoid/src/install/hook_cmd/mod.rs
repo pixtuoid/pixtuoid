@@ -73,8 +73,7 @@ fn windows_form_runs_shim(command: &str) -> bool {
                 }))
 }
 
-/// The Unix forms ([`shell_hook_command`], Claude Code's bare name, Hermes's
-/// `'<path>' --source hermes`) split as `/bin/sh` splits them
+/// The Unix forms ([`shell_hook_command`], Hermes's `'<path>' --source hermes`) split as `/bin/sh` splits them
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02>,
 /// which `shell_words::split` implements,
 /// <https://github.com/tmiasko/shell-words/blob/v1.1.1/src/lib.rs#L66-L72>; a command
@@ -218,7 +217,7 @@ mod tests {
     // Sources panel.
     #[test]
     fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::{ShimRef, shell_shim_ref};
+        use crate::install::verify::shell_shim_ref;
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -229,7 +228,7 @@ mod tests {
         ] {
             assert_eq!(
                 shell_shim_ref(&shell_single_quote(p)),
-                ShimRef::Absolute(p.into()),
+                Some(p.into()),
                 "shell_single_quote → shell_shim_ref drifted for {p:?}"
             );
         }

@@ -1982,7 +1982,7 @@ mod tests {
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![format!("shim binary missing: {shim}")],
                 by_hand: by_hand.map(String::from).into_iter().collect(),
-                shims: vec![crate::install::verify::ShimRef::Absolute(shim.into())],
+                shims: vec![shim.into()],
                 ..Default::default()
             });
             let mut report = summary_report(vec![broken]);

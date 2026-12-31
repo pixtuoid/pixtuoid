@@ -8,7 +8,7 @@ use toml::{Table, Value};
 use super::hook_cmd::{SOURCE_FLAG, shell_single_quote};
 use super::merge::{self, hook_path_str, install_toml_table, open_toml_table, toml_merge_outcome};
 use super::target::MergeOutcome;
-use super::verify::{SchemaParse, ShimRef, assemble};
+use super::verify::{SchemaParse, assemble};
 use pixtuoid_core::source::jcode::SOURCE_NAME;
 
 /// No `session_start`: each client connection fires one for a provisional
@@ -61,7 +61,7 @@ pub(crate) fn detect_installed() -> bool {
 // but executes directly: an env prefix would become the executable name
 // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
 // https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     ensure!(
         resolved.is_absolute(),
         "Jcode requires an absolute hook binary path"
@@ -76,7 +76,7 @@ fn managed_path(command: &str) -> Option<PathBuf> {
     let path = PathBuf::from(path);
     // Round-trip equality excludes prefixes, suffixes and shell fragments without
     // narrowing explicit shim overrides to one basename.
-    (hook_command(&path, true).ok().as_deref() == Some(command)).then_some(path)
+    (hook_command(&path).ok().as_deref() == Some(command)).then_some(path)
 }
 
 /// Refuses an event whose value holds something other than commands: the merge
@@ -240,7 +240,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     };
     let hooks = doc.get("hooks").and_then(Value::as_table);
     let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     for event in JCODE_EVENTS {
         let managed = match hooks.and_then(|hooks| hooks.get(*event)) {
             Some(Value::Array(commands)) => commands.as_slice(),
@@ -250,7 +250,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         .iter()
         .find_map(|command| command.as_str().and_then(managed_path));
         match managed {
-            Some(path) if shim == ShimRef::Unknown => shim = ShimRef::Absolute(path),
+            Some(path) if shim.is_none() => shim = Some(path),
             Some(_) => {}
             None => missing.push(*event),
         }
@@ -268,17 +268,13 @@ mod tests {
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
         assert!(res.by_hand.is_empty(), "{:?}", res.by_hand);
     }
 
     fn command() -> String {
-        hook_command(
-            &std::env::temp_dir().join("a dir/O'Brien/pixtuoid-hook"),
-            true,
-        )
-        .unwrap()
+        hook_command(&std::env::temp_dir().join("a dir/O'Brien/pixtuoid-hook")).unwrap()
     }
 
     #[test]
@@ -539,7 +535,7 @@ mod tests {
             }
         }
         assert!(!cmd.contains("PIXTUOID_SOURCE="));
-        assert!(hook_command(std::path::Path::new("relative"), false).is_err());
+        assert!(hook_command(std::path::Path::new("relative")).is_err());
     }
 
     #[cfg(unix)]
@@ -547,11 +543,11 @@ mod tests {
     fn jcode_quotes_apostrophes_and_ignores_non_unicode_home_override() {
         use std::os::unix::ffi::OsStrExt;
         assert_eq!(
-            hook_command(Path::new("/a'b c/pixtuoid-hook"), false).unwrap(),
+            hook_command(Path::new("/a'b c/pixtuoid-hook")).unwrap(),
             "'/a'\\''b c/pixtuoid-hook' --source jcode"
         );
         let invalid = std::ffi::OsStr::from_bytes(b"/invalid/\xff");
-        assert!(hook_command(Path::new(invalid), true).is_err());
+        assert!(hook_command(Path::new(invalid)).is_err());
         let home = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
@@ -592,7 +588,7 @@ mod tests {
     #[test]
     fn jcode_windows_uses_posix_quoting_not_cmd_exe_rules() {
         assert_eq!(
-            hook_command(Path::new(r"C:\O'Brien\pixtuoid-hook.exe"), false).unwrap(),
+            hook_command(Path::new(r"C:\O'Brien\pixtuoid-hook.exe")).unwrap(),
             r"'C:\O'\''Brien\pixtuoid-hook.exe' --source jcode"
         );
     }
@@ -601,16 +597,13 @@ mod tests {
     fn jcode_updates_owned_paths_and_verifies_every_event() {
         let old = merge_install("", &command()).unwrap();
         let new_path = std::env::temp_dir().join("new hook");
-        let new = hook_command(&new_path, false).unwrap();
+        let new = hook_command(&new_path).unwrap();
         let updated = merge_install(&old.content, &new).unwrap();
         let doc: Value = toml::from_str(&updated.content).unwrap();
         for event in JCODE_EVENTS {
             assert_eq!(doc["hooks"][event].as_str(), Some(new.as_str()));
         }
-        assert_eq!(
-            verify_schema(&updated.content).shim,
-            crate::install::verify::ShimRef::Absolute(new_path)
-        );
+        assert_eq!(verify_schema(&updated.content).shim, Some(new_path));
         for event in JCODE_EVENTS {
             let mut doc: Table = toml::from_str(&updated.content).unwrap();
             doc["hooks"].as_table_mut().unwrap().remove(*event);

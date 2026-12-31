@@ -140,7 +140,7 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
-    use crate::install::verify::{ShimRef, shell_shim_ref};
+    use crate::install::verify::shell_shim_ref;
 
     #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
@@ -182,7 +182,7 @@ mod tests {
             for command in [format!("{command}{EVENT_FLAG}session_start"), command] {
                 assert_eq!(
                     shell_shim_ref(&command),
-                    ShimRef::Absolute(path.clone().into()),
+                    Some(path.clone().into()),
                     "{command}"
                 );
                 assert!(invokes_shim(&command), "{command}");

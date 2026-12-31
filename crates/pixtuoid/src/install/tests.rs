@@ -27,7 +27,7 @@ static FAKE2: Target = Target {
     name: "fake2",
     core_source: "fake2",
     default_config_path: || Ok(fake2_config_path()),
-    hook_command: |_, _| Ok("x".into()),
+    hook_command: |_| Ok("x".into()),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -45,7 +45,6 @@ static FAKE2: Target = Target {
         beside: None,
         no_owned_route: "",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
     own_step: None,
     pickup: Pickup::NextStart,
@@ -57,7 +56,7 @@ static FAKE_DIR: Target = Target {
     name: "fakedir",
     core_source: "fakedir",
     default_config_path: || Ok(fake_dir_config_path()),
-    hook_command: |_, _| Ok("x".into()),
+    hook_command: |_| Ok("x".into()),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -75,7 +74,6 @@ static FAKE_DIR: Target = Target {
         beside: None,
         no_owned_route: "",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
     own_step: None,
     pickup: Pickup::NextStart,
@@ -87,7 +85,7 @@ static FAKE_NO_HOME: Target = Target {
     name: "fakenohome",
     core_source: "fakenohome",
     default_config_path: || Err(anyhow::anyhow!("no home dir")),
-    hook_command: |_, _| Ok("x".into()),
+    hook_command: |_| Ok("x".into()),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -105,7 +103,6 @@ static FAKE_NO_HOME: Target = Target {
         beside: None,
         no_owned_route: "",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
     own_step: None,
     pickup: Pickup::NextStart,
@@ -140,42 +137,18 @@ fn abs_fixture(unix: &str, windows: &str) -> PathBuf {
 fn resolve_hook_binary_env_override_wins() {
     let p = abs_fixture("/x/hook", r"C:\x\hook");
     let logged = crate::test_capture::capture(|| {
-        let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, Some(p.clone()), || {
+        let got = resolve_hook_binary_from(Some(p.clone()), || {
             panic!("locate must not be called when PIXTUOID_HOOK is set")
         });
-        assert_eq!(got.unwrap(), (p, true));
+        assert_eq!(got.unwrap(), p);
     });
     // Nothing is at `p`, and the next launch may re-point the hook before anything is.
     assert!(logged.contains("connect again once it does"), "{logged}");
 }
 
-#[cfg(unix)]
 #[test]
-fn resolve_hook_binary_claude_falls_back_to_bare_name_when_unresolvable() {
-    // Routed through the injected seam (env_hook: None) so an ambient
-    // PIXTUOID_HOOK on the dev machine can't short-circuit the staged failure.
-    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || {
-        Err(anyhow::anyhow!("could not locate"))
-    });
-    assert_eq!(got.unwrap(), (PathBuf::from("pixtuoid-hook"), false));
-}
-
-// The bare-name fallback is a unix-only contract: the Windows exec form embeds
-// the absolute path, so an unresolvable binary is fatal there.
-#[cfg(windows)]
-#[test]
-fn resolve_hook_binary_claude_errors_when_unresolvable_on_windows() {
-    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || {
-        Err(anyhow::anyhow!("could not locate"))
-    });
-    assert!(got.is_err(), "exec form requires a real resolved .exe");
-}
-
-#[test]
-fn resolve_hook_binary_codex_errors_when_unresolvable() {
-    let got = resolve_hook_binary_from(CODEX.binary_strategy, None, || {
-        Err(anyhow::anyhow!("could not locate"))
-    });
+fn resolve_hook_binary_errors_when_unresolvable() {
+    let got = resolve_hook_binary_from(None, || Err(anyhow::anyhow!("could not locate")));
     assert!(got.is_err());
 }
 
@@ -183,26 +156,23 @@ fn resolve_hook_binary_codex_errors_when_unresolvable() {
 fn resolve_hook_binary_absolutizes_a_relative_env_override() {
     // An embedded relative path would resolve against the CLI's cwd at hook time
     // and silently never fire from other dirs.
-    let (got, explicit) = resolve_hook_binary_from(
-        CODEX.binary_strategy,
-        Some(PathBuf::from("target/debug/pixtuoid-hook")),
-        || unreachable!("the env override must win over locate"),
-    )
+    let got = resolve_hook_binary_from(Some(PathBuf::from("target/debug/pixtuoid-hook")), || {
+        unreachable!("the env override must win over locate")
+    })
     .unwrap();
     assert!(
         got.is_absolute(),
         "expected absolutized env path, got {got:?}"
     );
     assert!(got.ends_with("target/debug/pixtuoid-hook"));
-    assert!(explicit);
 }
 
 #[test]
 fn resolve_hook_binary_no_overrides_uses_locate() {
     let located = abs_fixture("/located/hook", r"C:\located\hook");
     let expect = located.clone();
-    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || Ok(located));
-    assert_eq!(got.unwrap(), (expect, false));
+    let got = resolve_hook_binary_from(None, || Ok(located));
+    assert_eq!(got.unwrap(), expect);
 }
 
 #[test]
@@ -243,7 +213,7 @@ fn is_drive_relative_only_matches_prefix_without_root() {
 #[test]
 fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
     let override_path = PathBuf::from(r"C:rel\hook.exe");
-    let err = resolve_hook_binary_from(CODEX.binary_strategy, Some(override_path), || {
+    let err = resolve_hook_binary_from(Some(override_path), || {
         unreachable!("the env override must win")
     })
     .unwrap_err();
@@ -260,9 +230,8 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
 #[test]
 fn resolve_hook_binary_refuses_the_quotes_cmds_set_keeps() {
     let quoted = PathBuf::from(r#""C:\Jane Doe\pixtuoid-hook.exe""#);
-    let refused = resolve_hook_binary_from(CODEX.binary_strategy, Some(quoted), || {
-        unreachable!("the env override must win")
-    });
+    let refused =
+        resolve_hook_binary_from(Some(quoted), || unreachable!("the env override must win"));
     let msg = format!("{:#}", refused.unwrap_err());
     assert!(
         msg.contains("PIXTUOID_HOOK") && msg.contains(r#"contains '"'"#),
@@ -449,21 +418,6 @@ fn install_target_reports_installed_then_up_to_date() {
         openclaw();
         assert_eq!(std::fs::read_to_string(&merged).unwrap(), formatted);
     });
-}
-
-#[test]
-fn install_target_explicit_hook_suppresses_path_warning() {
-    // An explicit PIXTUOID_HOOK embeds the absolute path, so PATH resolution never
-    // happens and the expectation is deterministic — unlike the no-hook case.
-    let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = tmp.path().join("settings.json");
-    let r = install_target_from(
-        &CLAUDE_FILE,
-        Some(cfg),
-        Some(PathBuf::from("/fake/pixtuoid-hook")),
-    )
-    .unwrap();
-    assert!(!r.path_warning);
 }
 
 #[test]
@@ -793,7 +747,7 @@ fn verify_target_is_sound_after_a_real_install_for_every_target() {
                         v.issues
                     );
                     assert!(
-                        v.shims.iter().any(|s| *s != verify::ShimRef::Unknown),
+                        !v.shims.is_empty(),
                         "{}: doctor must learn which shim this install runs, got {:?}",
                         t.name,
                         v.shims
@@ -1776,7 +1730,7 @@ fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
             "the host CLI's own config, which the strip refuses: {strip:?}"
         );
         let kimi = tmp.path().join("config.toml");
-        let command = kimi::hook_command(&ghost, true).unwrap();
+        let command = kimi::hook_command(&ghost).unwrap();
         std::fs::write(&kimi, kimi::merge_install("", &command).unwrap().content).unwrap();
         let (got, why) = temp_env::with_vars(
             [
@@ -1832,7 +1786,7 @@ fn a_relative_home_a_connect_refuses_is_a_by_hand_repair() {
         );
         let hooks = plugin_hooks_path(tmp.path());
         std::fs::create_dir_all(hooks.parent().unwrap()).unwrap();
-        let command = claude::hook_command(&shim, true).unwrap();
+        let command = claude::hook_command(&shim).unwrap();
         std::fs::write(&hooks, claude::render_hooks(&command).unwrap()).unwrap();
         temp_env::with_vars(
             [
@@ -2951,11 +2905,7 @@ fn reasonix_disconnect_without_reasonix_on_path_leaves_a_registered_plugin_loada
         assert!(u.plugin_left_registered.is_some());
         let left =
             crate::install::reasonix::verify_schema(&std::fs::read_to_string(&manifest).unwrap());
-        assert_eq!(
-            left.shim,
-            verify::ShimRef::Unknown,
-            "the linked manifest stays, with no hooks"
-        );
+        assert_eq!(left.shim, None, "the linked manifest stays, with no hooks");
     });
 }
 
@@ -3556,10 +3506,10 @@ fn with_owned_homes<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// `owned_state` and `converge` re-render with the shim an install baked, read back out
-/// of the FIRST owned file — so that read must round-trip every hook shape a target
-/// writes: an explicit path, a PATH-resolved bare name, a path with a space.
+/// of the FIRST owned file, so that read must give back the path a target was handed,
+/// one with a space too.
 #[test]
-fn every_owned_set_re_renders_byte_identical_from_the_shim_its_first_file_bakes() {
+fn every_owned_sets_first_file_gives_back_the_shim_it_bakes() {
     with_owned_homes(|| {
         let shims = [
             abs_fixture("/opt/a dir/pixtuoid-hook", r"C:\a dir\pixtuoid-hook.exe"),
@@ -3572,21 +3522,14 @@ fn every_owned_set_re_renders_byte_identical_from_the_shim_its_first_file_bakes(
                 continue;
             };
             for shim in &shims {
-                for explicit in [true, false] {
-                    let hook = (t.hook_command)(shim, explicit)
-                        .unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
-                    let rendered = files.render(&primary, &hook).unwrap();
-                    let back = files.installed_shim(&rendered[0].1);
-                    let rehooked = rehook(t.hook_command, &back)
-                        .unwrap()
-                        .expect("a rendered file gives back its shim");
-                    assert_eq!(
-                        files.render(&primary, &rehooked).unwrap(),
-                        rendered,
-                        "{} ({shim:?}, explicit: {explicit})",
-                        t.name
-                    );
-                }
+                let hook = (t.hook_command)(shim).unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
+                let rendered = files.render(&primary, &hook).unwrap();
+                assert_eq!(
+                    files.installed_shim(&rendered[0].1).as_ref(),
+                    Some(shim),
+                    "{}",
+                    t.name
+                );
             }
             covered += 1;
         }
@@ -3615,8 +3558,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                     Some(PathBuf::from("/fake/pixtuoid-hook")),
                 )
                 .unwrap();
-                let state =
-                    owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap();
+                let state = owned_state(files, t.hook_command, &cfg, Some).unwrap();
                 assert!(
                     matches!(state, OwnedState::Current),
                     "{}: {state:?}",
@@ -3626,7 +3568,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 let entry = files.render(&cfg, io::HOOK_BIN).unwrap().remove(0).0;
                 let body = io::read_config(&entry).unwrap();
                 std::fs::write(&entry, drift_edit(&entry, &body)).unwrap();
-                match owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap() {
+                match owned_state(files, t.hook_command, &cfg, Some).unwrap() {
                     OwnedState::Differs(d) => assert_eq!(
                         d.iter().map(|(p, _)| p).collect::<Vec<_>>(),
                         [&entry],
@@ -3637,8 +3579,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 }
 
                 std::fs::write(&entry, "").unwrap();
-                let state =
-                    owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap();
+                let state = owned_state(files, t.hook_command, &cfg, Some).unwrap();
                 assert!(
                     matches!(state, OwnedState::Unknown),
                     "{}: {state:?}",
@@ -3760,25 +3701,6 @@ fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
     temp_env::with_vars(env, || f(bin.path()))
 }
 
-#[cfg(unix)]
-#[test]
-fn a_relative_path_entry_never_finds_the_bare_shim() {
-    with_a_shim_on_path(|bin| {
-        let found = |path: &[&std::path::Path]| {
-            let env = [
-                ("PATH", std::env::join_paths(path).unwrap()),
-                ("HOME", bin.parent().unwrap().into()),
-            ];
-            temp_env::with_vars(env.map(|(k, v)| (k, Some(v))), io::hook_on_path)
-        };
-        let from_home = std::path::Path::new("~").join(bin.file_name().unwrap());
-        for entry in [relative_into(bin), from_home] {
-            assert_eq!(found(&[&entry]), None, "{entry:?}");
-            assert_eq!(found(&[&entry, bin]), Some(bin.join(io::HOOK_BIN)));
-        }
-    });
-}
-
 #[test]
 fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     with_owned_homes(|| {
@@ -3798,13 +3720,34 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
                     let entry = files.render(&cfg, io::HOOK_BIN).unwrap().remove(0).0;
                     assert_eq!(
                         files.installed_shim(&io::read_config(&entry).unwrap()),
-                        verify::ShimRef::Absolute(here.clone()),
+                        Some(here.clone()),
                         "{}",
                         t.name
                     );
                 }
             })
         })
+    });
+}
+
+/// v0.24.0 wrote Claude Code's hooks with the shim's bare name.
+#[test]
+fn converge_bakes_the_located_shim_over_a_name_with_no_folder() {
+    with_a_shim_on_path(|_| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = plugin_hooks_path(tmp.path());
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        let command = claude::hook_command(std::path::Path::new(io::HOOK_BIN)).unwrap();
+        std::fs::write(&cfg, claude::render_hooks(&command).unwrap()).unwrap();
+        assert_eq!(
+            verify_installed(&CLAUDE_FILE, &cfg).issues,
+            [format!("shim path is not absolute: {}", io::HOOK_BIN)]
+        );
+        converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
+        assert_eq!(
+            claude::installed_shim(&io::read_config(&cfg).unwrap()),
+            Some(located_shim().unwrap())
+        );
     });
 }
 
@@ -3820,7 +3763,7 @@ fn converge_re_points_a_path_no_file_can_have() {
     std::fs::write(&a_file, "").unwrap();
     let files = CLAUDE_FILE.primary.owned_files().unwrap();
     let baked = || match files.installed_shim(&io::read_config(&cfg).unwrap()) {
-        verify::ShimRef::Absolute(p) => p,
+        Some(p) => p,
         other => panic!("{other:?}"),
     };
     with_a_shim_on_path(|_| {
@@ -4081,7 +4024,7 @@ fn reinstall_re_bakes_a_moved_shim_into_every_owned_primary() {
             install_target_from(t, Some(cfg.clone()), Some(first)).unwrap();
             let r = install_target_from(t, Some(cfg.clone()), Some(moved.clone())).unwrap();
             assert!(matches!(r.outcome, InstallOutcome::Installed), "{}", t.name);
-            let want = render(&(t.hook_command)(&moved, true).unwrap()).unwrap();
+            let want = render(&(t.hook_command)(&moved).unwrap()).unwrap();
             assert_eq!(io::read_config(&cfg).unwrap(), want, "{}", t.name);
             covered += 1;
         }

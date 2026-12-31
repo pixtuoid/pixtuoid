@@ -13,7 +13,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
+use crate::install::verify::{SchemaParse, assemble, shell_shim_ref};
 use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
@@ -80,7 +80,7 @@ pub(crate) fn detect_installed() -> bool {
 
 /// agy shells a hook's command (`sh -c`, `cmd /c`), so the OS forms are
 /// [`crate::install::hook_cmd::shell_hook_command`]'s.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
     Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
@@ -91,7 +91,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     )?)
 }
 
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
+pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
     verify_schema(content).shim
 }
 
@@ -180,10 +180,10 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     // `installed_primary` hands verify only a doc holding our hook (`holds_hooks`).
     let set = &doc[NAME];
     let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     for &(event, grouped) in AG_EVENTS {
         match installed_command(set, event, grouped) {
-            Some(cmd) if shim == ShimRef::Unknown => shim = shell_shim_ref(cmd),
+            Some(cmd) if shim.is_none() => shim = shell_shim_ref(cmd),
             Some(_) => {}
             None => missing.push(event),
         }
@@ -273,10 +273,7 @@ mod tests {
     fn a_rendered_plugin_verifies_and_names_its_shim() {
         let parse = verify_schema(&render_hooks(CMD).expect("render"));
         assert!(parse.issues.is_empty(), "{:?}", parse.issues);
-        assert_eq!(
-            parse.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/pixtuoid-hook"))
-        );
+        assert_eq!(parse.shim, Some(PathBuf::from("/opt/pixtuoid-hook")));
     }
 
     #[test]

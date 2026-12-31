@@ -1993,7 +1993,7 @@ mod dispatch_tests {
         let cfg = tmp.path().join("config.toml");
         let connected = crate::runtime::ConnectedSources::default();
         for (on, outcome) in [(true, Outcome::Connected), (false, Outcome::Disconnected)] {
-            let device = Changed::new("copilot", on, outcome, false, None, None);
+            let device = Changed::new("copilot", on, outcome, None, None);
             let panel = set_connected(&cfg, &connected, "copilot", "Copilot CLI", on).line;
             assert_eq!(panel, device.line("Copilot CLI"));
         }
@@ -2133,7 +2133,7 @@ mod dispatch_tests {
             name: "Copilot CLI",
             on: false,
         });
-        let gone = Changed::new("copilot", false, Outcome::Disconnected, false, None, None);
+        let gone = Changed::new("copilot", false, Outcome::Disconnected, None, None);
         let lines: Vec<_> = off.notices.iter().map(|n| n.line.clone()).collect();
         assert_eq!(lines, [gone.line("Copilot CLI")]);
         assert!(
@@ -2157,7 +2157,6 @@ mod dispatch_tests {
                     "dsh",
                     true,
                     WireOutcome::Connected,
-                    false,
                     Some(step),
                     None,
                 )),
@@ -2169,7 +2168,6 @@ mod dispatch_tests {
                     "antigravity",
                     true,
                     WireOutcome::Connected,
-                    false,
                     None,
                     None,
                 )),
@@ -2375,7 +2373,7 @@ pub(crate) mod noted {
             if fails {
                 Err(anyhow::anyhow!("the gate said so"))
             } else {
-                Ok(Made::new(id, on, outcome, false, None, None))
+                Ok(Made::new(id, on, outcome, None, None))
             }
         };
         let (onboarding, notices) = match &input.job {

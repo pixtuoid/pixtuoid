@@ -26,6 +26,8 @@ pub struct Changed {
     no_cli: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_hand: bool,
+    /// Written only by a v0.24 server, whose connect could hook Claude Code to a shim
+    /// off PATH. It goes at [`VERSION`](super::VERSION)'s next bump.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hook_off_path: bool,
     #[serde(
@@ -50,7 +52,6 @@ impl Changed {
         source: &'static str,
         on: bool,
         outcome: Outcome,
-        hook_off_path: bool,
         step: Option<&'static str>,
         plugin_left: Option<&'static str>,
     ) -> Self {
@@ -60,7 +61,7 @@ impl Changed {
             outcome,
             no_cli: false,
             by_hand: false,
-            hook_off_path,
+            hook_off_path: false,
             step: step.map(str::to_owned),
             plugin_left: plugin_left.map(str::to_owned),
         }
@@ -70,7 +71,7 @@ impl Changed {
     pub fn no_cli(source: &'static str) -> Self {
         Self {
             no_cli: true,
-            ..Self::new(source, true, Outcome::NoOp, false, None, None)
+            ..Self::new(source, true, Outcome::NoOp, None, None)
         }
     }
 
@@ -79,7 +80,16 @@ impl Changed {
     pub fn failed(source: &'static str, on: bool, by_hand: bool) -> Self {
         Self {
             by_hand,
-            ..Self::new(source, on, Outcome::Failed, false, None, None)
+            ..Self::new(source, on, Outcome::Failed, None, None)
+        }
+    }
+
+    /// What a v0.24 server's connect answered with its shim off PATH.
+    #[cfg(test)]
+    pub(super) fn off_path(source: &'static str, step: &'static str) -> Self {
+        Self {
+            hook_off_path: true,
+            ..Self::new(source, true, Outcome::Connected, Some(step), None)
         }
     }
 
@@ -207,7 +217,7 @@ mod tests {
 
     #[test]
     fn a_change_reads_back_through_its_accessors() {
-        let changed = Changed::new("codex", true, Outcome::Failed, false, None, None);
+        let changed = Changed::new("codex", true, Outcome::Failed, None, None);
         assert_eq!(changed.source(), "codex");
         assert!(changed.on());
         assert_eq!(changed.outcome(), Outcome::Failed);
@@ -216,38 +226,23 @@ mod tests {
     #[test]
     fn what_a_change_did_reads_as_one_sentence() {
         let line = |changed: Changed| changed.line("Codex");
-        let connected = |hook_off_path, step| {
-            Changed::new("codex", true, Outcome::Connected, hook_off_path, step, None)
-        };
-        assert_eq!(line(connected(false, None)), "\u{2713} Codex connected");
         assert_eq!(
-            line(connected(true, Some("restart it"))),
+            line(Changed::new("codex", true, Outcome::Connected, None, None)),
+            "\u{2713} Codex connected"
+        );
+        assert_eq!(
+            line(Changed::off_path("codex", "restart it")),
             "\u{2713} Codex connected \u{b7} \u{26a0} pixtuoid-hook under no absolute PATH entry \u{b7} restart it"
         );
-        let disconnected = |plugin_left| {
-            Changed::new(
-                "codex",
-                false,
-                Outcome::Disconnected,
-                false,
-                None,
-                plugin_left,
-            )
-        };
+        let disconnected =
+            |plugin_left| Changed::new("codex", false, Outcome::Disconnected, None, plugin_left);
         assert_eq!(line(disconnected(None)), "\u{2713} Codex disconnected");
         assert_eq!(
             line(disconnected(Some("codex"))),
             "\u{2713} Codex disconnected \u{b7} \u{26a0} plugin left registered (codex not on PATH)"
         );
         assert_eq!(
-            line(Changed::new(
-                "codex",
-                true,
-                Outcome::NoOp,
-                false,
-                None,
-                None
-            )),
+            line(Changed::new("codex", true, Outcome::NoOp, None, None)),
             "nothing to do for Codex"
         );
         assert_eq!(
@@ -269,14 +264,7 @@ mod tests {
 
     #[test]
     fn what_a_change_still_asks_reads_as_its_notes() {
-        let warned = Changed::new(
-            "openclaw",
-            true,
-            Outcome::Connected,
-            true,
-            Some("restart it"),
-            None,
-        );
+        let warned = Changed::off_path("openclaw", "restart it");
         assert_eq!(
             warned.notes(),
             [
@@ -284,19 +272,12 @@ mod tests {
                 "restart it"
             ]
         );
-        let stranded = Changed::new(
-            "codex",
-            false,
-            Outcome::Disconnected,
-            false,
-            None,
-            Some("codex"),
-        );
+        let stranded = Changed::new("codex", false, Outcome::Disconnected, None, Some("codex"));
         assert_eq!(
             stranded.notes(),
             ["\u{26a0} plugin left registered (codex not on PATH)"]
         );
-        let plain = Changed::new("codex", true, Outcome::Connected, false, None, None);
+        let plain = Changed::new("codex", true, Outcome::Connected, None, None);
         assert!(plain.notes().is_empty());
     }
 

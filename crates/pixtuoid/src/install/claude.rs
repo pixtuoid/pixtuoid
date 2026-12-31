@@ -8,7 +8,6 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::ShimRef;
 
 pub(crate) const EVENTS: &[&str] = &[
     "SessionStart",
@@ -210,37 +209,22 @@ fn marketplace_listed(json_out: &str) -> Result<bool> {
         .any(|r| r.get("name").and_then(Value::as_str) == Some(NAME)))
 }
 
-/// Unix: the bare name behind the `PIXTUOID_SOURCE=` prefix every other source
-/// carries, so CC PATH-resolves it and a binary upgrade applies without a
-/// rewrite. [`io::HOOK_OVERRIDE_ENV`] overrides that — the user set it precisely because
-/// the binary is off-PATH — and is single-quoted, since CC runs shell-form
-/// commands through a shell.
+/// Unix: [`shell_hook_command`](crate::install::hook_cmd::shell_hook_command)'s form,
+/// since CC runs an entry with no `args` key through a shell.
 ///
 /// Windows: exec form with the absolute PE path. Exec form's `command` must resolve
 /// to a real executable, and shell form goes through Git Bash, or PowerShell without
-/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>). The
-/// orchestrator hard-errors if resolution failed, so `resolved` is guaranteed absolute
-/// here.
-pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
-    #[cfg(not(windows))]
-    {
-        // CC's Unix entry carries no `args` key, so it runs through a SHELL and
-        // the env prefix every other source uses works here too.
-        let p = if explicit {
-            merge::hook_path_str(resolved)?
-        } else {
-            io::HOOK_BIN
-        };
-        Ok(crate::install::hook_cmd::shell_hook_command(
-            p,
+/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>).
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
+    let path = merge::hook_path_str(resolved)?;
+    Ok(if cfg!(windows) {
+        path.to_owned()
+    } else {
+        crate::install::hook_cmd::shell_hook_command(
+            path,
             pixtuoid_core::source::claude_code::SOURCE_NAME,
-        ))
-    }
-    #[cfg(windows)]
-    {
-        let _ = explicit; // exec form always embeds the absolute path
-        merge::hook_path_str(resolved).map(str::to_string)
-    }
+        )
+    })
 }
 
 /// The inner hook object of a hooks.json entry; `matcher` lives on the OUTER entry,
@@ -267,7 +251,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, EVENTS)
 }
 
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
+pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
     verify_schema(content).shim
 }
 
@@ -389,33 +373,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn hook_command_explicit_path_is_embedded_and_stamped_on_unix() {
-        let cmd = hook_command(Path::new("/opt/custom/pixtuoid-hook"), true).unwrap();
+    fn hook_command_embeds_and_stamps_the_path_on_unix() {
+        let cmd = hook_command(Path::new("/opt/custom/pixtuoid-hook")).unwrap();
         assert_eq!(
             cmd,
             "PIXTUOID_SOURCE=claude-code '/opt/custom/pixtuoid-hook'"
         );
-        let spaced = hook_command(Path::new("/Users/Jane Doe/bin/pixtuoid-hook"), true).unwrap();
+        let spaced = hook_command(Path::new("/Users/Jane Doe/bin/pixtuoid-hook")).unwrap();
         assert_eq!(
             spaced,
             "PIXTUOID_SOURCE=claude-code '/Users/Jane Doe/bin/pixtuoid-hook'"
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_auto_resolved_carries_the_source_on_unix() {
-        let cmd = hook_command(Path::new("/usr/local/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=claude-code 'pixtuoid-hook'");
-    }
-
     #[cfg(windows)]
     #[test]
-    fn hook_command_embeds_absolute_path_on_windows_either_way() {
-        for explicit in [true, false] {
-            let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), explicit).unwrap();
-            assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe");
-        }
+    fn hook_command_is_the_absolute_path_on_windows() {
+        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
+        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe");
     }
 
     #[test]
@@ -430,10 +405,7 @@ mod tests {
             "exec form spawns shell-free, so the source rides args"
         );
         let hooks = host_plugin::render_hooks(EVENTS, &json!({ "hooks": [entry] })).unwrap();
-        assert_eq!(
-            installed_shim(&hooks),
-            ShimRef::Absolute(PathBuf::from(shim))
-        );
+        assert_eq!(installed_shim(&hooks), Some(PathBuf::from(shim)));
     }
 
     #[test]

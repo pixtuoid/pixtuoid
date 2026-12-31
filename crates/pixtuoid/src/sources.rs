@@ -431,11 +431,10 @@ mod made {
             sid: &'static str,
             on: bool,
             outcome: WireOutcome,
-            hook_off_path: bool,
             step: Option<&'static str>,
             plugin_left: Option<&'static str>,
         ) -> Self {
-            let changed = Changed::new(sid, on, outcome.into(), hook_off_path, step, plugin_left);
+            let changed = Changed::new(sid, on, outcome.into(), step, plugin_left);
             Self { outcome, changed }
         }
 
@@ -549,7 +548,7 @@ fn reconcile_from(
 
 /// A change of `sid` to `on` that had nothing to do.
 fn unchanged(sid: &'static str, on: bool) -> Made {
-    Made::new(sid, on, WireOutcome::NoOp, false, None, None)
+    Made::new(sid, on, WireOutcome::NoOp, None, None)
 }
 
 /// Re-read `source_id`'s connection into the live gate after a change, whatever its
@@ -577,15 +576,14 @@ pub(crate) fn connect_source(
 /// Both install outcomes leave the source connected; matched whole, so a new one
 /// must be ruled on here.
 fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
-    let (hook_off_path, step) = match done {
+    let step = match done {
         ConnectOutcome::Installed(InstallReport {
             outcome: InstallOutcome::Installed | InstallOutcome::AlreadyUpToDate,
-            path_warning,
             step,
-        }) => (path_warning, step),
-        ConnectOutcome::FlagOnly => (false, None),
+        }) => step,
+        ConnectOutcome::FlagOnly => None,
     };
-    Made::new(sid, true, WireOutcome::Connected, hook_off_path, step, None)
+    Made::new(sid, true, WireOutcome::Connected, step, None)
 }
 
 /// [`connect_source`]'s disconnect.
@@ -612,14 +610,7 @@ fn disconnected_change(sid: &'static str, done: DisconnectOutcome) -> Made {
         }) => plugin_left_registered.map(|cli| cli.command),
         DisconnectOutcome::FlagOnly => None,
     };
-    Made::new(
-        sid,
-        false,
-        WireOutcome::Disconnected,
-        false,
-        None,
-        plugin_left,
-    )
+    Made::new(sid, false, WireOutcome::Disconnected, None, plugin_left)
 }
 
 /// What the Sources panel's
@@ -1611,7 +1602,6 @@ mod tests {
                 };
                 let report = InstallReport {
                     outcome: InstallOutcome::Installed,
-                    path_warning: false,
                     step: Some(step),
                 };
                 let made = connected_change(t.core_source, ConnectOutcome::Installed(report));
@@ -1836,30 +1826,16 @@ mod tests {
     #[test]
     fn a_connects_report_rides_its_line() {
         use crate::install::{InstallOutcome, InstallReport};
-        let line = |outcome, path_warning, step| {
-            let report = InstallReport {
-                outcome,
-                path_warning,
-                step,
-            };
+        let line = |outcome, step| {
+            let report = InstallReport { outcome, step };
             connected_change("openclaw", ConnectOutcome::Installed(report))
                 .changed()
                 .line("OpenClaw")
         };
         let plain = "\u{2713} OpenClaw connected";
-        assert_eq!(line(InstallOutcome::Installed, false, None), plain);
-        assert_eq!(line(InstallOutcome::AlreadyUpToDate, false, None), plain);
-        let noted = line(InstallOutcome::Installed, true, None);
-        let hook = crate::install::io::HOOK_BIN;
-        assert!(
-            noted.contains(&format!("{hook} under no absolute PATH entry")),
-            "{noted}"
-        );
-        let stepped = line(
-            InstallOutcome::Installed,
-            false,
-            Some("restart the gateway"),
-        );
+        assert_eq!(line(InstallOutcome::Installed, None), plain);
+        assert_eq!(line(InstallOutcome::AlreadyUpToDate, None), plain);
+        let stepped = line(InstallOutcome::Installed, Some("restart the gateway"));
         assert_eq!(stepped, format!("{plain} \u{b7} restart the gateway"));
         let flag = connected_change("copilot", ConnectOutcome::FlagOnly)
             .changed()
@@ -2192,7 +2168,7 @@ mod tests {
 
         assert_eq!(
             connect(&cfg, "copilot").unwrap(),
-            Made::new("copilot", true, WireOutcome::Connected, false, None, None)
+            Made::new("copilot", true, WireOutcome::Connected, None, None)
         );
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(
@@ -2203,14 +2179,7 @@ mod tests {
 
         assert_eq!(
             disconnect(&cfg, "copilot").unwrap(),
-            Made::new(
-                "copilot",
-                false,
-                WireOutcome::Disconnected,
-                false,
-                None,
-                None
-            )
+            Made::new("copilot", false, WireOutcome::Disconnected, None, None)
         );
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(app.sources.get("copilot"), None, "an off flag is not kept");
@@ -2292,7 +2261,6 @@ mod tests {
             "codex",
             true,
             WireOutcome::Connected,
-            false,
             Some("restart it"),
             None,
         );

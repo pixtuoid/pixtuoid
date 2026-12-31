@@ -391,7 +391,7 @@ mod tests {
                 ALREADY_SO => (ALREADY_SO, Outcome::NoOp),
                 _ => return None,
             };
-            Some(Changed::new(id, on, outcome, false, None, None))
+            Some(Changed::new(id, on, outcome, None, None))
         });
         Fixture {
             devices: Devices::new(

@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use yaml_edit::{Document, Mapping, Sequence, YamlFile, YamlNode};
 
 use crate::install::target::MergeOutcome;
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 use crate::install::{io, merge};
 
 /// The mount entry's `id` — uninstall and the one-entry verify key on it.
@@ -83,9 +83,8 @@ pub(crate) fn detect_installed() -> bool {
     dsh_home().is_ok_and(|h| h.is_absolute() && h.exists())
 }
 
-/// dsh runs plugins under Node and the plugin spawns the shim by embedded
-/// path — always absolute, `_explicit` is irrelevant.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+/// dsh runs plugins under Node, and the plugin spawns the shim by its embedded path.
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     merge::hook_path_str(resolved).map(str::to_string)
 }
 
@@ -321,7 +320,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     };
     let ours = our_entries(&rows);
     let mut parse = SchemaParse {
-        shim: ShimRef::Unknown,
+        shim: None,
         ..Default::default()
     };
     // The one early return in an accumulate-into-issues fn: ours.len() is

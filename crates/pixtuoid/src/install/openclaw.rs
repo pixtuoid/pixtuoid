@@ -180,7 +180,7 @@ pub(crate) fn detect_installed() -> bool {
 
 /// The shim's absolute path, baked into the plugin — the gateway runs it under
 /// Node, so there is no PATH to rely on.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     crate::install::merge::hook_path_str(resolved).map(str::to_string)
 }
 
@@ -512,7 +512,7 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 /// registration, and no `allow` or `deny` list that shuts it out. The user's own
 /// `plugins.enabled = false` is a NOTE.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef};
+    use crate::install::verify::SchemaParse;
     let Ok(root) = serde_json::from_str::<Value>(content) else {
         // NOT "broken": OpenClaw may load a document our strict parser rejects, as
         // `parse_for_merge`'s doc cites.
@@ -621,7 +621,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         issues,
         by_hand,
         notes,
-        shim: ShimRef::Unknown,
+        shim: None,
     }
 }
 
@@ -1722,7 +1722,7 @@ mod tests {
     #[test]
     fn hook_command_returns_absolute_path() {
         assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
+            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
             "/opt/bin/pixtuoid-hook"
         );
     }

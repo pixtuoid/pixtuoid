@@ -95,7 +95,7 @@ pub(crate) fn detect_installed() -> bool {
 /// Kimi runs the `command` under a shell (module doc), so the OS forms are
 /// [`crate::install::hook_cmd::shell_hook_command`]'s. Err on non-UTF-8 (prevents
 /// the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
     Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
@@ -378,15 +378,11 @@ command = "terminal-notifier -message done"
 
     #[test]
     fn verify_schema_passes_full_install_and_flags_missing() {
-        use crate::install::verify::ShimRef;
         let full = merge_install("", CMD).unwrap().content;
         let sound = verify_schema(&full);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_ne!(sound.shim, ShimRef::Unknown);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
-        );
+        assert_ne!(sound.shim, None);
+        assert_eq!(sound.shim, Some(PathBuf::from("/opt/bin/pixtuoid-hook")));
 
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";
         let p = verify_schema(partial);
@@ -407,16 +403,15 @@ command = "terminal-notifier -message done"
 
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
-        use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[cfg(unix)]
     #[test]
     fn hook_command_is_the_env_prefix_shell_form() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
+        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap();
         assert_eq!(cmd, "PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'");
         assert!(
             is_managed_command(&cmd),
@@ -427,7 +422,7 @@ command = "terminal-notifier -message done"
     #[test]
     #[cfg(windows)]
     fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
+        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source kimi");
         assert!(
             is_managed_command(&cmd),
@@ -440,7 +435,7 @@ command = "terminal-notifier -message done"
     fn hook_command_errors_on_non_utf8_path() {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
+        assert!(hook_command(bad).is_err());
     }
 
     #[test]

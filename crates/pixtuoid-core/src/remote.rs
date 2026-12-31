@@ -1814,29 +1814,15 @@ mod tests {
             answer("answer-unsupported", Answer::Unsupported),
             changed(
                 "changed",
-                Changed::new(
-                    "openclaw",
-                    true,
-                    Outcome::Connected,
-                    true,
-                    Some("restart the gateway"),
-                    None,
-                ),
+                Changed::off_path("openclaw", "restart the gateway"),
             ),
             changed(
                 "changed-disconnected",
-                Changed::new(
-                    "codex",
-                    false,
-                    Outcome::Disconnected,
-                    false,
-                    None,
-                    Some("codex"),
-                ),
+                Changed::new("codex", false, Outcome::Disconnected, None, Some("codex")),
             ),
             changed(
                 "changed-no-op",
-                Changed::new("kimi", true, Outcome::NoOp, false, None, None),
+                Changed::new("kimi", true, Outcome::NoOp, None, None),
             ),
             changed("changed-no-cli", Changed::no_cli("kimi")),
             changed("changed-failed", Changed::failed("kimi", false, false)),

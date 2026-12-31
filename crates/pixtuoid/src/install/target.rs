@@ -8,10 +8,10 @@ use anyhow::Result;
 /// that resolver too or it writes the developer's real plugin.
 pub(crate) type RenderBeside = fn(hook_cmd: &str) -> Result<Vec<(PathBuf, String)>>;
 
-pub(crate) type HookCommand = fn(resolved: &Path, explicit: bool) -> Result<String>;
+pub(crate) type HookCommand = fn(resolved: &Path) -> Result<String>;
 
 /// Where the shim a rendered plugin file bakes lives, read back from its content.
-pub(crate) type InstalledShim = fn(content: &str) -> crate::install::verify::ShimRef;
+pub(crate) type InstalledShim = fn(content: &str) -> Option<PathBuf>;
 
 /// A target's owned files, whichever kind of primary keys them: all `install::converge_files`
 /// is handed, so it cannot reach a config merge or a host registration.
@@ -21,7 +21,7 @@ pub(crate) enum OwnedFiles {
         render: fn(hook_cmd: &str) -> Result<String>,
         installed_shim: InstalledShim,
     },
-    /// Its first file bakes the shim the way [`crate::install::verify::baked_shim`]
+    /// Its first file bakes the shim the way [`crate::install::verify::baked_hook_path`]
     /// reads it, the reader doctor's `check_beside_shim` shares.
     Beside(RenderBeside),
 }
@@ -38,21 +38,12 @@ impl OwnedFiles {
         }
     }
 
-    pub(crate) fn installed_shim(self, content: &str) -> crate::install::verify::ShimRef {
+    pub(crate) fn installed_shim(self, content: &str) -> Option<PathBuf> {
         match self {
             OwnedFiles::Primary { installed_shim, .. } => installed_shim(content),
-            OwnedFiles::Beside(_) => crate::install::verify::baked_shim(content),
+            OwnedFiles::Beside(_) => crate::install::verify::baked_hook_path(content),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BinaryStrategy {
-    /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
-    /// (falls back to the bare name); warn if no absolute PATH entry holds it.
-    BareNameOnPath,
-    /// EMBED the resolved absolute path. An unresolvable binary is FATAL.
-    EmbedAbsolute,
 }
 
 /// A merge's `changed` compares the PARSED document before and after, never the
@@ -81,15 +72,12 @@ pub struct Target {
     /// "succeed" with a file the CLI never reads.
     pub(crate) default_config_path: fn() -> Result<PathBuf>,
     /// Build the command string written into config from the resolved binary.
-    /// `explicit` (the user set
-    /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV)) always wins
-    /// over a bare PATH-resolved name. Usually this IS the verbatim command written for every
+    /// Usually this IS the verbatim command written for every
     /// event, but a Config target's `merge_install` MAY append a per-entry suffix —
     /// CodeWhale bakes ` --event <name>` onto each entry, so its `hook_command`
     /// returns a per-source BASE that `merge_install` extends.
     pub(crate) hook_command: HookCommand,
     pub(crate) primary: Primary,
-    pub(crate) binary_strategy: BinaryStrategy,
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
     pub(crate) presence_probe: fn() -> bool,
@@ -419,13 +407,6 @@ pub(crate) const CLAUDE: Target = Target {
         verify_schema: crate::install::claude::verify_schema,
         retired: None,
     },
-    // Windows: the exec form embeds the absolute path, and a hook spawned without
-    // a shell can't PATH-search, so an unresolvable binary is fatal there.
-    binary_strategy: if cfg!(windows) {
-        BinaryStrategy::EmbedAbsolute
-    } else {
-        BinaryStrategy::BareNameOnPath
-    },
     presence_probe: crate::install::claude::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::claude::HOST),
@@ -448,7 +429,6 @@ pub(crate) const CODEX: Target = Target {
         verify_schema: crate::install::codex::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codex::detect_installed,
     // Untrusted hooks never run, and a changed hook asks again
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
@@ -474,7 +454,6 @@ pub(crate) const REASONIX: Target = Target {
         verify_schema: crate::install::reasonix::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::reasonix::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::reasonix::HOST),
@@ -495,7 +474,6 @@ pub(crate) const CODEWHALE: Target = Target {
         #[cfg(test)]
         no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/PLUGINS.md?plain=1#L320-L321, `#L352-L353`, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/HOOKS.md?plain=1#L36, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/INSTALL.md?plain=1#L42-L44)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     own_step: Some(OwnStep::Always(
         "running sessions and the desktop app load the hooks once restarted",
@@ -527,7 +505,7 @@ pub(crate) const OPENCODE: Target = Target {
     hook_command: crate::install::opencode::hook_command,
     primary: Primary::Owned {
         render: crate::install::opencode::render_plugin,
-        installed_shim: crate::install::verify::baked_shim,
+        installed_shim: crate::install::verify::baked_hook_path,
         holds_hooks: crate::install::opencode::holds_hooks,
         removed: || Ok(crate::install::opencode::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::opencode::verify_schema,
@@ -535,7 +513,6 @@ pub(crate) const OPENCODE: Target = Target {
         // plugin failed on every start (`packages/core/src/plugin/supervisor.ts:57-59`, v2.2.7).
         retired: Some(crate::install::opencode::V1_REMOVED_STUB),
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // A post-uninstall stub still exists, so detect on opencode's own dirs
     // rather than our plugin file.
     presence_probe: crate::install::opencode::detect_installed,
@@ -562,7 +539,6 @@ pub(crate) const GROK: Target = Target {
         verify_schema: crate::install::grok::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::grok::detect_installed,
     own_step: None,
     // Hooks reload mid-session only on the user's `r` in its Hooks tab
@@ -585,7 +561,6 @@ pub(crate) const HERMES: Target = Target {
         verify_schema: crate::install::hermes::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // The plugin is ours, so probe Hermes's own home dir instead.
     presence_probe: crate::install::hermes::detect_installed,
     own_step: None,
@@ -607,7 +582,6 @@ pub(crate) const OPENCLAW: Target = Target {
         #[cfg(test)]
         no_owned_route: "a gateway start loads an `onStartup` plugin that isn't bundled only when the user's config enables it (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/plugins/gateway-startup-plugin-plan.ts#L239-L241)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
@@ -636,7 +610,6 @@ pub(crate) const JCODE: Target = Target {
         #[cfg(test)]
         no_owned_route: "no file but `~/.jcode/config.toml` holds hooks (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     own_step: None,
     // Each hook lookup (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230)
@@ -661,7 +634,6 @@ pub(crate) const KIMI: Target = Target {
         #[cfg(test)]
         no_owned_route: "a plugin's hooks need `/plugins install`, a TUI command with no CLI form (`docs/en/customization/plugins.md:33,57` @ 2.4.1)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // Kimi may not create config.toml until a provider is configured, so probe the
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
@@ -688,7 +660,6 @@ pub(crate) const DSH: Target = Target {
         no_owned_route: "a plugin reaches every profile only by a row in the one home patch file (`apps/cli/src/profile-boot.ts:68-73` @ dsh-v0.2.1-rc.5)",
     },
     // The plugin spawns the shim under Node by embedded path — no PATH.
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
     // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
     // to the home patch file, one of those it watches, and compares only modules under the
@@ -709,13 +680,12 @@ pub(crate) const OMP: Target = Target {
     hook_command: crate::install::omp::hook_command,
     primary: Primary::Owned {
         render: crate::install::omp::render_extension,
-        installed_shim: crate::install::verify::baked_shim,
+        installed_shim: crate::install::verify::baked_hook_path,
         holds_hooks: crate::install::omp::holds_hooks,
         removed: || Ok(crate::install::omp::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::omp::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // A post-uninstall stub still exists, so detect on omp's own agent dir
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
@@ -740,7 +710,6 @@ pub(crate) const ANTIGRAVITY: Target = Target {
         verify_schema: crate::install::antigravity::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::antigravity::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::antigravity::HOST),

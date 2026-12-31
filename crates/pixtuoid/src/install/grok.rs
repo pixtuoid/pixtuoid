@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::install::SENTINEL_KEY;
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 
 /// [`SENTINEL_KEY`]'s value here: only a note for anyone who opens the file.
 const SENTINEL_NOTE: &str =
@@ -102,7 +102,7 @@ fn needs_shell_route(cmd: &str) -> bool {
 /// A path containing `$` is REJECTED outright: grok env-expands `$VAR`/`${VAR}`
 /// in the command string at LOAD time, before any quoting applies, so the
 /// expansion mangles the path and the hooks silently never fire.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     let path = crate::install::merge::hook_path_str(resolved)?;
     if path.contains('$') {
         anyhow::bail!(
@@ -140,7 +140,7 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     }
 }
 
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
+pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
     verify_schema(content).shim
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
     let mut issues = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     for event in GROK_EVENTS {
         let Some(groups) = hooks.and_then(|h| h.get(*event)).and_then(|g| g.as_array()) else {
@@ -218,12 +218,12 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                 if let Some(cmd) = handler.get("command").and_then(|c| c.as_str())
                     && let Some(path) = extract_shim_path(cmd)
                 {
-                    shim = ShimRef::Absolute(path);
+                    shim = Some(path);
                 }
             }
         }
     }
-    if matches!(shim, ShimRef::Unknown) {
+    if shim.is_none() {
         issues.push("could not read the shim path from the grok hooks file".to_string());
     }
     SchemaParse {
@@ -321,18 +321,18 @@ mod tests {
     #[test]
     fn hook_command_is_bare_when_direct_execable_and_quoted_otherwise() {
         assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
+            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
             "/opt/bin/pixtuoid-hook"
         );
         // On Windows the 8.3 short name is preferred first, but this fixture path
         // doesn't exist, so GetShortPathNameW fails.
-        let spacey = hook_command(Path::new("/Users/Foo Bar/bin/pixtuoid-hook"), false).unwrap();
+        let spacey = hook_command(Path::new("/Users/Foo Bar/bin/pixtuoid-hook")).unwrap();
         #[cfg(unix)]
         assert_eq!(spacey, "'/Users/Foo Bar/bin/pixtuoid-hook'");
         #[cfg(windows)]
         assert_eq!(spacey, r#"/"Users/Foo Bar/bin/pixtuoid-hook""#);
         for p in ["/opt/bin/pixtuoid-hook", "/Users/Foo Bar/bin/pixtuoid-hook"] {
-            let cmd = hook_command(Path::new(p), false).unwrap();
+            let cmd = hook_command(Path::new(p)).unwrap();
             assert_eq!(extract_shim_path(&cmd), Some(PathBuf::from(p)), "{cmd}");
         }
     }
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn hook_command_rejects_a_dollar_path_loudly() {
-        let err = hook_command(Path::new("/opt/$weird/pixtuoid-hook"), false)
+        let err = hook_command(Path::new("/opt/$weird/pixtuoid-hook"))
             .expect_err("a $-carrying path must be refused");
         let msg = format!("{err:#}");
         assert!(msg.contains("/opt/$weird/pixtuoid-hook"), "{msg}");
@@ -368,10 +368,7 @@ mod tests {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
-        );
+        assert_eq!(sound.shim, Some(PathBuf::from("/opt/bin/pixtuoid-hook")));
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]

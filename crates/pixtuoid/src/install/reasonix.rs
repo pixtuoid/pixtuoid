@@ -31,7 +31,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 
 /// The events pixtuoid registers with Reasonix, each of which decodes
 /// (`every_registered_reasonix_event_decodes`). PostToolUseFailure /
@@ -223,9 +223,7 @@ pub(crate) fn detect_installed() -> bool {
 const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 
 /// Err on non-UTF-8 (prevents the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
-    // embeds the absolute path, so the flag changes nothing here.
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     Ok(shell_hook_command(
         merge::hook_path_str(resolved)?,
         SOURCE_NAME,
@@ -257,7 +255,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS)
 }
 
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
+pub(crate) fn installed_shim(content: &str) -> Option<PathBuf> {
     verify_schema(content).shim
 }
 
@@ -526,7 +524,7 @@ mod tests {
                 "auto",
             )
         };
-        let cmd = hook_command(Path::new(shim), false).unwrap();
+        let cmd = hook_command(Path::new(shim)).unwrap();
         let rendered = render_manifest(&cmd).unwrap();
         let doc: Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
@@ -552,14 +550,14 @@ mod tests {
         }
         let v = verify_schema(&rendered);
         assert!(v.issues.is_empty(), "{:?}", v.issues);
-        assert_eq!(v.shim, ShimRef::Absolute(PathBuf::from(shim)));
+        assert_eq!(v.shim, Some(PathBuf::from(shim)));
     }
 
     #[test]
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
         let root = tempfile::tempdir().unwrap();
         for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
-            let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
+            let command = hook_command(&dir.join(io::hook_sibling_name())).unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")
                 .args(["-c", &command])
@@ -588,10 +586,7 @@ mod tests {
         let entry = json!({ "command": shim, "args": ["--source", "reasonix"], "timeout": 1000 });
         let mut doc = manifest();
         doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
-        assert_eq!(
-            installed_shim(&doc.to_string()),
-            ShimRef::Absolute(PathBuf::from(shim))
-        );
+        assert_eq!(installed_shim(&doc.to_string()), Some(PathBuf::from(shim)));
     }
 
     #[test]
@@ -607,7 +602,7 @@ mod tests {
     fn hook_command_errors_on_non_utf8_path() {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
+        assert!(hook_command(bad).is_err());
     }
 
     #[test]
