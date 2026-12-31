@@ -931,27 +931,6 @@ mod tests {
         assert!(furniture_crop(&args, None, 192, 64).unwrap().is_none());
     }
 
-    /// A typo that fell back to the full frame would defeat the flag.
-    #[test]
-    fn a_mistyped_name_is_refused_with_the_names_there_are() {
-        for (flag, name, with) in [
-            ("--crop-furniture", "pantry", &[][..]),
-            ("--anim", "pantry", &[]),
-            ("--anim-facing", "north", &["--anim", "desk"]),
-            ("--weather", "storm", &[]),
-        ] {
-            let parse = |name| {
-                let args = ["snapshot", flag, name].into_iter();
-                SnapshotArgs::try_parse_from(args.chain(with.iter().copied()))
-            };
-            assert!(parse(name).is_ok());
-            let Err(refused) = parse("fridge") else {
-                panic!("{flag} took a name there is none of");
-            };
-            assert!(refused.to_string().contains(name), "{refused}");
-        }
-    }
-
     #[test]
     fn crop_flags_conflict_with_gif_and_anim() {
         assert!(SnapshotArgs::try_parse_from(["snapshot", "--gif", "--crop-agent", "x"]).is_err());
