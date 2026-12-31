@@ -2535,7 +2535,8 @@ fn a_cc_agent_needs_input_registers_no_session() {
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
 }
 
-/// However it ended; the idle notice ends none.
+/// `Stop`, `StopFailure` and `Interrupt` each end the wait the turn left; the
+/// idle notice ends no wait.
 #[test]
 fn a_cc_turns_end_ends_the_wait_it_left() {
     use serde_json::json;

@@ -210,7 +210,8 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // The turn's own hook ended it a minute before, and claims no session.
+        // A turn's own `Stop`, `StopFailure` or `Interrupt` claims no session, so
+        // this notice is what brings a swept one back.
         "idle_prompt" => vec![identity()],
         "auth_success"
         | "auth_storage_failure"
