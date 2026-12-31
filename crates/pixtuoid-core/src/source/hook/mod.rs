@@ -421,13 +421,14 @@ async fn handle_conn(
                         {
                             relay.sighted(source);
                         }
+                        let mut left = Vec::new();
                         if let (Some(pid), Some(watch), Some(source)) =
                             (pid, pid_watch.as_ref(), source)
                         {
                             for (agent_id, channel) in bind_targets(source, &evs) {
                                 let last = evs.iter().rfind(|ev| ev.agent_id() == agent_id);
                                 if matches!(last, Some(AgentEvent::SessionEnd { .. })) {
-                                    watch.leave(pid, agent_id);
+                                    left.push((watch, pid, agent_id));
                                 } else {
                                     watch.note(pid, agent_id, channel);
                                 }
@@ -443,6 +444,11 @@ async fn handle_conn(
                                 return;
                             }
                             undelivered.delivered_one();
+                        }
+                        // Past the sends: an end the connection's timeout drops is left to
+                        // the process's exit.
+                        for (watch, pid, agent_id) in left {
+                            watch.leave(pid, agent_id);
                         }
                     }
                     Err(e) => warn!(error = %e, "hook decode error"),
@@ -476,7 +482,6 @@ mod tests {
     use crate::AgentId;
     use crate::source::AgentEvent;
     use crate::source::decoder::{SOURCE_STAMP, test_decode};
-    use crate::source::omp::omp_id_from_path;
     use crate::source::registry::Corroboration;
     use tokio::io::AsyncWriteExt;
 
@@ -665,7 +670,10 @@ mod tests {
     async fn a_session_ends_with_the_last_process_that_holds_it() {
         let pid_of = |child: &std::process::Child| i32::try_from(child.id()).expect("a pid");
         let session = |n: u8| format!("/h/sessions/-r/2026-12-31T00-00-00-000Z_{n}.jsonl");
-        let id = |n: u8| AgentId::from_parts("omp", &omp_id_from_path(session(n).as_ref()));
+        let id = |n: u8| {
+            let start = serde_json::json!({"type": "session_start", "sessionFile": session(n)});
+            test_decode("omp", &start).expect("a start decodes")[0].agent_id()
+        };
         for leaves in [false, true] {
             let (tx, mut rx) = tokio::sync::mpsc::channel(32);
             let Some(watch) = HookPidWatch::spawn(tx.clone()) else {
@@ -701,6 +709,34 @@ mod tests {
             let last = id(if leaves { 3 } else { 1 });
             assert_eq!(pid_watch::ended_through(&mut rx, last).await, [last]);
         }
+    }
+
+    #[tokio::test]
+    async fn an_end_no_one_took_is_the_process_exits_to_send() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        let Some(watch) = HookPidWatch::spawn(tx.clone()) else {
+            return; // no exit-watch backend on this platform — nothing to assert
+        };
+        let mut omp = crate::test_child::sleeper();
+        let line = |event: &str| {
+            let v = serde_json::json!({
+                SOURCE_STAMP: "omp", "type": event, "sessionId": "s", "_pid": omp.id(),
+            });
+            format!("{v}\n")
+        };
+        let (start, end) = (line("session_start"), line("session_shutdown"));
+        let conn = |wire| handle_conn(wire, tx.clone(), Some(watch.clone()), None, None);
+        conn(start.as_bytes()).await;
+        conn(start.as_bytes()).await;
+        let brief = std::time::Duration::from_millis(50);
+        let sent = tokio::time::timeout(brief, conn(end.as_bytes())).await;
+        assert!(sent.is_err(), "the channel is full, so the end waits");
+        while rx.try_recv().is_ok() {}
+
+        omp.kill().expect("kill omp");
+        let _ = omp.wait();
+        let id = AgentId::from_parts("omp", "s");
+        assert_eq!(pid_watch::ended_through(&mut rx, id).await, [id]);
     }
 
     #[test]

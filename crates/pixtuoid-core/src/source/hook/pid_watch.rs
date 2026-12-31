@@ -39,9 +39,10 @@ enum Sighting {
     /// A shim GUESS seen once — armed only if the next sighting repeats it.
     Candidate(i32),
     /// Watched: the last one's death ends this agent. A pid the shim guessed arms
-    /// alone; one the source stamped joins the ones there, since two live processes can stamp one session: omp's `/resume` names the session
-    /// it opens though another omp is writing it (observed on the 19.9.0 linux-x64
-    /// binary), and saves to a fork from its first write on
+    /// alone; one the source stamped joins the ones there, since two live processes
+    /// can stamp one session: omp's `/resume` names the session it opens though
+    /// another omp is writing it (observed on the 19.9.0 linux-x64 binary), and
+    /// saves to a fork from its first write on
     /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1721-L1727>).
     Armed(HashSet<i32>),
 }
