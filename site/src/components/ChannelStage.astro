@@ -264,7 +264,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: var(--track-h);
+    /* The thumb's, not the track's, which would draw the focus ring across the thumb. */
+    height: var(--thumb-d);
     background: transparent;
     cursor: pointer;
   }

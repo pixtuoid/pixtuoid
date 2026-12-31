@@ -3499,6 +3499,7 @@ test('every focus ring shows both its bands, whole: the controls reduced motion 
 }) => {
   await gotoLive(page);
   await settleReveals(page);
+  await settleAnimations(page);
   await sweepRings(page, 'body', './ live');
   const hooks = await gotoJourney(page);
   await hooks.first().click();
