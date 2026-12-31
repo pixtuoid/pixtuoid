@@ -3909,12 +3909,14 @@ mod run {
                 for reply in [first, response("200 OK", BODY)] {
                     let (mut client, _) = server.accept().expect("a request");
                     assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
+                    // Before the reply: curl can exit once it has it, and a test
+                    // counts the requests then.
+                    if asked.send(()).is_err() {
+                        return;
+                    }
                     client.write_all(reply.as_bytes()).expect("reply");
                     if held {
                         open.push(client);
-                    }
-                    if asked.send(()).is_err() {
-                        return;
                     }
                 }
             });
