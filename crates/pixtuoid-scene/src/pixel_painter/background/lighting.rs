@@ -165,8 +165,8 @@ pub(in crate::pixel_painter) fn paint_corridor_runner(
     let runner_base = theme.office.runner_base;
     let runner_stripe = theme.office.runner_stripe;
     let runner_edge = theme.office.runner_edge;
-    let max_x = (rect.x + rect.width).min(buf.width());
-    let max_y = (rect.y + rect.height).min(buf.height());
+    let max_x = rect.right().min(buf.width());
+    let max_y = rect.bottom().min(buf.height());
     for y in rect.y..max_y {
         for x in rect.x..max_x {
             let is_edge = y == rect.y || y + 1 == max_y;

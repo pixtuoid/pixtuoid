@@ -33,7 +33,6 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump;
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
@@ -55,8 +54,8 @@ mod run {
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
-        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
-        wait_until,
+        capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
+        version_answer, wait_until,
     };
     use semver::Version;
 
@@ -517,7 +516,7 @@ mod run {
         let banner = cli_version(&sandbox, p, &cli.launch)?;
         let status = sandbox
             .command("bash")
-            .arg(bump::repo_root().join(live.script))
+            .arg(repo_root().join(live.script))
             .args(extra.iter().map(u16::to_string))
             .env(LIVE_PIXTUOID_ENV, &ctx.built.pixtuoid)
             .current_dir(sandbox.dir.path())
@@ -901,16 +900,6 @@ mod run {
             .args(["--no-audit", "--no-fund"])
             .current_dir(dir);
         c
-    }
-
-    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
-    /// writes there too, any bytes it likes.
-    fn last_line(log: &[u8]) -> String {
-        String::from_utf8_lossy(log)
-            .lines()
-            .rfind(|l| !l.trim().is_empty())
-            .unwrap_or_default()
-            .to_owned()
     }
 
     /// How many times curl retries a transient failure.
@@ -2033,6 +2022,16 @@ mod run {
             serde_json::to_string_pretty(&records)?,
         )?;
         turn(ctx, p, scenario, run, dir)
+    }
+
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// `scenario`'s turn in `run`'s sandbox, connected or not: the scripted

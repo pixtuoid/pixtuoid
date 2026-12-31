@@ -202,6 +202,12 @@ pub fn omp_agent_dir() -> Option<PathBuf> {
     resolve_omp_agent_dir(&env)
 }
 
+/// Whether an agent-dir override, the process env's or a `.env` file's, moved
+/// [`omp_agent_dir`] off the default: under a named profile omp ignores it.
+pub fn omp_agent_dir_is_overridden() -> bool {
+    resolve_omp_agent_dir_parts(&overlaid_env()).is_some_and(|(_, is_default, _)| !is_default)
+}
+
 /// The subdirectory omp's loader scans for extension modules: upstream joins
 /// it onto each config dir
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/discovery/builtin.ts#L510-L513>).

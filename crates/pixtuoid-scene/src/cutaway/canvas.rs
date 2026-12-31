@@ -252,7 +252,7 @@ impl CutawayCanvas {
                 // a new size changes the epoch's backdrop, so it paints whole
                 debug_assert_eq!((self.buf.width(), self.buf.height()), size);
                 for pass in passes(rects.as_slice(), MAX_PASSES) {
-                    let clip = (pass.x..pass.x + pass.width, pass.y..pass.y + pass.height);
+                    let clip = (pass.x..pass.right(), pass.y..pass.bottom());
                     self.buf.with_clip(clip, |buf| paint(&list, cache, buf));
                 }
             }

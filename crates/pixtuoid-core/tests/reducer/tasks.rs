@@ -9,8 +9,8 @@ use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, start_as_at, start_at,
-    tool_use_end, tool_use_start, turn_end, user_action_request, user_action_request_for,
+    HOOK_AND_TRANSCRIPT, cc_notice, delegating_pair, start_as_at, start_at, tool_use_end,
+    tool_use_start, turn_end, user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -66,66 +66,17 @@ fn a_transcript_echo_of_an_ended_call_never_reopens_it() {
     }
 }
 
+/// A Task's end walks a child out only where it names no call and its source
+/// infers from it: a reasonix dispatch's child fires no end of its own, while
+/// codex's `spawn_agent` returns at launch and its child ends itself.
 #[test]
-fn subagent_is_removed_promptly_when_its_parent_task_completes() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch", t0);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        child,
-        Some("c1"),
-        Some("Read: /x"),
-        t0 + Duration::from_secs(2),
-        Transport::Jsonl,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        t0 + Duration::from_secs(10),
-        Transport::Hook,
-    );
-
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the b1 cascade is grace-deferred (#151) — never immediate"
-    );
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_secs(10) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "a completed subagent must leave promptly (within the b1 grace) when its parent's Task drains, not linger to the idle sweep"
-    );
-    assert!(
-        scene.agents.get(&parent).unwrap().exiting_at.is_none(),
-        "the parent keeps running after a Task completes"
-    );
-}
-
-/// An id-less Task end walks a child out only under `AnyTaskEnd`: a reasonix
-/// skill call's child fires no end of its own, while codex's `spawn_agent`
-/// returns at launch and its child ends itself.
-#[test]
-fn an_untracked_task_end_walks_out_a_child_only_under_any_task_end() {
-    for (source, parent_tool, walks_out) in [
-        ("reasonix", "Agent", true),
-        ("codex", "Agent", false),
-        ("reasonix", "Bash: ls", false),
+fn only_an_untracked_task_end_walks_out_a_child_and_only_where_its_source_infers_it() {
+    for (source, parent_tool, call, walks_out) in [
+        ("reasonix", "Agent", None, true),
+        ("codex", "Agent", None, false),
+        ("reasonix", "Bash: ls", None, false),
+        ("reasonix", "Agent", Some("call_1"), false),
+        ("an-unregistered-cli", "Agent", Some("call_1"), false),
     ] {
         let mut scene = SceneState::uniform(8);
         let mut r = Reducer::new();
@@ -150,7 +101,7 @@ fn an_untracked_task_end_walks_out_a_child_only_under_any_task_end() {
             &mut r,
             &mut scene,
             parent,
-            None,
+            call,
             Some(parent_tool),
             at(1),
             Transport::Hook,
@@ -171,7 +122,7 @@ fn an_untracked_task_end_walks_out_a_child_only_under_any_task_end() {
             Transport::Hook,
         );
         tool_use_end(&mut r, &mut scene, child, None, at(3), Transport::Hook);
-        tool_use_end(&mut r, &mut scene, parent, None, at(4), Transport::Hook);
+        tool_use_end(&mut r, &mut scene, parent, call, at(4), Transport::Hook);
         r.tick(
             &mut scene,
             at(4) + B1_CASCADE_GRACE + Duration::from_millis(10),
@@ -179,7 +130,7 @@ fn an_untracked_task_end_walks_out_a_child_only_under_any_task_end() {
         assert_eq!(
             scene.agents[&child].exiting_at.is_some(),
             walks_out,
-            "{source}: the child's walk-out on its parent's id-less {parent_tool} end"
+            "{source}: the child's walk-out on its parent's {parent_tool} end, naming {call:?}"
         );
         assert!(
             scene.agents[&parent].exiting_at.is_none(),
@@ -190,7 +141,7 @@ fn an_untracked_task_end_walks_out_a_child_only_under_any_task_end() {
 
 /// A reasonix skill call returns before its turn can end.
 #[test]
-fn a_turn_end_over_an_untracked_task_walks_out_its_child_under_any_task_end() {
+fn a_turn_end_over_an_untracked_task_walks_out_its_child() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let (parent, child) = (
@@ -391,7 +342,7 @@ fn returned_reasonix_dispatch(r: &mut Reducer, scene: &mut SceneState) -> System
 }
 
 /// A reasonix `SUBAGENT_TOOLS` call carries no call id, so one started inside an earlier
-/// return's grace must cancel that cascade as a tracked dispatch does (#151).
+/// return's grace must cancel that cascade (#151).
 #[test]
 fn an_untracked_dispatch_inside_the_grace_cancels_the_pending_cascade() {
     let mut scene = SceneState::uniform(8);
@@ -436,7 +387,7 @@ fn an_untracked_dispatch_inside_the_grace_cancels_the_pending_cascade() {
 
 /// At the grace boundary the untracked start only shows on the slot once
 /// applied, after the pre-pass fires, so the start itself must cancel the
-/// cascade, as a tracked start's pre-pass insert does.
+/// cascade.
 #[test]
 fn an_untracked_dispatch_at_the_grace_boundary_cancels_the_pending_cascade() {
     let mut scene = SceneState::uniform(8);
@@ -466,6 +417,32 @@ fn an_untracked_dispatch_at_the_grace_boundary_cancels_the_pending_cascade() {
     assert!(
         scene.agents[&first_child].exiting_at.is_some(),
         "the second return walks the first child out"
+    );
+}
+
+#[test]
+fn a_second_return_inside_the_grace_restarts_the_cascade_clock() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let child = AgentId::from_parts("reasonix", "root:subagent:call_a");
+    let first_return = returned_reasonix_dispatch(&mut r, &mut scene);
+    let second_return = first_return + B1_CASCADE_GRACE / 2;
+    for (event, t) in [
+        ("PreToolUse", first_return + B1_CASCADE_GRACE / 4),
+        ("PostToolUse", second_return),
+    ] {
+        feed_reasonix(&mut r, &mut scene, (event, "root", "explore"), t);
+    }
+
+    r.tick(&mut scene, first_return + B1_CASCADE_GRACE);
+    assert!(
+        scene.agents[&child].exiting_at.is_none(),
+        "the cascade fired on the first return's clock"
+    );
+    r.tick(&mut scene, second_return + B1_CASCADE_GRACE);
+    assert!(
+        scene.agents[&child].exiting_at.is_some(),
+        "the cascade fires one grace after the last return"
     );
 }
 
@@ -580,134 +557,6 @@ fn a_call_whose_start_lands_after_its_end_still_counts() {
     assert_eq!(scene.agents[&id].tool_call_count, 1);
 }
 
-#[test]
-fn a_dispatch_inside_the_grace_cancels_the_pending_cascade() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-late", t0);
-    let t1 = t0 + Duration::from_secs(1);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        Some("Agent"),
-        t1,
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        t1 + Duration::from_millis(200),
-        Transport::Hook,
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the drain must not cascade-exit the subtree immediately (#151)"
-    );
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        Some("Agent"),
-        t1 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    r.tick(
-        &mut scene,
-        t1 + Duration::from_millis(200) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "a Task insert inside the grace must cancel the pending cascade — the subtree is still working"
-    );
-    assert_delegating(&scene, parent, "parent stays Delegating on the second Task");
-
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        t1 + Duration::from_secs(5),
-        Transport::Jsonl,
-    );
-    r.tick(
-        &mut scene,
-        t1 + Duration::from_secs(5) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "the last Task's drain must still cascade-exit the completed subtree after the grace"
-    );
-}
-
-#[test]
-fn second_drain_inside_grace_restarts_the_cascade_clock() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-rearm", t0);
-    let t1 = t0 + Duration::from_secs(1);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        Some("Agent"),
-        t1,
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        t1 + Duration::from_millis(200),
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        Some("Agent"),
-        t1 + Duration::from_secs(1),
-        Transport::Jsonl,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        t1 + Duration::from_secs(2),
-        Transport::Jsonl,
-    );
-
-    r.tick(
-        &mut scene,
-        t1 + Duration::from_millis(200) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the second drain must restart the grace clock — firing on the FIRST drain's timestamp re-opens the #151A window"
-    );
-    r.tick(
-        &mut scene,
-        t1 + Duration::from_secs(2) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "the cascade still fires one grace after the last drain"
-    );
-}
-
 /// A drained Task's END replayed however late answers no standing prompt.
 #[test]
 fn late_jsonl_replay_of_drained_task_end_does_not_false_resolve_requires_action() {
@@ -811,12 +660,12 @@ fn dispatching(slug: &str) -> (Reducer, SceneState, AgentId, SystemTime) {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let parent = AgentId::from_parts(DRAIN_INFERRED, slug);
+    let parent = AgentId::from_parts("claude-code", slug);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: parent,
-            source: DRAIN_INFERRED.into(),
+            source: "claude-code".into(),
             session_id: slug.into(),
             cwd: PathBuf::from("/repo"),
             parent_id: None,
@@ -1068,7 +917,7 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-own-end", t0);
+    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-own-end", t0);
     let t1 = t0 + Duration::from_secs(1);
 
     tool_use_start(
@@ -1101,10 +950,6 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
         &scene,
         parent,
         "parent must stay Delegating while its Task is still in flight — not settle to Idle",
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the own tool's END must not have cascaded the live subtree"
     );
 }
 
@@ -1492,77 +1337,11 @@ fn jsonl_ordinary_tool_end_drains_when_hook_end_drops() {
 }
 
 #[test]
-fn a_parallel_dispatch_keeps_the_first_drain_from_cascading() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-par", t0);
-
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        Some("Agent"),
-        t0 + Duration::from_millis(1_050),
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-1"),
-        t0 + Duration::from_millis(1_200),
-        Transport::Hook,
-    );
-
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_millis(1_200) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "first Task's drain must not cascade-exit the subtree while the second Task is still in flight"
-    );
-    assert_delegating(
-        &scene,
-        parent,
-        "parent must stay Delegating on the second Task",
-    );
-
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-2"),
-        t0 + Duration::from_secs(5),
-        Transport::Jsonl,
-    );
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_secs(5) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "last Task's drain must cascade-exit the completed subtree"
-    );
-}
-
-#[test]
 fn jsonl_task_self_end_drains_when_hook_end_drops() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "orch-drop", t0);
+    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-drop", t0);
 
     tool_use_start(
         &mut r,
@@ -1582,13 +1361,10 @@ fn jsonl_task_self_end_drains_when_hook_end_drops() {
         Transport::Jsonl,
     );
 
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_millis(1_100) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "the JSONL Task self-END must drain its Task in flight and fire the b1 cascade (after the #151 grace) — it is the fallback for the dropped hook END"
+    assert_eq!(
+        scene.agents[&parent].state,
+        ActivityState::Idle,
+        "the JSONL Task end is the fallback for the dropped hook END, so it must drain its Task"
     );
 }
 

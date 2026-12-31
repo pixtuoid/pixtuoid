@@ -1238,25 +1238,11 @@ fn delegated(
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let children = children_of(events);
-    let tasks: BTreeSet<(AgentId, &str)> = events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::ToolUseStart {
-                agent_id,
-                tool_use_id: Some(t),
-                detail: Some(d),
-                ..
-            } if d.is_task() => Some((*agent_id, t.as_str())),
-            _ => None,
-        })
-        .collect();
     let own_turn_ends = match inference {
         // No run deletes a durable child, so its turn's end is the end a run
         // sees, as it is for a child its own turn end ends.
         ChildEndInference::Durable | ChildEndInference::OwnTurnEnd => true,
-        ChildEndInference::None | ChildEndInference::TaskDrain | ChildEndInference::AnyTaskEnd => {
-            false
-        }
+        ChildEndInference::None | ChildEndInference::UntrackedTaskEnd => false,
     };
     // The reducer's untracked site (`Reducer::end_item`): an end naming no call
     // while an id-less Task stands.
@@ -1308,20 +1294,13 @@ fn delegated(
             })
     };
     let ended = |child: AgentId, parent: AgentId| {
-        (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
+        (inference == ChildEndInference::UntrackedTaskEnd && untracked_ends.contains(&parent))
             || events.iter().any(|e| match e {
                 AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),
                 } if dispatched(child, *agent_id, t) => true,
-                // The reducer's b1 cascade walks a drained Task's subtree out.
-                AgentEvent::ToolUseEnd {
-                    agent_id,
-                    tool_use_id: Some(t),
-                } if inference.dispatch_end_ends_child(true) => {
-                    *agent_id == parent && tasks.contains(&(parent, t.as_str()))
-                }
                 AgentEvent::TurnEnd { agent_id, .. } if own_turn_ends => *agent_id == child,
                 _ => false,
             })
@@ -1876,7 +1855,7 @@ mod tests {
     fn every_step_outcome_is_a_contract_token() {
         let schema: Value = serde_json::from_str(
             &std::fs::read_to_string(
-                crate::harness::hermetic::bump::repo_root()
+                crate::harness::repo_root()
                     .join("integrations/raycast/contract/outcome-row.schema.json"),
             )
             .expect("the contract reads"),
@@ -2677,7 +2656,7 @@ mod tests {
     }
 
     #[test]
-    fn an_untracked_task_end_ends_the_child_only_where_any_task_end_does() {
+    fn only_an_untracked_task_end_ends_the_child_and_only_where_its_source_infers_it() {
         use crate::source::ToolDetail;
         let (parent, child) = (
             AgentId::from_parts("reasonix", "p"),
@@ -2713,67 +2692,36 @@ mod tests {
             end(parent),
         ];
         assert_eq!(
-            subagent_findings(&run, ChildEndInference::AnyTaskEnd),
+            subagent_findings(&run, ChildEndInference::UntrackedTaskEnd),
             vec![]
         );
         let mut turn_ended = run.clone();
         turn_ended[6] = AgentEvent::turn_end(parent);
         assert_eq!(
-            subagent_findings(&turn_ended, ChildEndInference::AnyTaskEnd),
+            subagent_findings(&turn_ended, ChildEndInference::UntrackedTaskEnd),
             vec![],
             "a turn's end is an id-less end too"
         );
-        for inference in [ChildEndInference::None, ChildEndInference::TaskDrain] {
-            assert!(child_unended(&run, inference), "{inference:?}");
-        }
+        assert!(child_unended(&run, ChildEndInference::None));
         let mut own_tool = run.clone();
         own_tool[5] = started(parent, read());
         assert!(
-            child_unended(&own_tool, ChildEndInference::AnyTaskEnd),
+            child_unended(&own_tool, ChildEndInference::UntrackedTaskEnd),
             "the parent's own tool ending is no dispatch's"
         );
-    }
-
-    #[test]
-    fn a_tracked_dispatch_end_ends_the_child_only_under_task_drain_or_any_task_end() {
-        use crate::source::ToolDetail;
-        let (parent, child) = (
-            AgentId::from_parts("copilot", "root"),
-            AgentId::from_parts("copilot", "call_1"),
+        let mut tracked = run.clone();
+        let named = tracked.iter_mut().filter(|e| e.agent_id() == parent);
+        for event in named {
+            if let AgentEvent::ToolUseStart { tool_use_id, .. }
+            | AgentEvent::ToolUseEnd { tool_use_id, .. } = event
+            {
+                *tool_use_id = Some("call_1".into());
+            }
+        }
+        assert!(
+            child_unended(&tracked, ChildEndInference::UntrackedTaskEnd),
+            "a dispatch that names its call ends no child by inference"
         );
-        let session = |agent_id, id: &str, parent_id| AgentEvent::SessionStart {
-            agent_id,
-            source: "copilot".into(),
-            session_id: id.into(),
-            cwd: PathBuf::from("/proj"),
-            parent_id,
-        };
-        let started = |agent_id, id: &str, detail| AgentEvent::ToolUseStart {
-            agent_id,
-            tool_use_id: Some(id.into()),
-            detail: Some(detail),
-            copy_id: None,
-        };
-        let run = vec![
-            session(parent, "root", None),
-            started(parent, "call_1", ToolDetail::Task),
-            session(child, "call_1", Some(parent)),
-            started(child, "view_1", "view".into()),
-            AgentEvent::ToolUseEnd {
-                agent_id: parent,
-                tool_use_id: Some("call_1".into()),
-            },
-        ];
-        for inference in [ChildEndInference::TaskDrain, ChildEndInference::AnyTaskEnd] {
-            assert_eq!(subagent_findings(&run, inference), vec![], "{inference:?}");
-        }
-        for inference in [
-            ChildEndInference::None,
-            ChildEndInference::Durable,
-            ChildEndInference::OwnTurnEnd,
-        ] {
-            assert!(child_unended(&run, inference), "{inference:?}");
-        }
     }
 
     #[test]
@@ -2811,16 +2759,16 @@ mod tests {
             },
             AgentEvent::turn_end(parent),
         ];
-        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)], inference| {
+        let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)]| {
             let mut findings = Vec::new();
-            child_ended_early(events, reaches, inference, &mut findings);
+            child_ended_early(events, reaches, ChildEndInference::None, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
-        let (delegating, drain) = ([(parent, Reach::Delegating)], ChildEndInference::TaskDrain);
-        assert_eq!(judged(&run, &delegating, drain), Vec::<String>::new());
+        let delegating = [(parent, Reach::Delegating)];
+        assert_eq!(judged(&run, &delegating), Vec::<String>::new());
         let unended = &run[..run.len() - 1];
         assert_eq!(
-            judged(unended, &delegating, drain),
+            judged(unended, &delegating),
             ["the parent's turn or session never ended"]
         );
         let shut_down: Vec<_> = unended
@@ -2831,18 +2779,15 @@ mod tests {
                 as_child: false,
             }])
             .collect();
-        assert_eq!(judged(&shut_down, &delegating, drain), Vec::<String>::new());
-        // Where no dispatch end ends a child, only its own end does.
+        assert_eq!(judged(&shut_down, &delegating), Vec::<String>::new());
+        // No `Dispatched` ties the child to the call, so the call's end is not its end.
         let mut unended = run.clone();
         unended.remove(3);
         assert_eq!(
-            judged(&unended, &delegating, ChildEndInference::None),
+            judged(&unended, &delegating),
             ["the child session never ended"]
         );
-        assert_eq!(
-            judged(&run, &[], drain),
-            ["the parent never went Delegating"]
-        );
+        assert_eq!(judged(&run, &[]), ["the parent never went Delegating"]);
     }
 
     /// A background word anywhere in the run spares the child its dispatch's
@@ -2966,11 +2911,7 @@ mod tests {
                 "{inference:?}: only the child's own turn ends it"
             );
         }
-        for inference in [
-            ChildEndInference::None,
-            ChildEndInference::TaskDrain,
-            ChildEndInference::AnyTaskEnd,
-        ] {
+        for inference in [ChildEndInference::None, ChildEndInference::UntrackedTaskEnd] {
             assert!(child_unended(&run, inference), "{inference:?}");
             let mut ended = run.clone();
             ended.push(AgentEvent::SessionEnd {
@@ -2996,7 +2937,7 @@ mod tests {
     fn a_child_that_names_no_parent_or_never_ends_fails() {
         // The lines that end each child: dsh's own end, reasonix's dispatch
         // return and its turn's end (either ends the parent's id-less Task,
-        // under AnyTaskEnd), and claude-code's notice on its root's transcript.
+        // under UntrackedTaskEnd), and claude-code's notice on its root's transcript.
         let dsh: fn(&Value) -> bool =
             |v| v["type"] == "session_end" && v.get("parentSession").is_some();
         let reasonix: fn(&Value) -> bool = |v| {

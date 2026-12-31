@@ -879,7 +879,12 @@ impl Scenario {
 /// The text of the workflow `.github/workflows/<name>`.
 #[cfg(test)]
 fn workflow(name: &str) -> String {
-    std::fs::read_to_string(bump::repo_root().join(".github/workflows").join(name)).expect(name)
+    std::fs::read_to_string(
+        crate::harness::repo_root()
+            .join(".github/workflows")
+            .join(name),
+    )
+    .expect(name)
 }
 
 #[cfg(test)]
@@ -889,6 +894,7 @@ mod tests {
 
     use super::*;
     use crate::harness::provenance::Provenance;
+    use crate::harness::repo_root;
 
     #[test]
     fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
@@ -983,8 +989,7 @@ mod tests {
             let Some(live) = &p.live else {
                 continue;
             };
-            let script = std::fs::read_to_string(super::bump::repo_root().join(live.script))
-                .expect("script");
+            let script = std::fs::read_to_string(repo_root().join(live.script)).expect("script");
             assert!(
                 script.contains(&format!("${{{LIVE_PIXTUOID_ENV}:-")),
                 "{}: the script ignores the build under test",
