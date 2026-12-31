@@ -251,45 +251,77 @@ async function officeGrounds(
   ];
 }
 
+/** The least width a ring's band shows at (C40's second test, https://www.w3.org/WAI/WCAG22/Techniques/css/C40#tests). */
+const RING_BAND_PX = 2;
+
+/** The colours of a focus ring's bands: the outline, and each solid shadow that shows a band's width past it, since the outline paints over it. */
+function ringBands(ring: {
+  outline: string | null;
+  outlineReach: number;
+  shadow: string;
+}): [number, number, number, number][] {
+  const shadows = [
+    ...ring.shadow.matchAll(/((?:rgba?|color)\([^)]+\)) 0px 0px 0px (\d+(?:\.\d+)?)px(?! inset)/g),
+  ]
+    .filter(([, , spread]) => parseFloat(spread) >= ring.outlineReach + RING_BAND_PX)
+    .map(([, color]) => color);
+  return [...(ring.outline === null ? [] : [ring.outline]), ...shadows].map(parseRgb);
+}
+
 /**
- * The worst contrast ratio the element's text, or with `inkOf: 'outlineColor'` its outline, ACTUALLY renders at: every ancestor background composited down and every ancestor
+ * The worst contrast ratio the element's text, or with `of: 'ring'` its focus ring, ACTUALLY renders at: every ancestor background composited down and every ancestor
  * `opacity` folded into the ink beside its own alpha, over the office composite where the office, live or still, is the ground and the page's own plate where it is not.
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
+ * On each ground a text is as legible as its worst ink, and a ring as its better band.
  */
 async function paintedContrast(
   page: Page,
   selector: string,
   nth = 0,
-  inkOf: 'color' | 'outlineColor' = 'color'
+  of: 'text' | 'ring' = 'text'
 ): Promise<number> {
-  const { ink, inkGradient, chain } = await page.evaluate(
-    ([sel, i, inkOf]) => {
+  const { ink, inkGradient, ring, chain } = await page.evaluate(
+    ([sel, i, of]) => {
       const el = document.querySelectorAll(sel)[i as number];
       // `background-clip: text` paints the background as the glyphs, so it is the ink and no ground.
-      const clipped = inkOf === 'color' && getComputedStyle(el).backgroundClip === 'text';
+      const clipped = of === 'text' && getComputedStyle(el).backgroundClip === 'text';
       const chain: { bg: string; image: string; opacity: number; isPageRoot: boolean }[] = [];
-      // An outline is drawn outside its element's box, so that element's own background is not under it.
-      const start = inkOf === 'outlineColor' ? el.parentElement : el;
-      for (let n: Element | null = start; n; n = n.parentElement) {
+      for (let n: Element | null = el; n; n = n.parentElement) {
         const cs = getComputedStyle(n);
-        const isInk = clipped && n === el;
+        // A ring is drawn outside its element's box, so that element's own background is not under it either.
+        const noGround = n === el && (clipped || of === 'ring');
         chain.push({
-          bg: isInk ? 'rgba(0, 0, 0, 0)' : cs.backgroundColor,
-          image: isInk ? 'none' : cs.backgroundImage,
+          bg: noGround ? 'rgba(0, 0, 0, 0)' : cs.backgroundColor,
+          image: noGround ? 'none' : cs.backgroundImage,
           opacity: parseFloat(cs.opacity),
           isPageRoot: n === document.body || n === document.documentElement,
         });
       }
-      const { [inkOf]: ink, backgroundImage } = getComputedStyle(el);
-      return { ink, inkGradient: clipped ? backgroundImage : null, chain };
+      const cs = getComputedStyle(el);
+      return {
+        ink: cs.color,
+        inkGradient: clipped ? cs.backgroundImage : null,
+        ring: {
+          outline: cs.outlineStyle === 'none' ? null : cs.outlineColor,
+          outlineReach: parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth),
+          shadow: cs.boxShadow,
+        },
+        chain,
+      };
     },
-    [selector, nth, inkOf] as const
+    [selector, nth, of] as const
   );
   expect(
     chain.filter((c) => c.image !== 'none').map((c) => c.image),
     `${selector}[${nth}]: a background-image lies under the ink, and only background-color is composited`
   ).toEqual([]);
-  const inks = inkGradient === null ? [parseRgb(ink)] : gradientInks(inkGradient);
+  const inks =
+    of === 'ring'
+      ? ringBands(ring)
+      : inkGradient === null
+        ? [parseRgb(ink)]
+        : gradientInks(inkGradient);
+  expect(inks.length, `${selector}[${nth}]: no focus ring`).toBeGreaterThan(0);
   // `opacity` fades a node's OWN background and everything inside it, never an
   // ancestor's — so a layer's group factor is the product from the ROOT down.
   const inkOpacity = chain.reduce((p, c) => p * c.opacity, 1);
@@ -308,33 +340,50 @@ async function paintedContrast(
       const [r, g, b, a] = parseRgb(chain[k].bg);
       if (a * groupAt[k] > 0) ground = compositeOver([r, g, b, a * groupAt[k]], ground);
     }
-    for (const [r, g, b, a] of inks)
-      worst = Math.min(
-        worst,
-        contrastRatio(compositeOver([r, g, b, a * inkOpacity], ground), ground)
-      );
+    const ratios = inks.map(([r, g, b, a]) =>
+      contrastRatio(compositeOver([r, g, b, a * inkOpacity], ground), ground)
+    );
+    worst = Math.min(worst, of === 'ring' ? Math.max(...ratios) : Math.min(...ratios));
   }
   return worst;
 }
 /**
- * That `selector`'s first match shows a focus ring that clears WCAG 1.4.11
+ * That `selector`'s first match shows a whole focus ring that clears WCAG 1.4.11
  * (https://www.w3.org/TR/WCAG22/#non-text-contrast) against what it lies on. `label`
- * prefixes each failure message: give it the theme, the moment and the place, so a failure names its case.
+ * prefixes the failure message: give it the theme and the place, so a failure names its case.
  */
 async function ringClears(page: Page, selector: string, label: string): Promise<void> {
-  const ringShown = await page
-    .locator(selector)
-    .first()
-    .evaluate((el) => {
-      (el as HTMLElement).focus({ focusVisible: true } as FocusOptions);
-      return getComputedStyle(el).outlineStyle !== 'none';
-    });
-  expect(ringShown, `${label} ${selector}: no focus ring`).toBe(true);
-  const ring = await paintedContrast(page, selector, 0, 'outlineColor');
-  expect(
-    ring,
-    `${label} ${selector} focus ring: WCAG 1.4.11 floor is ${AA_NON_TEXT}:1; measured ${ring.toFixed(2)}:1`
-  ).toBeGreaterThanOrEqual(AA_NON_TEXT);
+  const focused = page.locator(selector).first();
+  await focused.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions));
+  // The focus itself starts transitions: `.btn`'s shadow, `.office-ctl`'s opacity.
+  await settleAnimations(page);
+  const cutBy = await focused.evaluate((el, band) => {
+    const { outlineOffset, outlineWidth } = getComputedStyle(el);
+    const reach = parseFloat(outlineOffset) + parseFloat(outlineWidth) + band;
+    const box = el.getBoundingClientRect();
+    const cuts: string[] = [];
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(n);
+      const clip = n.getBoundingClientRect();
+      if (
+        (overflowX !== 'visible' &&
+          Math.min(box.left - clip.left, clip.right - box.right) < reach) ||
+        (overflowY !== 'visible' && Math.min(box.top - clip.top, clip.bottom - box.bottom) < reach)
+      )
+        cuts.push(n.className);
+    }
+    return cuts;
+  }, RING_BAND_PX);
+  expect
+    .soft(cutBy, `${label} ${selector}: an ancestor's overflow cuts its focus ring`)
+    .toEqual([]);
+  const ring = await paintedContrast(page, selector, 0, 'ring');
+  expect
+    .soft(
+      ring,
+      `${label} ${selector} focus ring: WCAG 1.4.11 floor is ${AA_NON_TEXT}:1; measured ${ring.toFixed(2)}:1`
+    )
+    .toBeGreaterThanOrEqual(AA_NON_TEXT);
 }
 
 /**
@@ -1819,14 +1868,6 @@ test('how it works: every recorded hook fills each stop through the real decoder
             ratio,
             `${theme} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
           ).toBeGreaterThanOrEqual(AA_TEXT);
-        }
-        // The journey's tab stops (a hook, a why's summary, an output): each ring clears AA_NON_TEXT.
-        for (const selector of [
-          '.fig-journey__hook:not(:disabled)',
-          '.fig-journey__why summary',
-          '.fig-journey__out',
-        ]) {
-          await ringClears(page, selector, theme);
         }
       }
     }
@@ -3360,6 +3401,71 @@ async function bareTexts(page: Page): Promise<{ selector: string; name: string }
   });
 }
 
+/** Every shown element at or under `within` a keyboard can focus, each marked so that it has a selector. */
+async function focusables(
+  page: Page,
+  within: string
+): Promise<{ selector: string; name: string }[]> {
+  return page.evaluate((within) => {
+    const shown = [...document.querySelectorAll<HTMLElement>(`:is(${within}, ${within} *)`)].filter(
+      (el) =>
+        // A tab list's arrow keys focus the tabs its roving tab stop leaves at -1.
+        (el.tabIndex >= 0 || el.getAttribute('role') === 'tab') &&
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+        // A disabled button takes no focus, nor a video without its controls, though its `tabIndex` is 0.
+        (el.focus({ preventScroll: true }), document.activeElement === el)
+    );
+    // An earlier call's marks would match too.
+    document.querySelectorAll('[data-focusable]').forEach((el) => {
+      delete (el as HTMLElement).dataset.focusable;
+    });
+    return shown.map((el, i) => {
+      el.dataset.focusable = `${i}`;
+      return {
+        selector: `[data-focusable='${i}']`,
+        name: `${el.tagName.toLowerCase()}.${el.className} "${(el.textContent!.trim() || el.ariaLabel || '').slice(0, 30)}"`,
+      };
+    });
+  }, within);
+}
+
+/** That every focus ring at or under `within` is whole and clears its ground, `label` as `ringClears` takes it. */
+async function sweepRings(page: Page, within: string, label: string): Promise<void> {
+  const stops = await focusables(page, within);
+  expect(stops.length, `${label} ${within}: nothing to focus`).toBeGreaterThan(0);
+  for (const { selector, name } of stops) await ringClears(page, selector, `${label} ${name}`);
+}
+
+/** The plates a click opens on the home page, whose focusables are not shown at rest. */
+const OPENED_PLATES = [
+  { open: '#docs-btn', plate: '#docs-menu', width: 1280 },
+  { open: '[data-floor-toggle]', plate: '.sl__floors', width: 1280 },
+  { open: '#nav-burger', plate: '.nav', width: 480 },
+];
+
+for (const theme of VALID_THEMES) {
+  for (const path of ['./', './how-it-works/', `./${BLOG_ROUTE}`, './404.html']) {
+    test(`every focus ring clears WCAG 1.4.11's 3:1 on what it lies on: ${theme} ${path}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((t) => localStorage.setItem('pix-theme', t), theme);
+      await page.goto(path);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await settleReveals(page);
+      await settleAnimations(page);
+      await sweepRings(page, 'body', `${theme} ${path}`);
+      if (path !== './') return;
+      for (const { open, plate, width } of OPENED_PLATES) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.click(open);
+        await sweepRings(page, plate, `${theme} ${path}`);
+        await page.keyboard.press('Escape');
+      }
+    });
+  }
+}
+
 for (const path of ['./', './404.html'])
   test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once: ${path}`, async ({
     page,
@@ -3443,8 +3549,9 @@ atOfficeMoments(
         `${theme} ${moment} ${selector} hovered: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(AA_TEXT);
     }
-    for (const selector of ['.nav__logo', ...NAV_OVER_OFFICE, '.nav__install', '#theme-toggle'])
-      await ringClears(page, selector, `${theme} ${moment} over the office`);
+    // Shown only with a live office, so the ring sweep, which runs over the still one, never meets them.
+    for (const live of ['.office-ctl', "[data-stage='vibing']"])
+      await sweepRings(page, live, `${theme} ${moment}`);
 
     for (const selector of ['.nav__install', '.btn-primary']) {
       const fill = () =>
@@ -3470,17 +3577,6 @@ atOfficeMoments(
         ).toBeGreaterThanOrEqual(AA_TEXT);
       }
     }
-
-    // The bar's ring ink also rings the links on its two plates: the Docs menu and the burger's panel.
-    await page.click('#docs-btn');
-    await ringClears(page, '#docs-menu a', `${theme} ${moment} in the Docs menu`);
-    await page.keyboard.press('Escape');
-    await page.setViewportSize({ width: 480, height: 800 });
-    await page.click('#nav-burger');
-    await ringClears(page, '#nav-links > a', `${theme} ${moment} in the burger's panel`);
-    await page.keyboard.press('Escape');
-    for (const selector of ['#nav-burger', '#theme-toggle'])
-      await ringClears(page, selector, `${theme} ${moment} over the office at 480px`);
   }
 );
 
@@ -3548,7 +3644,7 @@ atOfficeMoments('plate and chip text clears WCAG AA', VALID_THEMES, async (page,
   expect(swept, `${theme}: swept nothing`).toBeGreaterThan(0);
 });
 
-test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 3:1 boundary and its body a 3:1 focus ring, in every theme', async ({
+test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 3:1 boundary, in every theme', async ({
   page,
 }) => {
   // The diagram's ink is SVG `fill`, which axe's color-contrast, Lighthouse's
@@ -3568,9 +3664,6 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
         [...document.querySelectorAll('.fig--diagram')].map((figure) => {
           const svg = figure.querySelector('svg[role="img"]')!;
           const frame = getComputedStyle(svg).backgroundColor;
-          const body = figure.querySelector<HTMLElement>('.fig__body')!;
-          body.focus({ focusVisible: true } as FocusOptions);
-          const ring = getComputedStyle(body);
           return {
             shapes: svg.querySelectorAll(':is(.node, .subgraph)').length,
             boxes: [...svg.querySelectorAll(':is(.node, .subgraph) > rect:first-child')].map(
@@ -3593,16 +3686,10 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
                 frame,
               };
             }),
-            focus: {
-              style: ring.outlineStyle,
-              ring: ring.outlineColor,
-              screen: getComputedStyle(figure).backgroundColor,
-              page: getComputedStyle(document.body).backgroundColor,
-            },
           };
         })
       );
-      for (const { shapes, boxes, samples, focus } of diagrams) {
+      for (const { shapes, boxes, samples } of diagrams) {
         expect(boxes.length, `${theme} ${route}: no diagram boxes to sweep`).toBeGreaterThan(0);
         expect(boxes.length, `${theme} ${route}: a shape that is no rectangle goes ungraded`).toBe(
           shapes
@@ -3630,20 +3717,6 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
             ratio,
             `${theme} ${route} diagram "${label}": WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
           ).toBeGreaterThanOrEqual(AA_TEXT);
-        }
-        // The diagram's body is a tab stop on every diagram (rehype-beautiful-mermaid.mjs),
-        // so its focus ring is a state of the page, graded against the screen inside it
-        // and the page outside it (WCAG 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
-        expect(focus.style, `${theme} ${route}: the diagram body shows no focus ring`).not.toBe(
-          'none'
-        );
-        for (const ground of [focus.screen, focus.page]) {
-          const under = parseRgb(ground).slice(0, 3) as [number, number, number];
-          const [r, g, b, a] = parseRgb(focus.ring);
-          expect(
-            contrastRatio(compositeOver([r, g, b, a], under), under),
-            `${theme} ${route}: focus ring against ${ground}`
-          ).toBeGreaterThanOrEqual(AA_NON_TEXT);
         }
       }
       swept += diagrams.length;

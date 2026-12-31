@@ -391,13 +391,6 @@ const { floating = false } = Astro.props;
       height: 44px;
     }
   }
-  /* With script the home page's nav lies bare over the office, so its focus rings take the ink
-     global.css tunes for that ground. */
-  @media (scripting: enabled) {
-    .nav--floating {
-      --focus-ring: var(--office-ink);
-    }
-  }
   /* Scripting off: nothing opens the burger or the Docs menu or flips the theme,
      so the buttons go and every link lays out open on rows of its own. The bar
      keeps to the page's flow, so the rows never cover the page, on a ground of

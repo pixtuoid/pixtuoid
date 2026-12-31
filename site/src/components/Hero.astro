@@ -93,6 +93,9 @@ const nameRules = badges
   }
   .hero__copy {
     max-width: 900px;
+    /* .hero clips the wash already; [data-lit]'s own clip would also cut the focus ring of the
+       controls at the copy's left edge. */
+    overflow-x: visible;
   }
   .hero__cta {
     display: flex;

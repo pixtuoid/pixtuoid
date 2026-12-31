@@ -67,6 +67,8 @@ Notes no gate carries:
   comes from SIZE, never sub-AA ink or an opacity multiplier. Office-ground
   hues need theme-aware tokens (`--office-ink*`, `--led-ink`, `--grad-*`) measured
   against the real composite.
+  A focus ring needs no token: global.css's one two-colour rule holds on every ground, and its
+  sweep ("every focus ring clears…") finds the controls itself.
 - **♩ audio**: muted-by-default, gesture-gated (`AudioContext` only on first
   click); the office host synthesizes the foley (when: OfficeBackdrop's
   `prewarm`), music streams from `public/music-worker.js`
