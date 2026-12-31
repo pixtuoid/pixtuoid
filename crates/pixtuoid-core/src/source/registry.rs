@@ -165,7 +165,7 @@ pub(crate) enum ChildEndInference {
     None,
     /// Its child returned: the dispatch blocks until then, its end names no call
     /// and no end event names the child, so the end walks the parent's subtree
-    /// out (b1). Where the end names its call, the decoder ties the child to that
+    /// out. Where the end names its call, the decoder ties the child to that
     /// call with an [`AgentEvent::Dispatched`] instead.
     UntrackedTaskEnd,
     /// Nothing, and the child is a session that outlives its turns: only its

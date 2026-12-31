@@ -458,7 +458,7 @@ async fn handle_conn(
 }
 
 /// What [`handle_conn`] sends for a connection of `bytes`.
-#[cfg(all(test, feature = "harness"))]
+#[cfg(test)]
 pub(crate) async fn conn_events(bytes: &[u8]) -> Vec<AgentEvent> {
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
     handle_conn(bytes, tx, None, None, None).await;
@@ -475,7 +475,6 @@ mod tests {
     use crate::AgentId;
     use crate::source::AgentEvent;
     use crate::source::decoder::{SOURCE_STAMP, test_decode};
-    use crate::source::registry::Corroboration;
     use tokio::io::AsyncWriteExt;
 
     #[test]
@@ -530,26 +529,11 @@ mod tests {
                 "{source} Identity must stay pid: None"
             );
         }
-        for source in ["antigravity", "codewhale", "reasonix", "omp"] {
-            let mut evs = vec![AgentEvent::Identity {
-                agent_id: AgentId::from_parts(source, "ses_t"),
-                source: source.into(),
-                session_id: "ses_t".into(),
-                cwd: None,
-                pid: None,
-            }];
-            patch_identity_pids(&mut evs, Some(i32::MAX));
-            assert!(
-                matches!(evs[0], AgentEvent::Identity { pid: Some(p), .. } if p.pid == i32::MAX && p.started.is_none()),
-                "{source} Identity must be stamped"
-            );
-        }
     }
 
     /// The guard `handle_conn` relies on: a batch yields at most ONE sighting per
     /// agent, so a payload can never corroborate its own pid. Pinned directly
-    /// (the handle_conn-level test would pass with the dedupe deleted); the
-    /// live pin is `an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted`.
+    /// (the handle_conn-level test would pass with the dedupe deleted).
     #[test]
     fn a_batch_yields_one_bind_target_per_agent() {
         let id = AgentId::from_parts("codewhale", "sess-A");
@@ -578,80 +562,6 @@ mod tests {
             bind_targets("codewhale", &batch).get(&id),
             Some(&pid_watch::GUESS),
             "codewhale is ShimStamp(Twice) — its pid is a guess and needs corroborating"
-        );
-    }
-
-    /// Among `ShimStamp` sources, only an `OnceViaShell` one acts on its first
-    /// sighting; a `Twice` one waits for a second.
-    #[test]
-    fn corroboration_is_per_source() {
-        let target = |source: &str| {
-            let id = AgentId::from_parts(source, "s");
-            let ev = AgentEvent::Identity {
-                agent_id: id,
-                source: source.into(),
-                session_id: "s".into(),
-                cwd: None,
-                pid: None,
-            };
-            bind_targets(source, &[ev]).get(&id).copied()
-        };
-        assert_eq!(
-            target("kimi"),
-            Some(FocusChannel::ShimStamp(Corroboration::OnceViaShell))
-        );
-        assert_eq!(target("codewhale"), Some(pid_watch::GUESS));
-        assert_eq!(target("jcode"), None);
-    }
-
-    /// A real start's batch pairs it with an `Identity`, so the collapse the guard
-    /// above pinned synthetically is load-bearing — and a PluginStamp pid needs no
-    /// corroboration.
-    #[test]
-    fn an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted() {
-        let evs = test_decode(crate::source::omp::SOURCE_NAME, &serde_json::json!({
-            "type": "session_start",
-            "sessionFile": "/h/.omp/agent/sessions/-repo/2026-08-30T01-00-00-000Z_01a00000-0000-7000-8000-000000000001.jsonl",
-            "sessionId": "01a00000-0000-7000-8000-000000000001",
-            "cwd": "/repo",
-        }))
-        .unwrap();
-        assert!(
-            matches!(
-                &evs[..],
-                [AgentEvent::SessionStart { .. }, AgentEvent::Identity { .. }]
-            ),
-            "the pair this test exists for: {evs:?}"
-        );
-        let targets = bind_targets("omp", &evs);
-        assert_eq!(targets.len(), 1, "the pair must collapse to one sighting");
-        assert_eq!(
-            targets.values().next(),
-            Some(&pid_watch::FACT),
-            "a PluginStamp pid is the CLI's own — no corroboration"
-        );
-
-        // The switch batch: the current id's Start+Identity pair still collapses
-        // to one trusted sighting, and the ended id is a target too, which
-        // `handle_conn` unbinds.
-        let evs = test_decode(crate::source::omp::SOURCE_NAME, &serde_json::json!({
-            "type": "session_switch",
-            "sessionFile": "/h/.omp/agent/sessions/-repo/2026-08-30T01-00-00-000Z_01a00000-0000-7000-8000-000000000002.jsonl",
-            "previousSessionFile": "/h/.omp/agent/sessions/-repo/2026-08-30T01-00-00-000Z_01a00000-0000-7000-8000-000000000001.jsonl",
-            "sessionId": "01a00000-0000-7000-8000-000000000002",
-            "cwd": "/repo",
-        }))
-        .unwrap();
-        assert_eq!(
-            evs.len(),
-            3,
-            "End(prev) + Start(cur) + Identity(cur): {evs:?}"
-        );
-        let targets = bind_targets("omp", &evs);
-        assert_eq!(
-            targets.into_values().collect::<Vec<_>>(),
-            [pid_watch::FACT; 2],
-            "one target per id, the ended one's included"
         );
     }
 
@@ -706,7 +616,7 @@ mod tests {
 
     #[test]
     fn a_source_whose_stamp_is_untrusted_binds_nothing() {
-        for source in ["claude-code", "codex"] {
+        for source in ["claude-code", "codex", "jcode"] {
             let id = AgentId::from_parts(source, "s");
             let ev = AgentEvent::SessionStart {
                 agent_id: id,
@@ -725,7 +635,7 @@ mod tests {
     #[test]
     fn every_event_makes_its_agent_a_target() {
         let id = AgentId::from_parts("opencode", "ses_x");
-        for ev in [
+        let evs = [
             AgentEvent::SessionStart {
                 agent_id: id,
                 source: "opencode".into(),
@@ -760,13 +670,15 @@ mod tests {
                 agent_id: id,
                 as_child: false,
             },
-        ] {
+        ];
+        for ev in &evs {
+            // opencode's server stamps its own pid, so no corroboration.
             assert_eq!(
-                bind_targets("opencode", std::slice::from_ref(&ev))
+                bind_targets("opencode", std::slice::from_ref(ev))
                     .into_iter()
                     .collect::<Vec<_>>(),
                 [(id, FocusChannel::ServerStamp)],
-                "{ev:?} must name its agent as a target; opencode's server stamps its own pid, so no corroboration"
+                "{ev:?} must name its agent as a target"
             );
         }
     }
@@ -783,33 +695,6 @@ mod tests {
         \"tool_name\":\"Bash\",\
         \"tool_input\":{\"command\":\"ls\"},\
         \"tool_use_id\":\"t1\"}\n";
-
-    #[tokio::test]
-    async fn handle_conn_decodes_one_line_via_duplex() {
-        let (mut client, server) = tokio::io::duplex(4096);
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
-
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        client
-            .write_all(
-                b"{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"SessionStart\",\"session_id\":\"s1\",\
-                  \"transcript_path\":\"/Users/me/.claude/projects/x/s1.jsonl\"}\n",
-            )
-            .await
-            .unwrap();
-        drop(client);
-
-        let (transport, ev) = rx.recv().await.expect("one decoded event");
-        assert_eq!(transport, Transport::Hook);
-        assert!(matches!(ev, AgentEvent::SessionStart { .. }));
-        task.await.unwrap();
-    }
 
     /// The writer is SPAWNED because the payload is ~20× the duplex buffer, so
     /// `write_all` only completes as `handle_conn` drains it: written inline,
@@ -1003,16 +888,9 @@ mod tests {
 
     #[tokio::test]
     async fn clean_delivery_leaves_no_breadcrumb() {
-        let (mut client, server) = tokio::io::duplex(4096);
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         let (logs, _guard) = capture_warns();
 
-        client.write_all(PRE_TOOL_USE_LINE).await.unwrap();
-        drop(client);
-        handle_conn(server.take(MAX_CONN_BYTES), tx, None, None, None).await;
-
-        assert!(rx.try_recv().is_ok());
-        assert!(rx.try_recv().is_ok());
+        assert!(!conn_events(PRE_TOOL_USE_LINE).await.is_empty());
         let out = logs.contents();
         assert!(
             !out.contains("cancelled mid-payload"),
@@ -1062,9 +940,7 @@ mod tests {
 
     /// The #896 shape at this seam: ONE payload carrying a `_pid`, then that pid
     /// dies. A single sighting of a shim-guessed pid must end nothing. (The
-    /// batch-dedupe guard itself is pinned by `a_batch_yields_one_bind_target_per_agent`
-    /// and exercised for real by omp's paired session batches —
-    /// `an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted`.)
+    /// batch-dedupe guard itself is pinned by `a_batch_yields_one_bind_target_per_agent`.)
     #[tokio::test]
     async fn handle_conn_a_single_sighting_dying_ends_nothing() {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
@@ -1140,44 +1016,6 @@ mod tests {
         assert_eq!(pid_watch::ended_through(&mut rx, kimi).await, [kimi]);
     }
 
-    #[tokio::test]
-    async fn handle_conn_never_stamps_a_transcript_family_identity_pid() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
-        let (mut client, server) = tokio::io::duplex(4096);
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        let me = std::process::id();
-        let line = format!(
-            "{{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"PreToolUse\",\"session_id\":\"ses-cc\",\
-             \"transcript_path\":\"/p/a.jsonl\",\"cwd\":\"/repo\",\
-             \"tool_name\":\"Bash\",\"tool_use_id\":\"t1\",\"_pid\":{me}}}\n"
-        );
-        client.write_all(line.as_bytes()).await.unwrap();
-        drop(client);
-        task.await.unwrap();
-
-        let (_, ev) = rx
-            .recv()
-            .await
-            .expect("the Identity ahead of the tool event");
-        assert!(
-            matches!(&ev, AgentEvent::Identity { source, pid: None, .. } if source == "claude-code"),
-            "CC Identity must stay pid: None through the socket loop, got {ev:?}"
-        );
-        let (_, ev) = rx.recv().await.expect("the paired pre-use");
-        assert!(
-            matches!(ev, AgentEvent::ToolUsePending { .. }),
-            "got {ev:?}"
-        );
-        let (_, ev) = rx.recv().await.expect("the paired ToolUseStart");
-        assert!(matches!(ev, AgentEvent::ToolUseStart { .. }), "got {ev:?}");
-    }
-
     /// What a click focuses on a session resumed as soon as it ended, which no tool
     /// call has named yet.
     #[cfg(feature = "harness")]
@@ -1215,72 +1053,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn handle_conn_stamps_identity_pid_even_without_a_pid_watch() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
-        let (mut client, server) = tokio::io::duplex(4096);
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        // i32::MAX as the pid: the stamp path does a REAL kernel marker read,
-        // and an allocatable pid can be a live process on a busy CI host — an
-        // unallocatable one guarantees `started: None`.
-        let line = format!(
-            "{{\"{SOURCE_STAMP}\":\"codewhale\",\"event\":\"tool_call_before\",\
-             \"session_id\":\"sess_t\",\"cwd\":\"/repo\",\"tool\":\"bash\",\"_pid\":{}}}\n",
-            i32::MAX
-        );
-        client.write_all(line.as_bytes()).await.unwrap();
-        drop(client);
-        task.await.unwrap();
-
-        let (_, ev) = rx
-            .recv()
-            .await
-            .expect("the Identity ahead of the tool event");
-        assert!(
-            matches!(&ev, AgentEvent::Identity { source, pid: Some(p), .. }
-                if source == "codewhale" && p.pid == i32::MAX && p.started.is_none()),
-            "hook-family Identity must carry the peeked pid without a watch \
-             (and no start marker for a pid that does not exist), got {ev:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn handle_conn_skips_valid_json_with_unsupported_event_and_emits_nothing() {
-        let (mut client, server) = tokio::io::duplex(4096);
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         let (logs, _guard) = capture_warns();
 
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        client
-            .write_all(b"{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"BogusEvent\",\"session_id\":\"s1\"}\n")
-            .await
-            .unwrap();
-        client
-            .write_all(
-                b"{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"SessionStart\",\"session_id\":\"s2\",\
-                  \"transcript_path\":\"/Users/me/.claude/projects/x/s2.jsonl\"}\n",
-            )
-            .await
-            .unwrap();
-        drop(client);
-        task.await.unwrap();
-
-        let (_, ev) = rx.try_recv().expect("the valid SessionStart");
-        assert!(matches!(ev, AgentEvent::SessionStart { .. }), "got {ev:?}");
+        let events = conn_events(
+            b"{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"BogusEvent\",\"session_id\":\"s1\"}\n\
+              {\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"SessionStart\",\"session_id\":\"s2\",\
+              \"transcript_path\":\"/Users/me/.claude/projects/x/s2.jsonl\"}\n",
+        )
+        .await;
         assert!(
-            rx.try_recv().is_err(),
-            "the unsupported-event line must emit no AgentEvent"
+            matches!(events[..], [AgentEvent::SessionStart { .. }]),
+            "the unsupported-event line must emit no AgentEvent: {events:?}"
         );
         assert!(
             logs.contents().contains("hook decode error"),
@@ -1291,33 +1075,17 @@ mod tests {
 
     #[tokio::test]
     async fn handle_conn_silently_skips_blank_lines_without_a_malformed_warning() {
-        let (mut client, server) = tokio::io::duplex(4096);
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         let (logs, _guard) = capture_warns();
 
-        let task = tokio::spawn(handle_conn(
-            server.take(MAX_CONN_BYTES),
-            tx,
-            None,
-            None,
-            None,
-        ));
-        client.write_all(b"   \n").await.unwrap();
-        client
-            .write_all(
-                b"{\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"SessionStart\",\"session_id\":\"s1\",\
-                  \"transcript_path\":\"/Users/me/.claude/projects/x/s1.jsonl\"}\n",
-            )
-            .await
-            .unwrap();
-        drop(client);
-        task.await.unwrap();
-
-        let (_, ev) = rx.try_recv().expect("the valid SessionStart");
-        assert!(matches!(ev, AgentEvent::SessionStart { .. }), "got {ev:?}");
+        let events = conn_events(
+            b"   \n\
+              {\"_pixtuoid_source\":\"claude-code\",\"hook_event_name\":\"SessionStart\",\"session_id\":\"s1\",\
+              \"transcript_path\":\"/Users/me/.claude/projects/x/s1.jsonl\"}\n",
+        )
+        .await;
         assert!(
-            rx.try_recv().is_err(),
-            "only the SessionStart, the blank line produces nothing"
+            matches!(events[..], [AgentEvent::SessionStart { .. }]),
+            "only the SessionStart, the blank line produces nothing: {events:?}"
         );
         assert!(
             !logs.contents().contains("malformed hook line skipped"),

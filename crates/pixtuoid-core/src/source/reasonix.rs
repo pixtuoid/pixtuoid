@@ -101,7 +101,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
-            // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
+            // `internal/ext/hook/hook.go:828-834` @ v2.61.0). Its last hook
+            // is over before the dispatch returns, since a call waits for its hooks
+            // (`internal/runtime/agent/execute_one.go:705`,
+            // `internal/ext/hook/hook.go:1115`).
             child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
@@ -336,24 +339,6 @@ mod tests {
         let (a, b) = (ev("s-1"), ev("s-2"));
         assert_ne!(a.agent_id(), b.agent_id(), "one project, two sessions");
         assert_eq!(a.agent_id(), AgentId::from_parts(SOURCE_NAME, "s-1"));
-    }
-
-    #[test]
-    fn a_start_and_a_prompt_register_their_session_and_trail_the_pid_carrier() {
-        for event in ["SessionStart", "UserPromptSubmit"] {
-            let cwd = "/Users/dev/zirs";
-            let evs = decode_all(json!({"event": event, "sessionId": "s", "cwd": cwd}));
-            let agent_id = AgentId::from_parts(SOURCE_NAME, "s");
-            let start = AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: "s".to_string(),
-                cwd: cwd.into(),
-                parent_id: None,
-            };
-            let identity = AgentEvent::identity(agent_id, SOURCE_NAME, "s", Some(cwd.into()));
-            assert_eq!(evs, [start, identity], "{event}");
-        }
     }
 
     #[test]

@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "agy",
   "version": "1.6.6",
-  "captured": "2026-12-30",
   "command": "just hermetic --record antigravity",
   "deidentified": {
     "method": "decoder-allowlist",

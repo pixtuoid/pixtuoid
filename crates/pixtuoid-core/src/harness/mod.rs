@@ -40,7 +40,7 @@ use crate::source::decoder::{
 };
 use crate::source::first_sight::{
     Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
-    last_folder, last_life, past_registration, transcript_session,
+    last_life, past_registration, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState};
@@ -90,6 +90,31 @@ pub fn sources_root() -> PathBuf {
 pub fn z_fields(out: &[u8]) -> Vec<String> {
     let out = String::from_utf8_lossy(out);
     out.split_terminator('\0').map(str::to_owned).collect()
+}
+
+/// Every tracked file still on disk that `pathspecs` match, or all of them for an
+/// empty slice, as git spells it. A symlink counts whatever it points at.
+///
+/// # Panics
+///
+/// If git can't list them.
+pub fn tracked_files(pathspecs: &[&str]) -> Vec<String> {
+    let root = repo_root();
+    let out = std::process::Command::new("git")
+        .current_dir(&root)
+        // An `attr:` pathspec reads the tree's own attributes, not the machine's or
+        // the developer's global ones
+        // (https://git-scm.com/docs/gitattributes#_description).
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .args(["-c", "core.attributesFile=/dev/null"])
+        .args(["ls-files", "-z", "--"])
+        .args(pathspecs)
+        .output()
+        .expect("git ls-files");
+    assert!(out.status.success(), "git ls-files failed: {out:?}");
+    let mut files = z_fields(&out.stdout);
+    files.retain(|path| root.join(path).symlink_metadata().is_ok());
+    files
 }
 
 /// The root a test's socket directory goes under. A unix socket's path must
@@ -299,15 +324,6 @@ const DEFAULT_NOW_EPOCH_SECS: u64 = 1_800_000_000;
 fn default_now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(DEFAULT_NOW_EPOCH_SECS)
 }
-
-/// How far past `now` the cascade tick runs: past a deferred b1 cascade's
-/// grace, so it fires, and inside the exit grace, so a wire carrying its own
-/// `SessionEnd` still leaves the slot to observe.
-const CASCADE_TICK: Duration = Duration::from_secs(3);
-const _: () = assert!(
-    crate::state::reducer::B1_CASCADE_GRACE.as_nanos() < CASCADE_TICK.as_nanos()
-        && CASCADE_TICK.as_nanos() < crate::state::reducer::EXIT_GRACE_WINDOW.as_nanos()
-);
 
 /// PER-FLOOR desk capacity for the driven scene. Registration past the TOTAL is
 /// kept unseated: in the scene but drawn on no floor, so `wire_to_pixels` would
@@ -793,16 +809,16 @@ impl Drive {
 
     /// The registration the watcher's first sight makes for this transcript:
     /// its head read off `read` alone. Only a life after an end is first-sighted
-    /// on a later read, and [`Registration::after_an_end`] gives that one its
-    /// folder. It would lose a parent only its head names, but no source with a
-    /// `parent_extractor` ends its own transcript.
+    /// on a later read. It would lose a parent only its head names, but no source
+    /// with a `parent_extractor` ends its own transcript.
     fn first_sight(&self, read: &[u8]) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
         let parent = registry::parent_extractor_for(source);
         // `head_label` is in the native-only `NativeTranscript` column.
         let fields = extract_head_fields(read, registry::cwd_extractor_for(source), None, parent);
         // The stand-in is no folder its head named, so it moves no desk that has
-        // one.
+        // one. A resume that names no folder gets it too, where the watcher's
+        // `head_before` finds the one its last life ended in.
         let stands_in = fields.cwd.is_none();
         Some(Registration {
             start: first_sight_start(
@@ -845,7 +861,7 @@ pub fn sweep_through(
 
 /// The harness's one reducer fold: batches of lines from any drives of one
 /// capture, each at its own instant, and ticks between them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Fold {
     reducer: Reducer,
     driven: Driven,
@@ -979,21 +995,6 @@ impl Fold {
         breadcrumbs.clear();
     }
 
-    /// Whether each later read, event and tick folds here as in `other`, once
-    /// both [forgot their steps](Self::forget_steps).
-    fn folds_alike(&self, other: &Self) -> bool {
-        let Self {
-            reducer,
-            driven,
-            sights,
-            capture,
-        } = self;
-        reducer.folds_alike(&other.reducer)
-            && *driven == other.driven
-            && *sights == other.sights
-            && *capture == other.capture
-    }
-
     /// Advance to `at` with no line: past a grace window, its sweep fires.
     pub fn tick(&mut self, at: SystemTime) {
         self.reducer.tick(&mut self.driven.scene, at);
@@ -1054,9 +1055,6 @@ impl Fold {
         let claim = match sighted {
             Some(Sight::Claimed(claim)) => Some(claim.clone()),
             _ if !registers => None,
-            Some(Sight::Ended { folder }) => {
-                (drive.first_sight(&read)).map(|claim| claim.after_an_end(folder.clone()))
-            }
             _ => drive.first_sight(&read),
         }
         .map(|mut claim| {
@@ -1064,11 +1062,9 @@ impl Fold {
             claim
         });
         let sent = claim.clone().filter(|_| registers);
-        let sight = match (verdict, claim.map(Sight::Claimed)) {
-            (Some(Life::Ended), claim) => {
-                Sight::ended(claim.as_ref().or(sighted), last_folder(life, id))
-            }
-            (_, Some(claim)) => claim,
+        let sight = match (verdict, claim) {
+            (Some(Life::Ended), _) => Sight::Ended,
+            (_, Some(claim)) => Sight::Claimed(claim),
             (_, None) => return None,
         };
         self.sights.insert(id, sight);
@@ -1128,10 +1124,7 @@ impl Fold {
                 .iter()
                 .any(|ev| moved(ev) && Some(ev.agent_id()) == own);
             let life = match own.filter(|_| drive.registering) {
-                Some(own) => {
-                    let registers = registration.is_some();
-                    past_registration(life, own, registers, registers)
-                }
+                Some(own) => past_registration(life, own, registration.is_some()),
                 None => life,
             };
             // The folder of a `Cwd` this life decoded is the wire's own.
@@ -1194,9 +1187,6 @@ impl Fold {
     ) {
         for event in self.deliver(drive, own, lines, decoded) {
             self.apply(drive.transport, event, at);
-            // Each event is observed BEFORE and AFTER a cascade tick, so a
-            // transient class a later event resolves still counts as reached.
-            self.tick(at + CASCADE_TICK);
         }
     }
 }
@@ -1349,30 +1339,6 @@ mod tests {
     const TRANSCRIPT: &str = "/h/.omp/agent/sessions/-h-p/2026-09-19T18-16-13-370Z_01a0bae2-133a-769f-851a-927926fbca45.jsonl";
     const SOURCE: &str = "omp";
 
-    #[test]
-    fn a_bare_drive_of_an_activity_only_transcript_decodes_but_registers_nothing() {
-        let d = Drive::transcript(SOURCE, TRANSCRIPT)
-            .unwrap()
-            .lines([tool_line()]);
-        assert!(!d.events.is_empty(), "the line must decode");
-        assert_eq!(
-            d.registered(),
-            0,
-            "a JSONL event for an unknown id is a no-op"
-        );
-        assert!(d.reaches.is_empty());
-    }
-
-    #[test]
-    fn the_first_sight_registers_and_the_wire_drives_the_slot_running() {
-        let d = Drive::transcript(SOURCE, TRANSCRIPT)
-            .unwrap()
-            .registering()
-            .lines([tool_line()]);
-        assert_eq!(d.registered(), 1);
-        assert_eq!(d.reached(), vec![Reach::Running]);
-    }
-
     /// A claimed transcript re-registers on a feed showing life and on no
     /// other, and re-registering its live slot leaves one slot as it was.
     #[test]
@@ -1440,7 +1406,7 @@ mod tests {
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
         fold.feed(&drive, [tool_line(), wire(&exit)], at);
-        let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
+        let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + Duration::from_secs(1);
         fold.tick(resumed);
         assert_eq!(fold.driven().registered(), 0, "the first life walked out");
         fold.feed(&drive, [tool_line()], resumed);
@@ -1458,7 +1424,7 @@ mod tests {
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
         fold.feed(&drive, [tool_line(), wire(&exit)], at);
-        let after = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
+        let after = at + crate::state::reducer::EXIT_GRACE_WINDOW + Duration::from_secs(1);
         fold.tick(after);
         let fed = fold.driven().events.len();
         let trailer = serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"});
@@ -1555,33 +1521,6 @@ mod tests {
         assert_eq!(wire, drive().lines(&recording).events);
     }
 
-    /// A session that moved within one read registers in the folder it moved
-    /// to, as the watcher's does.
-    #[test]
-    fn a_registration_names_the_folder_its_read_moved_to() {
-        let session = "/h/session-state/0b1e/events.jsonl";
-        let drive = Drive::transcript("copilot", session).unwrap().registering();
-        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
-        let mut fold = Fold::default();
-        let read = [
-            line(
-                "session.start",
-                serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/old"}}),
-            ),
-            line(
-                "session.context_changed",
-                serde_json::json!({"cwd": "/work/new"}),
-            ),
-        ];
-        fold.feed(&drive, read, default_now());
-        let d = fold.finish();
-        let start = &d.events[d.registration_events[0]];
-        assert!(
-            matches!(start, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/new")),
-            "{start:?}"
-        );
-    }
-
     /// A read that registers sends the folder it ends in alone, as the watcher's
     /// does (`a_read_that_registers_sends_no_folder_it_left`).
     #[test]
@@ -1637,62 +1576,6 @@ mod tests {
         }
     }
 
-    /// The head an ended session's file still opens with moves no desk in its
-    /// next life, as the watcher takes it.
-    #[test]
-    fn a_new_lifes_registration_moves_no_desk_to_the_heads_folder() {
-        let session = "/h/session-state/0b1e/events.jsonl";
-        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
-        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/a"}});
-        let call = serde_json::json!({"toolCallId": "t", "toolName": "view"});
-        let drive = Drive::transcript("copilot", session).unwrap().registering();
-        let mut fold = Fold::default();
-        let first = [
-            line("session.start", start),
-            line("session.shutdown", serde_json::json!({})),
-        ];
-        fold.feed(&drive, first, default_now());
-        let before = fold.driven().events.len();
-        fold.feed(&drive, [line("tool.execution_start", call)], default_now());
-        let next = &fold.driven().events[before..];
-        assert!(
-            matches!(
-                next,
-                [
-                    AgentEvent::SessionStart { .. },
-                    AgentEvent::ToolUseStart { .. }
-                ]
-            ),
-            "{next:?}"
-        );
-    }
-
-    /// As the watcher's registration does
-    /// (`a_new_life_starts_in_the_folder_the_last_one_ended_in`).
-    #[test]
-    fn a_new_lifes_registration_names_the_folder_the_last_one_ended_in() {
-        let session = "/h/session-state/0b1e/events.jsonl";
-        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
-        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/a"}});
-        let moved = serde_json::json!({"cwd": "/work/b"});
-        let call = serde_json::json!({"toolCallId": "t", "toolName": "view"});
-        let drive = Drive::transcript("copilot", session).unwrap().registering();
-        let mut fold = Fold::default();
-        let first = [
-            line("session.start", start),
-            line("session.context_changed", moved),
-            line("session.shutdown", serde_json::json!({})),
-        ];
-        fold.feed(&drive, first, default_now());
-        let before = fold.driven().events.len();
-        fold.feed(&drive, [line("tool.execution_start", call)], default_now());
-        let next = &fold.driven().events[before];
-        assert!(
-            matches!(next, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/b")),
-            "{next:?}"
-        );
-    }
-
     /// As the watcher's registration does.
     #[test]
     fn a_registrations_folder_replaces_the_one_a_hook_named() {
@@ -1718,28 +1601,6 @@ mod tests {
         let slots = fold.finish().scene.agents;
         let desks: Vec<_> = (slots.values()).map(|s| (&*s.cwd, &*s.label)).collect();
         assert_eq!(desks, [(Path::new("/repo"), "cc·repo")]);
-    }
-
-    /// One feed holding a life, its own end and a life after it registers the
-    /// second life again before its events, as the watcher's read does.
-    #[test]
-    fn a_life_after_its_own_end_registers_again_within_one_feed() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
-        let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
-        let mut fold = Fold::default();
-        let feed = [tool_line(), wire(&exit), tool_line()];
-        fold.feed(&drive, feed, default_now());
-        let d = fold.finish();
-        let lifecycle: Vec<&str> = (d.events.iter())
-            .filter_map(|e| match e {
-                AgentEvent::SessionStart { .. } => Some("start"),
-                AgentEvent::SessionEnd { .. } => Some("end"),
-                AgentEvent::ToolUseStart { .. } => Some("tool"),
-                _ => None,
-            })
-            .collect();
-        let want = vec!["start", "tool", "end", "start", "tool"];
-        assert_eq!((lifecycle, d.registration_events.len()), (want, 2));
     }
 
     /// Under Windows' path-key normalization, which rewrites `TRANSCRIPT`'s
@@ -2257,37 +2118,5 @@ mod tests {
             "the resolved tool call must still count as reached, got {:?}",
             d.reaches
         );
-    }
-
-    /// The fold's own fields, as `reducers_that_differ_in_one_field_do_not_fold_alike`
-    /// holds the reducer's.
-    #[test]
-    fn folds_that_differ_in_one_field_do_not_fold_alike() {
-        let id = AgentId::from_parts("claude-code", "s");
-        let (mut reduced, mut drove, mut sighted, mut held) = (
-            Fold::default(),
-            Fold::default(),
-            Fold::default(),
-            Fold::default(),
-        );
-        let mut scene = SceneState::uniform(DRIVEN_DESKS);
-        reduced.reducer.apply(
-            &mut scene,
-            AgentEvent::turn_end(id),
-            SystemTime::UNIX_EPOCH,
-            Transport::Hook,
-        );
-        drove.driven.lines += 1;
-        sighted.sights.insert(id, Sight::ended(None, None));
-        held.capture = Some(Arc::from(Path::new("capture")));
-        assert!(Fold::default().folds_alike(&Fold::default()));
-        for (field, other) in [
-            ("reducer", reduced),
-            ("driven", drove),
-            ("sights", sighted),
-            ("capture", held),
-        ] {
-            assert!(!Fold::default().folds_alike(&other), "{field}");
-        }
     }
 }

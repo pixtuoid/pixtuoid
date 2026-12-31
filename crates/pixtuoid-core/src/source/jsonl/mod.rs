@@ -279,8 +279,8 @@ impl JsonlWatcher {
         })
     }
 
-    /// Override the recency window a first-sight transcript must fall within to
-    /// seed at EOF (default `DEFAULT_INITIAL_WINDOW`).
+    /// Override the recency window past which a first-sight transcript seeds at EOF
+    /// (default `DEFAULT_INITIAL_WINDOW`).
     #[must_use]
     pub fn with_initial_window(mut self, window: Duration) -> Self {
         self.initial_window = window;
@@ -487,14 +487,15 @@ impl JsonlWatcher {
                 // No `Follower`: the open-fd probe its release rides is a no-op here, and a
                 // look needs none.
                 _ = held_open.tick(), if cfg!(windows) && self.writer_holds_open => {
-                    let claimed: Vec<PathBuf> = seen_sessions
+                    // Not a refused one, which stays so: a boot judges those of every age.
+                    let seen: Vec<PathBuf> = seen_sessions
                         .lock()
                         .await
                         .iter()
-                        .filter(|(_, sight)| matches!(sight, Sight::Claimed(_)))
+                        .filter(|(_, sight)| **sight != Sight::Refused)
                         .map(|(path, _)| path.clone())
                         .collect();
-                    for path in claimed {
+                    for path in seen {
                         walk_jsonl(&path, decoders, &ctx, false).await;
                     }
                 }

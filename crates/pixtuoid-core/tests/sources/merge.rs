@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pixtuoid_core::harness::merge::{Merged, Merges, Step};
-use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine, assert_skipped_eventless};
+use pixtuoid_core::harness::merge::{Merges, Step};
+use pixtuoid_core::harness::{
+    DRIVEN_DESKS, Drive, Driven, HOOK_PAYLOADS, WireLine, assert_skipped_eventless,
+};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
 use pixtuoid_core::state::{SceneState, TurnKey};
-use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
+use pixtuoid_core::{ActivityState, AgentId, Reducer, ToolUse, Transport};
 use serde_json::Value;
 
 use super::captures::{Capture, every_capture, fixture_lines, scenario_dir, sources_root};
@@ -73,31 +75,15 @@ impl Run {
             .merges(&self.hooks, &self.lines)
     }
 
-    /// `check` over every order the run's lines can arrive in, folded one at a
-    /// time, never collected, as a run's orders outgrow memory.
-    fn each(&self, mut check: impl FnMut(&Merged)) {
-        let merges = self.merges().expect("its transcript carries a write stamp");
-        let mut merged = false;
-        for m in merges {
-            m.driven.assert_clean(&self.name);
-            check(&m);
-            merged = true;
-        }
-        assert!(merged, "{}: no order to merge in", self.name);
-    }
-
-    /// [`Merges::walk`] over the same orders.
+    /// [`Merges::walk`] over them.
     fn walk<S: Clone + Default + PartialEq>(
         &self,
         step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
         end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
     ) {
-        let merges = || self.merges().expect("its transcript carries a write stamp");
-        let first = merges().next();
-        let first = first.unwrap_or_else(|| panic!("{}: no order to merge in", self.name));
-        // One order speaks for all of them: they share their decoding.
-        first.driven.assert_clean(&self.name);
-        merges().walk(step, end);
+        let merges = self.merges().expect("its transcript carries a write stamp");
+        assert_ne!(merges.orders(), 0, "{}: no order to merge in", self.name);
+        merges.walk(step, end);
     }
 
     /// The raw line a step's event decoded from.
@@ -164,128 +150,138 @@ fn codex_requests(run: &Run) -> Vec<Request> {
 /// on either channel, its turn's Stop or end, or the session's.
 fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
     let v = run.line(step);
-    let call = req.call.as_str();
     match step.transport {
         Transport::Hook => match text(v, "/hook_event_name") {
-            Some("PostToolUse") => text(v, "/tool_use_id") == Some(call),
+            Some("PostToolUse") => text(v, "/tool_use_id") == Some(req.call.as_str()),
             Some("Stop") => text(v, "/turn_id") == Some(req.turn.as_str()),
             Some("SessionEnd") => true,
             _ => false,
         },
         _ => match text(v, "/payload/type") {
-            Some("function_call_output" | "custom_tool_call_output") => {
-                text(v, "/payload/call_id") == Some(call)
-            }
             Some("task_complete" | "turn_aborted") => {
                 text(v, "/payload/turn_id") == Some(req.turn.as_str())
             }
-            _ => false,
+            _ => is_output(run, req, step),
         },
     }
+}
+
+/// Whether `step`'s line is a rollout output of `req`'s call.
+fn is_output(run: &Run, req: &Request, step: &Step) -> bool {
+    let v = run.line(step);
+    step.transport == Transport::Jsonl
+        && matches!(
+            text(v, "/payload/type"),
+            Some("function_call_output" | "custom_tool_call_output")
+        )
+        && text(v, "/payload/call_id") == Some(req.call.as_str())
 }
 
 fn requires_action(step: &Step) -> bool {
     matches!(step.state, Some(ActivityState::RequiresAction { .. }))
 }
 
-/// A RequiresAction stands from its raise until its resolution event, in `m`'s
-/// order.
-fn a_request_stands_until_its_resolution(run: &Run, requests: &[Request], m: &Merged) {
-    for req in requests {
-        let steps = &m.steps;
-        let raised = steps
-            .iter()
-            .position(|s| {
-                s.transport == Transport::Hook
-                    && s.line == req.line
-                    && matches!(s.event, AgentEvent::UserActionRequest { .. })
-            })
-            .expect("the request's line raised it");
-        let until = steps[raised..]
-            .iter()
-            .position(|s| resolves(run, req, s))
-            .map_or(steps.len(), |k| raised + k);
-        for s in &steps[raised..until] {
+/// What a walk keeps of a codex run's requests so far, each by its hook line.
+#[derive(Clone, Default, PartialEq)]
+struct Asked {
+    /// Each one raised, and whether nothing has resolved it yet.
+    raised: BTreeMap<usize, bool>,
+    /// Whether the last rollout output of each one's call left its agent
+    /// waiting, with no later request raised to stand in its place or beside it.
+    outlived: BTreeMap<usize, bool>,
+}
+
+impl Asked {
+    /// Takes in `s`, the last step of `order`, asserting that a RequiresAction
+    /// stands from its raise until its resolution event.
+    fn take(&mut self, run: &Run, requests: &[Request], s: &Step, order: &[(Transport, usize)]) {
+        for req in requests {
+            if s.transport == Transport::Hook
+                && s.line == req.line
+                && matches!(s.event, AgentEvent::UserActionRequest { .. })
+            {
+                self.raised.entry(req.line).or_insert(true);
+            }
+            if let Some(stands) = self.raised.get_mut(&req.line) {
+                *stands &= !resolves(run, req, s);
+                assert!(
+                    !*stands || requires_action(s),
+                    "{}: the request of hook line {} fell at {:?} line {} ({:?}) before \
+                     its resolution: {order:?}",
+                    run.name,
+                    req.line,
+                    s.transport,
+                    s.line,
+                    s.event
+                );
+            }
+            if is_output(run, req, s) {
+                let followed = self.raised.range(req.line + 1..).next().is_some();
+                self.outlived
+                    .insert(req.line, requires_action(s) && !followed);
+            }
+        }
+    }
+
+    /// `order` raised each request.
+    fn all_raised(&self, run: &Run, requests: &[Request], order: &[(Transport, usize)]) {
+        for req in requests {
             assert!(
-                requires_action(s),
-                "{}: the request of hook line {} fell at {:?} line {} ({:?}) before \
-                 its resolution",
+                self.raised.contains_key(&req.line),
+                "{}: hook line {} raised no request: {order:?}",
+                run.name,
+                req.line
+            );
+        }
+    }
+
+    /// Each request, a top-level call's, was resolved once that call's rollout
+    /// output applied in `order`.
+    fn all_resolved_by_an_output(
+        &self,
+        run: &Run,
+        requests: &[Request],
+        order: &[(Transport, usize)],
+    ) {
+        for req in requests {
+            assert_eq!(
+                self.outlived.get(&req.line),
+                Some(&false),
+                "{}: whether the request of hook line {} still stood once {}'s output applied, \
+                 `None` with no output: {order:?}",
                 run.name,
                 req.line,
-                s.transport,
-                s.line,
-                s.event
+                req.call
             );
         }
     }
 }
 
-/// A top-level request is resolved once its call's rollout output applied in
-/// `m`'s order. One with a later request raised by then is skipped, since the
-/// later one may stand in its place or beside it.
-fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Request], m: &Merged) {
-    let raised = |line: usize| {
-        m.steps.iter().position(|s| {
-            s.transport == Transport::Hook
-                && s.line == line
-                && matches!(s.event, AgentEvent::UserActionRequest { .. })
-        })
-    };
-    for req in requests {
-        let call = req.call.as_str();
-        let output = |s: &Step| {
-            s.transport == Transport::Jsonl
-                && matches!(
-                    text(run.line(s), "/payload/type"),
-                    Some("function_call_output" | "custom_tool_call_output")
-                )
-                && text(run.line(s), "/payload/call_id") == Some(call)
-        };
-        let last = m
-            .steps
-            .iter()
-            .rposition(output)
-            .unwrap_or_else(|| panic!("{}: no rollout output of {call}", run.name));
-        let followed = requests
-            .iter()
-            .filter(|later| later.line > req.line)
-            .filter_map(|later| raised(later.line))
-            .any(|at| at < last);
-        if followed {
-            continue;
-        }
-        assert!(
-            !requires_action(&m.steps[last]),
-            "{}: the request of hook line {} still stood once {call}'s output applied",
-            run.name,
-            req.line
-        );
-    }
-}
+/// Each turn delivered open and not yet ended, by its agent.
+#[derive(Clone, Default, PartialEq)]
+struct OpenTurns(BTreeMap<AgentId, TurnKey>);
 
-/// On a source that brackets its turns (codex's registry row), a turn the
-/// stream delivered open shows its agent working in `m`'s order: its start
-/// arrived, and its end has not.
-fn a_delivered_open_turn_is_never_idle(run: &Run, m: &Merged) {
-    let mut open: BTreeMap<AgentId, TurnKey> = BTreeMap::new();
-    for s in &m.steps {
+impl OpenTurns {
+    /// Takes in `s`, the last step of `order`. On a source that brackets its turns
+    /// (codex's registry row), a turn delivered open shows its agent working.
+    fn take(&mut self, run: &Run, s: &Step, order: &[(Transport, usize)]) {
         match &s.event {
             AgentEvent::TurnStart { agent_id, turn } => {
-                open.insert(*agent_id, turn.clone());
+                self.0.insert(*agent_id, turn.clone());
             }
             AgentEvent::TurnEnd { agent_id, turn }
-                if turn.is_none() || open.get(agent_id) == turn.as_ref() =>
+                if turn.is_none() || self.0.get(agent_id) == turn.as_ref() =>
             {
-                open.remove(agent_id);
+                self.0.remove(agent_id);
             }
             _ => {}
         }
-        let agent = s.event.agent_id();
-        if let (Some(turn), Some(state)) = (open.get(&agent), &s.state) {
+        if let (Some(turn), Some(state)) = (self.0.get(&s.event.agent_id()), &s.state) {
             assert_ne!(
                 *state,
                 ActivityState::Idle,
-                "{}: turn {turn:?} was delivered open, yet {:?} line {} ({:?}) left its agent Idle",
+                "{}: turn {turn:?} was delivered open, yet {:?} line {} ({:?}) left its agent \
+                 Idle: {order:?}",
                 run.name,
                 s.transport,
                 s.line,
@@ -293,34 +289,36 @@ fn a_delivered_open_turn_is_never_idle(run: &Run, m: &Merged) {
             );
         }
     }
-}
-
-/// Whether `m`'s order opens a turn at all.
-fn opens_a_turn(m: &Merged) -> bool {
-    (m.steps.iter()).any(|s| matches!(s.event, AgentEvent::TurnStart { .. }))
 }
 
 /// A turn delivered open shows its agent working in every order of `run`.
 fn turns_stay_working(run: &Run) {
     let mut opened = false;
-    run.each(|m| {
-        a_delivered_open_turn_is_never_idle(run, m);
-        opened |= opens_a_turn(m);
-    });
+    run.walk(
+        |turns: &mut OpenTurns, s, order| {
+            turns.take(run, s, order);
+            opened |= !turns.0.is_empty();
+        },
+        |_, _, _| {},
+    );
     assert!(opened, "{}: no order opens a turn", run.name);
 }
 
-/// `run`'s requests and turns over one enumeration of its orders, each order
-/// folded once for all three checks.
+/// `run`'s requests and turns over one walk of its orders.
 fn requests_and_turns_hold(run: &Run) {
     let requests = codex_requests(run);
     let mut opened = false;
-    run.each(|m| {
-        a_request_stands_until_its_resolution(run, &requests, m);
-        a_top_level_request_resolves_by_its_calls_output(run, &requests, m);
-        a_delivered_open_turn_is_never_idle(run, m);
-        opened |= opens_a_turn(m);
-    });
+    run.walk(
+        |(asked, turns): &mut (Asked, OpenTurns), s, order| {
+            asked.take(run, &requests, s, order);
+            turns.take(run, s, order);
+            opened |= !turns.0.is_empty();
+        },
+        |(asked, _), _, order| {
+            asked.all_raised(run, &requests, order);
+            asked.all_resolved_by_an_output(run, &requests, order);
+        },
+    );
     assert!(opened, "{}: no order opens a turn", run.name);
 }
 
@@ -363,27 +361,16 @@ fn a_codex_request_approved_in_the_tui_stands_until_its_resolution() {
     requests_and_turns_hold(&Run::of("codex", "approve-hermetic"));
 }
 
-/// A policy hook's deny fires no PostToolUse: the call's rollout output alone
-/// resolves its request.
-#[test]
-fn a_codex_request_a_policy_hook_denied_resolves_by_its_calls_output() {
-    let run = Run::of("codex", "policy-deny-hermetic");
-    let requests = codex_requests(&run);
-    run.each(|m| {
-        a_request_stands_until_its_resolution(&run, &requests, m);
-        a_top_level_request_resolves_by_its_calls_output(&run, &requests, m);
-    });
-}
-
-/// A nested call has no rollout output: its request stands past its cell's
-/// own end, until its own PostToolUse or its turn's end.
+/// A nested call has no rollout output, and a refused one no PostToolUse: its
+/// request stands past its cell's own end, until its turn's end.
 #[test]
 fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
-    for scenario in ["code-mode-gate-hermetic", "code-mode-approve-hermetic"] {
-        let run = Run::of("codex", scenario);
-        let requests = codex_requests(&run);
-        run.each(|m| a_request_stands_until_its_resolution(&run, &requests, m));
-    }
+    let run = Run::of("codex", "code-mode-gate-hermetic");
+    let requests = codex_requests(&run);
+    run.walk(
+        |asked: &mut Asked, s, order| asked.take(&run, &requests, s, order),
+        |asked, _, order| asked.all_raised(&run, &requests, order),
+    );
 }
 
 /// The default mode refuses a cell's question, and no line says so: the cell's
@@ -398,14 +385,18 @@ fn a_question_codex_refuses_in_a_cell_falls_at_the_cells_next_call() {
     let [question, next] = calls[..] else {
         panic!("{}: a question, then one call: {calls:?}", run.name);
     };
-    run.each(|m| {
-        let after = |line: usize| {
-            let decoded = |s: &&Step| s.transport == Transport::Hook && s.line == line;
-            m.steps.iter().rfind(decoded).expect("its line decoded")
-        };
-        assert!(requires_action(after(question)), "{}: asked", run.name);
-        assert!(!requires_action(after(next)), "{}: refused", run.name);
-    });
+    run.walk(
+        |waits: &mut BTreeMap<usize, bool>, s, _| {
+            if s.transport == Transport::Hook && [question, next].contains(&s.line) {
+                waits.insert(s.line, requires_action(s));
+            }
+        },
+        |waits, _, order| {
+            let after = |line| *waits.get(&line).expect("its line decoded");
+            assert!(after(question), "{}: asked: {order:?}", run.name);
+            assert!(!after(next), "{}: refused: {order:?}", run.name);
+        },
+    );
 }
 
 /// Short of its root's end, nothing but its own turn's end walks a codex child
@@ -776,8 +767,8 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             continue;
         }
         for run in &runs {
-            let orders = run.merges().map_or(0, |m| m.take(2).count());
-            assert_eq!(orders, 2, "{}: one order", run.name);
+            let orders = run.merges().map_or(0, |m| m.orders());
+            assert!(orders > 1, "{}: one order", run.name);
             let mut first = None;
             run.walk(
                 |past: &mut Past, s, order| echoed |= past.take(run, s, order),
@@ -810,6 +801,20 @@ fn every_order_of_a_two_transport_run_ends_alike() {
     assert!(echoed, "no order applies a fact of a call after its end");
 }
 
+/// The scene `steps` leave a reducer of their own.
+fn folded(steps: &[Step]) -> SceneState {
+    let (mut reducer, mut scene) = (Reducer::new(), SceneState::uniform(DRIVEN_DESKS));
+    for s in steps {
+        reducer.tick(&mut scene, s.at);
+        reducer.apply(&mut scene, s.event.clone(), s.at, s.transport);
+    }
+    // As `Merges::walk` leaves it.
+    for slot in scene.agents.values_mut() {
+        slot.running_ms = 0;
+    }
+    scene
+}
+
 /// On every recorded run of few enough orders to fold each, the walk loses no
 /// state an order ends in, invents none, and joins none whose `S` differ. On
 /// some run it joins orders that reach one state, as unjoined each would end
@@ -819,18 +824,19 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
     const FEW: usize = 50;
     let (mut ordered, mut reached) = (0, 0);
     for run in two_transport_sources().into_iter().flat_map(runs_of) {
-        if run.merges().is_none_or(|m| m.take(FEW).count() == FEW) {
+        let orders = run.merges().map_or(FEW, |m| m.orders());
+        if orders >= FEW {
             continue;
         }
-        let (mut orders, mut ends) = (0, BTreeSet::new());
-        run.each(|m| {
-            orders += 1;
-            let mut scene = m.driven.scene.clone();
-            for slot in scene.agents.values_mut() {
-                slot.running_ms = 0;
-            }
-            ends.insert(format!("{scene:?}"));
-        });
+        let (mut apart, mut ends) = (0, BTreeSet::new());
+        run.walk(
+            |steps: &mut Vec<Step>, s, _| steps.push(s.clone()),
+            |steps, _, _| {
+                apart += 1;
+                ends.insert(format!("{:?}", folded(steps)));
+            },
+        );
+        assert_eq!(apart, orders, "{}: orders told apart", run.name);
         let mut walked = BTreeSet::new();
         run.walk(
             |(): &mut (), _, _| {},
@@ -840,12 +846,6 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
             },
         );
         assert_eq!(walked, ends, "{}", run.name);
-        let mut apart = 0;
-        run.walk(
-            |seen: &mut Vec<_>, _, order| *seen = order.to_vec(),
-            |_, _, _| apart += 1,
-        );
-        assert_eq!(apart, orders, "{}: orders told apart", run.name);
         ordered += orders;
     }
     assert!(

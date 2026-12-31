@@ -1,4 +1,5 @@
 mod attach;
+mod codex_lines;
 mod first_sight;
 mod liveness;
 mod reregister;
@@ -20,7 +21,8 @@ use pixtuoid_core::source::jsonl::{JsonlWatcher, ProbeSnapshot, force_polling_ba
 use pixtuoid_core::source::{AgentEvent, Source, Transport};
 use pixtuoid_core::{Reducer, SceneState};
 
-use wait::{collect_for, collect_until};
+use codex_lines::{codex_meta_line, codex_work_line};
+use wait::{collect_for, collect_until, is_call};
 
 /// Run every watcher test's root watch on a fast `PollWatcher` backend instead
 /// of the native FSEvents/inotify watcher, whose stream setup/teardown
@@ -121,21 +123,6 @@ fn cc_subagent_line(stem: &str, cwd: &str, tool_use_id: &str) -> serde_json::Val
 fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     fast_watch();
     JsonlWatcher::new(root, "codex".to_string()).expect("a transcript source")
-}
-
-fn codex_meta_line(uuid: &str, cwd: &str) -> serde_json::Value {
-    serde_json::json!({
-        "type": "session_meta",
-        "payload": { "id": uuid, "cwd": cwd }
-    })
-}
-
-/// Decodes to a call's `ToolUseStart`.
-fn codex_work_line() -> serde_json::Value {
-    serde_json::json!({
-        "type": "response_item",
-        "payload": { "type": "function_call", "name": "exec_command", "call_id": "c1" }
-    })
 }
 
 /// Runs the production `CopilotSource` wiring: a bare `JsonlWatcher`, no probe

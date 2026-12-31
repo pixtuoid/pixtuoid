@@ -35,10 +35,9 @@ const TOOLS: Tools = Tools {
     // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
     asking: &[],
     // `Workflow`, the fleet dispatcher, is DELIBERATELY not a second entry: its
-    // children fire no per-agent tool_use, so one months-long call in flight would
-    // sweep-EXEMPT every FINISHED fleet subagent until the workflow ends, worse
-    // desk starvation than the gap. A fleet agent registers on its `SubagentStart`
-    // and ends on its run's journal record (`classify_path`).
+    // call returns as the run launches (`workflow-hermetic`), so it waits for none
+    // of the agents the run starts. Each registers on its `SubagentStart` and ends
+    // on its run's journal record (`classify_path`).
     dispatch: &["Agent"],
     edit: &["Edit", "Write", "NotebookEdit"],
     read: &["Read"],

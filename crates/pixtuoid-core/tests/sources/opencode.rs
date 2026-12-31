@@ -28,18 +28,3 @@ fn the_child_registers_under_its_parent() {
         Some(root)
     );
 }
-
-/// Its drain says nothing about the child, a session of its own: still standing
-/// past the b1 grace, which the fold's tick after each event crosses.
-#[test]
-fn the_dispatch_end_leaves_its_child_standing() {
-    let d = hooks();
-    let (child, _) = d.linked_child().expect("the recording's child session");
-    assert!(
-        d.scene
-            .agents
-            .get(&child)
-            .is_some_and(|s| s.exiting_at.is_none()),
-        "the dispatch's drain walked its child out"
-    );
-}

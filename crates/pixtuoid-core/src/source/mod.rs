@@ -9,7 +9,7 @@ use crate::state::{ToolKind, TurnKey};
 
 /// The transcript watcher's poll backstop, and the cadence profile rescans
 /// ride. Ungated, because it also bounds how far a transcript lags its write
-/// for the state layer. On Windows, a claimed transcript its writer holds open
+/// for the state layer. On Windows, a seen transcript its writer holds open
 /// is looked at sooner, every `jsonl::HELD_OPEN_INTERVAL`.
 #[doc(hidden)]
 pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
@@ -358,7 +358,8 @@ pub enum AgentEvent {
         /// The CLI's own session identifier.
         session_id: String,
         /// `None` when the payload carries no usable cwd — the registration is
-        /// then labelled by its bare prefix, and still reap-exempt.
+        /// then labelled by its bare prefix, and still reap-exempt — or when it
+        /// follows a start, which carries the folder.
         cwd: Option<PathBuf>,
         /// The agent process's pid (+ recycle marker), stamped from the
         /// payload's `_pid` only where the source's focus channel is a shim or

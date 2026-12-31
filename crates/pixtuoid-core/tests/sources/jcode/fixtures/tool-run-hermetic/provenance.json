@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "jcode",
   "version": "jcode v1.12.0 (770a7a7be)",
-  "captured": "2026-12-30",
   "command": "just hermetic --record jcode",
   "deidentified": {
     "method": "decoder-allowlist",

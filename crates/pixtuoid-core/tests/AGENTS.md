@@ -43,7 +43,7 @@ tests/
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait and sealed, shared with native_watch.rs ·
+│                        wait, sealed and codex_lines, shared with native_watch.rs ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real
@@ -86,11 +86,11 @@ which holds every other step.
    - A transcript-bearing fixture is driven `registering()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
-   - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`
-     row in place before recording (CONTRIBUTING step 5 says why), or, for
-     a transcript of no events, its `harness::EVENTLESS_TRANSCRIPTS` row,
-     and one with hooks too a scenario recording both streams, which only
-     CONTRIBUTING step 8's install target can record.
+   - A source with both a transcript and hooks needs a scenario recording
+     both streams, which only CONTRIBUTING step 8's install target can
+     record, and its `harness::reads::WRITE_STAMPS` row in place before
+     recording (step 5 says why), or, for a transcript of no events, its
+     `harness::EVENTLESS_TRANSCRIPTS` row.
 2. **Only for unique behavior** (subagent hooks, custom lifecycle): a
    `tests/sources/<module>.rs`, registered in `sources/main.rs`. A plain CLI
    (antigravity) needs none.

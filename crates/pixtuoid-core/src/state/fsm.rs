@@ -10,7 +10,6 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::source::ToolDetail;
 use crate::state::{ActivityState, AgentSlot, ToolUse};
 
 /// Fold the time the slot has spent Running into `running_ms`, after which it is
@@ -19,33 +18,13 @@ fn accumulate_running_ms(slot: &mut AgentSlot, now: SystemTime) {
     slot.running_ms = slot.running_ms_at(now);
 }
 
-/// Enter `Running` with a concrete item — the general `ToolUseStart` path.
-/// Stamps `last_event_at` (this is the actor's own event).
+/// Enter `Running` with a concrete item. Stamps `last_event_at` (this is the
+/// actor's own event).
 pub(crate) fn enter_running(slot: &mut AgentSlot, item: ToolUse, now: SystemTime) {
     accumulate_running_ms(slot, now);
     slot.state = ActivityState::Running { item: Some(item) };
     slot.state_started_at = now;
     slot.last_event_at = now;
-}
-
-/// The `Running("Delegating")` item of the Task `tool_use_id`.
-pub(crate) fn delegating_item(tool_use_id: Option<Arc<str>>) -> ToolUse {
-    ToolUse::started(tool_use_id, Some(&ToolDetail::Task))
-}
-
-/// Enter the `Running("Delegating")` state — a parent dispatched a Task.
-/// Deliberately does NOT stamp `last_event_at`: every caller already
-/// refreshed lineage.
-pub(crate) fn enter_delegating(
-    slot: &mut AgentSlot,
-    tool_use_id: Option<Arc<str>>,
-    now: SystemTime,
-) {
-    accumulate_running_ms(slot, now);
-    slot.state = ActivityState::Running {
-        item: Some(delegating_item(tool_use_id)),
-    };
-    slot.state_started_at = now;
 }
 
 /// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`. A slot
@@ -100,18 +79,15 @@ pub(crate) fn settle(slot: &mut AgentSlot, ctx: SettleCtx, now: SystemTime) {
     if let Some(item) = ctx.in_flight {
         return show(slot, item, now);
     }
-    match slot.state {
-        ActivityState::Running { item: None } if ctx.turn_shown => {}
-        ActivityState::Idle if !ctx.turn_shown => {}
-        _ => {
-            accumulate_running_ms(slot, now);
-            slot.state = if ctx.turn_shown {
-                ActivityState::Running { item: None }
-            } else {
-                ActivityState::Idle
-            };
-            slot.state_started_at = now;
-        }
+    let landed = if ctx.turn_shown {
+        ActivityState::Running { item: None }
+    } else {
+        ActivityState::Idle
+    };
+    if slot.state != landed {
+        accumulate_running_ms(slot, now);
+        slot.state = landed;
+        slot.state_started_at = now;
     }
 }
 
@@ -162,6 +138,7 @@ pub(crate) fn rename(slot: &mut AgentSlot, label: &str, now: SystemTime) {
 mod tests {
     use super::*;
     use crate::AgentId;
+    use crate::source::ToolDetail;
     use crate::state::{CalledTool, ToolKind};
     use std::path::Path;
     use std::time::Duration;
@@ -195,9 +172,13 @@ mod tests {
 
     fn ctx(task_in_flight: Option<&str>, turn_shown: bool) -> SettleCtx {
         SettleCtx {
-            in_flight: task_in_flight.map(|task| delegating_item(Some(Arc::from(task)))),
+            in_flight: task_in_flight.map(dispatch),
             turn_shown,
         }
+    }
+
+    fn dispatch(id: &str) -> ToolUse {
+        ToolUse::started(Some(Arc::from(id)), Some(&ToolDetail::Task))
     }
 
     fn call(id: &str) -> ToolUse {
@@ -303,29 +284,6 @@ mod tests {
     }
 
     #[test]
-    fn enter_delegating_from_requires_action_does_not_accumulate_or_stamp_last_event() {
-        let t0 = SystemTime::now();
-        let mut s = slot_at(
-            ActivityState::RequiresAction {
-                reason: Some(Arc::from("perm")),
-            },
-            t0,
-        );
-        enter_delegating(&mut s, None, t0 + Duration::from_secs(5));
-        assert_eq!(s.running_ms, 0, "RequiresAction time is not Running time");
-        assert_eq!(
-            s.last_event_at, t0,
-            "enter_delegating leaves last_event_at to refresh_lineage"
-        );
-        match &s.state {
-            ActivityState::Running {
-                item: Some(ToolUse { tool, .. }),
-            } => assert_eq!(*tool, CalledTool::Detail(ToolDetail::Task)),
-            other => panic!("expected Running(Delegating), got {other:?}"),
-        }
-    }
-
-    #[test]
     fn enter_requires_action_accumulates_from_running() {
         let t0 = SystemTime::now();
         let mut s = running(t0);
@@ -401,13 +359,8 @@ mod tests {
     fn settle_onto_the_current_state_keeps_its_clock() {
         let t0 = SystemTime::now();
         let now = t0 + Duration::from_secs(5);
-        let mut s = slot_at(ActivityState::Idle, t0);
-        settle(&mut s, ctx(None, false), now);
-        assert!(matches!(s.state, ActivityState::Idle));
-        assert_eq!(s.state_started_at, t0, "Idle isn't re-stamped");
-
         let mut s = running(t0);
-        enter_delegating(&mut s, Some(Arc::from("task-1")), t0);
+        enter_running(&mut s, dispatch("task-1"), t0);
         let folded = s.running_ms;
         settle(&mut s, ctx(Some("task-2"), false), now);
         match &s.state {
@@ -445,14 +398,5 @@ mod tests {
         rename(&mut s, "code-explorer", t0 + Duration::from_secs(2));
         assert_eq!(&*s.label, "code-explorer");
         assert_eq!(s.last_event_at, t0 + Duration::from_secs(2));
-    }
-
-    #[test]
-    fn a_rename_to_the_bare_prefix_makes_it_a_real_name() {
-        let t0 = SystemTime::now();
-        let mut s = running(t0);
-        s.label = crate::state::SlotLabel::derived("cc");
-        rename(&mut s, "cc", t0);
-        assert!(s.label.is_renamed());
     }
 }

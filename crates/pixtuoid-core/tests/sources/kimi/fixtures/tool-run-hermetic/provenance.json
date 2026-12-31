@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "kimi",
   "version": "2.12.0",
-  "captured": "2026-12-30",
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",

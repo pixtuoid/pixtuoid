@@ -27,7 +27,7 @@ expression: events
     agent_id: 8971747800572398009
     source: antigravity
     session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - Identity:
     agent_id: 8971747800572398009
     source: antigravity

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
+use pixtuoid_core::AgentId;
 use pixtuoid_core::source::{AgentEvent, Transport};
 
 /// Every event up to the first `done` accepts. `done` names an event the
@@ -48,4 +49,9 @@ pub(crate) async fn collect_for(
             Err(_) => return events,
         }
     }
+}
+
+/// Whether `event` starts a call of `id`'s.
+pub(crate) fn is_call(event: &AgentEvent, id: &AgentId) -> bool {
+    matches!(event, AgentEvent::ToolUseStart { agent_id, .. } if agent_id == id)
 }

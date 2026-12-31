@@ -27,8 +27,6 @@ pub struct Recorded {
     pub cli: NonEmpty,
     /// The CLI's `--version` answer.
     pub version: NonEmpty,
-    /// The day it was recorded.
-    pub captured: NonEmpty,
     /// What recorded it.
     pub command: NonEmpty,
     /// Any hand edit after the recording, which nothing in the bytes shows.
@@ -171,7 +169,7 @@ mod tests {
     }
 
     const STRIPPED: &str = r#""deidentified":{"method":"decoder-allowlist","blanked":0}"#;
-    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"at":{}}}"#;
+    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"at":{}}}"#;
 
     /// serde's docs (<https://serde.rs/container-attrs.html#deny_unknown_fields>) say nothing of
     /// `deny_unknown_fields` inside an internally tagged newtype variant; the
@@ -198,7 +196,6 @@ mod tests {
         for key in [
             "cli",
             "version",
-            "captured",
             "command",
             "deidentified",
             "aimock",
@@ -231,7 +228,6 @@ mod tests {
   "origin": "recorded",
   "cli": "copilot",
   "version": "1.0.98",
-  "captured": "2026-10-19",
   "command": "just hermetic --record copilot",
   "note": "n",
   "deidentified": {

@@ -13,7 +13,8 @@ use pixtuoid_core::source::Transport;
 use crate::{
     TRAIL, backdate, cc_session_start_line, cc_subagent_line, cc_tool_use_line, cc_watcher,
     codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until,
-    copilot_start_line, copilot_tool_line, spawn_copilot, start_id, vouch_snapshot, write_lines,
+    copilot_start_line, copilot_tool_line, is_call, spawn_copilot, start_id, vouch_snapshot,
+    write_lines,
 };
 
 #[tokio::test]
@@ -350,9 +351,8 @@ async fn an_absent_root_is_never_created_and_is_watched_once_it_appears() {
     tokio::io::AsyncWriteExt::write_all(&mut file, format!("{line}\n").as_bytes())
         .await
         .unwrap();
-    let is_active =
-        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
-    let mut events = collect_until(&mut rx, "a write under the appeared root", is_active).await;
+    let what = "a write under the appeared root";
+    let mut events = collect_until(&mut rx, what, |e| is_call(e, &id)).await;
     events.extend(collect_for(&mut rx, TRAIL, "past the watched write").await);
     let events: Vec<AgentEvent> = events.into_iter().map(|(_, e)| e).collect();
     let beside_id = AgentId::from_parts("codex", beside);

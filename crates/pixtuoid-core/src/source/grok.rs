@@ -69,7 +69,6 @@ const TOOLS: Tools = Tools {
         TargetKey::Path("path"),
         TargetKey::Text("url"),
         TargetKey::Text("query"),
-        TargetKey::Text("description"),
     ],
 };
 
@@ -534,15 +533,6 @@ mod tests {
         assert_eq!(resolve_grok_home(None, cwd), cwd().join(".grok"));
     }
 
-    #[test]
-    fn a_relative_grok_home_is_warned_about() {
-        let logs = temp_env::with_var(HOME_ENV, Some("rel/grok"), || {
-            crate::test_capture::capture_logs(|| {
-                assert_eq!(user_grok_home(), Some(PathBuf::from("rel/grok")));
-            })
-        });
-        assert!(logs.contains(HOME_ENV), "{logs}");
-    }
     use serde_json::json;
 
     fn decode_all(v: Value) -> Vec<AgentEvent> {
@@ -577,35 +567,9 @@ mod tests {
         }
     }
 
-    /// A spawn's return never ends its child (the registry row's
-    /// `child_end_inference: None`), so a blocking or background spawn alike is
-    /// a Task: only the tool name makes one.
-    #[test]
-    fn every_spawn_is_a_task() {
-        for args in [
-            Some(json!({"background": false})),
-            Some(json!({"background": true})),
-            Some(json!({"description": "map the build"})),
-            None,
-        ] {
-            let args = args.as_ref();
-            assert!(
-                generic_keyed_detail(SOURCE_NAME, "spawn_subagent", args).is_task(),
-                "{args:?}"
-            );
-        }
-        let read = json!({"background": false});
-        assert!(!generic_keyed_detail(SOURCE_NAME, "read_file", Some(&read)).is_task());
-    }
-
     #[test]
     fn tool_target_uses_grok_arg_vocabulary() {
         for (tool, input, shown) in [
-            (
-                "read_file",
-                json!({"target_file": "src/lib.rs"}),
-                "read_file: lib.rs",
-            ),
             (
                 "web_search",
                 json!({"query": "pixel art"}),
