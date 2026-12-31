@@ -728,8 +728,8 @@ const TITLE_CHANGE: &str = "title_change";
 /// upstream rename cannot silently rewrite both surfaces.
 const TITLE_FIELD: &str = "title";
 
-/// A read of renames alone is no write of its session's: omp's session picker
-/// appends one to a session no process runs
+/// A read of renames alone doesn't show its session running: omp writes one as it
+/// titles a session, and its session picker appends one to a session no process runs
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L4698-L4727>).
 /// Accepted residual: a running session renamed right after a line longer than the
 /// tail read stays hidden from a pixtuoid started since, until it writes more than
@@ -1332,7 +1332,7 @@ mod tests {
     }
 
     #[test]
-    fn a_read_of_renames_alone_is_no_write_of_its_session() {
+    fn a_read_of_renames_alone_does_not_show_its_session_running() {
         let line = |ty: &str| format!("{}\n", json!({"type": ty}));
         let (turn, rename) = (line(MESSAGE), line(TITLE_CHANGE));
         for (lines, says) in [

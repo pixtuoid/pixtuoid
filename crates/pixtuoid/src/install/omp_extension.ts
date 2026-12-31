@@ -94,8 +94,8 @@ export default ((pi: ExtensionAPI) => {
   // A `/resume` makes that write after the `session_switch` that names the other omp's file
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18655-L18659,
   // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799),
-  // and omp tells no extension of the fork. The next prompt is the first event to name the fork's
-  // file, so an omp killed before that prompt leaves its fork unstamped.
+  // and omp tells no extension of the fork. Short of a `/reload`, the next prompt is the first event
+  // to stamp the fork, so an omp killed before that prompt leaves it unstamped.
   observe(() => pi.on("agent_start", (ev, ctx) => forward("agent_start", ev, ctx)))
   // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).
