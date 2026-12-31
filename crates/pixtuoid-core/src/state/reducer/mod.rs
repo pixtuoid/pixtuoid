@@ -1126,10 +1126,10 @@ impl Reducer {
         }
     }
 
-    /// The `Identity` arm — #221: the identity context a hook decoder sends for a
-    /// hook that may be its session's first sight, ahead of its event or alone,
-    /// or the decode entry behind a start. Register-or-back-fill, NOTHING else:
-    /// no activity-state change, no `last_event_at` refresh. An event beside it
+    /// The `Identity` arm — #221: the identity context a hook decoder attaches
+    /// ahead of an event that may be its session's first sight, or the decode
+    /// entry behind a start. Register-or-back-fill, NOTHING else: no
+    /// activity-state change, no `last_event_at` refresh. The paired event
     /// carries those.
     fn apply_identity(
         &mut self,

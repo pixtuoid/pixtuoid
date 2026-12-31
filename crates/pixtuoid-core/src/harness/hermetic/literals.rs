@@ -970,6 +970,7 @@ mod tests {
             "a cross-fired payload's key (`claude_code::cross_fired`), whose senders no \
              profile drives",
         ),
+        literal("claude_code.rs", "idle_prompt", IGNORE_ARM),
         literal("claude_code.rs", "auth_success", IGNORE_ARM),
         literal("claude_code.rs", "auth_storage_failure", IGNORE_ARM),
         literal("claude_code.rs", "elicitation_complete", IGNORE_ARM),

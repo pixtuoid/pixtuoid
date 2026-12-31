@@ -80,10 +80,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
             // a `TranscriptProbe` source's hook pid is never watched.
             exits_can_go_unseen: true,
-            // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
-            // its turn's end claims no session (`shared_hook_arms`), and its line,
-            // like a text reply's, decodes to no life (`decode_cc_line`): a turn
-            // without a tool call may re-register no swept slot.
+            // In a session no hook reaches, a prompt's line, like a text reply's,
+            // decodes to no life (`decode_cc_line`): a turn without a tool call
+            // re-registers no swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -210,10 +209,8 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
                 by: Resolution::Elicitation,
             },
         ],
-        // A turn's end claims no session (`shared_hook_arms`), so this notice
-        // is what brings a swept one back.
-        "idle_prompt" => vec![identity()],
-        "auth_success"
+        "idle_prompt"
+        | "auth_success"
         | "auth_storage_failure"
         | "elicitation_complete"
         | "agent_completed"

@@ -2535,44 +2535,30 @@ fn a_cc_agent_needs_input_registers_no_session() {
     assert!(scene.agents.is_empty(), "{:?}", scene.agents);
 }
 
-/// `Stop`, `StopFailure` and `Interrupt` each end the wait the turn left; the
-/// idle notice ends no wait.
+/// A turn's end ends the wait its turn left; the idle notice ends none.
 #[test]
 fn a_cc_turns_end_ends_the_wait_it_left() {
     use serde_json::json;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    for event in ["Stop", "StopFailure", "Interrupt"] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        apply_hook_payload(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
-        for kind in ["elicitation_dialog", "idle_prompt"] {
-            let notice = json!({"notification_type": kind, "message": "m"});
-            apply_hook_payload(&mut r, &mut scene, cc_hook("Notification", notice), t0);
-            assert!(requires_action(&scene, id), "{event}: {kind}");
-        }
-        apply_hook_payload(&mut r, &mut scene, cc_hook(event, json!({})), t0);
-        assert_eq!(scene.agents[&id].state, ActivityState::Idle, "{event}");
-    }
-}
-
-/// An idle session's slot is swept, and a text reply's line brings none back.
-#[test]
-fn a_cc_idle_prompt_brings_a_swept_session_back() {
-    use serde_json::json;
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut scene = SceneState::uniform(4);
-    let notice = json!({"notification_type": "idle_prompt", "message": "m"});
-    apply_hook_payload(
-        &mut Reducer::new(),
-        &mut scene,
-        cc_hook("Notification", notice),
-        t0,
-    );
-    let slot = scene
-        .agents
-        .get(&AgentId::from_parts("claude-code", "sess-cc"));
-    assert_eq!(slot.map(|s| &s.state), Some(&ActivityState::Idle));
+    let mut r = Reducer::new();
+    let mut send = |event, body| {
+        apply_hook_payload(&mut r, &mut scene, cc_hook(event, body), t0);
+        scene.agents[&id].state.clone()
+    };
+    send("SessionStart", json!({}));
+    for kind in ["elicitation_dialog", "idle_prompt"] {
+        let state = send(
+            "Notification",
+            json!({"notification_type": kind, "message": "m"}),
+        );
+        assert!(
+            matches!(state, ActivityState::RequiresAction { .. }),
+            "{kind}: {state:?}"
+        );
+    }
+    assert_eq!(send("Stop", json!({})), ActivityState::Idle);
 }
 
 /// CC's prompt names its tool but no call: it holds the call pending under that

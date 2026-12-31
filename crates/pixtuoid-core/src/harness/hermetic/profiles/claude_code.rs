@@ -43,6 +43,15 @@ const TUI_APPROVE: tui::Tui = tui::Tui {
     ..TUI
 };
 
+/// What a run whose tool call succeeds fires of the hooks pixtuoid registers.
+const TOOL_RUN_HOOKS: &[&str] = &[
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SessionEnd",
+];
+
 /// What every delegating run that returns fires of the hooks pixtuoid registers.
 const SUBAGENT_HOOKS: &[&str] = &[
     "SessionStart",
@@ -116,13 +125,7 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "Stop",
-                "SessionEnd",
-            ],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn::PROFILE,
         },
         // A Bash call that runs and exits non-zero: a call its validation
@@ -174,13 +177,7 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "ultra-effort",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "Stop",
-                "SessionEnd",
-            ],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn {
                 args: &["--effort", "ultracode"],
                 prompt: Some("ultrathink: read NOTE.txt."),
@@ -212,13 +209,7 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "move",
             shape: Shape::ToolRun,
             surface: Surface::Tui { row: &TUI },
-            expects: &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "Stop",
-                "SessionEnd",
-            ],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn {
                 second: Some(Second::Prompt("/cd moved")),
                 seed: Some("move"),
@@ -338,14 +329,15 @@ pub(crate) const PROFILE: Profile = Profile {
         // A model error Claude Code doesn't retry ends its turn on a
         // `StopFailure` in place of `Stop`
         // (<https://code.claude.com/docs/en/hooks#stopfailure>), and its transcript
-        // holds nothing a decoder reads, so the run saves none.
+        // holds nothing a decoder reads, so its seed saves none. In the TUI, since
+        // `-p` exits without waiting for that hook.
         Scenario {
             name: "model-error",
             shape: Shape::ModelError,
-            surface: Surface::Headless,
+            surface: Surface::Tui { row: &TUI },
             expects: &["SessionStart", "StopFailure", "SessionEnd"],
             turn: Turn {
-                args: &["--no-session-persistence"],
+                seed: Some("model-switch"),
                 saves_transcript: false,
                 ..Turn::PROFILE
             },
@@ -366,7 +358,6 @@ pub(crate) const PROFILE: Profile = Profile {
         "elicitation_response",
         "agent_needs_input",
         "quota_auto_resume_stale",
-        "idle_prompt",
     ],
     children_inherit_cwd: false,
     result_unseen: false,

@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Sonnet 5.6 · API Usage Billing
+ ▝▝   ▝▝   /tmp/pixtuoid-capture/proj
+
+▎ Using Sonnet 5.6 (from .claude/settings.json) · /model
+
+❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                    
+
+∷ Switched to Sonnet 5.5 because Sonnet 5.6 returned an error that could not be retried (400 hermetic model error)
+
+∷ Switched to Sonnet 5 because Sonnet 5.5 returned an error that could not be retried (400 hermetic model error)
+
+∷ API Error: 400 hermetic model error
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⚠ Transcript saving is off — CLAUDE_CODE_SKIP_PROMPT_HISTORY is set · --resume will not find this session; if unint…
+  ⏸ manual mode on · ? for shortcuts

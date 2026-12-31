@@ -31,8 +31,8 @@
 //! (the same line).
 
 use crate::source::decoder::{
-    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_identity,
-    hook_tool_id_key, non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
+    DecodeResult as Result, Hook, SUBAGENT_ID, TargetKey, Tools, approved, hook_tool_id_key,
+    non_empty, required, required_or_err, shared_hook_arms, subagent_fired,
 };
 
 use crate::AgentId;
@@ -129,44 +129,39 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     let agent_id = child.map_or(root, |c| {
         AgentId::from_parts(SOURCE_NAME, &child_session(c))
     });
-    let (event, is_turn_end) = match hook.event {
+    let event = match hook.event {
         "PermissionResult" => return approval(hook, agent_id).map(Some),
-        "TurnStarted" => ("UserPromptSubmit", false),
-        end @ ("Stop" | "StopFailure" | "Interrupt") => {
-            // A subagent leaves with its turn. A hook that blocks its `Stop`
-            // "starts a new continuation turn"
-            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
-            // whose `TurnStarted` brings it back
-            // (`kimi/fixtures/subagent-stop-hook-hermetic`).
-            if child.is_some() {
-                return Ok(Some(vec![AgentEvent::SessionEnd {
-                    agent_id,
-                    as_child: true,
-                }]));
-            }
-            (end, true)
-        }
-        event => (event, false),
+        "TurnStarted" => "UserPromptSubmit",
+        event => event,
     };
     let shared = Hook { event, ..*hook };
     if child.is_some() {
-        let evs = subagent_fired(&shared, child_session)?;
+        let Some(mut evs) = subagent_fired(&shared, child_session)? else {
+            return Ok(None);
+        };
+        // A subagent leaves with its turn. A hook that blocks its `Stop`
+        // "starts a new continuation turn"
+        // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
+        // whose `TurnStarted` brings it back
+        // (`kimi/fixtures/subagent-stop-hook-hermetic`).
+        if let [.., AgentEvent::TurnEnd { .. }] = evs[..] {
+            return Ok(Some(vec![AgentEvent::SessionEnd {
+                agent_id,
+                as_child: true,
+            }]));
+        }
         // Kimi names the session on every event, so a child first heard mid-turn
         // links too. None names the agent that dispatched it, so a nested one (a
         // custom agent's `subagents` allowlist) links to the root as well. Last,
         // once that event has registered it: a sweep between the two drops a link
         // whose child and parent both hold no slot.
-        let link = AgentEvent::ParentLink {
+        evs.push(AgentEvent::ParentLink {
             agent_id,
             parent_id: root,
-        };
-        return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
+        });
+        return Ok(Some(evs));
     }
-    // The shared arm of a turn's end carries no `Identity`, which alone registers
-    // a session first heard there.
-    let identity = is_turn_end.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
-    let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
-    Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))
+    shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))
 }
 
 /// The answer to a `PermissionRequest`, which an approved call runs on past.

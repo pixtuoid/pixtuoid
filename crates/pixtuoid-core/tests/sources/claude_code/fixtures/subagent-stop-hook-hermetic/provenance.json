@@ -6,7 +6,7 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 696
+    "blanked": 697
   },
   "seed": "tests/sources/claude_code/hermetic/subagent-stop-hook",
   "aimock": "1.62.0",
@@ -37,12 +37,12 @@
     }
   },
   "sentinel_reads": {
-    "7432ae3c-8d47-46fb-836e-d5f793c5eacd.jsonl": [
+    "d5976830-6cb4-4e64-a26d-e695d5bbd6fb.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens"
     ],
-    "7432ae3c-8d47-46fb-836e-d5f793c5eacd/subagents/agent-a8df4654f299a7e85.jsonl": [
+    "d5976830-6cb4-4e64-a26d-e695d5bbd6fb/subagents/agent-aa334bf97883b6032.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "14:/message/usage/cache_creation_input_tokens",
       "16:/message/usage/cache_creation_input_tokens",

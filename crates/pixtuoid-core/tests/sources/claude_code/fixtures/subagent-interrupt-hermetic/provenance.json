@@ -6,7 +6,7 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 377
+    "blanked": 372
   },
   "seed": "tests/sources/claude_code/hermetic/subagent-interrupt",
   "aimock": "1.62.0",
@@ -35,7 +35,7 @@
     }
   },
   "sentinel_reads": {
-    "c9d3ad99-6829-4367-8b0d-6c3ea09663d0.jsonl": [
+    "5570d4f3-948f-4c6f-ab85-df284bbf5cf5.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }

@@ -6,7 +6,7 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 235
+    "blanked": 234
   },
   "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/permission.json",
@@ -34,7 +34,7 @@
     }
   },
   "sentinel_reads": {
-    "42900ac9-dc65-4c35-8e08-e50381cb3d4d.jsonl": [
+    "3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }
