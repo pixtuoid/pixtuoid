@@ -1,7 +1,7 @@
 "use strict";
 
-// What the two launcher shims share: finding the native binary, and getting out
-// of its way. npm installs exactly the ONE `@pixtuoid/cli-<platform>-<arch>`
+// Finding the native binary for the launcher, and getting the launcher out of its
+// way. npm installs exactly the ONE `@pixtuoid/cli-<platform>-<arch>`
 // optionalDependency that matches the host, by each platform package's `os` and
 // `cpu` (https://docs.npmjs.com/cli/v11/configuring-npm/package-json#os), and we
 // `require.resolve` the native binary out of it. No postinstall, no download.
@@ -29,36 +29,24 @@ function exeName(bin, platform = process.platform) {
   return bin + (platform === "win32" ? ".exe" : "");
 }
 
-// Returns null when no binary resolves — callers decide how to handle that
-// (the TUI errors; the hook stays silent).
 /**
- * @param {string} bin
+ * Null when no binary resolves.
  * @returns {string | null}
  */
-function binaryPath(bin) {
+function binaryPath() {
   // Dev / CI override: PIXTUOID_BINARY points at a directory holding the
   // binaries, or at the pixtuoid binary itself.
   const override = process.env.PIXTUOID_BINARY;
   if (override) {
-    // One guarded statSync (not existsSync + statSync) — the two-syscall form
-    // can throw ENOENT on a delete-between-calls race, and binaryPath() must
-    // return null, never throw (the hook shim relies on it).
-    let st = null;
-    try {
-      st = fs.statSync(override);
-    } catch (_e) {
-      st = null;
-    }
-    const dir = st && st.isDirectory() ? override : path.dirname(override);
-    const p = path.join(dir, exeName(bin));
-    // Absolute: pixtuoid-hook hands it to `sh`, which looks a bare name up on
-    // PATH and could find this launcher, which would run itself again. Resolved
-    // only once it exists, since that throws in a working directory that is gone.
-    if (fs.existsSync(p)) return path.resolve(p);
+    const isDir = fs.statSync(override, { throwIfNoEntry: false })?.isDirectory();
+    // Absolute: a spawn looks a bare name up on PATH and could find this
+    // launcher, which would run itself again.
+    const p = path.resolve(isDir ? override : path.dirname(override), exeName("pixtuoid"));
+    if (fs.existsSync(p)) return p;
   }
 
   try {
-    return require.resolve(packageName(process.platform, process.arch) + "/" + exeName(bin));
+    return require.resolve(packageName(process.platform, process.arch) + "/" + exeName("pixtuoid"));
   } catch (_e) {
     return null;
   }

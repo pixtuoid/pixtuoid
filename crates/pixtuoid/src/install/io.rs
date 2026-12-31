@@ -104,25 +104,19 @@ pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 /// first, since a relative value embedded into a CLI's config would silently never
 /// fire from another cwd.
 pub(crate) fn default_hook_binary() -> Result<PathBuf> {
-    default_hook_binary_from(
-        || which::which(HOOK_BIN).ok(),
-        std::env::consts::EXE_EXTENSION,
-        running_exe_dir,
-    )
+    default_hook_binary_from(|| which::which(HOOK_BIN).ok(), running_exe_dir)
 }
 
-/// The resolution ORDER itself, with every environment read injected so both
-/// platforms' resolution is drivable on any host — a truth table for
-/// [`path_hit_is_native`] pins the predicate, not its use.
+/// The resolution ORDER itself, with every environment read injected. PATH first:
+/// Homebrew's link there outlives the versioned folder its exe runs from.
 ///
 /// `exe_dir` stays LAZY: `current_exe()` must not be consulted — nor its failure
 /// propagated — when the PATH arm already answered.
 fn default_hook_binary_from(
     lookup: impl FnOnce() -> Option<PathBuf>,
-    exe_extension: &str,
     exe_dir: impl FnOnce() -> Result<PathBuf>,
 ) -> Result<PathBuf> {
-    if let Some(p) = lookup().filter(|p| path_hit_is_native(p, exe_extension)) {
+    if let Some(p) = lookup() {
         return Ok(p);
     }
     let dir = exe_dir()?;
@@ -131,7 +125,7 @@ fn default_hook_binary_from(
         return Ok(candidate);
     }
     Err(anyhow!(
-        "could not locate pixtuoid-hook (no native one on PATH, nor beside the pixtuoid \
+        "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
          binary at {}); {SHIM_LOCATE_REMEDY}",
         dir.display()
     ))
@@ -144,33 +138,6 @@ fn running_exe_dir() -> Result<PathBuf> {
     exe.parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| anyhow!("exe has no parent"))
-}
-
-/// Whether a PATH hit is the native shim rather than the script npm puts on PATH to start
-/// it; the native one is beside the `pixtuoid` the same install runs, so rejecting the
-/// script lets the exe-sibling arm answer.
-///
-/// With PATHEXT, npm's hit is a `.cmd`, a `.ps1` or an extensionless sh script, which a
-/// host that spawns the embedded path WITHOUT a shell (an exec-form hook, a code plugin's
-/// `spawn`) silently never runs. Elsewhere it is a `#!/usr/bin/env node` script, which
-/// runs only where the CLI's own PATH holds `node`.
-///
-/// `exe_extension` is a parameter (fed [`std::env::consts::EXE_EXTENSION`], `""` on Unix)
-/// so both platforms' rules are testable on either host.
-fn path_hit_is_native(p: &Path, exe_extension: &str) -> bool {
-    if exe_extension.is_empty() {
-        !is_script(p)
-    } else {
-        p.extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(exe_extension))
-    }
-}
-
-/// Whether `p` opens with the `#!` of an
-/// [interpreter script](https://man7.org/linux/man-pages/man2/execve.2.html).
-fn is_script(p: &Path) -> bool {
-    let mut magic = [0; 2];
-    File::open(p).is_ok_and(|mut f| f.read_exact(&mut magic).is_ok()) && magic == *b"#!"
 }
 
 /// The hook binary's filename next to the running exe: a spawn without a shell needs
@@ -831,66 +798,25 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_path_hit_must_be_a_real_pe_not_a_pathext_shim() {
-        let win = |p: &str| path_hit_is_native(Path::new(p), "exe");
-        assert!(win(r"C:\Users\me\bin\pixtuoid-hook.exe"));
-        assert!(
-            win(r"C:\Users\me\bin\pixtuoid-hook.EXE"),
-            "PATHEXT is case-insensitive"
-        );
-        for shim in [
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.cmd",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.ps1",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.bat",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook",
-        ] {
-            assert!(
-                !path_hit_is_native(Path::new(shim), "exe"),
-                "{shim} is not a PE — exec-form spawning can't launch it"
-            );
-        }
-    }
-
-    /// An npm install on macOS puts its launcher on PATH and the native shim beside the
-    /// running exe; Homebrew's link on PATH outlives the versioned folder its exe runs from.
-    #[test]
-    fn a_script_on_path_loses_to_the_exe_sibling_and_a_binary_beats_it() {
+    fn path_comes_before_the_exe_sibling_and_the_escape_hatch_is_named_without_either() {
         let dir = TempDir::new().unwrap();
-        let sibling = dir.path().join(hook_sibling_name());
-        std::fs::write(&sibling, "").unwrap();
-        let on_path = dir.path().join("bin").join(HOOK_BIN);
-        std::fs::create_dir(on_path.parent().unwrap()).unwrap();
-        for (content, found) in [("#!/usr/bin/env node\n", &sibling), ("\u{7f}ELF", &on_path)] {
-            std::fs::write(&on_path, content).unwrap();
-            let exe_dir = || Ok(dir.path().to_path_buf());
-            assert_eq!(
-                &default_hook_binary_from(|| Some(on_path.clone()), "", exe_dir).unwrap(),
-                found,
-                "{content:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn resolution_refuses_a_pathext_shim_and_falls_through_to_the_exe_sibling() {
-        let dir = TempDir::new().unwrap();
-        let sibling = dir.path().join(hook_sibling_name());
-        std::fs::write(&sibling, "").unwrap();
-        let shim = dir.path().join("npm").join("pixtuoid-hook.cmd");
         let exe_dir = || Ok(dir.path().to_path_buf());
-
-        assert_eq!(
-            default_hook_binary_from(|| Some(shim.clone()), "exe", exe_dir).unwrap(),
-            sibling,
-            "a PATHEXT shim must never outrank the exe sibling"
-        );
-        let empty = TempDir::new().unwrap();
-        let e = default_hook_binary_from(|| None, "exe", || Ok(empty.path().to_path_buf()))
+        let e = default_hook_binary_from(|| None, exe_dir)
             .unwrap_err()
             .to_string();
         assert!(
-            e.contains(HOOK_OVERRIDE_ENV) && e.contains(&empty.path().display().to_string()),
+            e.contains(HOOK_OVERRIDE_ENV) && e.contains(&dir.path().display().to_string()),
             "got: {e}"
+        );
+
+        let sibling = dir.path().join(hook_sibling_name());
+        std::fs::write(&sibling, "").unwrap();
+        assert_eq!(default_hook_binary_from(|| None, exe_dir).unwrap(), sibling);
+
+        let on_path = PathBuf::from("on-path").join(HOOK_BIN);
+        assert_eq!(
+            default_hook_binary_from(|| Some(on_path.clone()), exe_dir).unwrap(),
+            on_path
         );
     }
 

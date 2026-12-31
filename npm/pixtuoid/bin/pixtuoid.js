@@ -2,12 +2,11 @@
 "use strict";
 
 // Launcher shim for the `pixtuoid` TUI. Resolves the native binary from the
-// platform package and execs it transparently. An interactive TUI has no
-// latency/exit-0 contract, so this may report an error and exit non-zero.
+// platform package and execs it transparently.
 
 const { become, binaryPath, isShipped, packageName } = require("./resolve");
 
-const bin = binaryPath("pixtuoid");
+const bin = binaryPath();
 if (!bin) {
   const { platform, arch } = process;
   process.stderr.write(
