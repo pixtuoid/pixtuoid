@@ -2990,7 +2990,7 @@ mod tests {
     }
 
     #[test]
-    fn format_row_drift_detail_covers_all_kinds_samples_and_last_ts() {
+    fn format_row_drift_detail_shows_nonzero_kinds_samples_and_last_ts() {
         let row = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,

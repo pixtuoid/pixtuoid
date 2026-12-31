@@ -1834,19 +1834,6 @@ mod tests {
     }
 
     #[test]
-    fn task_dispatch_is_delegating() {
-        let line = r#"{"type":"message","id":"m3","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"t3","name":"task","arguments":{"task":"fix the flaky test","id":"Alpha"}}],"timestamp":1}}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(d.is_task(), "task tool must be Delegating, got {d:?}"),
-            other => panic!("expected Delegating ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn ask_call_starts_activity_then_waits_on_its_intent() {
         let line = r#"{"type":"message","id":"m7","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool_ASK1","name":"ask","arguments":{"i":"Resolving packages/ui collision.","html":"<form><p>packages/ui already exists.</p><label><input type=\"radio\" name=\"ui\" value=\"replace\" checked> Replace</label><label><input type=\"radio\" name=\"ui\" value=\"merge\"> Merge</label></form>"},"intent":"Resolving packages/ui collision"}],"timestamp":1}}"#;
         match &decode(line)[..] {

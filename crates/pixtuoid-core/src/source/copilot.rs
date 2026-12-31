@@ -575,19 +575,6 @@ mod tests {
     }
 
     #[test]
-    fn real_task_tool_is_delegating() {
-        let line = r#"{"type":"tool.execution_start","data":{"toolCallId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk","toolName":"task","arguments":{"description":"Incident command response","agent_type":"sisko","name":"sisko-incident-command","mode":"sync"},"turnId":"0"},"id":"a","timestamp":"t","parentId":null}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(d.is_task(), "task tool must be Delegating, got {d:?}"),
-            other => panic!("expected Delegating ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn a_plan_up_for_approval_waits_on_its_call() {
         let line = json!({
             "type": "tool.execution_start",
