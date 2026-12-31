@@ -80,8 +80,15 @@ const TUI_PLAN: tui::Tui = tui::Tui {
     ..TUI
 };
 
-/// The model both turns run, `models.yml`'s one.
-const MODEL: &str = "{provider}/gpt-4.1";
+/// The one model `models.yml` declares, which both turns run. A macro, as
+/// `concat!` takes literals alone.
+macro_rules! model_id {
+    () => {
+        "gpt-4.1"
+    };
+}
+
+const MODEL: &str = concat!("{provider}/", model_id!());
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::omp::SOURCE_NAME,
@@ -138,17 +145,21 @@ pub(crate) const PROFILE: Profile = Profile {
         ConfigFile {
             home: "PI_CODING_AGENT_DIR",
             path: "models.yml",
-            template: r#"providers:
+            template: concat!(
+                r#"providers:
   {provider}:
     baseUrl: http://127.0.0.1:{port}/v1
     apiKey: "{key}"
     api: openai-completions
     models:
-      - id: gpt-4.1
+      - id: "#,
+                model_id!(),
+                r#"
         reasoning: true
         compat:
           thinkingFormat: openai
-"#,
+"#
+            ),
         },
         // A headless prompt is refused, and `always-ask` prompts for every
         // tool but a read (`docs/approval-mode.md:18-24`), so only the spawn
