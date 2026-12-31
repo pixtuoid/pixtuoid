@@ -144,7 +144,7 @@ impl PantryRoom {
         /// Rows from the room's top to just past the cooler's base.
         const BASE_DY: u16 = 15;
         let b = self.bounds;
-        // Gated first: the `b.width - …` would `u16`-underflow in a sub-gate room.
+        // Gated first: in a sub-gate room the `x` below could underflow `u16`.
         if b.height <= 25 || b.width <= 12 {
             return None;
         }
@@ -163,7 +163,7 @@ impl PantryRoom {
     /// [`Self::water_cooler_rect`].
     pub(crate) fn trash_bin_rect(&self) -> Option<Bounds> {
         let b = self.bounds;
-        // Gated first: `b.height - 14` must not run below the gate.
+        // Gated first: below the gate, `b.bottom() - 14` could underflow `u16`.
         if b.height <= 20 {
             return None;
         }

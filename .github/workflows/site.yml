@@ -30,10 +30,10 @@ jobs:
       - run: npm run knip
       - run: npm run test:unit
 
-  # A PR that changes the page, a doc it renders, its web crates, a demo input
-  # outside the Rust workspace, or the Node or npm `setup-npm` installs runs
-  # `check` without the full tier, so a page that fails it reds the PR before it
-  # queues rather than the nightly.
+  # A PR that changes the page, a doc it renders, its web crates, the action that
+  # builds their wasm, a demo input outside the Rust workspace, or the Node or npm
+  # `setup-npm` installs runs `check` without the full tier, so a page that fails
+  # it reds the PR before it queues rather than the nightly.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
