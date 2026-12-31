@@ -557,7 +557,7 @@ fn a_readmitted_childs_next_end_gates_from_that_end() {
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
         },
-        swept + Duration::from_secs(30),
+        swept + CHILD_END_GATE_TTL - Duration::from_secs(1),
         Transport::Jsonl,
     );
     assert!(

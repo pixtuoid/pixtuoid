@@ -46,8 +46,8 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 `just hermetic [--cli pinned|latest] [source [scenario]]`, or
 `just hermetic --record [[--cli latest] source]`, runs each profiled CLI
 against a scripted model (aimock), then its install's lifecycle and a daemon's
-live tier, all with a headless pixtuoid. The full tier runs it at each
-`verified_version`; the nightly at each CLI's latest.
+live run, all with a headless pixtuoid. [The full tier](#the-ci-tiers) runs it
+at each `verified_version`; the nightly at each CLI's latest.
 
 ## Releasing
 
@@ -286,8 +286,9 @@ Two special cases:
 
 #### The CI tiers
 
-Each tier adds to the ones above it. A check scoped to a PR's paths, Raycast's
-or the site's, runs on no push or dispatch, but for the site's in the full tier.
+Each tier adds to the ones above it. A check scoped to a PR's paths (Raycast's,
+the site's, or a `ci-lint.yml` step's) runs on no push to `main` and no
+dispatch, but for the site's in the full tier.
 
 | Tier | Runs | On |
 | --- | --- | --- |
@@ -296,7 +297,9 @@ or the site's, runs on no push or dispatch, but for the site's in the full tier.
 | Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
-  files the issues `hermetic::issues` plans. A job no runner took files none.
+  files the issues `hermetic::issues` plans. A job cancelled for want of a
+  runner files none, but a leg is judged by the verdicts file an earlier attempt
+  of its run left, if there is one.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
   CLI's pinned release shows it. That is why
@@ -356,10 +359,10 @@ the reply that resolves it, and the reply starts with its state:
   case is reachable. When a test or sweep shows it isn't, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
-- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect inside
-  code this change already touches, pulling in no new must-run item. A breach
-  of a written rule there is fixed in place whatever it pulls in (AGENTS.md's
-  org rules: Refactor).
+- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
+  pulls in no new must-run item. A breach of a written rule in code this
+  change touches is fixed in place whatever it pulls in (AGENTS.md's org
+  rules: Refactor).
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
@@ -372,7 +375,10 @@ the reply that resolves it, and the reply starts with its state:
 
 ### Convergence contract
 
-A **fold** is the one commit that takes a review round's accepted findings.
+A **fold** is a commit that takes a review round's accepted findings that
+[Dispositions](#dispositions) doesn't send to another PR. One takes them all,
+but a `pre-existing` one fixed in place gets its own
+([the org rules](../AGENTS.md#org-rules)' Refactor).
 
 - **Churn budget**: split a diff whose added + modified lines exceed ~1500
   into stacked PRs before review.
@@ -381,7 +387,8 @@ A **fold** is the one commit that takes a review round's accepted findings.
 - **Deletion census**: before deleting N members of a class, land the full
   list and its criterion in the first commit or the PR body (#943).
 - **Fixes are never put off.**
-  - Each fold takes every accepted finding, whatever code it names.
+  - A round's folds take every accepted finding, whatever code it names, that
+    [Dispositions](#dispositions) doesn't send to another PR.
   - A defect this change introduced is FIXED in it, since a clean-up left for
     later rarely lands
     ([Google](https://google.github.io/eng-practices/review/reviewer/pushback.html#cleaning-it-up-later)).
@@ -390,7 +397,8 @@ A **fold** is the one commit that takes a review round's accepted findings.
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's.
+    scope), so a fold's findings are the fold's, but for a `pre-existing` one,
+    which is never `blocking`.
   - A blocking issue confirmed in a fold stops the loop: revert the fold and
     re-land smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A

@@ -342,7 +342,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             .push("no pixtuoid mount entry — dsh never loads the plugin".to_string()),
         1 => {
             match name_of(&ours[0]) {
-                // PURE over the content (`target.rs` schema contract): file
+                // Touches no file (`target.rs` schema contract): file
                 // existence is `verify_beside`'s stat and staleness
                 // `owned_state`'s, never checked here. The HOME match is
                 // this check's own: `verify_beside` stats only the path
@@ -826,7 +826,7 @@ mod tests {
             );
 
             // The plugin file does not exist on disk, yet the schema reads
-            // clean: verify_schema is PURE over the content — a missing file is
+            // clean: verify_schema touches no file — a missing one is
             // `verify_beside`'s finding, pinned by the shared
             // missing-beside-file test in `install/tests.rs`.
             let merged = merge_install("", "/unused").unwrap();
