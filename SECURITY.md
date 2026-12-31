@@ -97,8 +97,9 @@ subcommand where it has one (`converge_owned`).
   Agent, Reasonix and Antigravity CLI), pixtuoid installs a local plugin through the
   CLI's own plugin subcommands, so the CLI writes its own settings. For those
   CLIs, connect and disconnect also remove every hook in the CLI's own config
-  that runs pixtuoid's shim, hand-written ones included, and any whose command
-  opens by assigning the shim's path to a variable (`X=<shim path> other-program`).
+  whose command opens with pixtuoid's shim, past any `NAME=value` before it,
+  hand-written ones included, and any that opens by assigning the shim's path to
+  a variable (`X=<shim path> other-program`).
   A hook running a shim renamed through `PIXTUOID_HOOK` is removed only when it
   carries the `PIXTUOID_SOURCE` stamp.
 - Otherwise pixtuoid writes a plugin or hooks file of its own in the CLI's
