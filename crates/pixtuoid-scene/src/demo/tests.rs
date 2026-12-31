@@ -182,9 +182,9 @@ fn a_presence_cue_lands_on_the_daemon_roster_and_registers_no_agent() {
     assert!(scene.agents.is_empty());
 }
 
-/// A `SessionEnded` keeps a Down gateway Down but recreates a removed one
-/// Up, so a catch-up must remove the Down entry before landing it, as a
-/// stepped playhead's sweeps did.
+/// A `SessionEnded` puts off a Down gateway's removal but shows no removed one,
+/// so a catch-up must remove the Down entry before landing it, as a stepped
+/// playhead's sweeps did.
 #[test]
 fn a_catch_up_sweeps_presence_before_each_delta_as_stepping_does() {
     use DaemonPresenceUpdate::*;

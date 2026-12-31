@@ -577,6 +577,35 @@ async fn a_turnless_tail_gates_even_though_the_newest_turn_is_off_window() {
 }
 
 #[tokio::test]
+async fn a_line_still_being_written_behind_metadata_is_read_once_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mid-append.jsonl");
+    let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}"#;
+    let (half, rest) = line.split_at(line.len() / 2);
+    let (cursors, seen) = (Arc::default(), Arc::default());
+    let walk = async |body: String| {
+        tokio::fs::write(&path, body).await.unwrap();
+        let window = Duration::from_secs(3600);
+        walk_once_with_recency(
+            &path,
+            window,
+            decode_cc_line,
+            cc_activity_recency,
+            &cursors,
+            &seen,
+        )
+        .await
+    };
+    let before = cc_metadata_touched_transcript();
+    walk(format!("{before}{half}")).await;
+    let events = walk(format!("{before}{half}{rest}\n")).await;
+    assert!(
+        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_metadata_append_does_not_revive_a_gated_transcript_but_a_turn_does() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dead-then-touched.jsonl");

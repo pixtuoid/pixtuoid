@@ -229,8 +229,8 @@ impl DaemonPresence {
 /// Merge one presence delta into `key`'s `(source, instance)` entry of
 /// `scene.daemons` — never a source-wide one. Called by the reducer task off the
 /// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure).
-/// Every update but `PidExited` refreshes `last_seen`. No stop, death or `PidSeen`
-/// materializes an absent daemon; only a start brings a Down one back.
+/// Every update but `PidExited` refreshes `last_seen`. Only a start shows an absent
+/// daemon or brings a Down one back.
 pub fn apply_presence(
     scene: &mut SceneState,
     key: &DaemonInstanceKey,
@@ -239,18 +239,15 @@ pub fn apply_presence(
 ) {
     use DaemonPresenceUpdate::*;
     let (source, instance) = (key.source(), key.instance());
-    // A `PidExited` must NEVER materialize a daemon: a fresh entry has
-    // `current_pid == None`, so the arm's `current_pid == Some(pid)` guard fails
-    // and the entry is left UP — a phantom live mascot for a dead gateway (the
-    // exit watch races the removal sweep). Nor may the `PidSeen` `into_msgs` sends
-    // behind a stop, which would leave that same phantom, or the stop itself of a
-    // gateway the office never showed, which would list it Down until the sweep.
-    let p = if matches!(update, PidExited { .. } | GatewayDown | PidSeen { .. }) {
-        let Some(p) = scene.daemons.get_mut(source, instance) else {
-            return;
-        };
-        p
-    } else {
+    let starts = matches!(
+        update,
+        GatewayUp { .. } | SessionStarted | TurnStarted { .. }
+    );
+    // Any other update of a gateway the office never showed may be a stopped one's:
+    // its stop, the ending OpenClaw sends behind that
+    // (`openclaw/fixtures/tool-run-hermetic`), the `PidSeen` `into_msgs` sends
+    // behind both, or its exit. A fresh entry is UP, a phantom live mascot.
+    let p = if starts {
         scene
             .daemons
             .get_or_insert_with(source, instance, || DaemonPresence {
@@ -261,6 +258,11 @@ pub fn apply_presence(
                 in_flight_turns: Default::default(),
                 current_pid: None,
             })
+    } else {
+        let Some(p) = scene.daemons.get_mut(source, instance) else {
+            return;
+        };
+        p
     };
     // Proof-of-life ONLY. A `PidExited` on the ordinary clean stop lands after
     // `GatewayDown` already cleared `current_pid`, so its arm is a no-op — yet
@@ -272,10 +274,7 @@ pub fn apply_presence(
     }
     if p.liveness == DaemonLiveness::Down {
         // An ending that lands after the stop is the stopped process's own.
-        if !matches!(
-            update,
-            GatewayUp { .. } | SessionStarted | TurnStarted { .. }
-        ) {
+        if !starts {
             return;
         }
         p.liveness = DaemonLiveness::UP;
@@ -634,6 +633,7 @@ mod tests {
     fn a_new_turn_clears_degraded_back_to_running() {
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -663,6 +663,7 @@ mod tests {
     fn a_successful_turn_heals_degraded_to_idle() {
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -715,6 +716,7 @@ mod tests {
     fn gateway_restart_clears_degraded() {
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -801,11 +803,21 @@ mod tests {
 
     #[test]
     fn the_stop_of_a_gateway_the_office_never_showed_shows_none() {
+        use DaemonPresenceUpdate::*;
+        let turn = || TurnKey::Id("a".into());
         for src in SOURCES {
-            let mut s = SceneState::default();
-            apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
-            apply(&mut s, src, DaemonPresenceUpdate::PidSeen { pid: 7 }, ms(0));
-            assert!(p_opt(&s, src).is_none(), "{src}");
+            for ending in [
+                SessionEnded,
+                TurnEnded { turn: turn() },
+                TurnFailed { turn: turn() },
+            ] {
+                let mut s = SceneState::default();
+                let behind = format!("{src}: {ending:?}");
+                for update in [GatewayDown, PidSeen { pid: 7 }, ending, PidSeen { pid: 7 }] {
+                    apply(&mut s, src, update, ms(0));
+                    assert!(p_opt(&s, src).is_none(), "{behind}");
+                }
+            }
         }
     }
 
