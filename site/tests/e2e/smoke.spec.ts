@@ -2621,6 +2621,11 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
   page,
 }) => {
   const errors = watchErrors(page);
+  const clips = new Set<string>();
+  page.on('request', (r) => {
+    const m = /\/demos\/(?!proof)(.+)\.(?:webm|mp4)$/.exec(r.url());
+    if (m) clips.add(m[1]);
+  });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./#showcase-spaces');
   await expect(page.locator('[data-stage="spaces"]')).toBeVisible();
@@ -2651,6 +2656,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     'src',
     /space_pantry\.png/
   );
+  expect([...clips], 'no clip is fetched before its channel is picked').toEqual([]);
   // Muted autoplay is gesture-free in chromium, so the clip plays inline.
   // play() sets `paused` false before any source decodes
   // (https://html.spec.whatwg.org/multipage/media.html#internal-play-steps),
@@ -2676,6 +2682,7 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
     document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: false } }))
   );
   await expect.poll(clipPaused).toBe(false);
+  expect([...clips], 'the picked channel alone fetches its clip').toEqual(['multi-floor']);
   expect(errors()).toEqual([]);
 });
 
@@ -4088,6 +4095,42 @@ test('proof split: without JS the poster still shows, as a plain image', async (
   await expect(fallback).toBeVisible();
   await expect(page.locator('.proof__video--wide')).toBeHidden();
   await expect(page.locator('.proof__video--tall')).toBeHidden();
+  await context.close();
+});
+
+test("a demo waits in a box of its own image's size", async ({ browser }) => {
+  // Without script the proof's <noscript> image is an element like the others.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  for (const path of ['./', './no-such-desk/']) {
+    await page.goto(path);
+    const boxes = await page
+      // The live channel's box holds the office's own units, not its poster's pixels.
+      .locator(
+        '.proof__video, .pantry__still img, .terminal__screen:not([data-units-w], [data-vibing-poster])'
+      )
+      .evaluateAll((els) =>
+        Promise.all(
+          els.map(async (el) => {
+            const url = ['data-poster', 'poster', 'data-src', 'src']
+              .map((name) => el.getAttribute(name))
+              .find(Boolean)!;
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            return {
+              url,
+              box: [el.getAttribute('width'), el.getAttribute('height')],
+              image: [`${image.naturalWidth}`, `${image.naturalHeight}`],
+            };
+          })
+        )
+      );
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(boxes.map(({ url, box }) => ({ url, box }))).toEqual(
+      boxes.map(({ url, image }) => ({ url, box: image }))
+    );
+  }
   await context.close();
 });
 
