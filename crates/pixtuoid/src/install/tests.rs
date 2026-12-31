@@ -546,6 +546,7 @@ fn install_target_round_trips_every_registered_target() {
                 assert_eq!(step("kimi"), None, "applies a saved config at once");
                 assert_eq!(step("jcode"), None, "re-reads a changed config");
                 assert_eq!(step("opencode"), None, "watches its plugin dir");
+                assert_eq!(step("antigravity"), None, "re-reads its plugin");
                 assert_eq!(step("hermes"), None, "the connect reloads it");
                 let codex = step("codex").expect("its trust prompt");
                 assert!(codex.contains("Hooks need review"), "{codex}");

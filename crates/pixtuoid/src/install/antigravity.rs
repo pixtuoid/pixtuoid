@@ -22,7 +22,10 @@ pub(crate) const HOST: HostRegistration = HostRegistration {
     unregister,
     is_registered,
     home: config_dir,
-    refresh: Refresh::NextStart,
+    // Observed on the 1.6.6 linux-x64 binary, whose docs don't say: a session
+    // already running runs a rewritten `hooks.json`, and a plugin that wasn't there
+    // when it started, from its next turn on.
+    refresh: Refresh::Watches,
     shim_hooks: Some(CliConfig {
         path: shared_hooks_path,
         strip: merge::strip_shim_json,
