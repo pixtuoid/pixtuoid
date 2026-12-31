@@ -13,6 +13,7 @@ use pixtuoid_core::remote::{Changed, Outcome};
 use pixtuoid_core::remote::{SourceRow, SourceState};
 use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
+use pixtuoid_scene::display::Icon;
 
 use crate::config;
 use crate::install::verify::{Repair, SchemaVerifyResult};
@@ -715,7 +716,7 @@ pub enum ConnState {
 
 impl ConnState {
     /// The word each of pixtuoid's own surfaces shows it by.
-    pub(crate) fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::Disconnected => "disconnected",
@@ -778,9 +779,10 @@ impl Health {
     /// As one line: the defect, then its [`remedy`](Self::remedy), a reconnect
     /// worded as `reconnect`, the surface's own way to it.
     pub(crate) fn line(&self, state: ConnState, reconnect: &str) -> String {
+        let sign = Icon::Warning.terminal();
         let defect = match self {
-            Self::Broken { summary, .. } => format!("⚠ {summary}"),
-            Self::Drift(n) => format!("⚠ {n} decode drift"),
+            Self::Broken { summary, .. } => format!("{sign} {summary}"),
+            Self::Drift(n) => format!("{sign} {n} decode drift"),
         };
         match self.remedy(state) {
             Some(Remedy::Reconnect) => format!("{defect} — {reconnect}"),

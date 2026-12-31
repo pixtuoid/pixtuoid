@@ -17,6 +17,7 @@ use pixtuoid_core::state::{ActivityState, DaemonState};
 
 use crate::anim::{FULL_TICK_MS, Timing, elapsed_ms};
 use crate::door::DoorWindow;
+use crate::footer::activity;
 use crate::layout::{Point, SceneLayout};
 use crate::pathfind::{snap_point_to_walkable, snap_point_where};
 use crate::pet::PetKind;
@@ -37,7 +38,7 @@ const NAP_NEAR_DESK_PX: i32 = 16;
 pub(crate) fn naps_here(layout: &SceneLayout, agents: &[AgentSlot], at: Point) -> bool {
     agents
         .iter()
-        .filter(|a| matches!(a.state, ActivityState::Idle) && a.exiting_at.is_none())
+        .filter(|a| matches!(activity(a), Some(ActivityState::Idle)))
         .filter_map(|a| layout.home_desk_of(a))
         .any(|d| {
             (i32::from(at.x) - i32::from(d.at.x)).abs() <= NAP_NEAR_DESK_PX
@@ -1308,6 +1309,42 @@ mod tests {
             "the walks sampled head both ways: {west}/{east}"
         );
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
+    }
+
+    /// An agent leaving mid-tool keeps no pet awake, unlike one at work: the
+    /// dog, which naps by no desk, sleeps at every rest while the others idle.
+    #[test]
+    fn a_leaving_agents_last_tool_keeps_no_pet_awake() {
+        use crate::character::test_support::make_slot;
+        use pixtuoid_core::AgentId;
+        let agent = |name: &str, state| make_slot(AgentId::from_transcript_path(name), state);
+        let dog = Pet::defaulted(PetKind::Dog);
+        for (exiting_at, rest) in [
+            (Some(at(0)), PetKind::Dog.sleep_anim()),
+            (None, PetKind::Dog.sit_anim()),
+        ] {
+            let mut scene = SceneState::uniform(4);
+            for slot in [
+                AgentSlot {
+                    exiting_at,
+                    ..agent("/runs.jsonl", ActivityState::Running { item: None })
+                },
+                agent("/idles.jsonl", ActivityState::Idle),
+            ] {
+                scene.agents.insert(slot.agent_id, slot);
+            }
+            let mut office = Office::new(192, 80);
+            let mut rests: Vec<Piece> = (0..60_000)
+                .step_by(PAINT_FRAME_MS as usize)
+                .map(|ms| {
+                    let pet = office.frame(&scene, Some(&dog), None, ms).pet;
+                    pet.expect("drawn").anim_name
+                })
+                .filter(|&anim| anim != PetKind::Dog.walk_anim().piece())
+                .collect();
+            rests.dedup();
+            assert_eq!(rests, [rest], "leaving: {}", exiting_at.is_some());
+        }
     }
 
     /// Whether `p` faces east as it is drawn.

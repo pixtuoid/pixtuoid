@@ -364,9 +364,9 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         } else {
             format!(" ·{here}{cue}")
         };
-        let prefix = " \u{26a0} ";
+        let prefix = format!(" {} ", Icon::Warning.terminal());
         let suffix = " ";
-        let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
+        let chrome = cols(&prefix) + cols(suffix) + cols(&alarm);
         let body_budget = avail.saturating_sub(chrome);
         // With no room for any of it beside a prompt, the tiers below keep the
         // prompt, which clipping would cut.
@@ -402,8 +402,8 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         None => String::new(),
     };
     let audio_glyph = match (ctx.audio_audible, ctx.volume_flash) {
-        (true, Some(pct)) => format!(" \u{2669} {pct}%"),
-        (true, None) => " \u{2669}".to_string(),
+        (true, Some(pct)) => format!(" {} {pct}%", Icon::Sound.terminal()),
+        (true, None) => format!(" {}", Icon::Sound.terminal()),
         (false, _) => String::new(),
     };
     let tails = [

@@ -1,7 +1,10 @@
 use super::*;
 
 use crate::panels::connection::{ConnState, ConnectionFrame};
-use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
+use crate::panels::dashboard::{
+    AUTO_COLLAPSE_THRESHOLD, DashboardFolds, DashboardFrame, build_dashboard_rows,
+};
+use crate::panels::ui_state::UiState;
 use crate::sources::Health;
 
 #[test]
@@ -86,7 +89,7 @@ fn connection_panel_renders_both_facets_borderless() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -135,7 +138,7 @@ fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buff
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -278,7 +281,7 @@ fn connection_panel_disconnected_selected_shows_connect_hint() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -316,7 +319,7 @@ fn connection_panel_no_cli_selected_shows_not_detected_hint() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -354,7 +357,7 @@ fn connection_panel_connected_without_config_path_shows_connected() {
         connection: ConnectionFrame {
             open: true,
             rows,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -394,7 +397,7 @@ fn connection_panel_last_result_overrides_per_state_detail() {
             open: true,
             rows,
             result: Some("X-RESULT-SENTINEL".to_string()),
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -475,7 +478,7 @@ fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     r.set_frames(RenderFrames {
         connection: ConnectionFrame {
             open: true,
-            socket_line: "socket  /tmp/p.sock".into(),
+            socket_path: "/tmp/p.sock".into(),
             ..Default::default()
         },
         ..Default::default()
@@ -501,49 +504,91 @@ fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     );
 }
 
-#[test]
-fn dashboard_collapsed_big_tree_shows_badge_and_hides_children() {
-    let mut r = build(120, 44, vec![]);
+/// `cc·root` with `children` subagents, the first of them leading one of its
+/// own.
+fn team(children: usize) -> SceneState {
+    let path = |i: usize| format!("/h/root/subagents/agent-{i}.jsonl");
     let root_id = AgentId::from_transcript_path("/h/root.jsonl");
     let mut root = slot(root_id, 0, 0, t0());
     root.label = "cc\u{b7}root".into();
     let mut agents = vec![root];
-    // Past the threshold → the root auto-collapses on open.
-    let children = crate::panels::dashboard::AUTO_COLLAPSE_THRESHOLD + 1;
     for i in 0..children {
-        let cid = AgentId::from_transcript_path(&format!("/h/root/subagents/agent-{i}.jsonl"));
-        let mut c = slot(cid, 0, 1 + i, t0());
+        let mut c = idle(&path(i), 1 + i, t0());
         c.label = format!("explorer{i}").into();
         c.parent_id = Some(root_id);
         agents.push(c);
     }
-    let scene = scene_with(agents, 16);
+    if children > 0 {
+        let mut c = idle("/h/nested.jsonl", 1 + children, t0());
+        c.label = "nested".into();
+        c.parent_id = Some(AgentId::from_transcript_path(&path(0)));
+        agents.push(c);
+    }
+    scene_with(agents, 16)
+}
 
-    let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    r.set_frames(RenderFrames {
-        dashboard: DashboardFrame {
-            open: true,
-            rows,
-            selected: Some(root_id),
-            ..Default::default()
-        },
-        ..Default::default()
-    });
-    r.render(&scene, t0()).unwrap();
+/// The dashboard's popup as the next frame paints it.
+fn painted(ui: &mut UiState, scene: &SceneState) -> String {
+    let mut r = build(120, 44, vec![]);
+    r.set_frames(ui.build_frames(t0(), scene, &[], false));
+    r.render(scene, t0()).unwrap();
+    dash_popup(r.frame_buffer())
+}
 
-    let text = frame_text(r.frame_buffer());
-    assert!(text.contains("cc\u{b7}root"), "root row missing:\n{text}");
-    assert!(
-        text.contains(&format!("({children})")),
-        "collapsed hidden-count badge missing:\n{text}"
-    );
-    // The popup's own count proves only the root is listed: a global
-    // `!contains("explorer0")` would false-fail on the office sprite label
-    // painted behind the popup.
-    assert!(
-        text.contains("Agents (1)"),
-        "collapsed tree must list exactly one row:\n{text}"
-    );
+/// Only a root folds: a subagent leading its own wears no marker.
+#[test]
+fn a_big_tree_folds_itself_and_a_key_unfolds_it() {
+    let children = AUTO_COLLAPSE_THRESHOLD + 1;
+    let scene = team(children);
+    let mut ui = panels();
+    ui.toggle_dashboard(&scene);
+    let text = painted(&mut ui, &scene);
+    assert!(text.contains("Agents (1)"), "the root alone:\n{text}");
+    let folded = format!("\u{25b8} cc\u{b7}root ({children})");
+    assert!(text.contains(&folded), "{folded}:\n{text}");
+
+    ui.dashboard_fold_right(&scene);
+    let text = painted(&mut ui, &scene);
+    let count = format!("Agents ({})", scene.agents.len());
+    for shown in [
+        &count,
+        "\u{25be} cc\u{b7}root",
+        "\u{2514} explorer0",
+        "\u{2514} nested",
+    ] {
+        assert!(text.contains(shown), "{shown}:\n{text}");
+    }
+    let hidden = format!("({children})");
+    assert!(!text.contains(&hidden), "nothing is hidden:\n{text}");
+}
+
+/// `←` and `→` on an agent with no subagents leave the ones it dispatches
+/// later as if neither was pressed: listed, or folded past the threshold.
+#[test]
+fn a_fold_key_on_a_plain_agent_leaves_its_later_subagents_alone() {
+    type Press = fn(&mut UiState, &SceneState);
+    let past = AUTO_COLLAPSE_THRESHOLD + 1;
+    let cases: [(&str, Press, usize, String); 2] = [
+        (
+            "Left",
+            UiState::dashboard_fold_left,
+            1,
+            "\u{2514} explorer0".into(),
+        ),
+        (
+            "Right",
+            UiState::dashboard_fold_right,
+            past,
+            format!("\u{25b8} cc\u{b7}root ({past})"),
+        ),
+    ];
+    for (key, press, dispatched, shown) in cases {
+        let mut ui = panels();
+        ui.toggle_dashboard(&team(0));
+        press(&mut ui, &team(0));
+        let text = painted(&mut ui, &team(dispatched));
+        assert!(text.contains(&shown), "{key}, {shown}:\n{text}");
+    }
 }
 
 #[test]
