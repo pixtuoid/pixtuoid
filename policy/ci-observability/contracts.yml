@@ -583,7 +583,7 @@
   why: >-
     These jobs build and publish with the release tokens in scope (see
     release-workflows-restore-no-cache), and most of mise.toml's tools are
-    unpinned `latest`: past just, setup-cargo-just's default, nothing it
+    unpinned `latest`: past just, setup-cargo-just's default, nothing mise
     downloads runs here. release.yml's `notices` may run yq and cargo-about:
     that job's token only reads, and its one recipe compiles nothing and checks
     each binary's sha256 first.

@@ -70,6 +70,16 @@ pub use captures::{
     watched_under, wire_units,
 };
 
+/// The repository root.
+pub fn repo_root() -> PathBuf {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    crate_dir
+        .ancestors()
+        .nth(2)
+        .unwrap_or(crate_dir)
+        .to_path_buf()
+}
+
 /// The committed corpus: every recorded capture, fixture and hermetic script.
 pub fn sources_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources")

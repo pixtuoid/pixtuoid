@@ -1876,7 +1876,7 @@ mod tests {
     fn every_step_outcome_is_a_contract_token() {
         let schema: Value = serde_json::from_str(
             &std::fs::read_to_string(
-                crate::harness::hermetic::bump::repo_root()
+                crate::harness::repo_root()
                     .join("integrations/raycast/contract/outcome-row.schema.json"),
             )
             .expect("the contract reads"),

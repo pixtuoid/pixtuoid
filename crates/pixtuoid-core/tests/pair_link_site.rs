@@ -19,7 +19,7 @@ fn a_link_opens_a_page_the_site_serves() {
     let path = page
         .strip_prefix(concat!(env!("CARGO_PKG_HOMEPAGE"), "/"))
         .expect("the link is on the site");
-    let file = pixtuoid_core::harness::hermetic::bump::repo_root()
+    let file = pixtuoid_core::harness::repo_root()
         .join("site/public")
         .join(path)
         .join("index.html");
