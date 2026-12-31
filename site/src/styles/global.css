@@ -23,9 +23,10 @@
   --blue: #6a9bcc;
   --green: #788c5d;
   --ok: #556b2f; /* the boot log's "ok": raw --green misses AA on cream */
-  /* Gradient-headline stops, AA-tuned and theme-aware via --grad-2, so the .hl
-     word stays legible (deep coral → deep amber) and — unlike --coral/--amber —
-     is NOT dragged below contrast by the gallery retint. */
+  /* Gradient-headline stops (deep coral → deep amber), theme-aware via --grad-2;
+     unlike --coral/--amber, the gallery retint leaves them alone. Over the live
+     office they pass large text's 3:1 in the night theme alone, by smoke.spec.ts's
+     sweep. */
   --grad-2: #9c5a12; /* deep amber */
   --grad: linear-gradient(100deg, var(--coral-deep), var(--grad-2));
   /* Focus ring — kept a LITERAL (not `var(--coral-deep)`) and theme-aware, so no
