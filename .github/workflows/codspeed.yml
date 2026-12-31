@@ -82,7 +82,7 @@ jobs:
         env:
           # For cargo-binstall
           # (https://github.com/cargo-bins/cargo-binstall/blob/v1.8.0/crates/bin/src/args.rs#L314-L324):
-          # without a token its lookups share the 60 an hour of the runner's IP
+          # without a token its lookups share the runner IP's quota
           # (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-unauthenticated-users),
           # and one refused holds up the job for minutes at a time.
           GITHUB_TOKEN: ${{ github.token }}
