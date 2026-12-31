@@ -1147,10 +1147,15 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
     Ok(Some(match ty {
         // The trailing `identity()` is the focus-pid carrier (the declaration
         // doc owns the story).
+        HOOK_SESSION_START => vec![session_start(), identity()],
         // A prompt's comes only once omp gave its session another file
-        // (`install/omp_extension.ts`), and it ends no other: a `/move` keeps the id, and the
-        // file a fork left is another omp's.
-        HOOK_SESSION_START | HOOK_AGENT_START => vec![session_start(), identity()],
+        // (`install/omp_extension.ts`), and it ends no other: the file a fork left is another
+        // omp's, and a `/move` keeps the id. Its folder is a fact of its own, since a
+        // registration moves no desk that has one.
+        HOOK_AGENT_START => std::iter::once(session_start())
+            .chain(cwd().map(|cwd| AgentEvent::Cwd { agent_id, cwd }))
+            .chain([identity()])
+            .collect(),
         // previous == current is a branch within its own file (`branch(entryId)`
         // moves only the leaf: `docs/session.md:594` at `v19.2.1`) — an End+Start
         // pair there would walk the sprite out for its own branch.
@@ -3172,8 +3177,10 @@ mod tests {
         assert!(
             matches!(&evs[..], [
                 AgentEvent::SessionStart { agent_id: started, .. },
+                AgentEvent::Cwd { agent_id: moved, cwd },
                 AgentEvent::Identity { agent_id: stamped, .. },
-            ] if *started == hook_id(HOOK_ROOT) && stamped == started),
+            ] if *started == hook_id(HOOK_ROOT) && stamped == started && moved == started
+                && cwd == Path::new("/repo")),
             "{evs:?}"
         );
     }
