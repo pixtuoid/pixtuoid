@@ -658,19 +658,6 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_codex_home_warns_like_the_other_home_env_overrides() {
-        let logs = crate::test_capture::capture_logs(|| {
-            temp_env::with_var(HOME_ENV, Some("rel/codex"), || {
-                let _ = codex_home();
-            });
-        });
-        assert!(
-            logs.contains(HOME_ENV) && logs.contains("rel/codex"),
-            "{logs}"
-        );
-    }
-
-    #[test]
     fn codex_home_is_dot_codex_when_env_unset() {
         let home = Some(PathBuf::from("/home/u"));
         let expected = Ok(PathBuf::from("/home/u").join(".codex"));

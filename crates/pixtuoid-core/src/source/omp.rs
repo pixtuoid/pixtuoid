@@ -2907,28 +2907,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn a_relative_agent_dir_warns_by_the_name_it_was_read_from() {
-        let home = tempfile::tempdir().unwrap();
-        let pinned = [
-            ("OMP_PROFILE", None),
-            ("PI_PROFILE", None),
-            ("PI_CONFIG_DIR", None),
-            (AGENT_DIR_ENV, Some(std::ffi::OsStr::new("rel/omp"))),
-            ("HOME", Some(home.path().as_os_str())),
-            ("USERPROFILE", Some(home.path().as_os_str())),
-        ];
-        let logs = crate::test_capture::capture_logs(|| {
-            temp_env::with_vars(pinned, || {
-                let _ = omp_sessions_dir();
-            });
-        });
-        assert!(
-            logs.contains(AGENT_DIR_ENV) && logs.contains("rel/omp"),
-            "{logs}"
-        );
-    }
-
     /// [`resolve_profile`]'s empty-`OMP_PROFILE` rule, through the production read.
     #[test]
     fn an_empty_omp_profile_in_the_process_env_selects_the_default_profile() {

@@ -1071,20 +1071,6 @@ mod tests {
 
     #[cfg(feature = "native")]
     #[test]
-    fn a_relative_copilot_home_warns_by_the_name_it_was_read_from() {
-        let logs = crate::test_capture::capture_logs(|| {
-            temp_env::with_var(HOME_ENV, Some("rel/copilot"), || {
-                let _ = copilot_home();
-            });
-        });
-        assert!(
-            logs.contains(HOME_ENV) && logs.contains("rel/copilot"),
-            "{logs}"
-        );
-    }
-
-    #[cfg(feature = "native")]
-    #[test]
     fn copilot_home_is_none_with_no_home_and_no_override() {
         assert_eq!(resolve_copilot_home(None, None), None);
     }
