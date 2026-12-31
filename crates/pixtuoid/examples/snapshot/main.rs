@@ -34,7 +34,7 @@ use crate::encode::{
 };
 use crate::pixel::PixelOffice;
 use crate::scenes::{
-    GatewayState, PIECES, Piece, anim_scene, capture_live_scene, dashboard_scene,
+    GatewayState, PIECES, Piece, anim_scene, capture_live_scene, dashboard_scene, facing_name,
     inject_openclaw_presence, meeting_scene, sample_scene,
 };
 
@@ -335,12 +335,7 @@ fn piece_parser() -> impl clap::builder::TypedValueParser<Value = Piece> {
 
 fn facing_parser() -> impl clap::builder::TypedValueParser<Value = Facing> {
     const ALL: &[Facing] = &[Facing::North, Facing::South, Facing::East, Facing::West];
-    pixtuoid::dev::named_parser(ALL, |facing| match facing {
-        Facing::North => "north",
-        Facing::South => "south",
-        Facing::East => "east",
-        Facing::West => "west",
-    })
+    pixtuoid::dev::named_parser(ALL, facing_name)
 }
 
 fn parse_navigations(specs: &[String]) -> Result<Vec<(u64, usize)>> {

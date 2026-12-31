@@ -220,7 +220,7 @@ impl Pickup {
             Pickup::Watches => None,
             Pickup::NextStart => Some(RESTART_STEP),
             Pickup::Plugin(host) => match host.refresh {
-                // A connect runs the reload.
+                // A running session loads the rewrite itself, or a connect runs the reload.
                 Refresh::Watches | Refresh::Reload(_) => None,
                 Refresh::NextStart | Refresh::Recopy(_) => Some(RESTART_STEP),
             },

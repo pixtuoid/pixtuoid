@@ -707,6 +707,16 @@ pub(crate) const PIECES: &[Piece] = {
     ]
 };
 
+/// `facing` as `--anim-facing` takes it.
+pub(crate) fn facing_name(facing: Facing) -> &'static str {
+    match facing {
+        Facing::North => "north",
+        Facing::South => "south",
+        Facing::East => "east",
+        Facing::West => "west",
+    }
+}
+
 pub(crate) fn anim_scene(
     now: SystemTime,
     (target, target_kind): Piece,
@@ -1005,7 +1015,10 @@ mod vocabulary_tests {
                 !scene.agents.is_empty(),
                 "--anim {}{} staged no agent",
                 piece.0,
-                facing.map_or(String::new(), |f| format!(" --anim-facing {f:?}"))
+                facing.map_or(String::new(), |f| format!(
+                    " --anim-facing {}",
+                    facing_name(f)
+                ))
             );
         }
     }

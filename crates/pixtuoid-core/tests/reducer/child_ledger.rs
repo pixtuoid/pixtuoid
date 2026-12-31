@@ -2251,7 +2251,6 @@ fn a_codex_child_comes_back_by_no_attempt_under_a_root_that_walks_out_or_left() 
             );
             let at = end + after;
             sweep_through(&mut r, &mut scene, end + ROOT_LAG, at);
-            r.tick(&mut scene, at);
             assert!(!scene.agents.contains_key(&cx.child), "its walkout ended");
             assert_eq!(
                 scene.agents.contains_key(&cx.root),
