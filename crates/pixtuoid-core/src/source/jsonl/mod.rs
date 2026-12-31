@@ -77,18 +77,6 @@ struct SourceDecoders {
     head_label: Option<HeadLabel>,
 }
 
-impl SourceDecoders {
-    /// The [`ActivityRecency`] verdict on `tail`, or none while its last line is
-    /// still being written: a verdict that gates the file parks past that line.
-    fn tail_activity(&self, tail: &[u8]) -> TailActivity {
-        if tail.ends_with(b"\n") {
-            (self.activity_recency)(tail)
-        } else {
-            TailActivity::Unknown
-        }
-    }
-}
-
 /// The `IdDeriver` behind its only legal caller.
 ///
 /// Every id in the watcher must be derived from a path folded through

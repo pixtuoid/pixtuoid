@@ -344,7 +344,8 @@ impl FocusChannel {
 pub(crate) struct Native {
     /// The primary on-disk root [`crate::source::resolved_source_root`] reports.
     pub(crate) root: Option<fn() -> Option<std::path::PathBuf>>,
-    /// The click-time pid lookup, for a source whose stamp is absent or untrusted.
+    /// The click-time pid lookup, asked before any stamp: the last process to stamp
+    /// a session need not hold it.
     pub(crate) focus_probe: Option<FocusProbe>,
 }
 

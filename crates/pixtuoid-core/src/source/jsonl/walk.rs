@@ -69,7 +69,7 @@ async fn should_seed_at_eof(
     }
     // Recent-but-unvouched: were those recent bytes the SESSION writing — the
     // only thing mtime ever proxied, and the half CC falsifies?
-    match decoders.tail_activity(&tail) {
+    match (decoders.activity_recency)(&tail) {
         TailActivity::At(secs) => !within(
             std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
             window,
@@ -447,7 +447,7 @@ pub(super) async fn walk_jsonl(
         // metadata run always lands at the end.
         let tail = read_tail(path, TAIL_BYTES).await;
         let metadata_only = matches!(
-            tail.as_deref().map(|tail| decoders.tail_activity(tail)),
+            tail.as_deref().map(decoders.activity_recency),
             Some(super::TailActivity::SidecarOnly)
         );
         // Judged on the window `rescan_skipped_tail` reads, wide enough to hold
@@ -537,7 +537,7 @@ pub(super) async fn walk_jsonl(
 
     let own = own_agent(path, source, decoders);
     let sidecar_only = matches!(
-        decoders.tail_activity(new_bytes),
+        (decoders.activity_recency)(new_bytes),
         super::TailActivity::SidecarOnly
     );
     // A known file's read from the top follows a truncation or a re-vouch.

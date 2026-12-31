@@ -133,10 +133,8 @@ pub(crate) fn resolve_pid(
         return None;
     }
     // Ahead of the stamp: an omp that opens a session another omp is writing stamps
-    // it last and holds a fork of it. Deliberately NO FocusChannel read: a channel
-    // gate here severed omp's probe the day it became PluginStamp (its stamp-less
-    // shapes — `--no-extensions`, a session predating the bridge install — resolve
-    // only here).
+    // it last and holds a fork of it. Deliberately NO FocusChannel read: omp's
+    // channel is its stamp, and a gate on it severed omp's probe.
     let probe = registry::descriptor_for(&slot.source).and_then(|d| d.focus_probe());
     let holder = probe.and_then(|probe| {
         let mut paths = paths.of(&slot.source).iter();
@@ -412,7 +410,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// No probe paths: the probe is never reached, so no source resolves a pid.
+    /// No probe paths: every probe finds nothing, which leaves the stamp.
     fn no_paths() -> FocusPaths {
         FocusPaths(Vec::new())
     }

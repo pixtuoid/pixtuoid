@@ -245,9 +245,10 @@ pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     cwd_derive: None,
 };
 
-/// Its probe names a session's writer, where its bridge's last stamp can be
-/// another omp's that opened it, or none (`--no-extensions`, or a session
-/// predating the install).
+/// Its probe finds who holds a session's file open, where its bridge's last stamp
+/// can be another omp's that opened it, or none (`--no-extensions`, or a session
+/// predating the install). Accepted residual: a `bun` tool reading the file holds
+/// it too, and the largest pid wins.
 pub(crate) const NATIVE: Native = Native {
     root: Some(sessions_root),
     focus_probe: Some(FocusProbe {

@@ -324,8 +324,8 @@ fn bind_targets(
 ///
 /// The gate is the registry's [`FocusChannel`] capability. `TranscriptProbe`
 /// sources are skipped: the shim's resolved pid is the nearest non-shell ancestor, not necessarily the CLI,
-/// and a stamped stale pid would shadow the probe's recycle guard in
-/// `resolve_pid`. The kernel start marker (#527, so the
+/// and `resolve_pid` would take that stamp for a session the probe finds no
+/// process holding. The kernel start marker (#527, so the
 /// click-time guard can refuse a recycled pid) is read LAZILY on the first
 /// accepting Identity, sparing the high-volume non-accepting sources a syscall.
 fn patch_identity_pids(evs: &mut [AgentEvent], pid: Option<i32>) {

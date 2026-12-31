@@ -576,25 +576,24 @@ async fn a_turnless_tail_gates_even_though_the_newest_turn_is_off_window() {
     );
 }
 
+/// Its writer's process vouches for it, so no metadata before a half-written line
+/// has the walk park past that line.
 #[tokio::test]
-async fn a_line_still_being_written_behind_metadata_is_read_once_whole() {
+async fn a_live_sessions_half_written_line_behind_metadata_is_read_once_whole() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mid-append.jsonl");
+    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
     let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}"#;
     let (half, rest) = line.split_at(line.len() / 2);
+    let decoders = SourceDecoders {
+        decode_line: decode_cc_line,
+        activity_recency: cc_activity_recency,
+        ..t_decoders()
+    };
     let (cursors, seen) = (Arc::default(), Arc::default());
     let walk = async |body: String| {
         tokio::fs::write(&path, body).await.unwrap();
         let window = Duration::from_secs(3600);
-        walk_once_with_recency(
-            &path,
-            window,
-            decode_cc_line,
-            cc_activity_recency,
-            &cursors,
-            &seen,
-        )
-        .await
+        walk_vouched(&path, window, decoders, &[LIVE_UUID], &cursors, &seen).await
     };
     let before = cc_metadata_touched_transcript();
     walk(format!("{before}{half}")).await;
