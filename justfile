@@ -1016,7 +1016,7 @@ workspace-version:
 build-target target:
     cargo build --release -p pixtuoid -p pixtuoid-hook --target "$1"
 
-[doc("Copy LICENSE and the licenses of the fonts, crates (`crate-licenses`' file) and Rust std inside the binary into a release archive's DIR")]
+[doc("Copy LICENSE, the licenses of the fonts and Rust std inside the binary, and `crate-licenses`' file into a release archive's DIR")]
 [group('release')]
 stage-notices dir crates:
     #!/usr/bin/env bash
