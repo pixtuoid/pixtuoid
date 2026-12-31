@@ -32,7 +32,7 @@ pub(crate) const EVENTS: &[&str] = &[
     // the calls the turn left open. An interrupt by queued messages, or as Claude
     // Code exits, fires no `Interrupt`
     // (https://code.claude.com/docs/en/hooks#interrupt). A `Stop` another hook
-    // blocks ends only a turn that goes on, whose next call shows it working.
+    // blocks reads as an end too: the turn goes on, and its next call shows it working.
     "Stop",
     "StopFailure",
     "Interrupt",
