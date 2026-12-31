@@ -90,38 +90,12 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
 <script is:inline>
   (function () {
     const box = document.querySelector('.install__box');
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
-    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
-    const tabs = Array.from(box.querySelectorAll('.install__tab'));
-    function select(tab) {
-      const id = tab.dataset.tab;
-      function swap() {
-        tabs.forEach(function (t) {
-          const on = t === tab;
-          t.setAttribute('aria-selected', on ? 'true' : 'false');
-          t.tabIndex = on ? 0 : -1;
-        });
+    const markPicked = window.__pixTabs(box.querySelectorAll('.install__tab'), function (tab) {
+      window.__pixTransition(function () {
+        markPicked(tab);
         box.querySelectorAll('.install__panel').forEach(function (p) {
-          p.classList.toggle('is-active', p.dataset.panel === id);
+          p.classList.toggle('is-active', p.dataset.panel === tab.dataset.tab);
         });
-      }
-      window.__pixTransition(swap);
-    }
-    tabs.forEach(function (tab, i) {
-      tab.addEventListener('click', function () {
-        select(tab);
-      });
-      tab.addEventListener('keydown', function (e) {
-        const to = {
-          ArrowLeft: (i - 1 + tabs.length) % tabs.length,
-          ArrowRight: (i + 1) % tabs.length,
-          Home: 0,
-          End: tabs.length - 1,
-        }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        tabs[to].focus();
-        select(tabs[to]);
       });
     });
     box.querySelectorAll('.install__copy').forEach(function (btn) {

@@ -377,21 +377,21 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     // The last pick, whose swap may not have run yet.
     let picked = studio.querySelector('[data-stage]:not([hidden])').dataset.stage;
+    const markPicked = window.__pixTabs(monitors, function (m) {
+      tune(m.dataset.ch);
+    });
     function tune(id, silent) {
-      const next = studio.querySelector('[data-stage="' + id + '"]');
-      if (!next || id === picked) return;
+      if (id === picked) return;
       picked = id;
+      const next = studio.querySelector('[data-stage="' + id + '"]');
+      const monitor = studio.querySelector('button.mon[data-ch="' + id + '"]');
       hydrate(next);
       function swap() {
         stages.forEach(function (s) {
           s.hidden = s !== next;
         });
-        monitors.forEach(function (m) {
-          const on = m.dataset.ch === id;
-          m.setAttribute('aria-selected', on ? 'true' : 'false');
-          m.tabIndex = on ? 0 : -1;
-          if (on) dialDesc.textContent = m.dataset.desc || '';
-        });
+        markPicked(monitor);
+        dialDesc.textContent = monitor.dataset.desc || '';
         dialDesc.classList.remove('dial__desc--pulse');
         void dialDesc.offsetWidth;
         dialDesc.classList.add('dial__desc--pulse');
@@ -401,27 +401,9 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       window.__pixTransition(swap);
       if (!silent) history.replaceState(null, '', '#showcase-' + id);
     }
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
-    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
-    monitors.forEach(function (m, i) {
-      m.addEventListener('click', function () {
-        tune(m.dataset.ch);
-      });
-      m.addEventListener('keydown', function (e) {
-        const to = {
-          ArrowLeft: (i - 1 + monitors.length) % monitors.length,
-          ArrowRight: (i + 1) % monitors.length,
-          Home: 0,
-          End: monitors.length - 1,
-        }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        monitors[to].focus();
-        tune(monitors[to].dataset.ch);
-      });
+    monitors.forEach(function (m) {
       function warm() {
-        const st = studio.querySelector('[data-stage="' + m.dataset.ch + '"]');
-        if (st) hydrate(st);
+        hydrate(studio.querySelector('[data-stage="' + m.dataset.ch + '"]'));
       }
       m.addEventListener('pointerenter', warm);
       m.addEventListener('focus', warm);

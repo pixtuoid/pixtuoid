@@ -3364,9 +3364,11 @@ for (const path of ['./', './404.html'])
   test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once: ${path}`, async ({
     page,
   }) => {
+    // Over what global.css's reduced-motion clamp leaves of a run, and under any run it should have cut.
+    const AT_ONCE_MS = 1;
     const outlasting = (ms: number) =>
       page.evaluate(
-        (ms) =>
+        ({ ms, AT_ONCE_MS }) =>
           document
             .getAnimations()
             .filter(
@@ -3374,17 +3376,18 @@ for (const path of ['./', './404.html'])
                 a instanceof CSSAnimation &&
                 Number(a.effect!.getComputedTiming().endTime) > ms &&
                 // hover alone shows it, so only its length is exempt
-                (ms === 0 || !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
+                (ms === AT_ONCE_MS ||
+                  !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
             )
             .map((a) => a.animationName),
-        ms
+        { ms, AT_ONCE_MS }
       );
     await page.goto(path);
     await expect(page.locator('.hl')).toHaveCSS('animation-name', 'shimmer');
     expect(await outlasting(MOTION_LIMIT_S * 1000)).toEqual([]);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.reload();
-    await expect.poll(() => outlasting(0)).toEqual([]);
+    expect(await outlasting(AT_ONCE_MS)).toEqual([]);
   });
 
 for (const theme of VALID_THEMES) {

@@ -127,6 +127,34 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           swap();
         else document.startViewTransition(swap).ready.catch(function () {});
       };
+      // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
+      // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction). `select` gets the tab the reader
+      // picks; the function returned marks one as picked, for `select`'s swap to call.
+      window.__pixTabs = function (tabs, select) {
+        tabs.forEach(function (tab, i) {
+          tab.addEventListener('click', function () {
+            select(tab);
+          });
+          tab.addEventListener('keydown', function (e) {
+            const to = {
+              ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+              ArrowRight: (i + 1) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1,
+            }[e.key];
+            if (to === undefined) return;
+            e.preventDefault();
+            tabs[to].focus();
+            select(tabs[to]);
+          });
+        });
+        return function (picked) {
+          tabs.forEach(function (tab) {
+            tab.setAttribute('aria-selected', tab === picked ? 'true' : 'false');
+            tab.tabIndex = tab === picked ? 0 : -1;
+          });
+        };
+      };
       // Calls `light` with the index of the section being read each time it changes, or -1 while the
       // first is still half a viewport or more ahead. `sections` are what the page's links scroll to,
       // in page order. It follows the "selected position" step of CSS's example algorithm for

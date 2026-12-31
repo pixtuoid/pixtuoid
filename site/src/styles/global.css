@@ -266,7 +266,7 @@ a {
   color: var(--coral);
 }
 
-/* The picked tab's ink is under 3:1 from the others', so colour alone doesn't tell it
+/* The picked tab's ink is under 3:1 from the others', too close to mark it without a second cue
    (https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html). Longhands, since
    Safari before 26.2 drops the shorthand with a thickness
    (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-decoration#browser_compatibility). */
@@ -735,14 +735,11 @@ code {
   *::after {
     transition-duration: 0.001ms !important;
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
   }
   .reveal {
     opacity: 1;
     transform: none;
-  }
-  /* The clamp above can't end an endless blink. */
-  .hero__badge-name > span::after {
-    animation: none;
   }
 }
 

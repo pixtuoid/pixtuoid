@@ -363,7 +363,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     fill: var(--led);
     visibility: hidden;
   }
-  /* Plays once the figure is in view, and ends inside blog.spec.ts's MOTION_LIMIT_S. */
+  /* Plays once the figure is in view, and ends inside tests/e2e/motion.ts's MOTION_LIMIT_S. */
   .wing :global(.reveal.in .fig-budget__now) {
     animation: fig-now 4s linear;
   }
