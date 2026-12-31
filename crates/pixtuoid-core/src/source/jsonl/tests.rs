@@ -2638,22 +2638,16 @@ async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
     let (cursors, seen) = Default::default();
     let decoders = cc_decoders();
     let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let kinds = |events: &[(Transport, AgentEvent)]| -> (usize, usize) {
-        let count = |f: fn(&AgentEvent) -> bool| events.iter().filter(|(_, e)| f(e)).count();
-        (
-            count(|e| matches!(e, AgentEvent::SessionStart { .. })),
-            count(|e| matches!(e, AgentEvent::Cwd { .. })),
-        )
-    };
+    let b = Path::new("/work/b");
     let first = walk().await;
-    assert_eq!(folders(&first), [Path::new("/work/b")], "{first:?}");
+    assert_eq!(folders(&first), [b], "{first:?}");
 
     let call = serde_json::json!({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
     body.push_str(&format!("{call}\n"));
     tokio::fs::write(&path, &body).await.unwrap();
     let again = walk().await;
-    assert_eq!(kinds(&again), (1, 0), "{again:?}");
+    assert_eq!(folders(&again), [b], "{again:?}");
 
     body.push_str(&format!("{}{call}\n", moved("/work/c")));
     tokio::fs::write(&path, &body).await.unwrap();
