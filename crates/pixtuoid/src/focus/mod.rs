@@ -116,11 +116,12 @@ impl FocusPaths {
 
 /// The pid a click walks up from. Precedence: the slot's cached pid (hook-family
 /// sources) → the transcript-family point queries (CC registry / Codex fd probe)
-/// → None. Two click-time recycle guards on the cached path: an EXITING slot
-/// refuses outright (its process is going or gone), and a cached start marker
-/// must match the kernel's CURRENT marker for that pid — a mismatch means the
-/// pid was recycled after an abrupt death (a missing read means gone on unix;
-/// a Windows marker outlives the process while a handle is open,
+/// → None. An EXITING slot refuses outright (its process is going or gone). A
+/// cached start marker must match the kernel's CURRENT marker for that pid, or
+/// the point query is asked instead, since another process can hold the session
+/// on: a mismatch means the pid was recycled after an abrupt death (a missing
+/// read means gone on unix; a Windows marker outlives the process while a handle
+/// is open,
 /// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
 /// A cache stamped WITHOUT a marker skips the check — an unguarded pid.
 pub(crate) fn resolve_pid(
@@ -133,17 +134,14 @@ pub(crate) fn resolve_pid(
         return None;
     }
     if let Some(cached) = slot.pid {
-        if let Some(stamped) = cached.started
-            && table.start_time(cached.pid) != Some(stamped)
-        {
-            tracing::debug!(
-                agent = ?&*slot.label,
-                pid = cached.pid,
-                "focus: refused — cached pid gone or recycled (start marker mismatch)"
-            );
-            return None;
+        if (cached.started).is_none_or(|stamped| table.start_time(cached.pid) == Some(stamped)) {
+            return Some(cached.pid);
         }
-        return Some(cached.pid);
+        tracing::debug!(
+            agent = ?&*slot.label,
+            pid = cached.pid,
+            "focus: cached pid gone or recycled (start marker mismatch)"
+        );
     }
     // Deliberately NO FocusChannel read: a channel gate ahead of the probe
     // severed omp's the day it became PluginStamp (its stamp-less shapes —
@@ -397,6 +395,12 @@ pub(crate) mod tests {
         assert_eq!(
             resolve_pid(&slot("grok", "unknown", None), &paths, &table),
             None
+        );
+        let gone = Some(pid_id(4242, Some(1_000)));
+        assert_eq!(
+            resolve_pid(&slot("grok", "focus-grok", gone), &paths, &table),
+            Some(me as i32),
+            "the process that stamped it last can be dead while another holds it"
         );
     }
 

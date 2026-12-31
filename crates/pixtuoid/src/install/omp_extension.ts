@@ -3,7 +3,8 @@
 // omp's transcripts stay pixtuoid's durable authority; this bridge forwards
 // ONLY what they can never carry (`pixtuoid-core/src/source/omp.rs`) —
 // pre-persist presence, empty-session shutdown, a plan review waiting on the
-// user and the pid of the omp driving a session — into the `pixtuoid-hook` shim.
+// user, the pid of the omp driving a session and the folder a `/move` gave it
+// — into the `pixtuoid-hook` shim.
 // It NEVER blocks omp: it registers NO gating handlers (omp's `tool_call`
 // gate fails CLOSED on a throw/timeout:
 // https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/runner.ts#L2797-L2800),

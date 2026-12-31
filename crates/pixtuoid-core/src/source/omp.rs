@@ -1148,10 +1148,10 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         // The trailing `identity()` is the focus-pid carrier (the declaration
         // doc owns the story).
         HOOK_SESSION_START => vec![session_start(), identity()],
-        // A prompt's comes only once omp gave its session another file or folder
-        // (`install/omp_extension.ts`), and it ends no other: the file a fork left is another
-        // omp's, and a `/move` keeps the id. Its folder is a fact of its own, since a
-        // registration moves no desk that has one.
+        // The bridge forwards a prompt's start only once omp gave its session another file
+        // or folder (`install/omp_extension.ts`), and it ends no other session: the file a
+        // fork left is another omp's, and a `/move` keeps the id. The folder rides a `Cwd`
+        // of its own, since a registration moves no desk that has one.
         HOOK_AGENT_START => std::iter::once(session_start())
             .chain(cwd().map(|cwd| AgentEvent::Cwd { agent_id, cwd }))
             .chain([identity()])

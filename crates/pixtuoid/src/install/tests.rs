@@ -3362,7 +3362,8 @@ fn antigravity_reports_what_agy_lists() {
     });
 }
 
-/// A launch asks before it draws, so a hung `agy` holds the office no longer than a check.
+/// A launch asks before it draws, so a hung `agy` holds the office no longer
+/// than `io::SHORT_RUN_LIMIT`.
 #[cfg(unix)]
 #[test]
 fn antigravity_gives_up_on_an_agy_that_never_answers() {
@@ -3901,8 +3902,8 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     });
 }
 
-/// A connect bakes an override that names nothing yet, one no file can have
-/// included.
+/// A connect bakes an override that names no file yet, even one no file can
+/// have; a launch re-points it at the located shim.
 #[test]
 fn converge_re_points_a_path_no_file_can_have() {
     let tmp = tempfile::TempDir::new().unwrap();

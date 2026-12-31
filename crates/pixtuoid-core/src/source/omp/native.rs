@@ -246,7 +246,8 @@ pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
 };
 
 /// Its probe is the fallback for a session its bridge never stamped
-/// (`--no-extensions`, or one predating the install).
+/// (`--no-extensions`, or one predating the install), or whose last stamp a
+/// process now dead gave.
 pub(crate) const NATIVE: Native = Native {
     root: Some(sessions_root),
     focus_probe: Some(FocusProbe {

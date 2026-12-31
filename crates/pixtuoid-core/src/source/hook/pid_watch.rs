@@ -348,7 +348,8 @@ mod tests {
     /// An ARMED pid must not shield a stale candidate into a later arm: with the
     /// two states in separate maps, sighting an armed pid skipped the candidate
     /// bookkeeping, so 9,7,9 armed 9 non-consecutively AND left the agent armed
-    /// on two pids at once. One `Sighting` per agent makes both unrepresentable.
+    /// on two guessed pids at once. A guess replaces the agent's one `Sighting`,
+    /// so neither can happen.
     #[test]
     fn sighting_an_armed_pid_cannot_resurrect_a_stale_candidate() {
         let mut b = Bindings::default();
