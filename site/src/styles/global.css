@@ -25,7 +25,7 @@
   --ok: #556b2f; /* the boot log's "ok": raw --green misses AA on cream */
   /* Gradient-headline stops (deep coral → deep amber), theme-aware via --grad-1 and
      --grad-2; unlike --coral/--amber, the gallery retint leaves them alone.
-     smoke.spec.ts's sweep grades their contrast over the live office. */
+     smoke.spec.ts's sweeps grade their contrast over the office, live and still. */
   --grad-1: #a13b19; /* deep coral, past --coral-deep: the office behind it is darker than --paper */
   --grad-2: #8f4a00; /* deep amber */
   --grad: linear-gradient(100deg, var(--grad-1), var(--grad-2));
@@ -589,8 +589,9 @@ section {
 section[data-lit] .section-head .lead {
   color: var(--office-ink);
 }
-section[data-lit] .section-head .eyebrow {
-  /* same nudge for the coral eyebrows */
+section[data-lit] .section-head .eyebrow,
+section[data-lit] .section-head .lead a {
+  /* same nudge for the coral eyebrows and links */
   color: var(--office-ink-accent);
 }
 
@@ -788,7 +789,7 @@ code {
   --amber: #ff79c6;
   --ok: #9db87e;
   --grad-1: var(--coral-deep);
-  --grad-2: #ff91db; /* light pink — high contrast on the dark dracula --bg */
+  --grad-2: #ff91db; /* light pink, past --amber: the office behind it is lighter than --bg */
   --focus-ring: #caa6fb; /* literal; matches the dracula --coral-deep (see :root note) */
   --bg: #282a36;
   --scrim: rgba(40, 42, 54, 0.94);

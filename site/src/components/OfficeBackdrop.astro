@@ -1,5 +1,5 @@
 ---
-import { asset, DIM_RESTING } from '../consts';
+import { asset, DIM_BARE_TEXT } from '../consts';
 
 const officeDriverUrl = asset('office-driver.js');
 ---
@@ -23,10 +23,10 @@ const officeDriverUrl = asset('office-driver.js');
        resolution via the object-fit:cover mapping. */}
   <div id="office-overlay" class="backdrop__overlay" aria-hidden="true"></div>
 </div>
-{/* --dim-rest single-sources the resting opacity with consts DIM_RESTING — a
+{/* --dim-rest single-sources the resting opacity with consts DIM_BARE_TEXT — a
      JS↔CSS value that can't share a literal, so it rides an inline custom
      property both #dimmer rules read. */}
-<div id="dimmer" aria-hidden="true" style={`--dim-rest:${DIM_RESTING}`}></div>
+<div id="dimmer" aria-hidden="true" style={`--dim-rest:${DIM_BARE_TEXT}`}></div>
 <button
   id="office-pause"
   class="office-ctl"
@@ -199,7 +199,7 @@ const officeDriverUrl = asset('office-driver.js');
       opacity: var(--dim-rest) !important;
     }
   }
-  /* On paper nothing scrolls a faded block back in. The dimmer isn't pinned there: beside a section it is darker than at rest. */
+  /* On paper nothing scrolls a faded block back in. The dimmer isn't pinned there: beside a section below the hero it is darker than at rest. */
   @media print, (prefers-reduced-motion: reduce) {
     [data-lit='fade'] {
       opacity: 1 !important;

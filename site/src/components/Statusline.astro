@@ -3,7 +3,7 @@
 // elevator's organs (floor readout, scrollspy, digit keys, jump list); elsewhere, the page's path. Sits on
 // --screen (the office's own hardware black) and is NEVER subject to the dimmer.
 import sources from '../sources.json';
-import { DIM_RESTING, floorHref } from '../consts';
+import { DIM_BARE_TEXT, floorHref } from '../consts';
 import { FLOORS, floorById, floorName } from '../../config/floors.mjs';
 import { GH_API_REPO, GH_FETCH_TIMEOUT_MS, REPO } from '../../config/github.mjs';
 
@@ -477,7 +477,7 @@ const FEED_ROTATE_MS = 6000;
 <script
   is:inline
   define:vars={{
-    dimResting: DIM_RESTING,
+    dimResting: DIM_BARE_TEXT,
     feedFadeMs: FEED_FADE_MS,
     feedSwapGapMs: FEED_SWAP_GAP_MS,
     feedRotateMs: FEED_ROTATE_MS,

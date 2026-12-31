@@ -33,12 +33,12 @@ export const THEME_BG: Record<ThemeId, string> = {
   dracula: '#282a36',
 };
 
-// The dimmer's opacity where scrolling doesn't drive it (reduced motion, no
-// script), and the most the hero gets: the office shows as much as the bare text
-// over it allows (smoke.spec.ts's sweeps grade both). It straddles a JS↔CSS
-// boundary: OfficeBackdrop emits it into #dimmer's CSS as `--dim-rest`,
-// Statusline derives its 'lights N%' readout from it (100·(1 − DIM_RESTING)).
-export const DIM_RESTING = 0.74;
+// The dimmer's opacity at which the bare text over the office clears WCAG AA, and
+// little darker (smoke.spec.ts's sweeps grade it): the most the hero gets, and the
+// level where scrolling doesn't drive it (reduced motion, no script). It straddles
+// a JS↔CSS boundary: OfficeBackdrop emits it into #dimmer's CSS as `--dim-rest`,
+// Statusline derives its 'lights N%' readout from it (100·(1 − DIM_BARE_TEXT)).
+export const DIM_BARE_TEXT = 0.74;
 
 // A page of a wing: one of the reading rooms Wing.astro's shell frames.
 export interface WingPage {

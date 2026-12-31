@@ -151,7 +151,7 @@ function atOfficeMoments(
 /**
  * Brightest and darkest office pixel under an element's box, each composited with the dimmer; `null` on a page with no office.
  * Both extremes, never an average: day's dimmer lightens the composite toward `--paper`, night's darkens it toward `--bg`.
- * The scroll is load-bearing — the canvas is a viewport-fixed backdrop, so an off-screen box indexes past its buffer and `getImageData` hands back ZEROED pixels.
+ * The scroll is load-bearing — the office is a viewport-fixed backdrop, so an off-screen box is clamped to its edge pixels and grades those, with no failure.
  */
 async function officeGrounds(
   page: Page,
@@ -171,11 +171,13 @@ async function officeGrounds(
   await page.locator(selector).nth(nth).scrollIntoViewIfNeeded();
   await page.waitForTimeout(SCROLL_SETTLE_MS);
   const sampled = await page.evaluate(
-    async ([sel, i]) => {
+    ([sel, i]) => {
       const live = document.getElementById('office-live') as HTMLCanvasElement;
       const poster = document.querySelector<HTMLImageElement>('.backdrop__poster')!;
       const isLive = parseFloat(getComputedStyle(live).opacity) !== 0;
-      if (!isLive) await poster.decode();
+      // A failed boot leaves the poster up too, and it clears what a live office might not.
+      if (!isLive && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        throw new Error('the live office never came up');
       const office = isLive ? live : poster;
       const [width, height] = isLive
         ? [live.width, live.height]
@@ -237,7 +239,7 @@ async function officeGrounds(
   );
   expect(
     sampled.painted,
-    `${selector}[${nth}]: sampled ${sampled.total} office pixels, none painted — the box indexed past the canvas buffer, so the grade below would be "dimmer over black", not the office`
+    `${selector}[${nth}]: sampled ${sampled.total} office pixels, none painted — the office was still blank, so the grade below would be "dimmer over black", not the office`
   ).toBeGreaterThan(0);
   const dim = [
     ...(parseRgb(sampled.dimmerBg).slice(0, 3) as [number, number, number]),
@@ -251,7 +253,7 @@ async function officeGrounds(
 
 /**
  * The worst contrast ratio the element's text, or with `inkOf: 'outlineColor'` its outline, ACTUALLY renders at: every ancestor background composited down and every ancestor
- * `opacity` folded into the ink beside its own alpha, over the office composite where a live office is the ground and the page's own plate where it is not.
+ * `opacity` folded into the ink beside its own alpha, over the office composite where the office, live or still, is the ground and the page's own plate where it is not.
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
  */
 async function paintedContrast(
@@ -3275,35 +3277,40 @@ const BARE_OVER_OFFICE = [
   '.dial__live',
   '#how .eyebrow',
   '#how .statement',
+  '.how__detail p',
+  '.how__more a',
   '#tools .statement',
   '#tools .section-head .lead',
+  '#tools .section-head .lead a',
   '#install .statement',
   '#install .section-head .lead',
+  '.install__tab.is-active',
+  '.install__tab:not(.is-active)',
   '#amenities .eyebrow',
   '.pantry__cite',
   '.pantry__cite a',
 ];
 
-async function gradeBareText(page: Page, what: string): Promise<void> {
+async function gradeBareText(page: Page, label: string): Promise<void> {
   for (const selector of BARE_OVER_OFFICE) {
     const floor = / \.(statement|hl)$/.test(selector) ? AA_LARGE_TEXT : AA_TEXT;
     const ratio = await paintedContrast(page, selector);
     expect(
       ratio,
-      `${what} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
+      `${label} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
     ).toBeGreaterThanOrEqual(floor);
   }
 }
 
 for (const theme of VALID_THEMES) {
-  test(`bare text over the still office clears WCAG AA: ${theme}`, async ({ page }) => {
+  test(`bare text over the still poster clears WCAG AA: ${theme}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript((t) => localStorage.setItem('pix-theme', t), theme);
     await page.goto('./');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await settleReveals(page);
     await settleAnimations(page);
-    await gradeBareText(page, `${theme} still`);
+    await gradeBareText(page, `${theme} over the still poster`);
   });
 }
 
@@ -4257,8 +4264,8 @@ for (const viewport of [
         expect(box.y + box.height, path).toBeLessThanOrEqual(main.y);
       }
       // Each link's ink against every pixel painted under it, read off a screenshot with
-      // the links hidden: paintedContrast grades the office canvas, which no script
-      // uncovers here, so it cannot see the poster a ground-less bar would show.
+      // the links hidden, so whatever the page shows there is graded, the poster under a
+      // ground-less bar included.
       const inks = await links.evaluateAll((as) => as.map((a) => getComputedStyle(a).color));
       await links.evaluateAll((as) => as.forEach((a) => (a.style.visibility = 'hidden')));
       const png = (await page.screenshot()).toString('base64');

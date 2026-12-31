@@ -201,13 +201,11 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     padding: 0.25rem 0;
     border: 0;
     background: none;
-    color: var(--fg-muted);
+    color: var(--office-ink);
     cursor: pointer;
   }
   .install__tab.is-active {
-    /* 5.2:1 on the day bg; the tab label is the ONLY text conveying which
-       install method is selected, so --led green (~1.4:1) won't do */
-    color: var(--coral-deep);
+    color: var(--office-ink-accent);
   }
   .install__panel {
     display: none;
