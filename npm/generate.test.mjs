@@ -34,9 +34,6 @@ const TARGETS = [
   { rust: "aarch64-pc-windows-msvc", pkg: "win32-arm64", os: "win32", cpu: "arm64", win: true },
 ];
 
-// The crates' and Rust's, which `just stage-notices` puts at `licenses`' top.
-const COMPILED_NOTICES = ["crates.txt", "rust-std.html"];
-
 /**
  * Each file under `dir` with its text.
  * @param {string} dir
@@ -95,13 +92,8 @@ function scaffold(t, { skip, skipNotices } = {}) {
     writeFileSync(join(tdir, "pixtuoid-hook" + ext), "");
     if (tg.rust === skipNotices) continue;
     writeFileSync(join(tdir, "LICENSE"), "");
-    const licenses = join(tdir, "licenses");
-    const fonts = spawnSync("bash", ["scripts/lib/stage-font-notices.sh", licenses], {
-      cwd: join(dirname(SCRIPT), ".."),
-      encoding: "utf8",
-    });
-    assert.equal(fonts.status, 0, fonts.stderr);
-    for (const f of COMPILED_NOTICES) writeFileSync(join(licenses, f), `notice ${f}`);
+    mkdirSync(join(tdir, "licenses", "fonts"), { recursive: true });
+    writeFileSync(join(tdir, "licenses", "fonts", "OFL.txt"), "notice");
   }
   return { dir, npmDir, artifacts };
 }
@@ -212,7 +204,7 @@ test("throws when a target's archive lacks the notices", (t) => {
   const { npmDir, artifacts } = scaffold(t, { skipNotices: "x86_64-pc-windows-msvc" });
   const r = run(npmDir, artifacts, "1.2.3");
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /missing LICENSE in .*x86_64-pc-windows-msvc/);
+  assert.match(r.stderr, /ENOENT.*x86_64-pc-windows-msvc.LICENSE/);
 });
 
 test("accepts a prerelease semver", (t) => {
@@ -233,7 +225,7 @@ test("throws when a target's prebuilt binary is missing", (t) => {
   const { npmDir, artifacts } = scaffold(t, { skip: "x86_64-apple-darwin" });
   const r = run(npmDir, artifacts, "1.2.3");
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /missing prebuilt binary for x86_64-apple-darwin/);
+  assert.match(r.stderr, /ENOENT.*x86_64-apple-darwin.pixtuoid/);
 });
 
 test("release.yml build matrix targets == npm TARGETS (npm ships every built platform)", () => {

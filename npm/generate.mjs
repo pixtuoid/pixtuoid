@@ -6,7 +6,6 @@
 // test doesn't mutate the tracked launcher.
 
 import {
-  existsSync,
   mkdirSync,
   copyFileSync,
   cpSync,
@@ -14,7 +13,6 @@ import {
   readFileSync,
   writeFileSync,
   rmSync,
-  statSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,19 +53,6 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   process.exit(1);
 }
 
-// Copy `NOTICES` from a target's extracted archive into `pkgDir`.
-/**
- * @param {string} from
- * @param {string} pkgDir
- */
-function copyNotices(from, pkgDir) {
-  for (const notice of NOTICES) {
-    const src = join(from, notice);
-    if (!existsSync(src)) throw new Error(`missing ${notice} in ${from}`);
-    cpSync(src, join(pkgDir, notice), { recursive: true });
-  }
-}
-
 const launcherPath = join(NPM_DIR, "pixtuoid", "package.json");
 const launcher = JSON.parse(readFileSync(launcherPath, "utf8"));
 launcher.optionalDependencies = {};
@@ -97,18 +82,16 @@ for (const t of TARGETS) {
   const files = [];
   for (const bin of BINS) {
     const exe = exeName(bin, t.os);
-    const src = join(artifacts, t.rust, exe);
-    if (!existsSync(src) || !statSync(src).isFile()) {
-      throw new Error(`missing prebuilt binary for ${t.rust}: ${src}`);
-    }
     const dst = join(pkgDir, exe);
-    copyFileSync(src, dst);
+    copyFileSync(join(artifacts, t.rust, exe), dst);
     // the upload/download-artifact round-trip strips the exec bit — restore it.
     if (t.os !== "win32") chmodSync(dst, 0o755);
     files.push(exe);
   }
-  copyNotices(join(artifacts, t.rust), pkgDir);
-  files.push(...NOTICES);
+  for (const notice of NOTICES) {
+    cpSync(join(artifacts, t.rust, notice), join(pkgDir, notice), { recursive: true });
+    files.push(notice);
+  }
 
   const pkg = {
     name: pkgName,
