@@ -353,7 +353,7 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted by citing what shows the case met, as the [review contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) counts it, or, for a test, a change to the code that turns that test alone red. | `REFUTED: … — <mechanism or cite>` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted, with no mechanism added, on a ground that [the review's verifier](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) drops one on. | `REFUTED: … — <mechanism or cite>` |
 | RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
 | FOLLOW-UP → #N | `pre-existing`, as the review contract defines it, and not fixed in place: fixed at #N's head. | `FOLLOW-UP → #N: …` |
 
