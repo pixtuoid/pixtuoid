@@ -1,41 +1,30 @@
 //! A pin bump as the nightly proposes it: which moved releases become bot PRs,
-//! and what the tree a bump leg's patch leaves may hold before publish applies
-//! it. The patch is untrusted, since the leg ran a just-published CLI: it may
+//! and what the tree a bump job's patch leaves may hold before publish applies
+//! it. The patch is untrusted, since the job ran a just-published CLI: it may
 //! carry data a decoder reads, never code a same-repo PR's CI would run. The
 //! threat is a poisoned release, not one crafted against these checks (the
 //! owner's call): a bypass that needs input built for this pipeline is out of
 //! scope.
 
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
-use super::{Leg, OSES, PROFILES, Profile, legs, pin};
-use crate::harness::sources_root;
+use super::issues::Subject;
+use super::night::{self, JobsPage, LegFiles, Reported};
+use super::{Leg, OSES, PROFILES, Profile, pin, shard_of};
+use crate::harness::{repo_root, sources_root};
 
-/// The file beside a run's reports naming each source that moved.
-pub const MOVED: &str = "moved.json";
+/// The OS of `nightly.yml`'s `bump` job. Its leg must have run and passed: the
+/// job judges and records the release there again, so a release it hasn't passed
+/// would only fail that job.
+const RECORDING_OS: &str = "linux";
 
-/// The `hermetic.yml` output `leg` reports its [`MOVED`] rows as.
-fn moved_output(leg: Leg) -> String {
-    format!("moved_{}_{}", leg.os, leg.shard)
-}
-
-/// The file a bump leg writes its patch for `source` to, and check reads it from.
+/// The file a bump job writes its patch for `source` to, and check reads it from.
 pub fn patch_name(source: &str) -> String {
     format!("{source}.patch")
-}
-
-/// A source whose `latest` passed every scenario, every run reporting it, above
-/// its pin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Moved {
-    /// The registered source id.
-    pub source: String,
-    /// The release it moved to.
-    pub version: String,
 }
 
 /// Every bump PR's title opens with it, which is how plan finds the releases
@@ -53,12 +42,26 @@ pub struct Proposal {
     pub(crate) branch: String,
     /// Also the key a declined release is remembered by.
     pub(crate) title: String,
+    /// The PR's body.
+    pub(crate) body: String,
 }
 
 impl Proposal {
-    /// The proposal moving `source` to `version`.
-    pub(crate) fn new(source: &str, version: &Version) -> Self {
+    /// The proposal moving `source` to `version`, whose legs on the OSes
+    /// `unacquired` no runner took.
+    pub(crate) fn new(source: &str, version: &Version, unacquired: &[&str]) -> Self {
+        let mut body = format!(
+            "{source} {version} passed every hermetic scenario its legs ran, re-recorded here on {RECORDING_OS} (`nightly.yml`). A session reads the whole diff, fixtures included, then queues it."
+        );
+        if !unacquired.is_empty() {
+            body += &format!(
+                "\n\n**Not run on {}**: no runner took a leg there that night. If a `{}` issue is open, it holds what an earlier night found there. A later nightly runs {source}'s latest release there, {version} until a newer one is out, and files what fails.",
+                unacquired.join(" or "),
+                Subject::Source(source.to_string()).title()
+            );
+        }
         Self {
+            body,
             source: source.to_string(),
             version: version.to_string(),
             branch: format!("bot/bump-{source}"),
@@ -67,65 +70,66 @@ impl Proposal {
     }
 }
 
-/// The releases to propose, given the drift job's outputs: each profiled source
-/// that moved to one release on every OS in `OSES`, above its pin,
-/// under a title no PR has taken (an open one proposes it, a closed one declined
-/// it). A leg that reported nothing moved nothing.
+/// A proposal whose patch check admitted: what publish opens a PR from.
+#[derive(Debug, Serialize)]
+pub struct Admitted {
+    /// What it proposes.
+    #[serde(flatten)]
+    pub proposal: Proposal,
+    /// The paths its patch changed, which publish stages alone.
+    pub paths: Vec<String>,
+}
+
+/// The releases to propose, given the legs' verdicts files and the run's `jobs`:
+/// each profiled source that moved to one release, above its pin,
+/// on every OS in `OSES`, under a title no PR has taken (an open one proposes it,
+/// a closed one declined it). A leg that reported nothing moved nothing, but the
+/// OS of a `Reported::Unacquired` one is not required, unless it is
+/// `RECORDING_OS`.
 ///
 /// # Errors
 ///
-/// When a leg's rows are not rows, or the one release every OS in `OSES`
-/// moved a source to is not a release or is below its pin.
-pub fn plan(drift: &Map<String, Value>, taken: &[String]) -> Result<Vec<Proposal>, String> {
-    let mut moved = Vec::new();
-    for os in OSES {
-        let mut rows: Vec<Moved> = Vec::new();
-        for leg in legs().filter(|leg| leg.os == *os) {
-            match drift.get(&moved_output(leg)).and_then(Value::as_str) {
-                None | Some("") => {}
-                Some(json) => rows.extend(
-                    serde_json::from_str::<Vec<Moved>>(json).map_err(|e| format!("{leg}: {e}"))?,
-                ),
-            }
-        }
-        moved.push(rows);
-    }
+/// When the one release a source moved to is not a release or is below its pin.
+pub fn plan(
+    files: &LegFiles,
+    jobs: &[JobsPage],
+    taken: &[String],
+) -> Result<Vec<Proposal>, String> {
+    let legs = night::by_leg(files, jobs);
     let mut proposals = Vec::new();
     for p in PROFILES {
-        let versions: Vec<Option<&str>> = moved
-            .iter()
-            .map(|rows| {
-                rows.iter()
-                    .find(|r| r.source == p.source)
-                    .map(|r| r.version.as_str())
-            })
-            .collect();
-        let Some(&Some(first)) = versions.first() else {
+        let Some(shard) = shard_of(p.source) else {
             continue;
         };
-        if versions.iter().any(|v| *v != Some(first)) {
+        let (mut versions, mut unacquired) = (BTreeSet::new(), Vec::new());
+        for &os in OSES {
+            let leg = Leg { os, shard };
+            match &legs[&leg] {
+                Reported::Unacquired => unacquired.push(os),
+                reported => {
+                    let moved = reported.verdicts().map_or(&[][..], |v| &v.moved);
+                    let row = moved.iter().find(|m| m.source == p.source);
+                    versions.insert(row.map(|m| m.version.as_str()));
+                }
+            }
+        }
+        if unacquired.contains(&RECORDING_OS) {
             continue;
         }
-        let version = Version::parse(first).map_err(|e| format!("{}: {first:?}: {e}", p.source))?;
+        let [Some(version)] = &Vec::from_iter(versions)[..] else {
+            continue;
+        };
+        let version =
+            Version::parse(version).map_err(|e| format!("{}: {version:?}: {e}", p.source))?;
         if !pin::moves(p.descriptor(), &version)? {
             continue;
         }
-        let proposal = Proposal::new(p.source, &version);
+        let proposal = Proposal::new(p.source, &version, &unacquired);
         if !taken.contains(&proposal.title) {
             proposals.push(proposal);
         }
     }
     Ok(proposals)
-}
-
-/// The repository root, which a patch's paths are relative to.
-pub fn repo_root() -> PathBuf {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .to_path_buf()
 }
 
 fn relative(abs: &Path) -> PathBuf {
@@ -196,8 +200,10 @@ pub fn judge(
 #[cfg(test)]
 mod tests {
     use super::super::SHARDS;
+    use super::super::workflow;
     use super::*;
     use crate::harness::HOOK_PAYLOADS;
+    use crate::harness::hermetic::night::{Moved, Verdicts, job, recorded_jobs};
     use crate::harness::hermetic::profile;
 
     fn v(s: &str) -> Version {
@@ -217,44 +223,62 @@ mod tests {
         Version::new(pin.major, pin.minor, pin.patch + 1)
     }
 
+    /// The planner on a night a runner took every leg.
+    fn plan(files: &LegFiles, taken: &[String]) -> Result<Vec<Proposal>, String> {
+        super::plan(files, &[], taken)
+    }
+
+    /// `files`, but that `source`'s leg on `os` lost its verdicts: its file is
+    /// empty.
+    fn emptied(mut files: LegFiles, os: &'static str, source: &str) -> LegFiles {
+        let shard = shard_of(source);
+        files.insert(Leg { os, shard }, Err(std::io::Error::other("EOF")));
+        files
+    }
+
+    /// The run's jobs, holding `source`'s leg on `os` alone, cancelled: before a
+    /// runner took it, or on one.
+    fn cancelled(os: &str, source: &str, acquired: bool) -> Vec<JobsPage> {
+        let name = format!("drift / hermetic (latest, {os}, {})", shard_of(source));
+        job(&name, acquired.then_some(1), "cancelled")
+    }
+
     /// The shard `source` runs in, or the first for one no profile names.
     fn shard_of(source: &str) -> usize {
         super::super::shard_of(source).unwrap_or(1)
     }
 
-    /// [`drift`], with the same rows from every OS.
-    fn drift_everywhere(rows: &[(&str, &str)]) -> Map<String, Value> {
-        drift(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
+    /// [`night`], with the same rows from every OS.
+    fn everywhere(rows: &[(&str, &str)]) -> LegFiles {
+        night(&OSES.iter().map(|&os| (os, rows)).collect::<Vec<_>>())
     }
 
-    /// The drift job's outputs, each OS's rows as `hermetic.yml` reports them:
-    /// from the leg running each row's shard.
-    fn drift(legs: &[(&str, &[(&str, &str)])]) -> Map<String, Value> {
-        let mut out = Map::new();
-        for (os, rows) in legs {
-            for leg in super::legs().filter(|leg| leg.os == *os) {
-                let rows: Vec<Moved> = rows
-                    .iter()
-                    .filter(|(source, _)| shard_of(source) == leg.shard)
-                    .map(|(source, version)| Moved {
-                        source: (*source).to_string(),
-                        version: (*version).to_string(),
-                    })
-                    .collect();
-                let json = serde_json::to_string(&rows).expect("rows");
-                out.insert(moved_output(leg), Value::from(json));
-            }
-        }
-        out
+    /// The verdicts of each named OS's legs, each row from the leg running its
+    /// shard; an OS left out uploaded none.
+    fn night(oses: &[(&'static str, &[(&str, &str)])]) -> LegFiles {
+        let of = |shard, rows: &[(&str, &str)]| Verdicts {
+            runs: Vec::new(),
+            moved: (rows.iter().filter(|(source, _)| shard_of(source) == shard))
+                .map(|(source, version)| Moved {
+                    source: (*source).into(),
+                    version: (*version).into(),
+                })
+                .collect(),
+        };
+        (oses.iter())
+            .flat_map(|&(os, rows)| {
+                (1..=SHARDS.len()).map(move |shard| (Leg { os, shard }, Ok(of(shard, rows))))
+            })
+            .collect()
     }
 
     #[test]
     fn a_release_moved_on_every_os_is_proposed_once() {
         let up = above(codex()).to_string();
-        let everywhere = drift_everywhere(&[("codex", &up)]);
-        let proposals = plan(&everywhere, &[]).expect("a plan");
-        assert_eq!(proposals, [Proposal::new("codex", &v(&up))]);
-        let noisy = drift(&[
+        let moved = everywhere(&[("codex", &up)]);
+        let proposals = plan(&moved, &[]).expect("a plan");
+        assert_eq!(proposals, [Proposal::new("codex", &v(&up), &[])]);
+        let noisy = night(&[
             ("macos", &[("nope", &up), ("codex", &up), ("codex", &up)]),
             ("linux", &[("codex", &up)]),
             ("windows", &[("codex", &up)]),
@@ -265,11 +289,7 @@ mod tests {
             "rows no profile reads"
         );
         let taken = [proposals[0].title.clone()];
-        assert_eq!(
-            plan(&everywhere, &taken),
-            Ok(vec![]),
-            "proposed or declined"
-        );
+        assert_eq!(plan(&moved, &taken), Ok(vec![]), "proposed or declined");
     }
 
     #[test]
@@ -278,12 +298,12 @@ mod tests {
         assert_ne!(shard_of(codex().source), shard_of(hermes.source));
         let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
         let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
-        let everywhere = drift_everywhere(rows);
+        let moved = everywhere(rows);
         assert_eq!(
-            plan(&everywhere, &[]),
+            plan(&moved, &[]),
             Ok(vec![
-                Proposal::new("codex", &v(&codex_up)),
-                Proposal::new("hermes", &v(&hermes_up)),
+                Proposal::new("codex", &v(&codex_up), &[]),
+                Proposal::new("hermes", &v(&hermes_up), &[]),
             ])
         );
     }
@@ -293,24 +313,16 @@ mod tests {
         let up = above(codex());
         let next = Version::new(up.major, up.minor, up.patch + 1).to_string();
         let up = up.to_string();
-        let mut silent = drift_everywhere(&[("codex", &up)]);
-        silent.insert(
-            moved_output(Leg {
-                os: "windows",
-                shard: shard_of("codex"),
-            }),
-            Value::from(""),
-        );
         for legs in [
-            drift(&[
+            night(&[
                 ("macos", &[("codex", &up)]),
                 ("linux", &[("codex", &up)]),
                 ("windows", &[]),
             ]),
-            drift(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
-            drift(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
-            silent,
-            drift(&[
+            night(&[("macos", &[("codex", &up)]), ("linux", &[("codex", &up)])]),
+            night(&[("macos", &[("codex", &up)]), ("windows", &[("codex", &up)])]),
+            emptied(everywhere(&[("codex", &up)]), "windows", "codex"),
+            night(&[
                 ("macos", &[("codex", &up)]),
                 ("linux", &[("codex", &up)]),
                 ("windows", &[("codex", &next)]),
@@ -319,8 +331,82 @@ mod tests {
             assert_eq!(plan(&legs, &[]), Ok(vec![]), "{legs:?}");
         }
         let pin = codex().descriptor().verified_version;
-        let at_pin = drift_everywhere(&[("codex", pin)]);
+        let at_pin = everywhere(&[("codex", pin)]);
         assert_eq!(plan(&at_pin, &[]), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_leg_no_runner_took_off_the_recording_os_holds_nothing_back_and_the_pr_names_it() {
+        let hermes = profile("hermes").expect("hermes's profile");
+        let (codex_up, hermes_up) = (above(codex()).to_string(), above(hermes).to_string());
+        let rows: &[(&str, &str)] = &[("codex", &codex_up), ("hermes", &hermes_up)];
+        // No runner took its macOS shard 2 leg, hermes's; one took shard 1's, codex's.
+        let no_macos = night(&[("linux", rows), ("windows", rows)]);
+        let no_macos = emptied(no_macos, "macos", "codex");
+        let proposals = super::plan(&no_macos, &recorded_jobs(), &[]).expect("a plan");
+        assert_eq!(
+            proposals,
+            [Proposal::new("hermes", &v(&hermes_up), &["macos"])],
+            "codex's macOS leg lost its verdicts, which may have been a failure"
+        );
+        assert!(
+            proposals[0].body.contains("**Not run on macos**"),
+            "{}",
+            proposals[0].body
+        );
+        let all_ran = Proposal::new("hermes", &v(&hermes_up), &[]);
+        assert!(!all_ran.body.contains("Not run"), "{}", all_ran.body);
+    }
+
+    #[test]
+    fn a_release_waits_for_the_recording_os_and_for_a_leg_cancelled_on_its_runner() {
+        let up = above(codex()).to_string();
+        let without = |os: &str| {
+            let rows: &[(&str, &str)] = &[("codex", &up)];
+            let ran: Vec<_> = (OSES.iter().filter(|o| **o != os))
+                .map(|&o| (o, rows))
+                .collect();
+            night(&ran)
+        };
+        for &os in OSES {
+            let planned =
+                |acquired| super::plan(&without(os), &cancelled(os, "codex", acquired), &[]);
+            let proposed = planned(false).expect("a plan");
+            assert_eq!(
+                proposed.is_empty(),
+                os == RECORDING_OS,
+                "{os}: {proposed:?}"
+            );
+            assert_eq!(planned(true), Ok(vec![]), "{os}'s leg ran");
+            // A re-run no runner took leaves the verdicts of the attempt before it.
+            let mut rerun = without(os);
+            rerun.extend(night(&[(os, &[])]));
+            for left in [rerun, emptied(without(os), os, "codex")] {
+                let planned = super::plan(&left, &cancelled(os, "codex", false), &[]);
+                assert_eq!(planned, Ok(vec![]), "{os}'s leg did not pass it: {left:?}");
+            }
+            // A re-run cancelled on its runner takes back no pass.
+            let passed = everywhere(&[("codex", &up)]);
+            let planned = super::plan(&passed, &cancelled(os, "codex", true), &[]);
+            assert_eq!(planned.expect("a plan").len(), 1, "{os}'s leg passed it");
+        }
+    }
+
+    #[test]
+    fn the_nightly_records_a_bump_on_the_recording_os() {
+        let hermetic = workflow("hermetic.yml");
+        let runner = hermetic
+            .split_once(&format!("- {{ os: {RECORDING_OS}, runner: "))
+            .and_then(|(_, rest)| rest.split_once(" }"))
+            .map(|(runner, _)| runner)
+            .expect("the recording OS's runner");
+        let nightly = workflow("nightly.yml");
+        let bump = nightly
+            .split_once("\n  bump:\n")
+            .and_then(|(_, rest)| rest.split_once("\n    steps:\n"))
+            .map(|(head, _)| head)
+            .expect("the bump job");
+        assert!(bump.contains(&format!("runs-on: {runner}\n")), "{bump}");
     }
 
     #[test]
@@ -331,31 +417,17 @@ mod tests {
             ..pin
         }
         .to_string();
-        let mut garbled = drift_everywhere(&[]);
-        garbled.insert(
-            moved_output(Leg {
-                os: "macos",
-                shard: shard_of("codex"),
-            }),
-            Value::from("[{\"source\":\"codex\"}]"),
-        );
         for legs in [
-            garbled,
-            drift_everywhere(&[("codex", "1.x")]),
-            drift_everywhere(&[("codex", &below)]),
+            everywhere(&[("codex", "1.x")]),
+            everywhere(&[("codex", &below)]),
         ] {
             assert!(plan(&legs, &[]).is_err(), "{legs:?}");
         }
     }
 
     #[test]
-    fn hermetic_yml_reports_moved_rows_from_every_os_plan_reads() {
-        let yml = std::fs::read_to_string(repo_root().join(".github/workflows/hermetic.yml"))
-            .expect("hermetic.yml");
-        assert!(
-            yml.contains(&format!("runs/{MOVED}")),
-            "the file the tier writes"
-        );
+    fn hermetic_yml_runs_every_leg_plan_reads() {
+        let yml = workflow("hermetic.yml");
         assert_eq!(
             yml.matches("- { os: ").count(),
             OSES.len(),
@@ -368,13 +440,6 @@ mod tests {
         );
         for os in OSES {
             assert!(yml.contains(&format!("- {{ os: {os}, ")), "{os}'s runner");
-        }
-        for leg in legs() {
-            assert_eq!(
-                yml.matches(&format!("{}:", moved_output(leg))).count(),
-                2,
-                "{leg}'s rows, as the job's output and the workflow's"
-            );
         }
     }
 
@@ -461,27 +526,38 @@ mod tests {
         }
     }
 
-    fn nightly() -> String {
-        std::fs::read_to_string(repo_root().join(".github/workflows/nightly.yml"))
-            .expect("nightly.yml")
-    }
-
     #[test]
     fn the_nightly_names_each_patch_where_check_reads_it() {
-        let yml = nightly();
+        let yml = workflow("nightly.yml");
         for (at, count, sites) in [
-            ("$SOURCE", 2, "the bump leg's write and publish's apply"),
-            ("${{ matrix.source }}", 1, "the bump leg's upload"),
+            ("$SOURCE", 2, "the bump job's write and publish's apply"),
+            ("${{ matrix.source }}", 1, "the bump job's upload"),
         ] {
             assert_eq!(yml.matches(&patch_name(at)).count(), count, "{sites}");
         }
     }
 
     #[test]
+    fn the_nightly_reads_every_key_an_admitted_proposal_writes() {
+        let yml = workflow("nightly.yml");
+        let admitted = serde_json::to_value(Admitted {
+            proposal: Proposal::new("codex", &v("1.0.0"), &[]),
+            paths: Vec::new(),
+        })
+        .expect("JSON");
+        let read: BTreeSet<&str> = (yml.split("matrix.").skip(1))
+            .filter_map(|rest| rest.split(|c: char| !c.is_ascii_lowercase()).next())
+            .collect();
+        for key in admitted.as_object().expect("an object").keys() {
+            assert!(read.contains(key.as_str()), "{key}");
+        }
+    }
+
+    #[test]
     fn the_nightly_finds_taken_releases_by_the_title_bumps_open_with() {
-        assert!(nightly().contains(&format!("in:title \"{TITLE_PREFIX}\"")));
+        assert!(workflow("nightly.yml").contains(&format!("in:title \"{TITLE_PREFIX}\"")));
         assert!(
-            Proposal::new("codex", &v("1.0.0"))
+            Proposal::new("codex", &v("1.0.0"), &[])
                 .title
                 .starts_with(TITLE_PREFIX)
         );

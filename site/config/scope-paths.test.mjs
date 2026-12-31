@@ -38,11 +38,23 @@ const shown = (id) => {
 
 test("site.yml's scope paths name exactly the docs the site renders and what its posts show", () => {
   const listed = scopePaths().filter((p) => p.startsWith(`${DOC_DIR}/`));
-  // Equality, not a subset: path-changed fails every later PR on a listed path
-  // that no longer exists, so a renamed doc's old path must not outlive its roster entry.
+  // Equality, not a subset: a doc the site no longer renders must stop running its build.
   assert.deepEqual(
     listed.sort(),
     [...new Set([...docs.map((d) => `${DOC_DIR}/${d.file}`), ...postIds().flatMap(shown)])].sort()
+  );
+});
+
+test("site.yml's scope paths name each action that builds what its pages load", () => {
+  const built = [
+    ...read('../../.github/workflows/site.yml').matchAll(
+      /uses: \.\/(\.github\/actions\/gen-[\w-]+)/g
+    ),
+  ].map(([, action]) => action);
+  assert.ok(built.length > 0, 'site.yml runs no `gen-` action');
+  assert.deepEqual(
+    built.filter((action) => !scopePaths().includes(action)),
+    []
   );
 });
 

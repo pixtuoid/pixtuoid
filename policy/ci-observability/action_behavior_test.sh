@@ -6,17 +6,21 @@ fail() {
     exit 1
 }
 
-# Each script below runs under the flags GitHub gives its step: `bash -e` with no
-# `shell:`, `bash -eo pipefail` with `shell: bash`
+# The script of the one step the jq filter `$2` selects in the workflow or action
+# `$1`, behind the flags GitHub runs it under: `bash -e` with no `shell:`,
+# `bash -eo pipefail` with `shell: bash`
 # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+step_script() {
+    yq -o=json '.' "$1" | jq -e -r --arg name "${3:-}" "[$2]"'
+        | if length == 1 then .[0] else error("\(length) steps match") end
+        | ({"null": "set -e", "bash": "set -eo pipefail"}["\(.shell)"] // error("unknown shell: \(.shell)"))
+          + "\n" + (.run // error("the step runs nothing"))'
+}
 workflow_step_script() {
-    local yaml_file="$1"
-    local step_name="$2"
-    STEP_NAME="$step_name" yq -e -r '
-        [.jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .run]
-        | select(length == 1)
-        | .[0]
-    ' "$yaml_file" || fail "$yaml_file has no single step named \"$step_name\""
+    # shellcheck disable=SC2016  # jq variables, not shell ones
+    step_script "$1" '.defaults.run.shell as $all | .jobs[] | (.defaults.run.shell // $all) as $job
+        | .steps[]? | select(.name == $name) | .shell //= $job' "$2" ||
+        fail "$1 has no single step named \"$2\" to run"
 }
 
 test_dir="$(mktemp -d)"
@@ -63,12 +67,12 @@ clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.tom
 unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
 [[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
 # mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
-# so without its `--yes` just fails in each fresh checkout. A clean env, since CI
-# and a caller's own mise state each trust it too
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI,
+# a caller's own mise state and the machine's config can each trust it too
 # (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
 just_untrusted() {
-    mkdir -p "$test_dir/$1/home" && cp mise.toml "$2" "$test_dir/$1/"
-    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
+    mkdir -p "$test_dir/$1/home" "$test_dir/$1/etc" && cp mise.toml "$2" "$test_dir/$1/"
+    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_SYSTEM_CONFIG_DIR="$test_dir/$1/etc" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
 }
 just_untrusted trusting justfile ||
     fail "just fails in a fresh checkout, whose mise.toml nobody has trusted"
@@ -129,7 +133,7 @@ assert_wait() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.sleeps"
     if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME=full-gate \
         FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token POLL_SECONDS=0 REPOSITORY=owner/repo SHA=abc1234 \
-        bash -e -c "$wait_script" >/dev/null 2>&1; then
+        bash -c "$wait_script" >/dev/null 2>&1; then
         [[ "$expect" == pass ]] || fail "the release wait passed $label"
     else
         [[ "$expect" == fail ]] || fail "the release wait failed $label"
@@ -159,7 +163,7 @@ assert_detect() {
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.endpoints"
     if ! PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token \
         GITHUB_OUTPUT="$output_file" PR_BRANCH_PREFIX="$detect_prefix" REPOSITORY=owner/repo SHA=abc1234 \
-        bash -e -c "$detect_script" >/dev/null 2>&1; then
+        bash -c "$detect_script" >/dev/null 2>&1; then
         [[ "$expect" == error ]] || fail "the release detection exited non-zero on $label"
         grep -q '^release=true$' "$output_file" && fail "the release detection failed open on $label"
         return 0
@@ -222,7 +226,7 @@ assert_brew() {
     : >"$summary"
     printf '%s\n' "$live" >"$brew_dir/live.rb"
     out="$(PATH="$brew_dir/bin:$PATH" GITHUB_STEP_SUMMARY="$summary" COMMITTED="$brew_committed" \
-        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -e -c "$brew_script" 2>&1)" ||
+        RUNNER_TEMP="$brew_dir" FAKE_FORMULA="${live:+$brew_dir/live.rb}" bash -c "$brew_script" 2>&1)" ||
         fail "the homebrew step held the release on $label: $out"
     if [[ -n "$out" ]]; then
         lines="$(wc -l <<<"$out" | tr -d ' ')"
@@ -252,7 +256,7 @@ assert_brew "a formula homebrew-core changed" "${bumped/delivered a test event/a
 # action's own bound, and the install never runs under it or after a failed
 # download.
 apt_action=.github/actions/apt-install/action.yml
-apt_script="$(yq -e -r '.runs.steps[0].run' "$apt_action")" || fail "apt-install has no run step"
+apt_script="$(step_script "$apt_action" '.runs.steps[0]')" || fail "apt-install has no run step"
 apt_attempts="$(yq -e -r '.runs.steps[0].env.ATTEMPTS' "$apt_action")" || fail "apt-install sets no ATTEMPTS"
 apt_bound="$(yq -e -r '.runs.steps[0].env.ATTEMPT_TIMEOUT' "$apt_action")" || fail "apt-install sets no ATTEMPT_TIMEOUT"
 ((apt_attempts > 1)) || fail "apt-install allows $apt_attempts attempt(s), so nothing retries"
@@ -281,25 +285,27 @@ printf 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubu
 run_apt() {
     rm -f "$apt_dir/log" "$apt_dir/log.n"
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
-    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES="pkg-a pkg-b" \
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -eo pipefail -c "$apt_script" >/dev/null 2>&1
+        bash -c "$apt_script" >"$apt_dir/out" 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
-[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b$")" == 1 ]] ||
+[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b pkg-c$")" == 1 ]] ||
     fail "apt-install did not bound the package download by its ATTEMPT_TIMEOUT: $(<"$apt_dir/log")"
-[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b$')" == 1 ]] ||
+[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b pkg-c$')" == 1 ]] ||
     fail "apt-install did not install the downloaded packages: $(<"$apt_dir/log")"
 if grep -q '^timeout .*--no-download' "$apt_dir/log"; then fail "apt-install bounded the install itself"; fi
 for kind in update download; do
     run_apt "$kind" $((apt_attempts - 1)) || fail "apt-install did not recover from a failed $kind on its last attempt"
     pattern=" update\$"
-    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b\$"
+    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b pkg-c\$"
     [[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*$pattern")" == "$apt_attempts" ]] ||
         fail "apt-install did not retry each failed $kind: $(<"$apt_dir/log")"
     run_apt "$kind" "$apt_attempts" && fail "apt-install passed after every $kind failed"
     [[ "$(apt_count '--no-download')" == 0 ]] || fail "apt-install installed after every $kind failed"
+    grep -q '^::error .*::pkg-a pkg-b pkg-c after' "$apt_dir/out" ||
+        fail "apt-install's error does not name each package on its one line: $(<"$apt_dir/out")"
 done
 # Each attempt leads with the next mirror, and the rest of the list keeps its
 # place.
@@ -320,7 +326,7 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
-changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
+changed_script="$(step_script .github/actions/path-changed/action.yml '.runs.steps[0]')" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
 git init -q "$repo" && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -329,17 +335,19 @@ git -C "$repo" checkout -qb pr && echo b >"$repo/other" && git -C "$repo" rm -q 
 git -C "$repo" checkout -q - && git -C "$repo" merge -q --no-ff --no-edit pr
 changed() {
     : >"$test_dir/changed-output"
-    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -eo pipefail -c "$changed_script") ||
+    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -c "$changed_script") ||
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
+[[ "$(changed "$repo" pull_request $'lock\nother')" == true ]] || fail "path-changed read the first line of its paths alone"
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
-[[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
-if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -eo pipefail -c "$changed_script") >/dev/null 2>&1; then
-    fail "path-changed judged a path that exists on neither side"
-fi
+for absent in gone no-such-file; do
+    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -c "$changed_script") >/dev/null 2>&1; then
+        fail "path-changed judged $absent, which the PR deletes or never had"
+    fi
+done
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
 git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -C "$test_dir/no-parent" add lock &&
     git -C "$test_dir/no-parent" -c user.email=t@t -c user.name=t commit -q -m only
@@ -347,6 +355,51 @@ git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -
     fail "path-changed passed a diff it could not run: $(<"$test_dir/no-parent.err")"
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
+
+# The tracked files stdin names.
+tracked_files() { comm -12 <(grep -oE '[[:alnum:]_./-]+' | sort -u) <(git ls-files | sort); }
+
+# ── ci-lint.yml: a PR that changes no path the `licenses` step compares skips the
+# notices, so those paths cover each file the recipes name and each workspace
+# manifest: Cargo.lock lists a dependency whether or not a feature turns it on
+# (https://doc.rust-lang.org/1.100.0/cargo/reference/resolver.html#features).
+license_paths="$(yq -e -r '.jobs.hygiene.steps[] | select(.id == "licenses") | .with.paths' .github/workflows/ci-lint.yml | tr ' ' '\n')" ||
+    fail "ci-lint.yml has no \`licenses\` step with paths"
+member_manifests="$(yq -e -p toml -o=json '.workspace.members' Cargo.toml | jq -r '.[] + "/Cargo.toml"')" ||
+    fail "Cargo.toml lists no workspace members"
+notice_recipes="$(just --show crate-licenses && just --show stage-notices)" || fail "a notices recipe is gone"
+notice_files="$(tracked_files <<<"$notice_recipes")"
+[[ -n "$notice_files" ]] || fail "the notices recipes name no tracked file"
+unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files") <(sort <<<"$license_paths"))"
+[[ -z "$unlisted_inputs" ]] || fail "ci-lint.yml's \`licenses\` paths lack these inputs of the notices: $unlisted_inputs"
+
+# ── setup-npm: a Node or npm bump must run what installs through it, so a
+# path-changed list that gates a job calling setup-npm, or a step whose recipe
+# needs `_npm`, names setup-npm and each file it reads those versions from.
+npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
+    fail "cannot read the files setup-npm reads Node's and npm's versions from"
+[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
+npm_sources+=$'\n'.github/actions/setup-npm
+npm_recipes="$(just --dump --dump-format json | jq -c '[.recipes[] | select(any(.dependencies[]; .recipe == "_npm")) | .name]')" ||
+    fail "cannot read the recipes that need _npm"
+[[ "$npm_recipes" != '[]' ]] || fail "no recipe needs _npm"
+npm_gates="$(
+    for f in .github/workflows/*.yml; do
+        yq -o=json '.' "$f" | jq -r --arg f "$f" --argjson recipes "$npm_recipes" '
+            .jobs as $jobs | $jobs | to_entries[] | .key as $job | .value.steps[]?
+            | select(.uses == "./.github/actions/path-changed") | . as $gate
+            | select(any($jobs[]; ((.if // "") | contains("needs.\($job).outputs."))
+                                  and any(.steps[]?; .uses == "./.github/actions/setup-npm"))
+                     or any($jobs[$job].steps[]; ((.if // "") | contains("steps.\($gate.id).outputs."))
+                                                 and any((.run // "") | scan("just ([a-z-]+)")[]; IN($recipes[]))))
+            | "\($f) \(.id) \(.with.paths)"' || exit 1
+    done
+)" || fail "cannot read the lists that gate setup-npm"
+[[ -n "$npm_gates" ]] || fail "no path-changed list gates setup-npm"
+while read -r f id paths; do
+    unlisted_sources="$(comm -23 <(sort <<<"$npm_sources") <(tr ' ' '\n' <<<"$paths" | sort))"
+    [[ -z "$unlisted_sources" ]] || fail "$f's \`$id\` paths lack setup-npm or a file it reads Node's or npm's version from: $unlisted_sources"
+done <<<"$npm_gates"
 
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
 file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"
@@ -376,7 +429,7 @@ file_plan() {
     [[ -z "$1" ]] || printf '%s' "$1" >"$plans/plan.json"
     (cd "$plans" && PATH="$file_bin:$PATH" GH_LOG="$test_dir/gh.log" GH_BODIES="$test_dir/gh.bodies" FAKE_FAIL="$2" \
         HERMETIC_LABEL=hermetic HERMETIC_LIMIT=1000 GH_TOKEN=t GH_REPO=o/r RUNNER_TEMP="$test_dir" \
-        bash -e -c "$file_script") >"$test_dir/file.out" 2>&1
+        bash -c "$file_script") >"$test_dir/file.out" 2>&1
 }
 opened='<!-- hermetic-source: hermes -->\nopened'
 plan='{"actions":[{"do":"open","title":"hermetic: hermes","body":"'"$opened"'"},{"do":"comment","number":7,"body":"commented"},{"do":"reopen","number":5,"body":"reopened"},{"do":"close","number":8,"body":"closed"}],"lost":[],"unacquired":[]}'
@@ -528,7 +581,7 @@ chmod +x "$pw_bin/npx"
 pw_run() {
     : >"$test_dir/pw.out"
     FAKE_REPORT="$1" FAKE_STATUS="$2" GITHUB_OUTPUT="$test_dir/pw.out" PATH="$pw_bin:$PATH" \
-        bash -e -c "$pw_script" >/dev/null 2>&1
+        bash -c "$pw_script" >/dev/null 2>&1
 }
 pw_run 'All system dependencies are installed.' 0 || fail "the Playwright step failed with nothing missing"
 [[ "$(<"$test_dir/pw.out")" == "packages=" ]] || fail "nothing missing still asked apt-install for: $(<"$test_dir/pw.out")"

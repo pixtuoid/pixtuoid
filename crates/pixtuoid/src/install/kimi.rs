@@ -3,12 +3,12 @@
 //! Writes the GLOBAL Kimi config (`<KIMI_CODE_HOME>/config.toml`, default
 //! `~/.kimi-code/config.toml`) — Kimi's documented hooks live in a top-level
 //! `[[hooks]]` array of tables
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>).
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L42>).
 //!
 //! Load-bearing details:
 //! - **NO `_pixtuoid` sentinel.** Kimi's `[[hooks]]` allows EXACTLY four fields
 //!   (`event`/`matcher`/`command`/`timeout`) and extra fields fail the config
-//!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L51>),
+//!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L51>),
 //!   so managed-entry detection keys on the **command** instead (see
 //!   [`is_managed_command`]), whatever path the shim is at, so it still matches after
 //!   that changes.
@@ -16,7 +16,7 @@
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
 //! - **Shell execution.** Kimi runs the `command` under a shell
-//!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>),
+//!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>),
 //!   so the OS forms are `hook_cmd::shell_hook_command`'s.
 
 use std::path::{Path, PathBuf};
@@ -31,10 +31,12 @@ use pixtuoid_core::source::kimi::SOURCE_NAME;
 /// Each has a decoder arm (`every_registered_kimi_event_decodes`).
 pub(crate) const KIMI_EVENTS: &[&str] = &[
     "SessionStart",
+    "TurnStarted",
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
+    "PermissionResult",
     "Stop",
     "StopFailure",
     "Interrupt",
@@ -42,15 +44,15 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 ];
 
 /// Per-entry `timeout` (seconds). Kimi fails OPEN on a non-zero/timeout
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L90-L91>),
-/// so this only bounds a pathologically hung shim on the blocking-capable events
-/// (`PreToolUse`/`Stop`, `#L106-L107`). Kimi's accepted range is 1–600
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L49>).
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L94-L95>),
+/// so this only bounds how long a hung shim holds Kimi up, on an event it waits
+/// for. Kimi's accepted range is 1–600
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L49>).
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 
 /// The data-root dir Kimi reads its `config.toml` from, its `resolveKimiHome`
 /// and `resolveConfigPath`
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L181>):
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L172-L185>):
 /// `$KIMI_CODE_HOME` verbatim, with no `~`-expand, else `<home>/.kimi-code`.
 fn kimi_config_dir() -> Result<PathBuf> {
     resolve_config_dir(
@@ -67,8 +69,8 @@ fn resolve_config_dir(
 ) -> Result<PathBuf> {
     // Kimi cannot start without a home, so no override places hooks it reads:
     // each session entry reads `os.homedir()` through `resolveKimiHome`'s default
-    // argument, override set or not (`packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L174`
-    // @ 2.8.1; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L102`), and
+    // argument, override set or not (`packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L172-L178`
+    // @ 2.12.0; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L119`), and
     // Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
     let home = home.ok_or_else(|| {
         io::home_unset(

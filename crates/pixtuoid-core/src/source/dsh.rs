@@ -91,7 +91,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at `dsh-v0.2.2-rc.5`), and the child's own `session_end` ends it
             // (`dsh/fixtures/subagent-hermetic`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             // The `turn/end` of a turn cut by shutdown (SIGINT) is written as its
             // agent is torn down, when `agentLoop` or the plugin that created the
             // agent unloads (`packages/core/agent-loop/src/index.ts:204`, `:321-344`
@@ -124,23 +123,6 @@ const APPROVAL_DECIDED: &str = "approval_decided";
 const MODEL: &str = "model";
 const USAGE: &str = "usage";
 
-/// The payload types this decoder turns into events. Pinned to its arms by
-/// `every_exported_set_is_exactly_its_dispatch_arms`, and to what the plugin
-/// sends by the installer's `the_plugin_sends_exactly_what_the_decoder_reads`.
-#[cfg(any(test, feature = "harness"))]
-#[doc(hidden)]
-pub const DECODED_EVENTS: &[&str] = &[
-    SESSION_START,
-    SESSION_END,
-    TURN_END,
-    TOOL_CALL,
-    TOOL_RESULT,
-    APPROVAL_ASKED,
-    APPROVAL_DECIDED,
-    MODEL,
-    USAGE,
-];
-
 /// dsh's subagent dispatch tools. The first is capture-verified
 /// (`dsh/fixtures/subagent-hermetic`: the parent streams a `tool_call` naming it,
 /// the child arrives as its own `parentSession`-linked session, and the
@@ -172,6 +154,23 @@ const ENVELOPE: Envelope = Envelope {
         field: "sessionId",
     },
 };
+
+/// The payload types this decoder turns into events. Pinned to its arms by
+/// `every_exported_set_is_exactly_its_dispatch_arms`, and to what the plugin
+/// sends by the installer's `the_plugin_sends_exactly_what_the_decoder_reads`.
+#[cfg(any(test, feature = "harness"))]
+#[doc(hidden)]
+pub const DECODED_EVENTS: &[&str] = &[
+    SESSION_START,
+    SESSION_END,
+    TURN_END,
+    TOOL_CALL,
+    TOOL_RESULT,
+    APPROVAL_ASKED,
+    APPROVAL_DECIDED,
+    MODEL,
+    USAGE,
+];
 
 /// Decode one plugin payload into `AgentEvent`s (`HookDecoding::ClaimsAll`).
 ///

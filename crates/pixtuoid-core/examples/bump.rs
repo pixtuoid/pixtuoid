@@ -1,29 +1,31 @@
-//! The nightly's pin bumps, one subcommand per job; the rules are
-//! `pixtuoid_core::harness::hermetic::bump`'s.
+//! What reads and moves the CLIs' pins. `USAGE` names each subcommand's arguments;
+//! the nightly's bumps follow `pixtuoid_core::harness::hermetic::bump`'s rules.
 //!
-//! - `plan <taken.json> <drift.json>`: the proposals, as JSON, given the titles
-//!   `gh pr list --json title` names and the drift job's outputs.
+//! - `plan`: the proposals, as JSON, given the titles `gh pr list --json title`
+//!   names, the run's jobs as `gh api --paginate --slurp` lists them and every
+//!   leg's verdicts under the `verdicts` dir.
 //! - `plugin-types`: every plugin host's npm packages at its source's
 //!   `verified_version`, one `name@version` per line, for `just plugin-types`.
-//! - `patch <source> <out>`: the tree's bump of `source` as a patch at `out`;
-//!   nothing is written when the tree is unchanged.
-//! - `check <proposals.json> <patches>`: each proposal's patch in `patches`,
-//!   applied to the clean tree and judged by what git says it changed, then
-//!   wiped; prints what publish opens, as JSON.
+//! - `patch`: the tree's bump of `source` as a patch at `out`; nothing is written
+//!   when the tree is unchanged.
+//! - `check`: each proposal's patch in `patches`, applied to the clean tree and
+//!   judged by what git says it changed, then wiped; prints what publish opens, as
+//!   JSON.
 //!
-//! Exits 0 on success, 1 on a refusal (any patch refused refuses them all), and
-//! 2 on a usage error.
+//! Exits 0 on success, 2 on a usage error, and 1 on any other failure (any patch
+//! refused refuses them all).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pixtuoid_core::harness::hermetic::bump::{self, Proposal};
+use pixtuoid_core::harness::hermetic::bump::{self, Admitted, Proposal};
+use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
 use pixtuoid_core::harness::hermetic::{self, Profile, pin};
-use pixtuoid_core::harness::read_json;
+use pixtuoid_core::harness::{read_json, repo_root, z_fields};
 use semver::Version;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-const USAGE: &str = "usage: bump plan <taken.json> <drift.json>\n       \
+const USAGE: &str = "usage: bump plan <taken.json> <jobs.json> <verdicts>\n       \
                      bump plugin-types\n       \
                      bump patch <source> <out>\n       \
                      bump check <proposals.json> <patches>";
@@ -31,7 +33,9 @@ const USAGE: &str = "usage: bump plan <taken.json> <drift.json>\n       \
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["plan", taken, drift] => plan(Path::new(taken), Path::new(drift)),
+        ["plan", taken, jobs, verdicts] => {
+            plan(Path::new(taken), Path::new(jobs), Path::new(verdicts))
+        }
         ["plugin-types"] => {
             for p in hermetic::PROFILES {
                 for package in p.plugin_types {
@@ -58,13 +62,15 @@ struct Titled {
     title: String,
 }
 
-fn plan(taken: &Path, drift: &Path) -> Result<(), String> {
+fn plan(taken: &Path, jobs: &Path, verdicts: &Path) -> Result<(), String> {
     let taken: Vec<String> = read_json::<Vec<Titled>>(taken)
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|t| t.title)
         .collect();
-    let proposals = bump::plan(&read_json(drift).map_err(|e| e.to_string())?, &taken)?;
+    let jobs: Vec<JobsPage> = read_json(jobs).map_err(|e| e.to_string())?;
+    let files = night::leg_files(verdicts).map_err(|e| e.to_string())?;
+    let proposals = bump::plan(&files, &jobs, &taken)?;
     println!(
         "{}",
         serde_json::to_string(&proposals).map_err(|e| e.to_string())?
@@ -79,7 +85,7 @@ fn profile(source: &str) -> Result<&'static Profile, String> {
 /// `git` at the repository root; its stdout.
 fn git(args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new("git")
-        .current_dir(bump::repo_root())
+        .current_dir(repo_root())
         .args(args)
         .output()
         .map_err(|e| format!("git {args:?}: {e}"))?;
@@ -96,10 +102,7 @@ fn git(args: &[&str]) -> Result<Vec<u8>, String> {
 
 /// The paths in git's `-z` output.
 fn paths(z: &[u8]) -> Vec<PathBuf> {
-    z.split(|&b| b == 0)
-        .filter(|n| !n.is_empty())
-        .map(|n| PathBuf::from(String::from_utf8_lossy(n).into_owned()))
-        .collect()
+    z_fields(z).into_iter().map(PathBuf::from).collect()
 }
 
 /// What the tree changed against HEAD, once each untracked file `marks` is in
@@ -154,14 +157,6 @@ fn patch(source: &str, out: &Path) -> Result<(), String> {
     std::fs::write(out, diff).map_err(|e| format!("{out:?}: {e}"))
 }
 
-/// What publish opens: the proposal, and the paths `add-paths` stages.
-#[derive(Serialize)]
-struct Admitted {
-    #[serde(flatten)]
-    proposal: Proposal,
-    paths: Vec<String>,
-}
-
 fn check(proposals: &Path, patches: &Path) -> Result<(), String> {
     // Each patch is judged against HEAD and wiped after, so anything else in
     // the tree would be judged or lost.
@@ -172,7 +167,7 @@ fn check(proposals: &Path, patches: &Path) -> Result<(), String> {
     for proposal in read_json::<Vec<Proposal>>(proposals).map_err(|e| e.to_string())? {
         let file = patches.join(bump::patch_name(&proposal.source));
         if !file.is_file() {
-            eprintln!("{}: no patch, so its bump leg failed", proposal.source);
+            eprintln!("{}: no patch, so its bump job failed", proposal.source);
             continue;
         }
         let p = profile(&proposal.source)?;

@@ -836,8 +836,8 @@ mod tests {
     #[tokio::test]
     async fn a_source_death_reaches_the_headless_reader_once() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
-        let death = pixtuoid_core::source::manager::SourceDeath::new("codex", "gone");
-        let line = crate::runtime::format_source_death(&death);
+        let deaths = ["codex", "grok"]
+            .map(|source| pixtuoid_core::source::manager::SourceDeath::new(source, "gone"));
         let (deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let out = crate::test_capture::Buf::default();
         let (quit_tx, quit_rx) = tokio::sync::oneshot::channel::<()>();
@@ -853,18 +853,20 @@ mod tests {
         let lines = |n: usize| {
             let out = out.clone();
             tokio::time::timeout(Duration::from_secs(5), async move {
-                while out.text().lines().count() < n {
+                // A line is out once its newline is, a write of its own.
+                while out.text().matches('\n').count() < n {
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
             })
         };
-        deaths_tx.send(vec![death.clone()]).unwrap();
+        deaths_tx.send(deaths[..1].to_vec()).unwrap();
         lines(1).await.expect("the first death's line");
-        deaths_tx.send(vec![death.clone(), death]).unwrap();
+        deaths_tx.send(deaths.to_vec()).unwrap();
         lines(2).await.expect("the second death's line");
         let _ = quit_tx.send(());
         assert!(matches!(run.await, Ok(Ok(Some(_)))));
-        assert_eq!(out.text(), format!("{line}\n{line}\n"));
+        let each = deaths.map(|death| crate::runtime::format_source_death(&death) + "\n");
+        assert_eq!(out.text(), each.concat());
     }
 
     #[tokio::test]

@@ -75,8 +75,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // nothing: only a tool call brings a swept session back.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
-            child_hooks_unnamed: false,
+            // No step or hook decodes to a dispatch.
+            child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
