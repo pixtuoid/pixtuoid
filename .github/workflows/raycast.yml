@@ -51,7 +51,7 @@ jobs:
       # lines 916, 920, 926).
       - run: npx ray build -e dist -I -o "$RUNNER_TEMP/ray-dist"
       # The store's icon and metadata checks; its prettier and eslint read only src/**
-      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.13.1/dist/commands/lint/index.js
+      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/lint/index.js
       # lines 235, 243, 244).
       - run: npx ray lint
       - run: npm test
