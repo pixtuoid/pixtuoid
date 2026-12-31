@@ -360,7 +360,7 @@ mod tests {
     use super::*;
     use crate::anim::Motion;
     use crate::cutaway::paint::render_cutaway;
-    use crate::display::compose::tests::{empty_frame, list_at, lively_office, sit_down};
+    use crate::display::compose::tests::{empty_frame, lively_office, sit_down};
     use crate::display::{DisplayList, PieceKind};
     use crate::floor::Conditions;
     use crate::hit::HoverTarget;
@@ -764,10 +764,13 @@ mod tests {
             }
         }
 
-        const HOUR: u32 = 12;
-
         fn now() -> SystemTime {
-            crate::localclock::at_hour(Self::HOUR)
+            crate::localclock::at_hour(12)
+        }
+
+        /// What [`Self::show`] draws under.
+        fn showing() -> Showing<'static> {
+            crate::display::compose::tests::showing(clear_sky(), Self::now())
         }
 
         fn office(&self) -> Office<'_> {
@@ -781,7 +784,15 @@ mod tests {
 
         /// `frame`'s list, as [`Self::show`] draws it.
         fn list(&self, frame: &SimFrame) -> DisplayList<'_> {
-            list_at(frame, self.office(), Self::HOUR)
+            compose(
+                frame,
+                self.office(),
+                Self::showing(),
+                (
+                    &mut crate::display::compose::LightCache::default(),
+                    &mut crate::outside::OutsideCache::default(),
+                ),
+            )
         }
 
         /// `frame`'s pieces bar the badges as `(is a desk, box, agent)`, back
@@ -814,7 +825,7 @@ mod tests {
                 &stepped,
                 normal(),
                 self.scale,
-                crate::display::compose::tests::showing(clear_sky(), Self::now()),
+                Self::showing(),
                 (&mut cache, &mut outside),
             );
             Hovers::clone(canvas.hovers().expect("a frame"))
@@ -1028,7 +1039,7 @@ mod tests {
                 &stepped,
                 normal(),
                 h.scale,
-                crate::display::compose::tests::showing(clear_sky(), Hovering::now()),
+                Hovering::showing(),
                 (&mut cache, &mut outside),
             )
             .dirty;
@@ -1053,7 +1064,7 @@ mod tests {
     fn a_new_tally_repaints_only_the_board() {
         let h = Hovering::new();
         let seated = h.frames.last().expect("a seated frame");
-        let quiet = crate::display::compose::tests::showing(clear_sky(), Hovering::now());
+        let quiet = Hovering::showing();
         let counts = crate::tally::StateCounts {
             running: 3,
             total: 3,

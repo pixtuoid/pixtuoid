@@ -884,8 +884,8 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     );
 }
 
-/// A seat is no one else's while its sitter is in a pointer's hand or on its way
-/// out of it.
+/// A seat is no one else's while its sitter is in a pointer's hand or walking out
+/// of the office.
 #[test]
 fn a_carried_or_leaving_sitter_keeps_its_seat() {
     let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
@@ -909,7 +909,7 @@ fn a_carried_or_leaving_sitter_keeps_its_seat() {
 /// One a pointer lifted and set down is off its trip, so whoever wants the seat
 /// may take it.
 #[test]
-fn a_sitter_set_down_elsewhere_gives_up_its_seat() {
+fn a_sitter_set_down_gives_up_its_seat() {
     let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
     let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
     let mut walk = tripping_at(3, WaypointKind::MeetingChair);
