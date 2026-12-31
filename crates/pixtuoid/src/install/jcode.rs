@@ -1,6 +1,5 @@
 //! Jcode's directly executed commands in its shared TOML config.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
@@ -205,23 +204,9 @@ fn override_env(event: &str) -> String {
     format!("JCODE_HOOK_{}", event.to_ascii_uppercase())
 }
 
-/// Whether the override `value` still runs the config's `shim`: a TOML array of strings
-/// holds commands, anything else is one.
-fn override_keeps_ours(value: &str, shim: &ShimRef) -> bool {
-    let value = value.trim();
-    toml::from_str::<BTreeMap<String, Vec<String>>>(&format!("commands = {value}"))
-        .map_or_else(
-            |_| vec![value.to_owned()],
-            |mut parsed| parsed.remove("commands").unwrap_or_default(),
-        )
-        .iter()
-        .filter_map(|command| managed_path(command.trim()))
-        .any(|path| ShimRef::Absolute(path) == *shim)
-}
-
-/// What in this process's environment keeps Jcode from running the hooks that name `shim`:
-/// notes, since the Jcode that runs may have started from another.
-fn env_notes(shim: &ShimRef) -> Vec<String> {
+/// What in this process's environment overrides our hooks: notes, since the Jcode that runs
+/// may have started from another.
+fn env_notes() -> Vec<String> {
     let mut notes = Vec::new();
     // Jcode asks only whether it is there
     // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L357-L359).
@@ -235,9 +220,7 @@ fn env_notes(shim: &ShimRef) -> Vec<String> {
         .map(|event| override_env(event))
         .filter(|var| {
             // Not `text_env`, which reads the empty value that turns a hook off as unset.
-            std::env::var_os(var)
-                .and_then(|value| value.into_string().ok())
-                .is_some_and(|value| !override_keeps_ours(&value, shim))
+            std::env::var_os(var).is_some_and(|value| value.to_str().is_some())
         })
         .collect();
     if !displaced.is_empty() {
@@ -272,7 +255,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         }
     }
     SchemaParse {
-        notes: env_notes(&shim),
+        notes: env_notes(),
         ..assemble(&missing, shim, vec![])
     }
 }
@@ -301,8 +284,6 @@ mod tests {
     fn verify_notes_each_environment_override_that_displaces_our_hook() {
         let command = command();
         let installed = merge_install("", &command).unwrap().content;
-        let ours_among =
-            Value::Array(vec!["notify".into(), format!(" {command} ").into()]).to_string();
         let sets = |vars: &[(&str, &str)]| {
             let ambient = std::iter::once(HOOKS_OFF_ENV.to_owned())
                 .chain(JCODE_EVENTS.iter().map(|event| override_env(event)))
@@ -324,19 +305,7 @@ mod tests {
         };
 
         assert!(sets(&[]).is_empty());
-        let another_shim =
-            hook_command(&std::env::temp_dir().join("old/pixtuoid-hook"), true).unwrap();
-        let ours_beside_a_number = format!("[{}, 7]", Value::String(command.clone()));
-        for replaced in [
-            "notify",
-            "",
-            " ",
-            "[]",
-            "['notify']",
-            "[7]",
-            &ours_beside_a_number,
-            &another_shim,
-        ] {
+        for replaced in ["notify", "", &command] {
             assert_eq!(
                 sets(&[("JCODE_HOOK_TURN_START", replaced)]),
                 displaced("JCODE_HOOK_TURN_START"),
@@ -350,17 +319,6 @@ mod tests {
             ]),
             displaced("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
         );
-        for kept in [
-            &command,
-            &format!(" {command} "),
-            &ours_among,
-            &format!("\n{ours_among}"),
-        ] {
-            assert!(
-                sets(&[("JCODE_HOOK_TURN_START", kept)]).is_empty(),
-                "{kept}"
-            );
-        }
         for present in ["1", ""] {
             assert_eq!(
                 sets(&[("JCODE_HOOKS_DISABLED", present)]),
@@ -378,7 +336,7 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let unreadable = std::ffi::OsStr::from_bytes(b"\xff");
         temp_env::with_var("JCODE_HOOK_TURN_START", Some(unreadable), || {
-            let notes = env_notes(&ShimRef::Unknown).join("; ");
+            let notes = env_notes().join("; ");
             assert!(!notes.contains("JCODE_HOOK_TURN_START"), "{notes}");
         });
     }
