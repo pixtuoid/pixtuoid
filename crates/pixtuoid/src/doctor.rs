@@ -767,22 +767,23 @@ fn probe_terminal_caps(
 /// through `resolved_source_root` — the SAME call the driver makes, since a second copy
 /// could show a healthy path while the watcher polled another.
 fn collect_roots() -> Vec<RootStatus> {
+    use pixtuoid_core::source::omp;
     registry::REGISTRY
         .iter()
         .filter(|d| d.has_root())
         .filter_map(|d| {
             let resolved = pixtuoid_core::source::resolved_source_root(d.name);
             let env = d.home_env.map(|v| {
-                // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
-                // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
-                let set = pixtuoid_core::platform::path_env(v);
-                // omp alone may ignore its override (`omp::resolve_omp_agent_dir_parts`
-                // says when), and it takes one unexpanded.
-                let ignored = |dir: &std::path::PathBuf| {
-                    d.name == pixtuoid_core::source::omp::SOURCE_NAME
-                        && !resolved.as_ref().is_some_and(|root| root.starts_with(dir))
+                // omp alone may ignore its override, or read it from a file of its own.
+                let moved = if d.name == omp::SOURCE_NAME {
+                    omp::omp_agent_dir_is_overridden()
+                } else {
+                    // The SAME `path_env` the resolvers use, or the two disagree: `env::var`
+                    // reads a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS
+                    // wrong (#172).
+                    pixtuoid_core::platform::path_env(v).is_some()
                 };
-                (v, set.is_some_and(|dir| !ignored(&dir)))
+                (v, moved)
             });
             let root = match resolved {
                 Some(root) => {
@@ -2139,18 +2140,19 @@ mod tests {
 
     #[test]
     fn omps_override_explains_its_root_only_where_omp_reads_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let env_of_omp = |profile: Option<&str>| {
+        let var = "PI_CODING_AGENT_DIR";
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let env_of_omp = |dir: Option<&str>, profile: Option<&str>| {
             temp_env::with_vars(
                 [
-                    ("HOME", Some(tmp.path().as_os_str())),
-                    ("USERPROFILE", Some(tmp.path().as_os_str())),
-                    (
-                        "PI_CODING_AGENT_DIR",
-                        Some(tmp.path().join("agent").as_os_str()),
-                    ),
+                    ("HOME", Some(home.as_os_str())),
+                    ("USERPROFILE", Some(home.as_os_str())),
+                    (var, dir.map(|d| home.join(d)).as_deref().map(AsRef::as_ref)),
                     ("OMP_PROFILE", profile.map(std::ffi::OsStr::new)),
                     ("PI_PROFILE", None),
+                    ("PI_CONFIG_DIR", None),
+                    ("XDG_DATA_HOME", None),
                 ],
                 || {
                     let roots = collect_roots();
@@ -2159,9 +2161,22 @@ mod tests {
                 },
             )
         };
-        let var = "PI_CODING_AGENT_DIR";
-        assert_eq!(env_of_omp(None), (Some((var, true)), true));
-        assert_eq!(env_of_omp(Some("work")), (Some((var, false)), false));
+        let (moved, unmoved) = ((Some((var, true)), true), (Some((var, false)), false));
+        assert_eq!(env_of_omp(Some("agent"), None), moved);
+        assert_eq!(env_of_omp(None, None), unmoved);
+        assert_eq!(env_of_omp(Some("agent"), Some("work")), unmoved);
+        assert_eq!(
+            env_of_omp(Some(".omp"), Some("work")),
+            unmoved,
+            "an ignored override the profile's own root sits under"
+        );
+        let dotenv = format!("{var}={}\n", home.join("agent").display());
+        std::fs::write(home.join(".env"), dotenv).unwrap();
+        assert_eq!(
+            env_of_omp(None, None),
+            moved,
+            "set in omp's own `.env` alone"
+        );
     }
 
     #[test]
