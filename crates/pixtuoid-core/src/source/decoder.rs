@@ -664,8 +664,9 @@ pub(crate) fn hook_identity(
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own, but for the one
-/// behind a start (`pid_carrier`).
+/// child past its cascade. A source's own arms set their own. Whichever arm
+/// decodes it, each start of a source whose hooks name its pid gets one more
+/// behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -759,9 +760,9 @@ pub(crate) fn decode_hook_object(
 }
 
 /// The `Identity` that goes behind `ev` where it is a start: the listener stamps
-/// a focus pid onto that event alone, so a click would find no pid before the
-/// session's next one. Behind, since the reducer refuses one for a session that
-/// has just ended until its start brings it back.
+/// a focus pid onto an `Identity` alone, so without it a click finds no pid until
+/// the session's next `Identity`. Behind, since the reducer refuses one for a
+/// session that has just ended until its start brings it back.
 fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
     let AgentEvent::SessionStart {
         agent_id,
