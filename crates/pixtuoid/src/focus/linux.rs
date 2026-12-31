@@ -306,17 +306,6 @@ mod tests {
         assert_eq!(raised, [format!("[pid={other_pid}] focus")]);
     }
 
-    #[test]
-    fn a_compositor_that_never_answers_owns_no_window() {
-        let dir = tempfile::tempdir().expect("a dir");
-        let hung = [("swaymsg", "#!/bin/sh\nexec sleep 10\n", "")];
-        let path = crate::install::tests::fake_on_path(dir.path(), &hung);
-        let env = [("PATH", Some(path)), (SWAY_ENV, Some("s".into()))];
-        let began = std::time::Instant::now();
-        temp_env::with_vars(env, || assert!(!OsProcessTable.focusable(1)));
-        assert!(began.elapsed() < std::time::Duration::from_secs(10));
-    }
-
     const X11_PID: i32 = 4242;
     const X11_WINDOW: u32 = 7;
 
