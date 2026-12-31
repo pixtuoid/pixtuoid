@@ -110,16 +110,20 @@
     `against` names, so a script changes only beside an edit of that copy.
     Code also runs outside the `run:` text. A write-token job sets no
     `container`, which picks where its steps run, and no `services`, whose
-    images can share volumes with its steps; its steps set no `shell`, and
-    neither it nor the workflow sets `defaults`. Every `env` a write-token
-    job sees, the workflow's included, maps only the keys those jobs see
-    today.
+    images can share volumes with its steps; its steps set no `shell` and no
+    `working-directory`, and neither it nor the workflow sets `defaults`. In a
+    tree directory laid out as a bare repository, git reads that directory's
+    config, whose `core.fsmonitor` can name a command to run, unless
+    `safe.bareRepository` is `explicit`, which Git 2.x doesn't default to
+    (https://git-scm.com/docs/git-config#Documentation/git-config.txt-safebareRepository).
+    Every `env` a write-token job sees, the workflow's included, maps only the
+    keys those jobs see today.
   assert: |
     (.jobs | {publish, file} | with_entries(select(.value != null))) as $jobs
     | [$jobs[].steps[]?] as $steps
     | ($jobs | map_values([.steps[]? | .run // empty])) == $against[.name]
       and ([$jobs[] | has("container") or has("services")] | any | not)
-      and ([$steps[] | select(has("shell"))] == [])
+      and ([$steps[] | select(has("shell") or has("working-directory"))] == [])
       and ([.defaults, $jobs[].defaults] | all(. == null))
       and ([.env, $jobs[].env, $steps[].env | select(. != null)]
            | all(type == "object" and keys - ["GH_REPO", "GH_TOKEN", "HERMETIC_LABEL", "HERMETIC_LIMIT", "SOURCE"] == []))
@@ -128,6 +132,7 @@
     - '.jobs.publish.container = {"image": "ubuntu", "env": {"BASH_ENV": "scripts/x.sh"}}'
     - '.jobs.publish.services = {"x": {"image": "ubuntu"}}'
     - '(.jobs.publish.steps[] | select(has("run"))).shell = "bash scripts/x.sh {0}"'
+    - '(.jobs.publish.steps[] | select(has("run")))["working-directory"] = "site"'
     - '.jobs.publish.defaults = {"run": {"shell": "bash scripts/x.sh {0}"}}'
     - '.defaults = {"run": {"shell": "bash scripts/x.sh {0}"}}'
     - '(.jobs.publish.steps[] | select(has("run"))).env.BASH_ENV = "scripts/x.sh"'
