@@ -560,19 +560,6 @@ mod tests {
     }
 
     #[test]
-    fn tool_args_spoofed_subagent_type_does_not_make_task() {
-        let ev = decode(json!({
-            "event": "PreToolUse", "sessionId": "s", "cwd": "/r",
-            "toolName": "read_file",
-            "toolArgs": {"path": "x.go", "subagent_type": null}
-        }));
-        assert!(
-            matches!(&ev, AgentEvent::ToolUseStart { detail: Some(d), .. } if !d.is_task()),
-            "spoofed subagent_type must stay Generic"
-        );
-    }
-
-    #[test]
     fn a_subagents_events_register_it_under_its_parent() {
         let child = AgentId::from_parts(SOURCE_NAME, "p:subagent:call_1");
         let evs = decode_all(json!({

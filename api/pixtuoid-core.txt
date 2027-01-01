@@ -663,7 +663,6 @@ pub mod pixtuoid_core::source::drift
 pub enum pixtuoid_core::source::drift::DriftKind
 pub pixtuoid_core::source::drift::DriftKind::MissingField
 pub pixtuoid_core::source::drift::DriftKind::ShapeDrift
-pub pixtuoid_core::source::drift::DriftKind::UnknownDispatch
 pub pixtuoid_core::source::drift::DriftKind::UnknownEvent
 impl core::clone::Clone for pixtuoid_core::source::drift::DriftKind
 pub fn pixtuoid_core::source::drift::DriftKind::clone(&self) -> Self
@@ -734,7 +733,6 @@ pub const pixtuoid_core::source::drift::SOURCE_FIELD: &str
 pub const pixtuoid_core::source::drift::TARGET: &str
 pub fn pixtuoid_core::source::drift::missing_field(&str, &str, &str)
 pub fn pixtuoid_core::source::drift::shape_drift(&str, pixtuoid_core::source::drift::ShapeDrift<'_>)
-pub fn pixtuoid_core::source::drift::unknown_dispatch(&str, &str)
 pub fn pixtuoid_core::source::drift::unknown_event(&str, &str)
 pub mod pixtuoid_core::source::dsh
 pub const pixtuoid_core::source::dsh::SOURCE_NAME: &str

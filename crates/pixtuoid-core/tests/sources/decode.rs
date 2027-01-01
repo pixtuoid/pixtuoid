@@ -314,22 +314,21 @@ fn decode_pre_tool_use_carries_tool_use_id_from_payload() {
 }
 
 #[test]
-fn subagent_dispatch_detected_by_subagent_type_under_novel_name() {
+fn a_subagent_type_argument_makes_no_unlisted_tool_a_dispatch() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",
         "hook_event_name": "PreToolUse",
         "session_id": "ses-abc",
         "transcript_path": "/p/ses-abc.jsonl",
         "cwd": "/repo",
-        "tool_name": "Delegate2027",
+        "tool_name": "TaskCreate",
         "tool_use_id": "toolu_01ZZ",
         "tool_input": { "description": "go", "subagent_type": "Explore" }
     });
     match decode_activity(payload) {
-        AgentEvent::ToolUseStart { detail, .. } => assert!(
-            detail.expect("detail").is_task(),
-            "a tool carrying subagent_type is a dispatch regardless of its name"
-        ),
+        AgentEvent::ToolUseStart { detail, .. } => {
+            assert_eq!(detail.expect("detail").display(), "TaskCreate");
+        }
         other => panic!("got {other:?}"),
     }
 }

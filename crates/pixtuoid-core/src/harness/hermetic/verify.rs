@@ -1841,6 +1841,8 @@ mod tests {
          km\u{b7}proj@1:running(Read)]\nagents=[] daemons=[]\n";
     const RX_DELEGATE_SCENE: &str = "agents=[rx\u{b7}proj@0:running(Delegating), \
                                      rx\u{b7}proj@1:running(read_file)]\nagents=[] daemons=[]\n";
+    const OM_DELEGATE_SCENE: &str = "agents=[om\u{b7}proj@0:running(Delegating), \
+                                     om\u{b7}proj@1:running(read)]\nagents=[] daemons=[]\n";
     const OM_NEW_SCENE: &str = "agents=[om\u{b7}proj@0:idle]\n\
                                 agents=[om\u{b7}proj@0:idle, om\u{b7}proj@1:idle]\n\
                                 agents=[om\u{b7}proj@1:idle]\nagents=[] daemons=[]\n";
@@ -2732,6 +2734,13 @@ mod tests {
     #[test]
     fn a_recorded_codex_subagent_run_passes() {
         let d = recorded("codex", "subagent", CX_DELEGATE_SCENE);
+        let v = verify(d.path()).expect("verify");
+        assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
+    }
+
+    #[test]
+    fn a_recorded_omp_subagent_run_passes() {
+        let d = recorded("omp", "subagent", OM_DELEGATE_SCENE);
         let v = verify(d.path()).expect("verify");
         assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
     }

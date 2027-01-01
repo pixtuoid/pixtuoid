@@ -13,7 +13,7 @@ use crate::source::decoder::TailActivity;
 use crate::AgentId;
 use crate::source::decoder::{
     Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
-    extract_top_level_cwd, hook_identity, make_tool_detail, non_empty, required,
+    extract_top_level_cwd, generic_keyed_detail, hook_identity, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
@@ -478,7 +478,7 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                         .filter(|id| id.strip_prefix("toolu_").is_some_and(looks_random))
                         .map(CopyId::new),
                     tool_use_id: id,
-                    detail: Some(make_tool_detail(SOURCE_NAME, name, bobj.get("input"))),
+                    detail: Some(generic_keyed_detail(SOURCE_NAME, name, bobj.get("input"))),
                 });
             }
         }
@@ -1842,7 +1842,7 @@ mod tests {
                 assert_eq!(tool_use_id.as_deref(), Some("tu1"));
                 assert_eq!(
                     detail.as_ref(),
-                    Some(&make_tool_detail(SOURCE_NAME, "?", None)),
+                    Some(&generic_keyed_detail(SOURCE_NAME, "?", None)),
                     "a name-less tool_use substitutes the \"?\" fallback name"
                 );
             }
@@ -1875,7 +1875,7 @@ mod tests {
                 assert_eq!(tool_use_id.as_deref(), Some("tu"));
                 assert_eq!(
                     detail.as_ref(),
-                    Some(&make_tool_detail(
+                    Some(&generic_keyed_detail(
                         SOURCE_NAME,
                         "Read",
                         Some(&json!({"file_path":"/a"}))
