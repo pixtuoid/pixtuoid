@@ -204,27 +204,31 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         // (https://drafts.csswg.org/resize-observer/#intro), the first `sync`.
         new ResizeObserver(sync).observe(document.body);
       };
-      // A saved value, held in memory for when storage throws, as it does when the visitor blocks site
-      // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
-      function stored(key) {
-        let held = null;
+      // A value of localStorage, kept in memory while storage refuses it: the visitor blocks site data
+      // (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions) or it is full
+      // (https://developer.mozilla.org/en-US/docs/Web/API/Storage/setItem#exceptions).
+      window.__pixStored = function (key) {
+        let refused = null;
         return {
           get: function () {
+            if (refused !== null) return refused;
             try {
               return localStorage.getItem(key);
             } catch (e) {
-              return held;
+              return null;
             }
           },
           set: function (value) {
-            held = value;
             try {
               localStorage.setItem(key, value);
-            } catch (e) {}
+              refused = null;
+            } catch (e) {
+              refused = value;
+            }
           },
         };
-      }
-      const keysSwitch = stored(keysKey);
+      };
+      const keysSwitch = window.__pixStored(keysKey);
       window.__pixKeys = {
         // The page may claim this key: no modifier chord, boot-splash skip or typing surface.
         claimable: function (e) {
@@ -273,12 +277,19 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       (function () {
         const root = document.documentElement;
         const meta = document.querySelector('meta[name="theme-color"]');
-        const saved = stored(themeKey);
+        const saved = window.__pixStored(themeKey);
         let forced = new URLSearchParams(location.search).get('theme'); // until the visitor picks here
+        let eggShown = false; // over the page's own theme
         function ok(v) {
           return validThemes.indexOf(v) !== -1;
         }
+        function clearRetint() {
+          root.style.removeProperty('--coral');
+          root.style.removeProperty('--amber');
+        }
         function show(theme) {
+          eggShown = false;
+          clearRetint(); // it would win the cascade over this theme's palette
           root.dataset.theme = theme;
           meta.setAttribute('content', themeBG[theme]);
           document.dispatchEvent(new CustomEvent('pix:theme'));
@@ -296,23 +307,25 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           show(ok(pick) ? pick : afterHours || sysDark ? 'night' : 'day');
         }
         window.__pixTheme = {
-          show: show,
-          resolve: resolve,
           pick: function (theme) {
             forced = null;
             saved.set(theme);
-            delete root.dataset.clockNight; // the visitor chose, not the clock
-            show(theme);
+            resolve();
           },
-          // An accent over the theme's own, on the decorative hues only: as --coral-deep, the text ink, it would miss
-          // WCAG 1.4.3 (https://www.w3.org/TR/WCAG22/#contrast-minimum).
+          // Not over --coral-deep: as the day's text ink an accent would miss WCAG 1.4.3
+          // (https://www.w3.org/TR/WCAG22/#contrast-minimum).
           retint: function (accent, accent2) {
             root.style.setProperty('--coral', accent);
-            root.style.setProperty('--amber', accent2 || accent);
+            root.style.setProperty('--amber', accent2);
           },
-          clearRetint: function () {
-            root.style.removeProperty('--coral');
-            root.style.removeProperty('--amber');
+          showEgg: function () {
+            show('dracula');
+            eggShown = true;
+          },
+          // Takes off a retint and the egg, and leaves a page with neither as it is.
+          uncover: function () {
+            clearRetint();
+            if (eggShown) resolve();
           },
         };
         resolve();
@@ -436,24 +449,17 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         );
 
         let buf = '';
-        let egg = false; // the typed egg covers the page's own theme
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') {
             if (!window.__pixKeys.claimable(e)) return;
-            window.__pixTheme.clearRetint();
-            if (egg) window.__pixTheme.resolve();
-            egg = false;
+            window.__pixTheme.uncover();
             return;
           }
           // WCAG 2.1.4 covers a typed sequence too
           // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts#intent)
           if (!window.__pixKeys.charShortcut(e)) return;
           buf = (buf + e.key.toLowerCase()).slice(-7);
-          if (buf.indexOf('dracula') !== -1) {
-            window.__pixTheme.clearRetint();
-            egg = true;
-            window.__pixTheme.show('dracula');
-          }
+          if (buf.indexOf('dracula') !== -1) window.__pixTheme.showEgg();
         });
       })();
     </script>

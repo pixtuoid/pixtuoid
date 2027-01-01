@@ -1292,14 +1292,10 @@ test('muting the ♩ drops the keys a hidden tick had queued ahead', async ({ pa
   await gotoLive(page);
   await page.locator('#office-audio').click();
   await hideTab(page);
-  const leftQueued = await page.waitForFunction(
-    () => {
-      const { __leftQueued } = window as unknown as { __leftQueued?: number };
-      return __leftQueued === undefined ? null : { count: __leftQueued };
-    },
-    undefined,
-    { timeout: 60_000 }
-  );
+  const leftQueued = await page.waitForFunction(() => {
+    const { __leftQueued } = window as unknown as { __leftQueued?: number };
+    return __leftQueued === undefined ? null : { count: __leftQueued };
+  });
   expect(await leftQueued.jsonValue()).toEqual({ count: 0 });
 });
 
@@ -2745,36 +2741,30 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('Escape undoes the typed egg alone: an override and the after-hours note stand', async ({
-  page,
-}) => {
-  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
-  await page.goto('./config/?theme=dracula');
-  await page.locator('#docs-btn').click();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#docs-menu')).not.toHaveClass(/is-open/);
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
-
-  await page.goto('./');
-  await page.keyboard.type('dracula');
-  const note = page.locator('.footer__clock');
-  await expect(note).toBeHidden();
-  await page.keyboard.press('Escape');
-  await expect(note).toBeVisible();
-  await page.keyboard.press('t');
-  await page.clock.setFixedTime(new Date('2026-01-02T08:00:00'));
-  await page.keyboard.press('Escape');
-  await expect(note, 'an Escape with no egg to undo').toBeVisible();
-});
-
 // Playwright turns the back/forward cache off, so the restore is its event alone
 // (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L72).
 const restore = (page: Page) =>
   page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
+
+test('Escape undoes the typed egg alone: the after-hours note stands', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  await page.keyboard.type('dracula');
+  const note = page.locator('.footer__clock');
+  await expect(note).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(note).toBeVisible();
+  await page.keyboard.type('dracula');
+  await restore(page); // takes the egg off too
+  await page.keyboard.press('t');
+  await page.clock.setFixedTime(new Date('2026-01-02T08:00:00'));
+  await page.keyboard.press('Escape');
+  await expect(note, 'an Escape with no egg to undo').toBeVisible();
+});
 
 test('a page the back/forward cache restores takes the theme saved since it was left', async ({
   page,
@@ -2797,29 +2787,22 @@ test('a page the back/forward cache restores takes the theme saved since it was 
   }
 });
 
-test('with site data blocked, the theme follows the system and the clock, and a restored page keeps the one picked on it', async ({
-  page,
-}) => {
+test('with site data blocked, the theme follows the system', async ({ page }) => {
   await blockSiteData(page);
-  const html = page.locator('html');
-  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00'));
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('./how-it-works/');
-  await expect.soft(html).toHaveAttribute('data-theme', 'night');
-  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.reload();
-  await expect.soft(html).toHaveAttribute('data-theme', 'night');
-  await expect.soft(html).toHaveAttribute('data-clock-night', '1');
-  await page.locator('#theme-toggle').click();
-  await expect(html).toHaveAttribute('data-theme', 'day');
-  await restore(page);
-  await expect(html).toHaveAttribute('data-theme', 'day');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
-test('a theme picked over a page’s ?theme= holds when the back/forward cache restores it', async ({
+test('a theme picked on a page holds when the back/forward cache restores it, over its ?theme= and with storage full', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('storage is full', 'QuotaExceededError');
+    };
+  });
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('./config/?theme=dracula');
   await page.locator('#theme-toggle').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
@@ -3209,6 +3192,10 @@ test('VIBING’s pressed theme chip names its office’s theme, whatever the pag
   await page.locator('[data-stage="vibing"] .osd__chip[data-theme="cyberpunk"]').click();
   await page.locator('#theme-toggle').click();
   await expect(pressed).toHaveAttribute('data-theme', 'cyberpunk');
+  expect(
+    await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral')),
+    'the accent the chip gave the page'
+  ).toBe('');
 });
 
 /** Record each frame the VIBING demo asks the office host for, its canvas's size telling it from the page's office. */

@@ -72,7 +72,6 @@ const { floating = false } = Astro.props;
     document.addEventListener('pix:theme', sync);
     if (btn)
       btn.addEventListener('click', function () {
-        window.__pixTheme.clearRetint(); // it would win the cascade over the picked theme's palette
         // any dark theme (night OR dracula) → day, matching the "Switch to day"
         // label so dracula has a one-click path back
         window.__pixTheme.pick(document.documentElement.dataset.theme === 'day' ? 'night' : 'day');

@@ -664,7 +664,7 @@ const officeDriverUrl = asset('office-driver.js');
 
     // The engine records per-tick gain/play commands (office.audio_tick, in each frame's reply) and JS is dumb glue — the mixing decisions all live in Rust.
     const audioBtn = document.getElementById('office-audio');
-    const AUDIO_PREF = 'pix:audio';
+    const audioPref = window.__pixStored('pix:audio');
     let audioCtx = null;
     let audioBus = null;
     let audioReady = false;
@@ -850,7 +850,7 @@ const officeDriverUrl = asset('office-driver.js');
         audioBus = officeDriver.audioBus(audioCtx, hero.audio);
       } catch (e) {
         // WebAudio unavailable (Tor / hardened Firefox / enterprise lockdown): HIDE the ♩ too, not just a flag-set —
-        // a visible button lets the click handler flip to a silent "playing" state and persist AUDIO_PREF=1.
+        // a visible button lets the click handler flip to a silent "playing" state and remember it.
         audioDisable();
         return;
       }
@@ -869,11 +869,7 @@ const officeDriverUrl = asset('office-driver.js');
     function setAudioPlaying(on) {
       audioPlaying = on;
       audioBtn.setAttribute('aria-pressed', String(on));
-      try {
-        window.localStorage.setItem(AUDIO_PREF, on ? '1' : '0');
-      } catch (e) {
-        /* private mode: fine, just don't remember */
-      }
+      audioPref.set(on ? '1' : '0');
       syncAudioCtx();
     }
     audioBtn.addEventListener('click', function () {
@@ -883,16 +879,12 @@ const officeDriverUrl = asset('office-driver.js');
       setAudioPlaying(!audioPlaying);
     });
     let audioBtnShown = false;
-    // AUDIO_PREF is a remembered CHOICE restored on the visitor's FIRST gesture: autoplay policy forbids resuming without one, so this can never become an on-load restore.
+    // `audioPref` is a remembered CHOICE restored on the visitor's FIRST gesture: autoplay policy forbids resuming without one, so this can never become an on-load restore.
     function showAudioBtn() {
       if (mq.matches || audioBtnShown) return;
       audioBtn.hidden = false;
       audioBtnShown = true;
-      let remembered = false;
-      try {
-        remembered = window.localStorage.getItem(AUDIO_PREF) === '1';
-      } catch (e) {}
-      if (!remembered) return;
+      if (audioPref.get() !== '1') return;
       const restore = function (e) {
         // Only a gesture that grants user activation may start audio: HTML's
         // activation-triggering events, where a touch's pointerdown and an Escape

@@ -97,10 +97,11 @@ judge the rest. `.github/workflows/pages.yml` deploys.
   - `Install.astro` fires `pix:install-copy`; the backdrop walks a coworker
     in (capped), then `pix:hired` flashes the statusline's receipt.
   - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme`,
-    `__pixScrollspy()`, `__pixTransition()`, `__pixPlay()`, `__pixTabs()` and
-    `__pixKeys`. Never derive the night window, the page's theme, the
-    section being read, a view transition's guard, a refused clip's controls, a
-    tab list's keys and mark or a key shortcut's guard again inline.
+    `__pixStored()`, `__pixScrollspy()`, `__pixTransition()`, `__pixPlay()`,
+    `__pixTabs()` and `__pixKeys`. Never derive the night window, the page's
+    theme, a saved value, the section being read, a view transition's guard, a
+    refused clip's controls, a tab list's keys and mark or a key shortcut's
+    guard again inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor
     roll, and `__pixEngineReady` lets the splash lift straight into it.
 - **Effects.** The CRT power-on, the hero's pixel dust and the dimmer, all

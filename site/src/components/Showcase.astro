@@ -250,7 +250,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     function setSliderPhase(h) {
       if (!vibingTimeWrap || !vOffice) return;
       vOffice.call('is_day', h).then(function (day) {
-        if (h === vHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // a later hour's answer wins
+        if (h === vHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // else the hour has moved on
       });
     }
 
