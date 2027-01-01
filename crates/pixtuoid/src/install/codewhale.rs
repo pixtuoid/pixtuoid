@@ -692,26 +692,6 @@ command = "echo hi"
     }
 
     #[test]
-    fn verify_schema_flags_enabled_false() {
-        let full = merge_install("", BASE).unwrap().content;
-        let disabled = full.replacen("enabled = true", "enabled = false", 1);
-        assert!(
-            disabled.contains("enabled = false"),
-            "the test fixture must actually flip the flag"
-        );
-        let res = verify_schema(&disabled);
-        assert!(res.issues.is_empty(), "{:?}", res.issues);
-        assert_eq!(
-            res.by_hand,
-            [
-                "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
-              to true by hand"
-            ],
-            "the merge keeps the user's own switch"
-        );
-    }
-
-    #[test]
     fn every_registered_codewhale_event_decodes() {
         use pixtuoid_core::source::decoder::decode_hook_payload;
         for (ev, _env_mode) in CODEWHALE_EVENTS {

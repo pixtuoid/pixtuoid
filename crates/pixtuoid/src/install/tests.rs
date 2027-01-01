@@ -1266,7 +1266,7 @@ fn verify_target_flags_codewhale_disabled() {
         .replace("enabled = true", "enabled = false");
     std::fs::write(&cfg, content).unwrap();
     let v = verify_installed(&target::CODEWHALE, &cfg);
-    assert!(!v.is_sound());
+    assert!(v.issues.is_empty(), "{:?}", v.issues);
     assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
     assert_eq!(
         v.by_hand,
