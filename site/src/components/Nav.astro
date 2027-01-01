@@ -72,15 +72,10 @@ const { floating = false } = Astro.props;
     document.addEventListener('pix:theme', sync);
     if (btn)
       btn.addEventListener('click', function () {
-        const root = document.documentElement;
-        // clear any per-theme retint a gallery chip applied — those inline vars
-        // would otherwise win the cascade over the clean day/night palette
-        root.style.removeProperty('--coral');
-        root.style.removeProperty('--coral-deep');
-        root.style.removeProperty('--amber');
+        window.__pixTheme.clearRetint(); // it would win the cascade over the picked theme's palette
         // any dark theme (night OR dracula) → day, matching the "Switch to day"
         // label so dracula has a one-click path back
-        window.__pixTheme.pick(root.dataset.theme === 'day' ? 'night' : 'day');
+        window.__pixTheme.pick(document.documentElement.dataset.theme === 'day' ? 'night' : 'day');
       });
 
     // `focusFirst` moves focus into the revealed panel so a menu that renders

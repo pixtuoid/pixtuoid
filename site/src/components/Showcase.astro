@@ -140,15 +140,6 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     let inView = false;
 
-    // Retints the page's DECORATIVE hues only. Deliberately NOT --coral-deep:
-    // that's the AA text color, and a raw chip accent drops it below WCAG 1.4.3
-    // (https://www.w3.org/TR/WCAG22/#contrast-minimum).
-    function retintPage(accent, accent2) {
-      const root = document.documentElement;
-      root.style.setProperty('--coral', accent);
-      root.style.setProperty('--amber', accent2 || accent);
-    }
-
     // Promote data-src stills and data-poster posters on first pick/hover.
     function hydrate(stage) {
       stage.querySelectorAll('img[data-src]').forEach(function (img) {
@@ -370,7 +361,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         if (vibingTheme.dataset.retint && chip.dataset.accent) {
-          retintPage(chip.dataset.accent, chip.dataset.accent2);
+          window.__pixTheme.retint(chip.dataset.accent, chip.dataset.accent2);
         }
         redraw();
       });

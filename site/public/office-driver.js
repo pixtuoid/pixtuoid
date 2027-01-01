@@ -214,7 +214,7 @@ export function quietInstant(t) {
 export function nextHour(hour, reached) {
   const from = new Date(reached);
   const minutes = (hour % 24) * 60;
-  // Each day's own, since a clock change can move the hour on one of them or skip it.
+  // Built from each day's date, not 24 h apart: a clock change makes a day longer or shorter.
   const on = (days) =>
     quietInstant(+new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 0, minutes));
   const reads = (t) => new Date(t).getHours() * 60 + new Date(t).getMinutes() === minutes;

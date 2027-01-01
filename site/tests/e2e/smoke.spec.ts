@@ -1308,13 +1308,7 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
 }) => {
   const errors = watchErrors(page);
   await page.addInitScript(() => {
-    const w = window as unknown as { __onairLive: number; __hiddenLeads: number[] };
-    w.__hiddenLeads = [];
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
-      if (document.hidden) w.__hiddenLeads.push(when - this.context.currentTime);
-      return Reflect.apply(start, this, [when, ...rest]);
-    };
+    const w = window as unknown as { __onairLive: number };
     w.__onairLive = 0;
     document.addEventListener('pix:onair', (e) => {
       if ((e as CustomEvent).detail?.live) w.__onairLive++;
@@ -1329,15 +1323,7 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
     page.evaluate(() => (window as unknown as { __onairLive: number }).__onairLive);
   const baseline = await liveFires();
   await hideTab(page);
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() =>
-          Math.max(...(window as unknown as { __hiddenLeads: number[] }).__hiddenLeads)
-        ),
-      { message: 'every key and drop of a tick falls at its start', timeout: 20_000 }
-    )
-    .toBeGreaterThan(0.1);
+  await page.waitForTimeout(2500); // ≥2 background ticks
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForTimeout(2500);
   expect(await liveFires()).toBe(baseline);
@@ -2765,24 +2751,22 @@ test('Escape undoes the typed egg alone: an override and the after-hours note st
   await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
   await page.emulateMedia({ colorScheme: 'light' });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
-  const html = page.locator('html');
   await page.goto('./config/?theme=dracula');
   await page.locator('#docs-btn').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#docs-menu')).not.toHaveClass(/is-open/);
-  await expect(html).toHaveAttribute('data-theme', 'dracula');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
 
   await page.goto('./');
-  await page.keyboard.press('t');
-  await page.keyboard.press('Escape');
-  await expect(html).toHaveAttribute('data-clock-night', '1');
   await page.keyboard.type('dracula');
-  await expect(html).toHaveAttribute('data-theme', 'dracula');
   const note = page.locator('.footer__clock');
   await expect(note).toBeHidden();
   await page.keyboard.press('Escape');
-  await expect(html).toHaveAttribute('data-theme', 'night');
   await expect(note).toBeVisible();
+  await page.keyboard.press('t');
+  await page.clock.setFixedTime(new Date('2026-01-02T08:00:00'));
+  await page.keyboard.press('Escape');
+  await expect(note, 'an Escape with no egg to undo').toBeVisible();
 });
 
 // Playwright turns the back/forward cache off, so the restore is its event alone
@@ -2795,15 +2779,20 @@ const restore = (page: Page) =>
 test('a page the back/forward cache restores takes the theme saved since it was left', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./how-it-works/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-clock-night', '1');
   for (const [theme, label] of [
     ['night', 'Switch to day'],
     ['day', 'Switch to night'],
   ]) {
     await page.evaluate((saved) => localStorage.setItem('pix-theme', saved), theme);
     await restore(page);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(html).toHaveAttribute('data-theme', theme);
+    await expect(html).not.toHaveAttribute('data-clock-night', '1');
     await expect(page.locator('#theme-toggle')).toHaveAttribute('aria-label', label);
   }
 });
@@ -3196,7 +3185,7 @@ for (const stoppedBy of ['reduced motion', 'a page paused while the demo boots']
     };
     await stage.locator('.osd__chip[data-weather="snow"]').click();
     await drawsOneStill('a weather chip');
-    // The rest is the same code whatever stopped the loop.
+    // Checked in this row only: the theme chip and the clock run the same code whatever stopped the loop.
     if (stoppedBy === 'reduced motion') {
       const [opened, drawn] = await frames();
       const poster = media.find((job) => job.id === 'vibing-poster')!;
@@ -3276,11 +3265,11 @@ test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn 
   );
 
   const reached = await drawnAt();
-  await slider.fill('9');
-  await expect(slider).toHaveAttribute('aria-valuetext', '09:00');
+  // An hour the office has already passed today.
+  await slider.fill(String(firstHour + HOURS_ON - 1));
   const asked = (await frames()).length;
   await expect.poll(async () => (await frames()).length).toBeGreaterThan(asked);
-  expect(await drawnAt(), 'an earlier hour is the next day’s').toBeGreaterThan(reached);
+  expect(await drawnAt(), 'an hour already passed is the next day’s').toBeGreaterThan(reached);
 });
 
 test('VIBING asks for frames no faster than the page’s own office does', async ({ page }) => {

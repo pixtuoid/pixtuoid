@@ -204,9 +204,27 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         // (https://drafts.csswg.org/resize-observer/#intro), the first `sync`.
         new ResizeObserver(sync).observe(document.body);
       };
-      // What the switch holds when storage throws, as it does when the visitor blocks site
+      // A saved value, held in memory for when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
-      let keysOn = true;
+      function stored(key) {
+        let held = null;
+        return {
+          get: function () {
+            try {
+              return localStorage.getItem(key);
+            } catch (e) {
+              return held;
+            }
+          },
+          set: function (value) {
+            held = value;
+            try {
+              localStorage.setItem(key, value);
+            } catch (e) {}
+          },
+        };
+      }
+      const keysSwitch = stored(keysKey);
       window.__pixKeys = {
         // The page may claim this key: no modifier chord, boot-splash skip or typing surface.
         claimable: function (e) {
@@ -245,34 +263,20 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           return !!(sl && sl.contains(a));
         },
         enabled: function () {
-          try {
-            return localStorage.getItem(keysKey) !== 'off';
-          } catch (e) {
-            return keysOn;
-          }
+          return keysSwitch.get() !== 'off';
         },
         setEnabled: function (on) {
-          keysOn = on;
-          try {
-            localStorage.setItem(keysKey, on ? 'on' : 'off');
-          } catch (e) {}
+          keysSwitch.set(on ? 'on' : 'off');
         },
       };
       // The page's theme, which changes only through here.
       (function () {
         const root = document.documentElement;
         const meta = document.querySelector('meta[name="theme-color"]');
+        const saved = stored(themeKey);
         let forced = new URLSearchParams(location.search).get('theme'); // until the visitor picks here
-        let picked = null; // the pick, for when storage throws, as `keysOn` is
         function ok(v) {
           return validThemes.indexOf(v) !== -1;
-        }
-        function saved() {
-          try {
-            return localStorage.getItem(themeKey);
-          } catch (e) {
-            return picked;
-          }
         }
         function show(theme) {
           root.dataset.theme = theme;
@@ -280,7 +284,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           document.dispatchEvent(new CustomEvent('pix:theme'));
         }
         function resolve() {
-          const pick = ok(forced) ? forced : saved();
+          const pick = ok(forced) ? forced : saved.get();
           // Until the visitor chooses a theme the site follows their local time,
           // like the office lighting — but the clock only ever turns night ON, so
           // a dark-preference user still keeps night at noon.
@@ -296,12 +300,19 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           resolve: resolve,
           pick: function (theme) {
             forced = null;
-            picked = theme;
-            try {
-              localStorage.setItem(themeKey, theme);
-            } catch (e) {}
+            saved.set(theme);
             delete root.dataset.clockNight; // the visitor chose, not the clock
             show(theme);
+          },
+          // An accent over the theme's own, on the decorative hues only: as --coral-deep, the text ink, it would miss
+          // WCAG 1.4.3 (https://www.w3.org/TR/WCAG22/#contrast-minimum).
+          retint: function (accent, accent2) {
+            root.style.setProperty('--coral', accent);
+            root.style.setProperty('--amber', accent2 || accent);
+          },
+          clearRetint: function () {
+            root.style.removeProperty('--coral');
+            root.style.removeProperty('--amber');
           },
         };
         resolve();
@@ -424,18 +435,12 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           { once: true }
         );
 
-        function clearRetint() {
-          const s = document.documentElement.style;
-          s.removeProperty('--coral');
-          s.removeProperty('--coral-deep');
-          s.removeProperty('--amber');
-        }
         let buf = '';
         let egg = false; // the typed egg covers the page's own theme
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') {
             if (!window.__pixKeys.claimable(e)) return;
-            clearRetint();
+            window.__pixTheme.clearRetint();
             if (egg) window.__pixTheme.resolve();
             egg = false;
             return;
@@ -445,16 +450,14 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           if (!window.__pixKeys.charShortcut(e)) return;
           buf = (buf + e.key.toLowerCase()).slice(-7);
           if (buf.indexOf('dracula') !== -1) {
-            clearRetint();
+            window.__pixTheme.clearRetint();
             egg = true;
             window.__pixTheme.show('dracula');
           }
         });
       })();
     </script>
-    <!-- the app's appearance key: retint the page through the THEMES palette.
-         Decorative hues only — the AA-tuned --coral-deep is deliberately
-         exempt. -->
+    <!-- the app's appearance key: retint the page through the THEMES palette. -->
     <script is:inline define:vars={{ accents: THEMES.map((t) => ({ a: t.accent, b: t.accent2 })) }}>
       (function () {
         let i = -1;
@@ -462,10 +465,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           const K = window.__pixKeys;
           if (e.key !== 't' || !K.charShortcut(e) || !K.shortcutContext()) return;
           i = (i + 1) % accents.length;
-          const s = document.documentElement.style;
-          s.setProperty('--coral', accents[i].a);
-          s.setProperty('--amber', accents[i].b || accents[i].a);
-          document.dispatchEvent(new CustomEvent('pix:theme'));
+          window.__pixTheme.retint(accents[i].a, accents[i].b);
         });
       })();
     </script>
