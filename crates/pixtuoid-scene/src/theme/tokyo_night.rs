@@ -2,6 +2,10 @@ use crate::sprite::Rgb;
 
 use super::*;
 
+/// [Tokyo Night's](https://raw.githubusercontent.com/folke/tokyonight.nvim/main/extras/lua/tokyonight_night.lua)
+/// foreground.
+const FOREGROUND: Rgb = Rgb::from_u32(0xc0caf5);
+
 /// The `tokyo-night` dark theme.
 pub(crate) static TOKYO_NIGHT: Theme = Theme {
     name: "tokyo-night",
@@ -31,7 +35,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         ],
         city_dark_window: Rgb::from_u32(0x161824),
         clock_rim: Rgb::from_u32(0xa9b1d6),
-        clock_face: Rgb::from_u32(0xc0caf5),
+        clock_face: FOREGROUND,
         clock_hand: Rgb::from_u32(0x1a1b26),
         shadow: Rgb::from_u32(0x0e0e16),
     },
@@ -94,7 +98,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         label_idle: Rgb::from_u32(0x969ec8),
         label_exiting: Rgb::from_u32(0x7c83ac),
         tooltip_bg: Rgb::from_u32(0x12121c),
-        tooltip_title: Rgb::from_u32(0xc0caf5),
+        tooltip_title: FOREGROUND,
         tooltip_text: Rgb::from_u32(0xa9b1d6),
         tooltip_dim: Rgb::from_u32(0x7d85a9),
         neon_brand: Rgb::from_u32(0x7aa2f7),
@@ -112,7 +116,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         ],
         vending_trim: Rgb::from_u32(0x7f7350),
         vending_dark: Rgb::from_u32(0x12121c),
-        printer_body: Rgb::from_u32(0xc0caf5),
+        printer_body: FOREGROUND,
         printer_top: Rgb::from_u32(0x24283b),
         printer_glass: Rgb::from_u32(0x7dcfff),
         printer_paper: Rgb::from_u32(0xf5f5f0),

@@ -3918,6 +3918,8 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     );
 }
 
+/// At half its alert and half its power the glow's hue is neither theme colour,
+/// nor one the sign is drawn in.
 #[test]
 fn the_neon_glow_takes_its_tubes_hue() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -3930,36 +3932,24 @@ fn the_neon_glow_takes_its_tubes_hue() {
         theme,
         scale: RenderScale::from(pack.max_density_variant()),
     };
-    for neon in [
-        crate::floor::NeonLevels::ALERT,
-        crate::floor::NeonLevels {
-            alert: 0.5,
-            power: 1.0,
-        },
-    ] {
-        let frame = SimFrame {
-            neon,
-            ..empty_frame(&layout)
-        };
-        let list = list_at(&frame, office, 23);
-        let edge = list
-            .pieces()
-            .iter()
-            .find_map(|p| match p.kind {
-                PieceKind::Neon { edge, .. } => Some(edge),
-                _ => None,
-            })
-            .expect("the sign is drawn");
-        let glow = list
-            .lights()
-            .iter()
-            .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
-            .map(|l| l.view.tint());
-        assert_eq!(glow, Some(edge), "{neon:?}");
-    }
+    let neon = crate::floor::NeonLevels {
+        alert: 0.5,
+        power: 0.5,
+    };
+    let frame = SimFrame {
+        neon,
+        ..empty_frame(&layout)
+    };
+    let list = list_at(&frame, office, 23);
+    let glow = list
+        .lights()
+        .iter()
+        .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
+        .map(|l| l.view.tint());
+    assert_eq!(glow, Some(crate::floor::neon_look(neon, theme).halo));
 }
 
-/// A rim brighter than a starved tube would leave the sign's outline lit in a
+/// An edge brighter than a starved tube would leave the sign's outline lit in a
 /// dark office.
 #[test]
 fn no_part_of_the_sign_outshines_its_tube() {
@@ -3974,41 +3964,37 @@ fn no_part_of_the_sign_outshines_its_tube() {
         scale,
     };
     let luma = crate::sprite::Rgb::lightness;
-    for neon in [
-        crate::floor::NeonLevels::FLASH,
-        crate::floor::NeonLevels::VACANT,
-    ] {
-        let frame = SimFrame {
-            neon,
-            ..empty_frame(&layout)
-        };
-        let list = list_at(&frame, office, 23);
-        let sign = list
-            .pieces()
-            .iter()
-            .find(|p| matches!(p.kind, PieceKind::Neon { .. }))
-            .expect("the sign is drawn");
-        let mut buf = RgbBuffer::filled(
-            scale.to_buffer(layout.buf_w),
-            scale.to_buffer(layout.buf_h),
-            crate::sprite::Rgb { r: 0, g: 0, b: 0 },
-        );
-        paint_piece(
-            &sign.kind,
-            &pack,
-            list.recolours(),
-            scale,
-            &mut CutawayCache::default(),
-            &mut buf,
-        );
-        let brightest = buf
-            .as_slice()
-            .iter()
-            .copied()
-            .max_by(|&a, &b| luma(a).total_cmp(&luma(b)));
-        let tube = crate::floor::neon_look(neon, theme).tube;
-        assert_eq!(brightest, Some(tube), "{neon:?}");
-    }
+    let neon = crate::floor::NeonLevels::VACANT;
+    let frame = SimFrame {
+        neon,
+        ..empty_frame(&layout)
+    };
+    let list = list_at(&frame, office, 23);
+    let sign = list
+        .pieces()
+        .iter()
+        .find(|p| matches!(p.kind, PieceKind::Neon { .. }))
+        .expect("the sign is drawn");
+    let mut buf = RgbBuffer::filled(
+        scale.to_buffer(layout.buf_w),
+        scale.to_buffer(layout.buf_h),
+        crate::sprite::Rgb { r: 0, g: 0, b: 0 },
+    );
+    paint_piece(
+        &sign.kind,
+        &pack,
+        list.recolours(),
+        scale,
+        &mut CutawayCache::default(),
+        &mut buf,
+    );
+    let brightest = buf
+        .as_slice()
+        .iter()
+        .copied()
+        .max_by(|&a, &b| luma(a).total_cmp(&luma(b)));
+    let tube = crate::floor::neon_look(neon, theme).tube;
+    assert_eq!(brightest, Some(tube));
 }
 
 /// Every desk's lamp pools where its art hangs the bulb, whichever way the

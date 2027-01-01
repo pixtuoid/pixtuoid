@@ -62,7 +62,8 @@ impl Brow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Riding {
     pub(crate) effect: Effect,
-    /// The figure's brow. `None` where its frame marks none to set a look on.
+    /// The figure's brow, `None` where its frame isn't
+    /// [dressed](crate::character::dress_for).
     pub(crate) brow: Option<Brow>,
     /// The figure's own grid.
     pub(crate) pen: Pen,

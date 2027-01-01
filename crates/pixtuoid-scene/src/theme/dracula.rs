@@ -2,6 +2,9 @@ use crate::sprite::Rgb;
 
 use super::*;
 
+/// [Dracula's](https://draculatheme.com/spec) green.
+const GREEN: Rgb = Rgb::from_u32(0x50fa7b);
+
 /// The `dracula` dark theme.
 pub(crate) static DRACULA: Theme = Theme {
     name: "dracula",
@@ -24,11 +27,7 @@ pub(crate) static DRACULA: Theme = Theme {
         neon_panel_bg: Rgb::from_u32(0x1e1f28),
         building_dark: Rgb::from_u32(0x191a23),
         building_light: Rgb::from_u32(0x46485f),
-        city_lit_windows: [
-            Rgb::from_u32(0xffb86c),
-            Rgb::from_u32(0x50fa7b),
-            Rgb::from_u32(0xbd93f9),
-        ],
+        city_lit_windows: [Rgb::from_u32(0xffb86c), GREEN, Rgb::from_u32(0xbd93f9)],
         city_dark_window: Rgb::from_u32(0x1e1f28),
         clock_rim: Rgb::from_u32(0xbd93f9),
         clock_face: Rgb::from_u32(0xf8f8f2),
@@ -64,7 +63,7 @@ pub(crate) static DRACULA: Theme = Theme {
         tank_water_line: Rgb::from_u32(0x8be9fd),
         tank_fish: Rgb::from_u32(0xffb86c),
         tank_fish_alt: Rgb::from_u32(0xff5555),
-        tank_plant: Rgb::from_u32(0x50fa7b),
+        tank_plant: GREEN,
         paper: Rgb::from_u32(0xf0ecf4),
         paper_shade: Rgb::from_u32(0xc0bad0),
     },
@@ -81,14 +80,14 @@ pub(crate) static DRACULA: Theme = Theme {
         read: Rgb::from_u32(0xff79c6),
         shell: Rgb::from_u32(0xffb86c),
         task: Rgb::from_u32(0xbd93f9),
-        search: Rgb::from_u32(0x50fa7b),
+        search: GREEN,
         // The palette's one unclaimed accent: it must not collide with `edit`,
         // or `ToolKind::Other` and a turn between items glow like an edit.
         default: Rgb::from_u32(0xf1fa8c),
     },
     ui: UiColors {
-        label_running: Rgb::from_u32(0x50fa7b),
-        label_ok: Rgb::from_u32(0x50fa7b),
+        label_running: GREEN,
+        label_ok: GREEN,
         label_requires_action: Rgb::from_u32(0xf1fa8c),
         label_warn: Rgb::from_u32(0xf1fa8c),
         label_idle: Rgb::from_u32(0x96a2cc),
@@ -108,7 +107,7 @@ pub(crate) static DRACULA: Theme = Theme {
             Rgb::from_u32(0x8be9fd),
             Rgb::from_u32(0xff79c6),
             Rgb::from_u32(0xffb86c),
-            Rgb::from_u32(0x50fa7b),
+            GREEN,
         ],
         vending_trim: Rgb::from_u32(0xc89650),
         vending_dark: Rgb::from_u32(0x191a23),
@@ -127,9 +126,9 @@ pub(crate) static DRACULA: Theme = Theme {
         claude_code: Rgb::from_u32(0xffb86c), // dracula orange
         codex: Rgb::from_u32(0x8be9fd),       // dracula cyan
         reasonix: Rgb::from_u32(0xbd93f9),    // dracula purple
-        antigravity: Rgb::from_u32(0x50fa7b), // dracula green
-        codewhale: Rgb::from_u32(0x33b8a8),   // deep teal
-        opencode: Rgb::from_u32(0xff5555),    // dracula red
-        copilot: Rgb::from_u32(0xe0609c),     // copilot rose
+        antigravity: GREEN,
+        codewhale: Rgb::from_u32(0x33b8a8), // deep teal
+        opencode: Rgb::from_u32(0xff5555),  // dracula red
+        copilot: Rgb::from_u32(0xe0609c),   // copilot rose
     },
 };
