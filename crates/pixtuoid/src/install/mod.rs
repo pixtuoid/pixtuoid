@@ -202,7 +202,7 @@ fn connect_preflight(
 ) -> Result<Preflight> {
     let path = write_path(t, config)?;
     let binary = resolve_hook_binary(env_hook)?;
-    let hook_cmd = (t.hook_command)(&binary)?;
+    let hook_cmd = t.hook_command(&binary)?;
     let beside = match t.primary {
         Primary::Config {
             beside: Some(render),
@@ -318,7 +318,7 @@ fn verify_owned_drift(
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
-    let state = match owned_state(files, t.hook_command, primary, Some) {
+    let state = match owned_state(files, |p| t.hook_command(p), primary, Some) {
         Ok(state) => state,
         Err(e) => {
             notes.push(format!(
@@ -360,7 +360,7 @@ pub(crate) enum OwnedState {
 /// of the shim they name.
 pub(crate) fn owned_state(
     files: target::OwnedFiles,
-    hook_command: target::HookCommand,
+    hook_command: impl Fn(&std::path::Path) -> Result<String>,
     primary: &std::path::Path,
     bake: fn(PathBuf) -> Option<PathBuf>,
 ) -> Result<OwnedState> {
@@ -425,16 +425,16 @@ pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Option<Con
         return Ok(Some(Converged::default()));
     };
     let primary = write_path(t, config)?;
-    converge_files(files, t.hook_command, &primary)
+    converge_files(files, |p| t.hook_command(p), &primary)
 }
 
 fn converge_files(
     files: target::OwnedFiles,
-    hook_command: target::HookCommand,
+    hook_command: impl Fn(&std::path::Path) -> Result<String>,
     primary: &std::path::Path,
 ) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let state = || owned_state(files, hook_command, primary, shim_to_bake);
+    let state = || owned_state(files, &hook_command, primary, shim_to_bake);
     let stale = match state()? {
         OwnedState::Differs(stale) => stale,
         OwnedState::Current => return Ok(Some(done)),

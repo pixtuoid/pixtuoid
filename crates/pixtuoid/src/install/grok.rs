@@ -103,7 +103,7 @@ fn needs_shell_route(cmd: &str) -> bool {
 /// in the command string at LOAD time, before any quoting applies, so the
 /// expansion mangles the path and the hooks silently never fire.
 pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let path = crate::install::merge::path_command(resolved)?;
+    let path = crate::install::merge::hook_path_str(resolved)?;
     if path.contains('$') {
         anyhow::bail!(
             "the hook binary path {} contains '$' — grok env-expands hook command \
@@ -113,18 +113,18 @@ pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
-    if !needs_shell_route(&path) {
-        return Ok(path);
+    if !needs_shell_route(path) {
+        return Ok(path.to_owned());
     }
     #[cfg(unix)]
     {
-        Ok(crate::install::hook_cmd::shell_single_quote(&path))
+        Ok(crate::install::hook_cmd::shell_single_quote(path))
     }
     #[cfg(windows)]
     {
         // A short form free of the route's metacharacters drops the command back
         // to the direct-exec path — immune to grok's shell cascade.
-        if let Some(short) = crate::install::hook_cmd::windows_short_path(&path)
+        if let Some(short) = crate::install::hook_cmd::windows_short_path(path)
             && !needs_shell_route(&short)
         {
             return Ok(short);
@@ -136,7 +136,7 @@ pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
         // whose quotes Rust escapes
         // (<https://doc.rust-lang.org/std/os/windows/process/trait.CommandExt.html#tymethod.raw_arg>),
         // so no quoted path runs there: the accepted residual.
-        Ok(crate::install::hook_cmd::windows_word(&path))
+        Ok(crate::install::hook_cmd::windows_word(path))
     }
 }
 

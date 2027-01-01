@@ -214,7 +214,7 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// A shell [`shell_command`](merge::shell_command) writes for: `auto` is `sh` on Unix
+/// A shell [`HookForm::Shell`](crate::install::target::HookForm::Shell) writes for: `auto` is `sh` on Unix
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
 /// but on Windows Git Bash, which it doesn't, or PowerShell
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
@@ -510,7 +510,9 @@ mod tests {
                 "auto",
             )
         };
-        let cmd = (crate::install::target::REASONIX.hook_command)(Path::new(shim)).unwrap();
+        let cmd = crate::install::target::REASONIX
+            .hook_command(Path::new(shim))
+            .unwrap();
         let rendered = render_manifest(&cmd).unwrap();
         let doc: Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
@@ -543,9 +545,9 @@ mod tests {
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
         let root = tempfile::tempdir().unwrap();
         for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
-            let command =
-                (crate::install::target::REASONIX.hook_command)(&dir.join(io::hook_sibling_name()))
-                    .unwrap();
+            let command = crate::install::target::REASONIX
+                .hook_command(&dir.join(io::hook_sibling_name()))
+                .unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")
                 .args(["-c", &command])

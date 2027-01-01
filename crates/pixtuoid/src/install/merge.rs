@@ -64,17 +64,6 @@ pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
         .ok_or_else(|| anyhow!("pixtuoid-hook path is non-UTF-8: {}", p.display()))
 }
 
-/// The hook command of a target whose CLI or plugin spawns the shim with no shell: its
-/// path.
-pub(crate) fn path_command(p: &std::path::Path) -> anyhow::Result<String> {
-    hook_path_str(p).map(str::to_owned)
-}
-
-/// The hook command of a target whose CLI runs it in a shell, naming `source`.
-pub(crate) fn shell_command(p: &std::path::Path, source: &str) -> anyhow::Result<String> {
-    hook_path_str(p).map(|p| crate::install::hook_cmd::shell_hook_command(p, source))
-}
-
 /// A TOML parse error as its first line, the place. The rest quotes the faulty line,
 /// and its reason can quote a value; in another CLI's config, either can be an API key.
 fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {
@@ -782,27 +771,5 @@ command = \"notify-send done\" # theirs
             .clone();
         prune_empty(&mut after, "emptied");
         assert_eq!(after.keys().collect::<Vec<_>>(), ["kept", "last"]);
-    }
-
-    #[test]
-    fn a_hook_command_refuses_a_path_that_is_not_utf8() {
-        let bad = non_utf8_path();
-        for refused in [path_command(&bad), shell_command(&bad, "codex")] {
-            let err = refused.unwrap_err().to_string();
-            assert!(err.contains("non-UTF-8"), "{err}");
-        }
-    }
-
-    #[cfg(unix)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::unix::ffi::OsStrExt;
-        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/\xff\xfehook"))
-    }
-
-    #[cfg(windows)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::windows::ffi::OsStringExt;
-        // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
-        std::ffi::OsString::from_wide(&[0x005C, 0x0078, 0xD800, 0x0068]).into()
     }
 }

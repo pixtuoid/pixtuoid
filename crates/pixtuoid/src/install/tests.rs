@@ -27,7 +27,7 @@ static FAKE2: Target = Target {
     name: "fake2",
     core_source: "fake2",
     default_config_path: || Ok(fake2_config_path()),
-    hook_command: |_| Ok("x".into()),
+    hook_form: target::HookForm::Own(|_| Ok("x".into())),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -56,7 +56,7 @@ static FAKE_DIR: Target = Target {
     name: "fakedir",
     core_source: "fakedir",
     default_config_path: || Ok(fake_dir_config_path()),
-    hook_command: |_| Ok("x".into()),
+    hook_form: target::HookForm::Own(|_| Ok("x".into())),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -85,7 +85,7 @@ static FAKE_NO_HOME: Target = Target {
     name: "fakenohome",
     core_source: "fakenohome",
     default_config_path: || Err(anyhow::anyhow!("no home dir")),
-    hook_command: |_| Ok("x".into()),
+    hook_form: target::HookForm::Own(|_| Ok("x".into())),
     primary: Primary::Config {
         merge_install: |c, _| {
             Ok(MergeOutcome {
@@ -1705,7 +1705,7 @@ fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
             "the host CLI's own config, which the strip refuses: {strip:?}"
         );
         let kimi = tmp.path().join("config.toml");
-        let command = (target::KIMI.hook_command)(&ghost).unwrap();
+        let command = target::KIMI.hook_command(&ghost).unwrap();
         std::fs::write(&kimi, kimi::merge_install("", &command).unwrap().content).unwrap();
         let (got, why) = temp_env::with_vars(
             [
@@ -1761,7 +1761,7 @@ fn a_relative_home_a_connect_refuses_is_a_by_hand_repair() {
         );
         let hooks = plugin_hooks_path(tmp.path());
         std::fs::create_dir_all(hooks.parent().unwrap()).unwrap();
-        let baked = merge::path_command(&shim).unwrap();
+        let baked = CLAUDE.hook_command(&shim).unwrap();
         std::fs::write(&hooks, claude::render_hooks(&baked).unwrap()).unwrap();
         temp_env::with_vars(
             [
@@ -3493,7 +3493,9 @@ fn every_owned_sets_first_file_gives_back_the_shim_it_bakes() {
             let Some(files) = t.primary.owned_files() else {
                 continue;
             };
-            let hook = (t.hook_command)(&shim).unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
+            let hook = t
+                .hook_command(&shim)
+                .unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
             let rendered = files.render(&primary, &hook).unwrap();
             assert_eq!(
                 files.installed_shim(&rendered[0].1).as_ref(),
@@ -3528,7 +3530,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                     Some(PathBuf::from("/fake/pixtuoid-hook")),
                 )
                 .unwrap();
-                let state = owned_state(files, t.hook_command, &cfg, Some).unwrap();
+                let state = owned_state(files, |p| t.hook_command(p), &cfg, Some).unwrap();
                 assert!(
                     matches!(state, OwnedState::Current),
                     "{}: {state:?}",
@@ -3538,7 +3540,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 let entry = files.render(&cfg, io::HOOK_BIN).unwrap().remove(0).0;
                 let body = io::read_config(&entry).unwrap();
                 std::fs::write(&entry, drift_edit(&entry, &body)).unwrap();
-                match owned_state(files, t.hook_command, &cfg, Some).unwrap() {
+                match owned_state(files, |p| t.hook_command(p), &cfg, Some).unwrap() {
                     OwnedState::Differs(d) => assert_eq!(
                         d.iter().map(|(p, _)| p).collect::<Vec<_>>(),
                         [&entry],
@@ -3549,7 +3551,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 }
 
                 std::fs::write(&entry, "").unwrap();
-                let state = owned_state(files, t.hook_command, &cfg, Some).unwrap();
+                let state = owned_state(files, |p| t.hook_command(p), &cfg, Some).unwrap();
                 assert!(
                     matches!(state, OwnedState::Unknown),
                     "{}: {state:?}",
@@ -3999,7 +4001,7 @@ fn reinstall_re_bakes_a_moved_shim_into_every_owned_primary() {
             install_target_from(t, Some(cfg.clone()), Some(first)).unwrap();
             let r = install_target_from(t, Some(cfg.clone()), Some(moved.clone())).unwrap();
             assert!(matches!(r.outcome, InstallOutcome::Installed), "{}", t.name);
-            let want = render(&(t.hook_command)(&moved).unwrap()).unwrap();
+            let want = render(&t.hook_command(&moved).unwrap()).unwrap();
             assert_eq!(io::read_config(&cfg).unwrap(), want, "{}", t.name);
             covered += 1;
         }

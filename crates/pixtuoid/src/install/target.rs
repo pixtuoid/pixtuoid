@@ -8,7 +8,16 @@ use anyhow::Result;
 /// that resolver too or it writes the developer's real plugin.
 pub(crate) type RenderBeside = fn(hook_cmd: &str) -> Result<Vec<(PathBuf, String)>>;
 
-pub(crate) type HookCommand = fn(resolved: &Path) -> Result<String>;
+/// How a target's hooks run the shim.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum HookForm {
+    /// Its CLI or plugin spawns the path with no shell.
+    Path,
+    /// Its CLI hands the command to a shell, where it names the target's source.
+    Shell,
+    /// Its CLI reads the command its own way.
+    Own(fn(shim: &Path) -> Result<String>),
+}
 
 /// A target's owned files, whichever kind of primary keys them: all `install::converge_files`
 /// is handed, so it cannot reach a config merge or a host registration.
@@ -68,12 +77,7 @@ pub struct Target {
     /// fn not a const). Errs when no home dir resolves — a CWD fallback would
     /// "succeed" with a file the CLI never reads.
     pub(crate) default_config_path: fn() -> Result<PathBuf>,
-    /// Build the command string written into config from the resolved binary.
-    /// Usually this IS the verbatim command written for every
-    /// event, but a Config target's `merge_install` MAY append a per-entry suffix —
-    /// CodeWhale bakes ` --event <name>` onto each entry, so its `hook_command`
-    /// returns a per-source BASE that `merge_install` extends.
-    pub(crate) hook_command: HookCommand,
+    pub(crate) hook_form: HookForm,
     pub(crate) primary: Primary,
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
@@ -92,6 +96,17 @@ pub struct Target {
 }
 
 impl Target {
+    /// The command its hooks run `shim` by, whole for each event but CodeWhale's, whose
+    /// merge adds ` --event <name>`.
+    pub(crate) fn hook_command(&self, shim: &Path) -> Result<String> {
+        use crate::install::{hook_cmd::shell_hook_command, merge::hook_path_str};
+        match self.hook_form {
+            HookForm::Path => hook_path_str(shim).map(str::to_owned),
+            HookForm::Shell => Ok(shell_hook_command(hook_path_str(shim)?, self.core_source)),
+            HookForm::Own(command) => command(shim),
+        }
+    }
+
     /// Its source's [`display_name`](pixtuoid_core::source::display_name), or
     /// `core_source` for an id with no row, which
     /// `every_target_names_a_registered_source` keeps every shipped target off.
@@ -392,7 +407,7 @@ pub(crate) const CLAUDE: Target = Target {
     name: "claude",
     core_source: pixtuoid_core::source::claude_code::SOURCE_NAME,
     default_config_path: crate::install::claude::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::claude::render_hooks,
         holds_hooks: |c| {
@@ -415,9 +430,7 @@ pub(crate) const CODEX: Target = Target {
     default_config_path: crate::install::codex::default_config_path,
     // Codex runs it on Windows too unless the entry sets a `commandWindows`
     // (https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739).
-    hook_command: |p| {
-        crate::install::merge::shell_command(p, pixtuoid_core::source::codex::SOURCE_NAME)
-    },
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::codex::render_hooks,
         holds_hooks: |c| {
@@ -443,9 +456,7 @@ pub(crate) const REASONIX: Target = Target {
     name: "reasonix",
     core_source: pixtuoid_core::source::reasonix::SOURCE_NAME,
     default_config_path: crate::install::reasonix::default_config_path,
-    hook_command: |p| {
-        crate::install::merge::shell_command(p, pixtuoid_core::source::reasonix::SOURCE_NAME)
-    },
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::reasonix::render_manifest,
         holds_hooks: crate::install::reasonix::holds_hooks,
@@ -464,9 +475,7 @@ pub(crate) const CODEWHALE: Target = Target {
     name: "codewhale",
     core_source: pixtuoid_core::source::codewhale::SOURCE_NAME,
     default_config_path: crate::install::codewhale::default_config_path,
-    hook_command: |p| {
-        crate::install::merge::shell_command(p, pixtuoid_core::source::codewhale::SOURCE_NAME)
-    },
+    hook_form: HookForm::Shell,
     primary: Primary::Config {
         merge_install: crate::install::codewhale::merge_install,
         merge_uninstall: crate::install::codewhale::merge_uninstall,
@@ -503,7 +512,7 @@ pub(crate) const OPENCODE: Target = Target {
     name: "opencode",
     core_source: pixtuoid_core::source::opencode::SOURCE_NAME,
     default_config_path: crate::install::opencode::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::opencode::render_plugin,
         holds_hooks: crate::install::opencode::holds_hooks,
@@ -530,7 +539,7 @@ pub(crate) const GROK: Target = Target {
     name: "grok",
     core_source: pixtuoid_core::source::grok::SOURCE_NAME,
     default_config_path: crate::install::grok::default_config_path,
-    hook_command: crate::install::grok::hook_command,
+    hook_form: HookForm::Own(crate::install::grok::hook_command),
     primary: Primary::Owned {
         render: crate::install::grok::render_hooks,
         holds_hooks: crate::install::grok::holds_hooks,
@@ -551,7 +560,7 @@ pub(crate) const HERMES: Target = Target {
     name: "hermes",
     core_source: pixtuoid_core::source::hermes::SOURCE_NAME,
     default_config_path: crate::install::hermes::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::hermes::render_plugin,
         holds_hooks: crate::install::hermes::holds_hooks,
@@ -571,7 +580,7 @@ pub(crate) const OPENCLAW: Target = Target {
     name: "openclaw",
     core_source: pixtuoid_core::source::openclaw::SOURCE_NAME,
     default_config_path: crate::install::openclaw::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Config {
         merge_install: crate::install::openclaw::merge_install,
         merge_uninstall: crate::install::openclaw::merge_uninstall,
@@ -599,7 +608,7 @@ pub(crate) const JCODE: Target = Target {
     name: "jcode",
     core_source: pixtuoid_core::source::jcode::SOURCE_NAME,
     default_config_path: crate::install::jcode::default_config_path,
-    hook_command: crate::install::jcode::hook_command,
+    hook_form: HookForm::Own(crate::install::jcode::hook_command),
     primary: Primary::Config {
         merge_install: crate::install::jcode::merge_install,
         merge_uninstall: crate::install::jcode::merge_uninstall,
@@ -623,9 +632,7 @@ pub(crate) const KIMI: Target = Target {
     name: "kimi",
     core_source: pixtuoid_core::source::kimi::SOURCE_NAME,
     default_config_path: crate::install::kimi::default_config_path,
-    hook_command: |p| {
-        crate::install::merge::shell_command(p, pixtuoid_core::source::kimi::SOURCE_NAME)
-    },
+    hook_form: HookForm::Shell,
     primary: Primary::Config {
         merge_install: crate::install::kimi::merge_install,
         merge_uninstall: crate::install::kimi::merge_uninstall,
@@ -650,7 +657,7 @@ pub(crate) const DSH: Target = Target {
     name: "dsh",
     core_source: pixtuoid_core::source::dsh::SOURCE_NAME,
     default_config_path: crate::install::dsh::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Config {
         merge_install: crate::install::dsh::merge_install,
         merge_uninstall: crate::install::dsh::merge_uninstall,
@@ -676,7 +683,7 @@ pub(crate) const OMP: Target = Target {
     name: "omp",
     core_source: pixtuoid_core::source::omp::SOURCE_NAME,
     default_config_path: crate::install::omp::default_config_path,
-    hook_command: crate::install::merge::path_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::omp::render_extension,
         holds_hooks: crate::install::omp::holds_hooks,
@@ -699,10 +706,9 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     name: "antigravity",
     core_source: pixtuoid_core::source::antigravity::SOURCE_NAME,
     default_config_path: crate::install::antigravity::default_config_path,
-    // agy shells it: `sh -c`, `cmd /c`.
-    hook_command: |p| {
-        crate::install::merge::shell_command(p, pixtuoid_core::source::antigravity::SOURCE_NAME)
-    },
+    // agy runs it as `sh -c <command>`, on Windows `cmd /s /c "<command>"`
+    // (`hookexec.newShellCommand` of its 1.6.7 linux-x64 and windows-x64 binaries).
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::antigravity::render_hooks,
         holds_hooks: crate::install::antigravity::holds_hooks,
@@ -912,8 +918,31 @@ mod tests {
     }
 
     #[test]
+    fn a_hook_command_refuses_a_path_that_is_not_utf8() {
+        let bad = non_utf8_path();
+        for t in TARGETS {
+            let err = t.hook_command(&bad).unwrap_err().to_string();
+            assert!(err.contains("non-UTF-8"), "{}: {err}", t.name);
+        }
+    }
+
+    #[cfg(unix)]
+    fn non_utf8_path() -> std::path::PathBuf {
+        use std::os::unix::ffi::OsStrExt;
+        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/\xff\xfehook"))
+    }
+
+    #[cfg(windows)]
+    fn non_utf8_path() -> std::path::PathBuf {
+        use std::os::windows::ffi::OsStringExt;
+        // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
+        std::ffi::OsString::from_wide(&[0x0043, 0x003A, 0x005C, 0xD800]).into()
+    }
+
+    #[test]
     fn a_shell_targets_command_names_its_own_source() {
-        for t in [CODEX, REASONIX, CODEWHALE, KIMI, ANTIGRAVITY] {
+        let shells = |t: &&&Target| matches!(t.hook_form, HookForm::Shell);
+        for t in TARGETS.iter().filter(shells) {
             let source = t.core_source;
             let (shim, command) = if cfg!(windows) {
                 let shim = r"C:\tools\pixtuoid-hook.exe";
@@ -922,7 +951,7 @@ mod tests {
                 let shim = "/opt/bin/pixtuoid-hook";
                 (shim, format!("PIXTUOID_SOURCE={source} '{shim}'"))
             };
-            assert_eq!((t.hook_command)(Path::new(shim)).unwrap(), command);
+            assert_eq!(t.hook_command(Path::new(shim)).unwrap(), command);
         }
     }
 
