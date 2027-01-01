@@ -153,9 +153,11 @@ pub const DECODED_DATA_FIELDS: &[&str] = &[
     "location.directory",
     "model.id",
     "id",
+    "assistantMessageID",
     "name",
     "action",
     "source.id",
+    "source.messageID",
     "metadata.kind",
     "requestID",
 ];
@@ -218,7 +220,14 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         }
         TOOL_STARTED => tool_started(hook, data, at)?,
         FORM_CREATED | FORM_REPLIED | FORM_CANCELLED if !is_session(hook.session()?) => vec![],
-        TOOL_SUCCESS | TOOL_FAILED | FORM_REPLIED | FORM_CANCELLED | PERMISSION_REPLIED => {
+        TOOL_SUCCESS | TOOL_FAILED => {
+            let tool_use_id = tool_call(event, data);
+            ended(hook, at, |agent_id| AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id,
+            })?
+        }
+        FORM_REPLIED | FORM_CANCELLED | PERMISSION_REPLIED => {
             let key = match event {
                 PERMISSION_REPLIED => "requestID",
                 _ => "id",
@@ -305,7 +314,20 @@ fn ended(
     Ok(vec![identity(agent_id, session_id, at), end(agent_id)])
 }
 
-/// The tool's `id` is the call id its `success`/`failed` pair on, and its input
+/// A call's id is unique in its assistant message alone
+/// (`packages/core/src/session/runner/publish-stream-event.ts:126` at v2.7.0),
+/// and a provider can repeat one in a later message, so the two name the call.
+fn call_id(message: Option<&str>, id: Option<&str>) -> Option<String> {
+    Some(format!("{}/{}", message?, id?))
+}
+
+/// The call a tool's `event` is about.
+fn tool_call(event: &str, data: &Map<String, Value>) -> Option<String> {
+    let named = |key| required(SOURCE_NAME, event, key, |k| field(data, k));
+    call_id(named("assistantMessageID"), named("id"))
+}
+
+/// The call its `success`/`failed` pair on is [`tool_call`]'s, and its input
 /// rides the later `session.tool.called` (`packages/schema/src/session-event.ts:485-498`,
 /// `:523-531` at v2.4.1), so the detail is the tool's name alone, or a Task.
 fn tool_started(
@@ -319,7 +341,7 @@ fn tool_started(
         identity(agent_id, session_id, at),
         AgentEvent::ToolUseStart {
             agent_id,
-            tool_use_id: field(data, "id").map(str::to_owned),
+            tool_use_id: tool_call(TOOL_STARTED, data),
             detail: Some(generic_tool_detail(SOURCE_NAME, name, None)),
             copy_id: None,
         },
@@ -349,7 +371,10 @@ fn permission_asked(
                 // and a reply names the question alone.
                 tool_use_id: required(SOURCE_NAME, PERMISSION_ASKED, "id", |k| field(data, k))
                     .map(str::to_owned),
-                parent_tool_use_id: field(data, "source.id").map(str::to_owned),
+                parent_tool_use_id: call_id(
+                    field(data, "source.messageID"),
+                    field(data, "source.id"),
+                ),
                 ..RequestKeys::default()
             },
         ),
@@ -409,8 +434,8 @@ mod tests {
     #[test]
     fn every_decoded_data_field_is_read() {
         let full = json!({"sessionID": "ses_x", "parentID": "p", "location": {"directory": "/r"},
-            "model": {"id": "m"}, "id": "c", "name": "bash", "action": "shell",
-            "source": {"id": "c"}, "metadata": {"kind": "question"},
+            "model": {"id": "m"}, "id": "c", "assistantMessageID": "msg_1", "name": "bash",
+            "action": "shell", "source": {"id": "c", "messageID": "msg_1"}, "metadata": {"kind": "question"},
             "requestID": "per_1"});
         let decoded = |ev: &str, data: &Value| {
             format!(
@@ -489,7 +514,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(*agent_id, AgentId::from_parts(SOURCE_NAME, "ses_x"));
-                assert_eq!(tool_use_id.as_deref(), Some("call_abc"));
+                assert_eq!(tool_use_id.as_deref(), Some("msg_1/call_abc"));
                 assert_eq!(*detail, Some("bash".into()));
             }
             other => panic!("expected ToolUseStart, got {other:?}"),
@@ -521,13 +546,18 @@ mod tests {
 
     #[test]
     fn a_settled_tool_or_form_ends_under_its_own_id() {
-        for ev in [TOOL_SUCCESS, TOOL_FAILED, FORM_REPLIED, FORM_CANCELLED] {
+        for (ev, ends) in [
+            (TOOL_SUCCESS, "msg_1/call_abc"),
+            (TOOL_FAILED, "msg_1/call_abc"),
+            (FORM_REPLIED, "call_abc"),
+            (FORM_CANCELLED, "call_abc"),
+        ] {
             let got = decode_all(json!({"type": ev, "location": {"directory": "/repo"},
-                "data": {"sessionID": "ses_x", "id": "call_abc"}}));
+                "data": {"sessionID": "ses_x", "assistantMessageID": "msg_1", "id": "call_abc"}}));
             assert!(
                 matches!(got.as_slice(), [AgentEvent::Identity { session_id, cwd: Some(_), .. },
                     AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. }]
-                if session_id == "ses_x" && id == "call_abc"),
+                if session_id == "ses_x" && id == ends),
                 "{ev}: {got:?}"
             );
         }
@@ -631,7 +661,7 @@ mod tests {
         assert!(
             matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
                 reason: Some(reason), tool_use_id: Some(id), parent_tool_use_id: Some(call), .. }]
-            if reason == "bash" && id == "per_1" && call == "call_abc"),
+            if reason == "bash" && id == "per_1" && call == "msg_1/call_abc"),
             "{evs:?}"
         );
         // A reject replies too, and its call ends by its own `failed`
@@ -651,6 +681,54 @@ mod tests {
             matches!(&bare, AgentEvent::UserActionRequest { reason: Some(reason), parent_tool_use_id: None, .. }
             if reason == "permission"),
             "{bare:?}"
+        );
+    }
+
+    /// A provider can repeat a call id in a later message, and opencode passes
+    /// it through.
+    #[test]
+    fn a_call_id_repeated_in_a_later_message_is_a_call_of_its_own() {
+        use crate::{ActivityState, Reducer, SceneState, Transport};
+        let mut reducer = Reducer::new();
+        let mut scene = SceneState::uniform(4);
+        let mut apply = |event: &str, turn: Option<u64>, data: Value| {
+            let payload = json!({"type": event, "turn": turn, "data": data});
+            let now = std::time::SystemTime::UNIX_EPOCH;
+            for event in decode_all(payload) {
+                reducer.apply(&mut scene, event, now, Transport::Hook);
+            }
+            scene.agents[&AgentId::from_parts(SOURCE_NAME, "ses_x")].clone()
+        };
+        let call = |message: &str| {
+            json!({"sessionID": "ses_x", "assistantMessageID": message, "id": "call_0",
+                   "name": "shell"})
+        };
+        let record = json!({"sessionID": "ses_x", "location": {"directory": "/r"}});
+        apply(EXECUTION_STARTED, Some(1), record);
+        apply(TOOL_STARTED, None, call("msg_1"));
+        apply(TOOL_SUCCESS, None, call("msg_1"));
+        let again = apply(TOOL_STARTED, None, call("msg_2"));
+        assert!(
+            matches!(&again.state, ActivityState::Running { item: Some(_), .. }),
+            "{:?}",
+            again.state
+        );
+        let asked = apply(
+            PERMISSION_ASKED,
+            None,
+            json!({"sessionID": "ses_x", "id": "per_1", "action": "shell",
+                   "source": {"type": "tool", "messageID": "msg_2", "id": "call_0"}}),
+        );
+        assert!(
+            matches!(asked.state, ActivityState::RequiresAction { .. }),
+            "{:?}",
+            asked.state
+        );
+        let failed = apply(TOOL_FAILED, None, call("msg_2"));
+        assert!(
+            matches!(failed.state, ActivityState::Running { item: None, .. }),
+            "{:?}",
+            failed.state
         );
     }
 

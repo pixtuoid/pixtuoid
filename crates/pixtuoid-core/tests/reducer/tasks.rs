@@ -1340,14 +1340,17 @@ fn each_question_of_a_call_is_answered_by_its_own_reply_or_the_calls_end() {
             opencode("session.execution.started", |_| json!({})),
             opencode(
                 "session.tool.input.started",
-                |c| json!({"id": c, "name": "shell"}),
+                |c| json!({"assistantMessageID": "msg_1", "id": c, "name": "shell"}),
             ),
             opencode(
                 "permission.asked",
-                |q| json!({"id": q, "action": "shell", "source": {"id": "T"}}),
+                |q| json!({"id": q, "action": "shell", "source": {"messageID": "msg_1", "id": "T"}}),
             ),
             opencode("permission.replied", |q| json!({"requestID": q})),
-            opencode("session.tool.failed", |c| json!({"id": c})),
+            opencode(
+                "session.tool.failed",
+                |c| json!({"assistantMessageID": "msg_1", "id": c}),
+            ),
         ),
         (
             "dsh",
@@ -1369,7 +1372,7 @@ fn each_question_of_a_call_is_answered_by_its_own_reply_or_the_calls_end() {
         let waits = |s: &ActivityState| matches!(s, ActivityState::RequiresAction { .. });
         let runs_t = |s: &ActivityState| {
             matches!(s, ActivityState::Running { item: Some(item) }
-                if item.tool_use_id.as_deref() == Some("T"))
+                if item.tool_use_id.as_deref().is_some_and(|id| id.ends_with('T')))
         };
         for (rest, asks) in [
             (vec![ask("q1")], true),
