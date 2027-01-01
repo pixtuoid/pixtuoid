@@ -113,7 +113,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // Each hook rides its own connection, served concurrently
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
             // arrive after the next turn's start (`10-hooks.md:702`).
-            brackets_turns: false,
+            brackets_turns: None,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

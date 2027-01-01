@@ -64,7 +64,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:410-413`,
             // `:432-436`), and each observer is a detached process
             // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.
-            brackets_turns: false,
+            brackets_turns: None,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

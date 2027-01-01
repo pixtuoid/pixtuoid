@@ -1872,7 +1872,7 @@ mod tests {
                 .brackets_turns;
             let exits = profile(source).map_or(&[][..], |p| p.turn_exits);
             assert_eq!(
-                brackets,
+                brackets.is_some(),
                 !exits.is_empty(),
                 "{source}: it brackets its turns only with every exit recorded"
             );

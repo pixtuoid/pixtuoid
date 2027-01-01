@@ -16,10 +16,11 @@ use crate::source::decoder::{
     extract_top_level_cwd, generic_keyed_detail, hook_identity, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
-    SourceKind, ToolIdKey, Transcript,
+    Brackets, ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps,
+    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, Asker, CopyId, RequestKeys, Resolution};
+use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
 mod native;
@@ -96,7 +97,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
-            brackets_turns: false,
+            brackets_turns: Some(Brackets::Split),
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
@@ -166,6 +167,18 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
                     });
                 ran_on.into_iter().chain(evs).collect()
             }))
+        }
+        // The main thread's alone: the prompt a subagent's hook names is its root's.
+        "Stop" | "StopFailure" | "Interrupt" if non_empty(hook.obj, SUBAGENT_ID).is_none() => {
+            let session = hook.session()?;
+            let agent_id = AgentId::from_parts(hook.source, session);
+            Ok(Some(vec![
+                hook_identity(agent_id, hook.source, session, hook.obj),
+                match non_empty(hook.obj, "prompt_id") {
+                    Some(id) => AgentEvent::keyed_turn_end(agent_id, TurnKey::Id(id.into())),
+                    None => AgentEvent::turn_end(agent_id),
+                },
+            ]))
         }
         _ => subagent_fired(hook, subagent_session),
     }
@@ -423,6 +436,15 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.push(AgentEvent::Cwd {
             agent_id,
             cwd: cwd.into(),
+        });
+    }
+
+    // On the one line that starts a turn, and the `prompt_id` its hooks name;
+    // `promptId` is on every `user` line of it.
+    if let Some(prompt) = non_empty(obj, "turnPromptId") {
+        out.push(AgentEvent::TurnStart {
+            agent_id,
+            turn: TurnKey::Id(prompt.into()),
         });
     }
 

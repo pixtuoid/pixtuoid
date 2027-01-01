@@ -3,13 +3,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::registry::{ChildEndInference, SourceCaps};
+use crate::source::registry::{Brackets, ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
-use crate::state::turns::{Brackets, End, Start};
+use crate::state::turns::{End, Start};
 use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
@@ -51,9 +51,9 @@ fn caps_of(slot: &AgentSlot) -> Option<SourceCaps> {
     crate::source::registry::descriptor_for(&slot.source).map(|d| d.caps())
 }
 
-/// Whether `slot`'s source brackets its turns ([`SourceCaps::brackets_turns`]).
-fn brackets_turns(slot: &AgentSlot) -> bool {
-    caps_of(slot).is_some_and(|c| c.brackets_turns)
+/// How `slot`'s source brackets its turns ([`SourceCaps::brackets_turns`]).
+fn brackets_turns(slot: &AgentSlot) -> Option<Brackets> {
+    caps_of(slot).and_then(|c| c.brackets_turns)
 }
 
 /// Whether `slot`'s source ends a child by `inference`.
@@ -302,9 +302,9 @@ impl Reducer {
         // dispatched child whose slot and parent's are both gone: their one
         // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
-        self.corr
-            .caught_up
-            .retain(|id| scene.agents.contains_key(id));
+        for marked in [&mut self.corr.caught_up, &mut self.corr.hooked] {
+            marked.retain(|id| scene.agents.contains_key(id));
+        }
         self.corr.parent_links.retain(|child, parent| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
@@ -615,6 +615,9 @@ impl Reducer {
     ) -> Preprocessed {
         self.corr.note_time(now);
         self.sweep_exited(scene, now);
+        if from == Transport::Hook {
+            self.corr.hooked.insert(id);
+        }
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`
         // writes are NOT droppable: Rename and SessionStart never reach here.
@@ -723,10 +726,16 @@ impl Reducer {
         }
     }
 
+    /// Whether an event of `agent_id`'s arriving on `from` is live work: a hook
+    /// is, and anything else may be a replay until [`AgentEvent::Backlog`] says
+    /// not.
+    fn is_live(&self, agent_id: AgentId, from: Transport) -> bool {
+        from == Transport::Hook || self.corr.caught_up.contains(&agent_id)
+    }
+
     /// The count an event of `agent_id`'s arriving on `from` adds to, which a
     /// first event after midnight zeroes; `None` when none is kept or the event
-    /// may be a replay. A hook is live; anything else waits on
-    /// [`AgentEvent::Backlog`].
+    /// may be a replay.
     fn today_of<'s>(
         &self,
         today: &'s mut Option<Today>,
@@ -735,7 +744,7 @@ impl Reducer {
         now: SystemTime,
     ) -> Option<&'s mut Today> {
         let day_of = self.day_of?;
-        if from != Transport::Hook && !self.corr.caught_up.contains(&agent_id) {
+        if !self.is_live(agent_id, from) {
             return None;
         }
         let day = day_of(now);
@@ -838,6 +847,13 @@ impl Reducer {
             return;
         };
         let brackets = brackets_turns(slot);
+        // Where its end arrives apart from it, a start counts only if that end
+        // can still be heard: a replayed turn's may have passed, and a session
+        // no hook was heard from may have none to send.
+        let end_to_come = self.is_live(agent_id, from) && self.corr.hooked.contains(&agent_id);
+        if brackets == Some(Brackets::Split) && !end_to_come {
+            return;
+        }
         // On a walking-out child its own turn end ends, a turn opens only in
         // the next life its start brings back here: the hook's start may come
         // later, or, in a replay at first sight, never, and its revive would
@@ -862,7 +878,9 @@ impl Reducer {
             let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
             self.end_item(scene, agent_id, resolved, true, now);
         }
-        if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
+        if brackets.is_some()
+            && let Some(slot) = scene.agents.get_mut(&agent_id)
+        {
             fsm::enter_turn(slot, now);
         }
     }
@@ -877,15 +895,10 @@ impl Reducer {
         turn: Option<TurnKey>,
         now: SystemTime,
     ) {
-        let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
-            if brackets_turns(slot) {
-                Brackets::OneStream
-            } else {
-                Brackets::Split
-            }
-        }) else {
+        let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
+        let brackets = brackets_turns(slot).unwrap_or(Brackets::Split);
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
         let resolved = self.close_turn(agent_id, turn.as_ref(), end);
         let applies = end != End::Stale;
@@ -945,7 +958,7 @@ impl Reducer {
         let id = &slot.agent_id;
         SettleCtx {
             in_flight: self.corr.calls.newest_in_flight(id),
-            turn_shown: brackets_turns(slot) && self.corr.turns.open(id).is_some(),
+            turn_shown: brackets_turns(slot).is_some() && self.corr.turns.open(id).is_some(),
         }
     }
 

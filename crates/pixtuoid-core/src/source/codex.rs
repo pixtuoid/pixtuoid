@@ -18,8 +18,8 @@ use crate::source::decoder::{
     hook_identity, hook_tool_id_key, hook_tool_name, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
-    ToolIdKey, Transcript,
+    Brackets, ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor,
+    SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, Resolution};
 use crate::state::TurnKey;
@@ -100,7 +100,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
             // its root or the short idle reap; all at rust-v0.172.0.
             child_end_inference: ChildEndInference::OwnTurnEnd,
-            brackets_turns: true,
+            brackets_turns: Some(Brackets::OneStream),
             // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
             // the lock its model response's direct calls share
             // (`codex-rs/core/src/session/turn.rs:2107-2111`) or the one for calls

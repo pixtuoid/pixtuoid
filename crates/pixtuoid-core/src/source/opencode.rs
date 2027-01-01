@@ -36,7 +36,7 @@ use crate::source::decoder::{
     required,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
+    Brackets, ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys};
@@ -87,7 +87,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/core/src/tool/plugin/subagent.ts:216-217` at v2.4.1),
             // and a session ends only by `session.deleted`.
             child_end_inference: ChildEndInference::Durable,
-            brackets_turns: true,
+            brackets_turns: Some(Brackets::OneStream),
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

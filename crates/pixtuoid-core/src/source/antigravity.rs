@@ -78,7 +78,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             delegations_are_hook_silent: false,
             // No step or hook decodes to a dispatch.
             child_end_inference: ChildEndInference::None,
-            brackets_turns: false,
+            brackets_turns: None,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

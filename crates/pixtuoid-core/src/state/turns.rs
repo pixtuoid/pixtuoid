@@ -12,17 +12,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::AgentId;
+use crate::source::registry::Brackets;
 use crate::state::TurnKey;
-
-/// How an agent's turn brackets reach the ledger (`SourceCaps::brackets_turns`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Brackets {
-    /// One ordered stream carries its starts and its ends.
-    OneStream,
-    /// Its starts and ends reach the ledger in no order between them: on two
-    /// transports, or on hooks the listener serves concurrently (grok's).
-    Split,
-}
 
 /// What a [`TurnLedger::start`] did.
 #[derive(Debug, PartialEq, Eq)]

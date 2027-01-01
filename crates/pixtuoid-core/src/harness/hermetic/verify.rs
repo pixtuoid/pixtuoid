@@ -832,7 +832,7 @@ fn judge(
         Shape::Succession => succession(&events, findings),
         Shape::ModelSwitch => switched(&events, findings),
     }
-    if p.descriptor().caps().brackets_turns {
+    if p.descriptor().caps().brackets_turns.is_some() {
         bracketed(p, scenario, &events, &reached, findings);
     }
     let prefix = SlotLabel::join(p.descriptor().label_prefix, "");

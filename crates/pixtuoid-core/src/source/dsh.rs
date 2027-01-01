@@ -113,7 +113,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // agent is torn down, when `agentLoop` or the plugin that created the
             // agent unloads (`packages/core/agent-loop/src/index.ts:204`, `:321-344`
             // at `dsh-v0.4.0-rc.2`). Nothing keeps our plugin loaded until then.
-            brackets_turns: false,
+            brackets_turns: None,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

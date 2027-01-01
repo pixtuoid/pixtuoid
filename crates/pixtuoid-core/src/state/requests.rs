@@ -287,8 +287,9 @@ impl ActionRequests {
 mod tests {
     use super::*;
     use crate::source::ToolDetail;
+    use crate::source::registry::Brackets;
     use crate::state::calls::Fact;
-    use crate::state::turns::{Brackets, End, TurnLedger};
+    use crate::state::turns::{End, TurnLedger};
 
     const HOOK: Transport = Transport::Hook;
     const JSONL: Transport = Transport::Jsonl;

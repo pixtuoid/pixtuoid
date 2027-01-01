@@ -45,7 +45,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::None,
-        brackets_turns: false,
+        brackets_turns: None,
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
@@ -117,7 +117,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::None,
-        brackets_turns: false,
+        brackets_turns: None,
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
@@ -1452,7 +1452,7 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         re_registers_each_turn: true,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        brackets_turns: true,
+        brackets_turns: Some(crate::source::registry::Brackets::OneStream),
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);

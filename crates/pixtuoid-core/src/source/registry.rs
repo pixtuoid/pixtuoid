@@ -141,16 +141,26 @@ pub(crate) struct SourceCaps {
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does ONE ordered stream carry each turn's start and its end, the end
-    /// written on every in-process exit? Then an open turn shows the agent
-    /// running between its items; on any other source a start with no sure
-    /// end would hold Running until the stale sweep. The hermetic profile
-    /// names the scenario recording each exit.
-    pub(crate) brackets_turns: bool,
+    /// How each turn's start and its end arrive, where its wire carries both,
+    /// the end on every in-process exit: an open turn then shows the agent
+    /// running between its items. `None` on any other source, where a start
+    /// with no sure end would hold Running until the stale sweep. The hermetic
+    /// profile names the scenario recording each exit.
+    pub(crate) brackets_turns: Option<Brackets>,
     /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its
     /// agent's next pre-use ends it, which in those cases can be too early.
     pub(crate) asking_calls_run_alone: bool,
+}
+
+/// How a source's turn brackets arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Brackets {
+    /// One ordered stream carries the starts and the ends.
+    OneStream,
+    /// The starts and the ends arrive in no order between them: on two
+    /// transports, or on hooks the listener serves concurrently (grok's).
+    Split,
 }
 
 /// What a subagent dispatch's end says about its child. A child's own end is
@@ -187,7 +197,7 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        brackets_turns: false,
+        brackets_turns: None,
         asking_calls_run_alone: false,
     };
 

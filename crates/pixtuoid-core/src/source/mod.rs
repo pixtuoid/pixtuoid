@@ -19,6 +19,7 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 /// - a session's lifecycle: what may create, end or revive it
 ///   (`Reducer::authorizes`), and only a hook's `Identity` registers one;
 /// - whether an event counts as live work or as a replay;
+/// - whether an agent's hooks are heard, which alone can end some sources' turns;
 /// - which pending call a request binds by deduction: one seen on the
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one

@@ -106,7 +106,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`internal/runtime/agent/execute_one.go:705`,
             // `internal/ext/hook/hook.go:1115`).
             child_end_inference: ChildEndInference::UntrackedTaskEnd,
-            brackets_turns: false,
+            brackets_turns: None,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
