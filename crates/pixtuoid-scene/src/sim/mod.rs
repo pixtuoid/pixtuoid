@@ -580,7 +580,7 @@ fn pet_placement(
     let pos = inside_insets(layout, Pivot::Center, at, size);
     let heads_west = walk.heads_west();
     let Point { x, y } = crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
-    let east_end = size.w.saturating_sub(effects::look::SLEEP_Z_1X.width());
+    let east_end = size.w - effects::look::SLEEP_Z_1X.width();
     let z_foot = Point {
         x: x + if heads_west { 0 } else { east_end },
         y,
@@ -624,7 +624,7 @@ pub(crate) fn pet_effects(
     }
 }
 
-/// One gateway mascot to draw this frame, and what its card shows.
+/// One gateway mascot to draw this frame.
 struct DrawnMascot {
     key: DaemonInstanceKey,
     stance: Stance,
@@ -882,13 +882,8 @@ pub(crate) fn cap_for(
     );
     let head = art.head?;
     let cap = team_cap(agent, pack, head.view, p.flip_x)?;
-    let x = if p.flip_x {
-        art.logical.0 - 1 - head.x
-    } else {
-        head.x
-    };
     let brow = Point {
-        x: p.top_left.x + x,
+        x: p.top_left.x + head.column(art.logical.0, p.flip_x),
         y: p.top_left.y + head.y,
     };
     Some(effects::subagent_cap(brow, cap))

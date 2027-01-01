@@ -1653,6 +1653,13 @@ def arms_mug_both(g, dy):
     mitt(g, 19, 31 + dy)
 
 
+def lap(g, dy, x0, x1, shade):
+    """A sitter's thighs to the knee, `shade` columns of the east edge darker."""
+    rect(g, x0, SEAT_Y + dy, x1, SEATED_ROWS * S + dy, PANTS)
+    rect(g, x0, SEAT_Y + dy, x1, SEAT_Y + 1 + dy, PANTS_LT)
+    rect(g, x1 - shade, SEAT_Y + 1 + dy, x1, SEATED_ROWS * S + dy, PANTS_SH)
+
+
 def side_body(g, dy):
     """Seated in profile: a narrow torso, the near arm reaching forward, the lap
     to the knee."""
@@ -1664,9 +1671,7 @@ def side_body(g, dy):
     rect(g, 16, 30 + dy, 24, 34 + dy, SHIRT)
     rect(g, 16, 33 + dy, 24, 34 + dy, SHIRT_SH)
     mitt(g, 24, 30 + dy, wrist_west=True)
-    rect(g, 9, SEAT_Y + dy, 28, SEATED_ROWS * S + dy, PANTS)
-    rect(g, 9, SEAT_Y + dy, 28, SEAT_Y + 1 + dy, PANTS_LT)
-    rect(g, 25, SEAT_Y + 1 + dy, 28, SEATED_ROWS * S + dy, PANTS_SH)
+    lap(g, dy, 9, 28, 3)
 
 
 def asleep_body(g, dy, lean):
@@ -1699,9 +1704,7 @@ def seated_at_rest(g, dy):
     """With a lap, which the meeting room's north sofa leaves in view; a typist
     is only ever behind a desk."""
     seated_front(hands_level)(g, dy)
-    rect(g, 8, SEAT_Y + dy, 24, SEATED_ROWS * S + dy, PANTS)
-    rect(g, 8, SEAT_Y + dy, 24, SEAT_Y + 1 + dy, PANTS_LT)
-    rect(g, 22, SEAT_Y + 1 + dy, 24, SEATED_ROWS * S + dy, PANTS_SH)
+    lap(g, dy, 8, 24, 2)
 
 
 def seated_rear(hands):

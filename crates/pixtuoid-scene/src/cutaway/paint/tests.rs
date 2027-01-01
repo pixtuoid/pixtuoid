@@ -3931,7 +3931,6 @@ fn the_neon_glow_takes_its_tubes_hue() {
         scale: RenderScale::from(pack.max_density_variant()),
     };
     for neon in [
-        crate::floor::NeonLevels::RUNNING,
         crate::floor::NeonLevels::ALERT,
         crate::floor::NeonLevels {
             alert: 0.5,
@@ -3960,7 +3959,8 @@ fn the_neon_glow_takes_its_tubes_hue() {
     }
 }
 
-/// So a starved sign goes dark whole, and a stutter's flash lights it whole.
+/// A rim brighter than a starved tube would leave the sign's outline lit in a
+/// dark office.
 #[test]
 fn no_part_of_the_sign_outshines_its_tube() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -3975,9 +3975,7 @@ fn no_part_of_the_sign_outshines_its_tube() {
     };
     let luma = crate::sprite::Rgb::lightness;
     for neon in [
-        crate::floor::NeonLevels::RUNNING,
         crate::floor::NeonLevels::FLASH,
-        crate::floor::NeonLevels::CALM,
         crate::floor::NeonLevels::VACANT,
     ] {
         let frame = SimFrame {

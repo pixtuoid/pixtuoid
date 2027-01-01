@@ -28,14 +28,12 @@ pub(crate) struct ArtPoint {
     pub(crate) y: i32,
 }
 
-/// A dressed head's brow on the art grid: its mark, the columns it is drawn
-/// across there ([`Dress::reach`](crate::character::Dress::reach)) and the view
-/// it is seen from, which a cap there takes its shape from.
+/// A dressed head's brow on the art grid: its mark and the columns it is drawn
+/// across there ([`Dress::reach`](crate::character::Dress::reach)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Brow {
     pub(crate) at: ArtPoint,
     pub(crate) reach: (i32, i32),
-    pub(crate) view: HeadView,
 }
 
 impl Brow {
@@ -47,16 +45,15 @@ impl Brow {
         at: crate::layout::Point,
     ) -> Option<Self> {
         let dress = key.dress.as_ref()?;
-        let d = i32::from(key.frame.density.get());
-        let frame_w = i32::from(base.logical.0) * d;
-        let x = i32::from(dress.head.x);
+        let d = key.frame.density.get();
+        let column = dress.head.column(base.logical.0 * d, key.frame.flip_x);
+        let art = |cells: u16, pixels: u16| i32::from(cells) * i32::from(d) + i32::from(pixels);
         Some(Self {
             at: ArtPoint {
-                x: i32::from(at.x) * d + if key.frame.flip_x { frame_w - 1 - x } else { x },
-                y: i32::from(at.y) * d + i32::from(dress.head.y),
+                x: art(at.x, column),
+                y: art(at.y, dress.head.y),
             },
             reach: dress.reach,
-            view: dress.head.view,
         })
     }
 }
@@ -103,7 +100,7 @@ impl Riding {
     pub(crate) fn look(&self, emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32)) {
         let (e, inks) = (self.effect, &self.inks);
         let d = self.pen.density();
-        if let Some(brow) = self.brow.filter(|_| d == LOOK_DENSITY) {
+        if let Some(brow) = self.brow {
             return dense_look(e, brow, inks, emit);
         }
         let d = i32::from(d.get());
@@ -231,7 +228,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         -side(west)..=side(east)
     };
     let ink = |level: i8| cap.ink.ramp(level);
-    let (crown, under): (&[f32], usize) = match brow.view {
+    let (crown, under): (&[f32], usize) = match cap.view {
         HeadView::Front => (&CAP_CROWN, 0),
         HeadView::Back => (&CAP_CROWN, CAP_BAND - 1),
         HeadView::Side => (&CAP_CROWN, CAP_BAND),
@@ -258,7 +255,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         }
     };
     let (centre, depth) = ((east - west + 1).div_euclid(2), crown.len() as i32);
-    match brow.view {
+    match cap.view {
         HeadView::Front => {
             (1..depth).for_each(|row| band(row, centre..=centre, ink(CAP_SHADE)));
             band(-1, centre - 1..=centre, ink(CAP_SHADE));
@@ -347,53 +344,5 @@ fn stamp(
             y: y + i32::from(dy),
         };
         emit(at, 1, c, coverage);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::render_scale::RenderScale;
-
-    /// The densest art's cap takes its shape from its own frame's view, even
-    /// where the base art's, which the effect carries for the base look,
-    /// differs: a profile's peak juts past the brow, a front's does not.
-    #[test]
-    fn a_dense_cap_takes_its_own_frames_view() {
-        let theme = crate::theme::theme_by_name("normal").expect("theme");
-        let line = Rgb { r: 1, g: 1, b: 1 };
-        let at = ArtPoint { x: 40, y: 40 };
-        let reach = (10, 10);
-        let east_edge = |view: HeadView| {
-            let cap = Cap {
-                ink: Rgb {
-                    r: 0xec,
-                    g: 0xec,
-                    b: 0xec,
-                },
-                line,
-                view: HeadView::Front,
-                flip: false,
-            };
-            let riding = Riding {
-                effect: crate::effects::subagent_cap(crate::layout::Point { x: 10, y: 10 }, cap),
-                brow: Some(Brow { at, reach, view }),
-                pen: Pen::new(RenderScale::new(4).expect("nonzero"), LOOK_DENSITY)
-                    .expect("a density divides itself"),
-                inks: Inks::of(theme),
-            };
-            let mut east = i32::MIN;
-            riding.look(&mut |p, _, c, _| {
-                if c != line {
-                    east = east.max(p.x);
-                }
-            });
-            east
-        };
-        assert_eq!(east_edge(HeadView::Front), at.x + reach.1);
-        assert!(
-            east_edge(HeadView::Side) > at.x + reach.1,
-            "no peak in profile"
-        );
     }
 }

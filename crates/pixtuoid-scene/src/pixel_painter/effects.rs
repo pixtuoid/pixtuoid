@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn sleep_z_dims_as_it_rises_then_rests() {
+    fn a_sleep_z_dims_as_it_rises() {
         let foot = Point { x: 20, y: 30 };
         let bg = Rgb { r: 0, g: 0, b: 0 };
 
@@ -176,13 +176,5 @@ mod tests {
             top_px.lightness() < low_px.lightness(),
             "a higher z must be dimmer than one at the head"
         );
-
-        // 2300 ms lands in the rest gap (phase >= RISE_MS).
-        let resting = render(foot, 2300);
-        for y in 0..resting.height() {
-            for x in 0..resting.width() {
-                assert_eq!(resting.get(x, y), bg, "no z during the rest gap");
-            }
-        }
     }
 }

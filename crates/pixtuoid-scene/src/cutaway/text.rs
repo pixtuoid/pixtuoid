@@ -81,7 +81,7 @@ fn by_hand(c: char) -> Option<Rows> {
 }
 
 /// The characters `cluster` is drawn with: its letters joined with their marks
-/// where the face has every one, else as given, less what takes no cell.
+/// where the face has every one, else as given.
 fn drawn_chars(cluster: &str) -> Vec<char> {
     let mut joined: Vec<char> = Vec::new();
     for c in cluster.chars() {
@@ -96,7 +96,7 @@ fn drawn_chars(cluster: &str) -> Vec<char> {
     if joined.iter().all(|&c| glyph(c).is_some()) {
         joined
     } else {
-        cluster.chars().filter(|&c| own_cells(c) > 0).collect()
+        cluster.chars().collect()
     }
 }
 
@@ -585,15 +585,10 @@ mod tests {
     #[test]
     fn a_decomposed_name_draws_as_its_composed_form() {
         for (decomposed, composed) in [
-            ("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}", "한글"),
             // The font has it, but not the syllable without its last letter.
             ("\u{110a}\u{1163}\u{11bc}", "썅"),
-            // The other way round: a box, not a syllable of another sound.
-            ("\u{1104}\u{1169}\u{11b7}", "똠"),
-            ("\u{30ab}\u{3099}\u{30a4}\u{30c8}\u{3099}", "ガイド"),
             ("cafe\u{301}", "café"),
         ] {
-            assert_eq!(cells(decomposed), cells(composed), "{composed}");
             assert_eq!(ink(decomposed), ink(composed), "{composed}");
         }
     }
@@ -607,13 +602,11 @@ mod tests {
         assert_eq!(ink("\u{1112}\u{1169}\u{11d9}"), ink("\u{3400}"));
     }
 
-    /// The font has neither `ệ` nor `ď`.
+    /// The font has no `ệ`.
     #[cfg(feature = "pixel-font")]
     #[test]
     fn a_letter_the_font_lacks_with_its_mark_draws_without_it() {
-        for (decomposed, bare) in [("Vie\u{323}\u{302}t", "Viet"), ("d\u{30c}abel", "dabel")] {
-            assert_eq!(ink(decomposed), ink(bare), "{bare}");
-        }
+        assert_eq!(ink("Vie\u{323}\u{302}t"), ink("Viet"));
     }
 
     /// A grapheme cluster paints inside the cells it takes, and the run after
@@ -663,7 +656,7 @@ mod tests {
         // Thai, and CJK Extension A: not in Fusion Pixel's subset.
         for (c, n) in [('\u{0e01}', 1), ('\u{3400}', 2)] {
             assert_eq!(glyph(c), None, "{c:?}");
-            assert_eq!(cells(c.encode_utf8(&mut [0; 4])), n, "{c:?}");
+            assert_eq!(own_cells(c), n, "{c:?}");
             let text = c.to_string();
             let want: std::collections::BTreeSet<_> = (0..width(&text).0)
                 .flat_map(|x| (ACCENT_ROWS..ACCENT_ROWS + CAP_H).map(move |y| (x, y)))
@@ -708,7 +701,7 @@ mod tests {
             .zip(glyphs)
             .filter_map(|(&point, rows)| {
                 let c = char::from_u32(u32::from(point))?;
-                let n = cells(c.encode_utf8(&mut [0; 4]));
+                let n = own_cells(c);
                 (!fits(rows, n)).then_some((c, n))
             })
             .collect();

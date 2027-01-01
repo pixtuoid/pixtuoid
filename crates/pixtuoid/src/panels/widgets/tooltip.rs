@@ -199,8 +199,7 @@ mod tests {
     use super::super::tests::{idle, slot_with};
     use super::{Dim, TooltipAt, paint_tooltip};
     use pixtuoid_core::state::DaemonState;
-    use pixtuoid_scene::display::GatewayCard;
-    use pixtuoid_scene::tooltip::{Tooltip, mascot_text as mascot_tooltip_text};
+    use pixtuoid_scene::tooltip::Tooltip;
 
     /// Each tooltip the TUI shows, built by the shared model and painted by
     /// [`paint_tooltip`], as `renderer::flush_classic` does.
@@ -247,14 +246,6 @@ mod tests {
         paint_tooltip(f, &tip, at, theme);
     }
 
-    fn paint_mascot_tooltip(
-        f: &mut ratatui::Frame<'_>,
-        card: &GatewayCard,
-        at: TooltipAt,
-        theme: &pixtuoid_scene::theme::Theme,
-    ) {
-        paint_tooltip(f, &Tooltip::label(&mascot_tooltip_text(card)), at, theme);
-    }
     use pixtuoid_scene::display::cells::CellMap;
     use pixtuoid_scene::theme;
     use ratatui::Terminal;
@@ -293,15 +284,6 @@ mod tests {
             }
         }
         None
-    }
-
-    /// A lone `OpenClaw` mascot; only the tooltip-bearing fields vary.
-    fn mascot(instance: Option<&str>, state: DaemonState) -> GatewayCard {
-        GatewayCard {
-            name: "OpenClaw",
-            instance: instance.map(str::to_string),
-            state,
-        }
     }
 
     /// `agent`'s badge under `theme`, reading its label, hung from `at`.
@@ -895,33 +877,6 @@ mod tests {
     }
 
     #[test]
-    fn mascot_tooltip_paints_gateway_verb_into_buffer() {
-        let mut term = Terminal::new(TestBackend::new(60, 8)).unwrap();
-        term.draw(|f| {
-            paint_mascot_tooltip(
-                f,
-                &mascot(None, DaemonState::Running),
-                TooltipAt {
-                    mx: 10,
-                    my: 3,
-                    scene_rect: f.area(),
-                },
-                &theme::NORMAL,
-            )
-        })
-        .unwrap();
-        let running = buffer_text(&term);
-        assert!(
-            running.contains("OpenClaw gateway"),
-            "running paint should render the gateway name+verb, got: {running:?}"
-        );
-        assert!(
-            running.contains("running"),
-            "a running gateway should render the 'running' verb, got: {running:?}"
-        );
-    }
-
-    #[test]
     fn pet_tooltip_shows_pet_me_on_sit_anim() {
         use pixtuoid_scene::pet::PetKind;
         let kind = PetKind::Dog;
@@ -1133,23 +1088,6 @@ mod tests {
         assert_eq!(
             low_y, 18,
             "cursor well below the top → box floats above (top=my-3=17, content row 18)"
-        );
-    }
-
-    #[test]
-    fn mascot_tooltip_names_the_instance_only_when_there_is_a_sibling() {
-        assert_eq!(
-            mascot_tooltip_text(&mascot(Some("19789"), DaemonState::Running)),
-            " OpenClaw:19789 gateway · running "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(Some("18789"), DaemonState::Degraded)),
-            " OpenClaw:18789 gateway · model error "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, DaemonState::Idle)),
-            " OpenClaw gateway · idle ",
-            "a single gateway's tooltip stays byte-identical"
         );
     }
 

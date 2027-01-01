@@ -507,15 +507,15 @@ pub(crate) fn gateway_mascot_def(source: &str) -> Option<GatewayMascotDef> {
 
 /// What a gateway's mascot says about it when hovered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GatewayCard {
+pub(crate) struct GatewayCard {
     /// Its source's [`display_name`](pixtuoid_core::source::display_name).
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// WHICH instance of that gateway this is, so a hover over one of two
     /// concurrent lobsters names the one under the cursor. `None` when its
     /// source runs a single instance, whose id means nothing to the user.
-    pub instance: Option<String>,
+    pub(crate) instance: Option<String>,
     /// Its [`display_state`](pixtuoid_core::state::DaemonPresence::display_state).
-    pub state: DaemonState,
+    pub(crate) state: DaemonState,
 }
 
 impl GatewayCard {
@@ -1893,16 +1893,18 @@ mod tests {
                 crate::tooltip::mascot_text(&card),
                 format!(" OpenClaw gateway \u{b7} {says} ")
             );
-            // Long up, it rests in the room; one never seen alive was never in it.
+            if liveness == DaemonLiveness::Down {
+                // `a_mascot_walks_in_and_out_through_the_elevator` holds that it has none.
+                continue;
+            }
+            // Long up, it rests in the room.
             let mascots: Vec<(bool, bool)> = Office::new(160, 120)
                 .frame(&scene, None, None, 600_000)
                 .mascots
                 .iter()
                 .map(|m| (m.degraded, !m.effects.is_empty()))
                 .collect();
-            let drawn =
-                (liveness != DaemonLiveness::Down).then_some((liveness == failing, bubbles));
-            assert_eq!(mascots, Vec::from_iter(drawn), "{liveness:?}");
+            assert_eq!(mascots, [(liveness == failing, bubbles)], "{liveness:?}");
         }
     }
 

@@ -9,9 +9,10 @@ use pixtuoid_core::state::{ActivityState, CalledTool, DaemonState, ToolKind, Too
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::badge::source_letters;
+use crate::creatures::GatewayCard;
 use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, one_line, truncate, truncate_row, truncate_start};
-use crate::display::{BADGE_MARKER, GatewayCard, Icon};
+use crate::display::{BADGE_MARKER, Icon};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
@@ -456,14 +457,13 @@ pub fn pet(kind: PetKind, anim: crate::pack::Piece, on_cooldown: bool, name: &st
 }
 
 /// The gateway mascot's label.
-pub fn mascot_text(card: &GatewayCard) -> String {
+pub(crate) fn mascot_text(card: &GatewayCard) -> String {
     let &GatewayCard {
         name,
         ref instance,
         state,
     } = card;
-    // `OpenClaw:19789` — `instance` is set only when there IS a sibling to tell
-    // apart, so the single-gateway label stays byte-unchanged.
+    // As in `OpenClaw:19789`.
     let name = match instance {
         Some(i) => format!("{name}:{i}"),
         None => name.to_string(),
