@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
     HeadVerdict, Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, approved, asked,
@@ -727,7 +727,7 @@ const TITLE_FIELD: &str = "title";
 /// Accepted residual: a running session renamed right after a line longer than the
 /// tail read stays hidden from a pixtuoid started since, until it writes more than
 /// a rename, if the open-file probe doesn't vouch for it (on Windows it never does).
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
     let mut lines = crate::source::admit::parsed(tail).peekable();
     if lines.peek().is_some() && lines.all(|line| line["type"] == TITLE_CHANGE) {
@@ -799,7 +799,7 @@ fn omp_label(source: &str, text: &str) -> String {
 /// delegation fan-out as N identical labels, separated only by the
 /// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
 /// session title, which the decoder reads off the lines.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     omp_parent_key_from_path(path)?;
     let stem = path.file_stem()?.to_str()?;
