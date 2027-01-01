@@ -1,7 +1,7 @@
 {
   "origin": "recorded",
   "cli": "omp",
-  "version": "omp/19.9.0",
+  "version": "omp/19.9.1",
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
@@ -25,14 +25,12 @@
         "user"
       ],
       "/type": [
-        "custom",
-        "message",
         "model_change"
       ]
     }
   },
   "sentinel_reads": {
-    "2026-12-31T08-37-38-965Z_01a2cb3f-6415-723c-8cdb-8d38626cf8d4.jsonl": [
+    "2027-01-01T18-28-32-348Z_01a2d282-b9dc-70aa-bee8-3546087a7a64.jsonl": [
       "14:/message/usage/cacheWrite",
       "15:/usage/cacheWrite",
       "4:/usage/cacheWrite",
