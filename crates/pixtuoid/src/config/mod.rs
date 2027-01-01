@@ -79,6 +79,10 @@ pub(crate) struct FloatingConfigRaw {
     /// instead of failing the whole file's parse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<i64>,
+    /// The table's one key the user sets: a launcher starts `floating` with
+    /// fixed args, so a flag would not reach its users.
+    #[serde(rename = "title-bar", default, skip_serializing_if = "Option::is_none")]
+    pub title_bar: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,6 +92,8 @@ pub(crate) struct FloatingConfig {
     /// `None` lets the OS place the window.
     pub position: Option<DesktopSpot>,
     pub zoom: Zoom,
+    /// Whether the desktop draws the window's title bar and controls.
+    pub title_bar: bool,
 }
 
 impl FloatingConfig {
@@ -113,6 +119,7 @@ pub(crate) fn resolve_floating(config: &AppConfig) -> FloatingConfig {
             raw.zoom
                 .map_or(0, |z| z.clamp(i64::from(i8::MIN), i64::from(i8::MAX)) as i8),
         ),
+        title_bar: raw.title_bar.unwrap_or_default(),
     }
 }
 
@@ -451,38 +458,26 @@ pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
     })
 }
 
-/// What the floating window keeps of itself across runs: its logical size,
-/// its position when the OS reports one, and its zoom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FloatingSave {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) position: Option<DesktopSpot>,
+    /// `None` preserves the last saved size and position on a minimized quit.
+    pub(crate) geometry: Option<FloatingGeometry>,
     pub(crate) zoom: Zoom,
 }
 
+/// Keep the inner size separate from the outer position so decorations
+/// don't eat into the office on reopen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FloatingGeometry {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) position: Option<DesktopSpot>,
+}
+
 pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
-    let &FloatingSave {
-        width,
-        height,
-        position,
-        zoom,
-    } = save;
+    let &FloatingSave { geometry, zoom } = save;
     update_config(path, |doc| {
-        // The default size and no zoom are no keys, as unset ones read, so a new
-        // default reaches whoever never resized the window.
-        let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-        let zoomed = zoom != Zoom::default();
-        for (key, val) in [
-            ("width", resized.then(|| i64::from(width))),
-            ("height", resized.then(|| i64::from(height))),
-            // `None` when the OS couldn't report the position (ALWAYS on Wayland,
-            // or a transient at close). Keeping the OLD coords would restore a
-            // stale/offscreen spot next launch, so the OS places the window.
-            ("x", position.map(|p| i64::from(p.x))),
-            ("y", position.map(|p| i64::from(p.y))),
-            ("zoom", zoomed.then(|| i64::from(zoom.steps()))),
-        ] {
+        let mut write_key = |key: &str, val: Option<i64>| {
             match val {
                 Some(v) => set(&mut doc["floating"][key], v),
                 // `as_table_like_mut`, not `as_table_mut`: `floating` serializes as
@@ -494,6 +489,26 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
                     }
                 }
             }
+        };
+        // The default size and no zoom are no keys, as unset ones read, so a new
+        // default reaches whoever never resized the window.
+        write_key(
+            "zoom",
+            (zoom != Zoom::default()).then(|| i64::from(zoom.steps())),
+        );
+        if let Some(FloatingGeometry {
+            width,
+            height,
+            position,
+        }) = geometry
+        {
+            let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+            write_key("width", resized.then(|| i64::from(width)));
+            write_key("height", resized.then(|| i64::from(height)));
+            // If the OS could not report a position, drop stale coordinates
+            // so the OS places the window on the next launch.
+            write_key("x", position.map(|p| i64::from(p.x)));
+            write_key("y", position.map(|p| i64::from(p.y)));
         }
     })
 }
