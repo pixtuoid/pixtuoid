@@ -203,6 +203,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 evs.push(AgentEvent::TurnStart {
                     agent_id,
                     turn: TurnKey::Id(prompt.into()),
+                    at: None,
                 });
             }
             evs
@@ -729,7 +730,7 @@ mod tests {
         assert!(
             matches!(evs.as_slice(), [
                 AgentEvent::SessionStart { .. },
-                AgentEvent::TurnStart { agent_id, turn: TurnKey::Id(k) },
+                AgentEvent::TurnStart { agent_id, turn: TurnKey::Id(k), .. },
             ] if *agent_id == AgentId::from_parts(SOURCE_NAME, "0197fa30-sess") && &**k == "prompt-1"),
             "{evs:?}"
         );

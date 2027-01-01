@@ -1083,9 +1083,11 @@ pub pixtuoid_core::source::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::A
 pub pixtuoid_core::source::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::TurnSentOn
 pub pixtuoid_core::source::AgentEvent::TurnSentOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::TurnSentOn::at: std::time::SystemTime
 pub pixtuoid_core::source::AgentEvent::TurnSentOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::TurnStart
 pub pixtuoid_core::source::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::TurnStart::at: core::option::Option<std::time::SystemTime>
 pub pixtuoid_core::source::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::Ultracode
 pub pixtuoid_core::source::AgentEvent::Ultracode::agent_id: pixtuoid_core::id::AgentId
@@ -1955,9 +1957,11 @@ pub pixtuoid_core::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::TurnSentOn
 pub pixtuoid_core::AgentEvent::TurnSentOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::TurnSentOn::at: std::time::SystemTime
 pub pixtuoid_core::AgentEvent::TurnSentOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::TurnStart
 pub pixtuoid_core::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::TurnStart::at: core::option::Option<std::time::SystemTime>
 pub pixtuoid_core::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::Ultracode
 pub pixtuoid_core::AgentEvent::Ultracode::agent_id: pixtuoid_core::id::AgentId

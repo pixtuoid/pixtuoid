@@ -3,6 +3,7 @@
 //! name is that build's alone.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
@@ -14,6 +15,7 @@ use crate::AgentId;
 use crate::source::decoder::{
     Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
     extract_top_level_cwd, generic_keyed_detail, hook_identity, non_empty, required,
+    rfc3339_to_epoch,
 };
 use crate::source::registry::{
     Brackets, ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps,
@@ -491,19 +493,26 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
             });
         }
     }
+    let written_at = || {
+        let read = |k| rfc3339_to_epoch(non_empty(obj, k)?);
+        required(source, ty, "timestamp", read).map(|since| SystemTime::UNIX_EPOCH + since)
+    };
     if let Some(prompt) = non_empty(obj, TURN_PROMPT_ID) {
         out.push(AgentEvent::TurnStart {
             agent_id,
             turn: TurnKey::Id(prompt.into()),
+            at: written_at(),
         });
     }
     let blocked = (obj.get(HOOK_FEEDBACK)).and_then(|f| f.get("event")?.as_str());
     if blocked == Some("Stop")
         && let Some(turn) = required(source, HOOK_FEEDBACK, LINE_PROMPT_ID, |k| non_empty(obj, k))
+        && let Some(at) = written_at()
     {
         out.push(AgentEvent::TurnSentOn {
             agent_id,
             turn: TurnKey::Id(turn.into()),
+            at,
         });
     }
     let content = message.get("content");

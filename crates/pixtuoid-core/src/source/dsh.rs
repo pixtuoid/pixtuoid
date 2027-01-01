@@ -230,7 +230,11 @@ pub(crate) fn decode_dsh_payload(
             as_child: parent_id.is_some(),
         }],
         TURN_START => std::iter::once(identity())
-            .chain(turn().map(|turn| AgentEvent::TurnStart { agent_id, turn }))
+            .chain(turn().map(|turn| AgentEvent::TurnStart {
+                agent_id,
+                turn,
+                at: None,
+            }))
             .collect(),
         TURN_END => vec![
             identity(),
@@ -414,7 +418,7 @@ mod tests {
         let evs = bracket("turn_start");
         assert!(
             matches!(&evs[..], [AgentEvent::Identity { .. },
-                AgentEvent::TurnStart { agent_id, turn: TurnKey::Seq(2) }] if *agent_id == id()),
+                AgentEvent::TurnStart { agent_id, turn: TurnKey::Seq(2), .. }] if *agent_id == id()),
             "{evs:?}"
         );
         let evs = bracket("turn_end");

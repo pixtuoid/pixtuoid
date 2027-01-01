@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -204,6 +205,12 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The turn.
         turn: TurnKey,
+        /// When the line that says so was written; `None` from a source whose
+        /// turns need no such time. One whose turns end on another transport
+        /// does: a turn written before that transport was first heard, or with
+        /// no time, doesn't open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<SystemTime>,
     },
     /// A hook blocked an end of the agent's turn and sent the agent on in it,
     /// whether that [`TurnEnd`](Self::TurnEnd) comes before this or after.
@@ -212,6 +219,9 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The turn that goes on.
         turn: TurnKey,
+        /// When the line that says so was written, which also tells it from its
+        /// copy in a file read again.
+        at: SystemTime,
     },
     /// The agent's foreground work ended: its turn, or a wait outside one
     /// (codewhale `session_idle`). It names no call.
@@ -851,8 +861,16 @@ impl AgentEvent {
                     (None, None)
                 }
             },
-            AgentEvent::TurnStart { agent_id: _, turn }
-            | AgentEvent::TurnSentOn { agent_id: _, turn }
+            AgentEvent::TurnStart {
+                agent_id: _,
+                turn,
+                at: _,
+            }
+            | AgentEvent::TurnSentOn {
+                agent_id: _,
+                turn,
+                at: _,
+            }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
             AgentEvent::TurnEnd { agent_id: _, turn } => (None, turn.as_mut()),
             AgentEvent::Usage {

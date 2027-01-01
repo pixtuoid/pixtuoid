@@ -277,9 +277,10 @@ pub(super) struct Correlation {
     /// a replay. A marker is its read's: no end of a life clears it, and
     /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
     pub(super) caught_up: HashSet<AgentId>,
-    /// Agents a hook was heard from: the others may have none installed.
-    /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
-    pub(super) hooks_heard: HashSet<AgentId>,
+    /// When each agent's first hook was heard: one not here may have none
+    /// installed. [`Reducer::tick`](super::reducer::Reducer::tick) drops one no
+    /// slot holds.
+    pub(super) hooks_heard: HashMap<AgentId, SystemTime>,
     /// Slots whose model an [`AgentEvent::ModelInfo`](crate::AgentEvent::ModelInfo)
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
     /// replaces.

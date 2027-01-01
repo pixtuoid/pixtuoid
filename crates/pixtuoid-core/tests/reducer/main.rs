@@ -185,6 +185,7 @@ fn turn_start_event(id: AgentId, k: &str) -> AgentEvent {
     AgentEvent::TurnStart {
         agent_id: id,
         turn: pixtuoid_core::state::TurnKey::Id(k.into()),
+        at: None,
     }
 }
 

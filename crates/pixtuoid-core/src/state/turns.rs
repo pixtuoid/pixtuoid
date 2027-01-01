@@ -12,6 +12,7 @@
 //! [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
 
 use std::collections::{HashMap, HashSet};
+use std::time::SystemTime;
 
 use crate::AgentId;
 use crate::source::registry::Brackets;
@@ -26,27 +27,31 @@ pub(crate) enum Start {
     Stale,
 }
 
-/// An agent's turns, each by how far its ends outnumber the times a hook sent the
-/// agent on past one ([`AgentEvent::TurnSentOn`]): it is over where they do. A
-/// count, since the two come on two transports, in no order.
+/// The ends heard of each of an agent's turns.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Ends(HashMap<TurnKey, TurnEnds>);
+
+/// A turn's ends and the times a hook sent the agent on past one
+/// ([`AgentEvent::TurnSentOn`]), which come on two transports, in no order: it is
+/// over once the ends are more.
 ///
 /// [`AgentEvent::TurnSentOn`]: crate::AgentEvent::TurnSentOn
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(crate) struct Ends(HashMap<TurnKey, i32>);
+struct TurnEnds {
+    heard: usize,
+    /// When each was written: a file read again tells of it twice.
+    sent_on: HashSet<SystemTime>,
+}
+
+impl TurnEnds {
+    fn over(&self) -> bool {
+        self.heard > self.sent_on.len()
+    }
+}
 
 impl Ends {
     fn over(&self, key: &TurnKey) -> bool {
-        self.0.get(key).is_some_and(|ends| *ends > 0)
-    }
-
-    fn count(&mut self, key: TurnKey, by: i32) {
-        *self.0.entry(key).or_default() += by;
-    }
-
-    /// `key` is over, whatever its own ends say.
-    fn close(&mut self, key: TurnKey) {
-        let ends = self.0.entry(key).or_default();
-        *ends = (*ends).max(1);
+        self.0.get(key).is_some_and(TurnEnds::over)
     }
 }
 
@@ -162,7 +167,7 @@ impl TurnLedger {
     pub(crate) fn start(&mut self, id: AgentId, key: TurnKey) -> Start {
         // An in-order stream never goes back to an older position.
         if !self.opens(id, &key) {
-            self.close(id, key);
+            self.close(id, &key);
             return Start::Stale;
         }
         self.note_newest(id, &key);
@@ -171,14 +176,15 @@ impl TurnLedger {
             .insert(id, key.clone())
             .filter(|prev| *prev != key);
         if let Some(prev) = &superseded {
-            self.close(id, prev.clone());
+            self.close(id, prev);
         }
         Start::Opened { superseded }
     }
 
-    /// A hook sent `id` on past an end of its turn `key`, heard or still to come.
-    pub(crate) fn send_on(&mut self, id: AgentId, key: TurnKey) -> Start {
-        self.ends.entry(id).or_default().count(key.clone(), -1);
+    /// A hook sent `id` on past an end of its turn `key`, heard or still to come,
+    /// as a line written `at` says.
+    pub(crate) fn send_on(&mut self, id: AgentId, key: TurnKey, at: SystemTime) -> Start {
+        self.ends_of(id, &key).sent_on.insert(at);
         self.start(id, key)
     }
 
@@ -187,12 +193,12 @@ impl TurnLedger {
     pub(crate) fn end(&mut self, id: AgentId, key: Option<&TurnKey>, brackets: Brackets) -> End {
         let Some(key) = key else {
             if let Some(open) = self.open.remove(&id) {
-                self.close(id, open);
+                self.close(id, &open);
             }
             return End::Applied;
         };
         let was_over = self.is_closed(id, key);
-        self.ends.entry(id).or_default().count(key.clone(), 1);
+        self.ends_of(id, key).heard += 1;
         if was_over || !self.is_closed(id, key) {
             return End::Stale;
         }
@@ -208,7 +214,7 @@ impl TurnLedger {
             // The stream is in order, so another turn's end proves the open
             // one ended.
             Some(open) if brackets == Brackets::OneStream => {
-                self.close(id, open);
+                self.close(id, &open);
                 End::Applied
             }
             // This end may lag the open turn's start, which rode the other
@@ -305,7 +311,7 @@ impl TurnLedger {
     /// its transcript said of a turn first.
     pub(crate) fn end_life(&mut self, id: AgentId) {
         if let Some(open) = self.open.remove(&id) {
-            self.close(id, open);
+            self.close(id, &open);
         }
     }
 
@@ -318,8 +324,15 @@ impl TurnLedger {
         self.reviewed.retain(|id, _| keep(id));
     }
 
-    fn close(&mut self, id: AgentId, key: TurnKey) {
-        self.ends.entry(id).or_default().close(key);
+    /// `id`'s turn `key` is over, whatever its own ends say.
+    fn close(&mut self, id: AgentId, key: &TurnKey) {
+        let ends = self.ends_of(id, key);
+        ends.heard = ends.heard.max(ends.sent_on.len() + 1);
+    }
+
+    fn ends_of(&mut self, id: AgentId, key: &TurnKey) -> &mut TurnEnds {
+        let ends = self.ends.entry(id).or_default();
+        ends.0.entry(key.clone()).or_default()
     }
 
     fn is_closed(&self, id: AgentId, key: &TurnKey) -> bool {
@@ -504,7 +517,7 @@ mod tests {
         let end = turns.end(id(), Some(&key("a")), Brackets::Split);
         assert_eq!(end, End::StartUnseen);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
-        turns.send_on(id(), key("a"));
+        turns.send_on(id(), key("a"), SystemTime::UNIX_EPOCH);
         assert_eq!(turns.open(&id()), Some(&key("a")));
         let superseded = Some(key("a"));
         assert_eq!(turns.start(id(), key("b")), Start::Opened { superseded });

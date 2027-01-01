@@ -1140,7 +1140,7 @@ pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> Vec<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            AgentEvent::TurnStart { agent_id, turn } => Some((agent_id, turn)),
+            AgentEvent::TurnStart { agent_id, turn, .. } => Some((agent_id, turn)),
             _ => None,
         })
         .filter(|(agent, key)| {

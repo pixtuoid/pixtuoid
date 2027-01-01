@@ -404,7 +404,11 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     let turn = || payload.and_then(|p| turn_of(p, inner));
     match (outer, inner) {
         (EVENT_MSG, i) if EM_TURN_START.contains(&i) => turn()
-            .map(|turn| AgentEvent::TurnStart { agent_id, turn })
+            .map(|turn| AgentEvent::TurnStart {
+                agent_id,
+                turn,
+                at: None,
+            })
             .into_iter()
             .collect(),
         // `custom_tool_call` is the SAME item under codex's custom-tool API and is

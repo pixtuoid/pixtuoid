@@ -849,6 +849,7 @@ mod tests {
             AgentEvent::TurnStart {
                 agent_id: d,
                 turn: pixtuoid_core::state::TurnKey::Seq(1),
+                at: None,
             },
             now,
             Transport::Hook,

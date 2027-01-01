@@ -1091,6 +1091,7 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 AgentEvent::TurnStart {
                     agent_id: c,
                     turn: turn.clone(),
+                    at: None,
                 },
                 Transport::Jsonl,
             ),
@@ -1475,6 +1476,7 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         AgentEvent::TurnStart {
             agent_id: id,
             turn: TurnKey::Seq(1),
+            at: None,
         },
         SystemTime::UNIX_EPOCH,
         Transport::Hook,
@@ -1530,6 +1532,7 @@ mod turn_property {
                 Ev::Start(k) => AgentEvent::TurnStart {
                     agent_id: id(),
                     turn: TurnKey::Seq(*k),
+                    at: None,
                 },
                 Ev::End(k) => AgentEvent::TurnEnd {
                     agent_id: id(),

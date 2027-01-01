@@ -271,7 +271,7 @@ impl OpenTurns {
     /// (codex's registry row), a turn delivered open shows its agent working.
     fn take(&mut self, run: &Run, s: &Step, order: &[(Transport, usize)]) {
         match &s.event {
-            AgentEvent::TurnStart { agent_id, turn } => {
+            AgentEvent::TurnStart { agent_id, turn, .. } => {
                 self.0.insert(*agent_id, turn.clone());
             }
             AgentEvent::TurnEnd { agent_id, turn }

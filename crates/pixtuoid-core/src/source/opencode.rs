@@ -202,6 +202,7 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 out.push(AgentEvent::TurnStart {
                     agent_id: session(hook)?.0,
                     turn,
+                    at: None,
                 });
             }
             out

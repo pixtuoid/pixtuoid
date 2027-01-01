@@ -314,9 +314,8 @@ impl Reducer {
         // linked or dispatched child whose slot and parent's are both gone: their
         // one release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
-        for marked in [&mut self.corr.caught_up, &mut self.corr.hooks_heard] {
-            marked.retain(|id| scene.agents.contains_key(id));
-        }
+        (self.corr.caught_up).retain(|id| scene.agents.contains_key(id));
+        (self.corr.hooks_heard).retain(|id, _| scene.agents.contains_key(id));
         self.corr.parent_links.retain(|child, parent| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
@@ -431,11 +430,16 @@ impl Reducer {
                 tool_use_id,
                 ..
             } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
-            AgentEvent::TurnStart { agent_id, turn } => {
-                self.open_turn(scene, agent_id, turn, TurnLedger::start, from, now);
+            AgentEvent::TurnStart { agent_id, turn, at } => {
+                if self.end_to_come(scene, agent_id, at) {
+                    self.open_turn(scene, agent_id, turn, TurnLedger::start, from, now);
+                }
             }
-            AgentEvent::TurnSentOn { agent_id, turn } => {
-                self.open_turn(scene, agent_id, turn, TurnLedger::send_on, from, now);
+            AgentEvent::TurnSentOn { agent_id, turn, at } => {
+                if self.end_to_come(scene, agent_id, Some(at)) {
+                    let record = |turns: &mut TurnLedger, id, turn| turns.send_on(id, turn, at);
+                    self.open_turn(scene, agent_id, turn, record, from, now);
+                }
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
@@ -638,7 +642,7 @@ impl Reducer {
         self.corr.note_time(now);
         self.sweep_exited(scene, now);
         if from == Transport::Hook {
-            self.corr.hooks_heard.insert(id);
+            self.corr.hooks_heard.entry(id).or_insert(now);
         }
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`
@@ -748,13 +752,6 @@ impl Reducer {
         }
     }
 
-    /// Whether an event of `agent_id`'s arriving on `from` is live work: a hook
-    /// is, and anything else may be a replay until [`AgentEvent::Backlog`] says
-    /// not.
-    fn is_live(&self, agent_id: AgentId, from: Transport) -> bool {
-        from == Transport::Hook || self.corr.caught_up.contains(&agent_id)
-    }
-
     /// The count an event of `agent_id`'s arriving on `from` adds to, which a
     /// first event after midnight zeroes; `None` when none is kept or the event
     /// may be a replay.
@@ -766,7 +763,7 @@ impl Reducer {
         now: SystemTime,
     ) -> Option<&'s mut Today> {
         let day_of = self.day_of?;
-        if !self.is_live(agent_id, from) {
+        if from != Transport::Hook && !self.corr.caught_up.contains(&agent_id) {
             return None;
         }
         let day = day_of(now);
@@ -853,6 +850,16 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
+    /// Whether the end of a turn whose start was written `at` can still be heard,
+    /// where a hook brings it apart from that start ([`Brackets::Split`]): one
+    /// written before the session's first hook was heard may have ended unheard,
+    /// and a session no hook was heard from may have none to send.
+    fn end_to_come(&self, scene: &SceneState, agent_id: AgentId, at: Option<SystemTime>) -> bool {
+        let brackets = scene.agents.get(&agent_id).and_then(brackets_turns);
+        let heard = self.corr.hooks_heard.get(&agent_id);
+        brackets != Some(Brackets::Split) || at.zip(heard).is_some_and(|(at, heard)| at >= *heard)
+    }
+
     /// The `TurnStart` and `TurnSentOn` arms, each by its own `record`: the turn
     /// scopes the agent's later requests and calls, and on a source that brackets
     /// its turns an Idle agent works. A thread runs one turn at a time, so a start
@@ -862,21 +869,14 @@ impl Reducer {
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: TurnKey,
-        record: fn(&mut TurnLedger, AgentId, TurnKey) -> Start,
+        record: impl FnOnce(&mut TurnLedger, AgentId, TurnKey) -> Start,
         from: Transport,
         now: SystemTime,
     ) {
         let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
-        let brackets = brackets_turns(slot);
-        // Where its end arrives apart from it, a start counts only if that end
-        // can still be heard: a replayed turn's may have passed, and a session
-        // no hook was heard from may have none to send.
-        let end_to_come = self.is_live(agent_id, from) && self.corr.hooks_heard.contains(&agent_id);
-        if brackets == Some(Brackets::Split) && !end_to_come {
-            return;
-        }
+        let shows_turns = brackets_turns(slot).is_some();
         // On a walking-out child its own turn end ends, a turn opens only in
         // the next life its start brings back here: the hook's start may come
         // later, or, in a replay at first sight, never, and its revive would
@@ -903,9 +903,7 @@ impl Reducer {
             .is_some_and(|open| self.close_turn(agent_id, Some(&open), End::Applied))
             | (self.corr.action_requests).answer(agent_id, Seen::TurnStart(&turn));
         self.end_item(scene, agent_id, resolved, ends_item, now);
-        if brackets.is_some()
-            && let Some(slot) = scene.agents.get_mut(&agent_id)
-        {
+        if shows_turns && let Some(slot) = scene.agents.get_mut(&agent_id) {
             fsm::enter_work(slot, now);
         }
     }

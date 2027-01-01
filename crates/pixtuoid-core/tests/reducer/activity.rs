@@ -1790,6 +1790,7 @@ fn the_end_of_a_turn_whose_start_went_unseen_ends_what_the_turn_left() {
     let start = |id, k| AgentEvent::TurnStart {
         agent_id: id,
         turn: TurnKey::Seq(k),
+        at: None,
     };
     let end = |id, k| AgentEvent::TurnEnd {
         agent_id: id,
