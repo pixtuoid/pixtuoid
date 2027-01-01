@@ -1351,11 +1351,12 @@ fn push_characters(
             crate::layout::Size { w, h: h + hair },
             badge_ceiling,
         );
+        let figure_pen =
+            Pen::new(scale, key.frame.density).expect("`densest` picks a density dividing `scale`");
         let mut riders = riders(
             c,
-            &key,
-            crate::display::effects::Brow::of(&key, &base, at),
-            scale,
+            crate::display::effects::Brow::of(&key, figure_pen, &base, at),
+            figure_pen,
             crate::effects::look::Inks::of(theme),
         );
         // The sim hung them from the classic's badge; hair and breath move this one.
@@ -1406,13 +1407,10 @@ fn push_characters(
 
 fn riders(
     c: &crate::sim::CharacterPlacement,
-    key: &crate::character::CharacterKey,
     brow: Option<crate::display::effects::Brow>,
-    scale: RenderScale,
+    pen: Pen,
     inks: crate::effects::look::Inks,
 ) -> Vec<crate::display::effects::Riding> {
-    let pen =
-        Pen::new(scale, key.frame.density).expect("`densest` picks a density dividing `scale`");
     c.effects
         .iter()
         .map(|&effect| crate::display::effects::Riding {

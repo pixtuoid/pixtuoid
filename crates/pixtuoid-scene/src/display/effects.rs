@@ -28,32 +28,35 @@ pub(crate) struct ArtPoint {
     pub(crate) y: i32,
 }
 
-/// A dressed head's brow on the art grid: its mark and the columns it is drawn
-/// across there ([`Dress::reach`](crate::character::Dress::reach)).
+/// A dressed head's brow on the art grid: its mark, the columns it is drawn
+/// across there ([`Dress::reach`](crate::character::Dress::reach)) and the view
+/// it is seen from, which a cap there takes its shape from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Brow {
     pub(crate) at: ArtPoint,
     pub(crate) reach: (i32, i32),
+    pub(crate) view: HeadView,
 }
 
 impl Brow {
-    /// The brow of the dressed frame `key` draws, its 1x art `base`, with its
-    /// top-left at `at`: its mark, its column turned with the frame.
+    /// The brow of the dressed frame `key` draws with `pen`, its 1x art `base`,
+    /// with its top-left at `at`: its mark, its column turned with the frame.
     pub(crate) fn of(
         key: &crate::character::CharacterKey,
+        pen: Pen,
         base: &crate::pack::DenseFrame<'_>,
         at: crate::layout::Point,
     ) -> Option<Self> {
         let dress = key.dress.as_ref()?;
-        let d = key.frame.density.get();
-        let column = dress.head.column(base.logical.0 * d, key.frame.flip_x);
-        let art = |cells: u16, pixels: u16| i32::from(cells) * i32::from(d) + i32::from(pixels);
+        let width = pen.art(base.logical.0).0;
+        let column = dress.head.column(width, key.frame.flip_x);
         Some(Self {
             at: ArtPoint {
-                x: art(at.x, column),
-                y: art(at.y, dress.head.y),
+                x: i32::from(pen.art(at.x).0) + i32::from(column),
+                y: i32::from(pen.art(at.y).0) + i32::from(dress.head.y),
             },
             reach: dress.reach,
+            view: dress.head.view,
         })
     }
 }
@@ -229,7 +232,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         -side(west)..=side(east)
     };
     let ink = |level: i8| cap.ink.ramp(level);
-    let (crown, under): (&[f32], usize) = match cap.view {
+    let (crown, under): (&[f32], usize) = match brow.view {
         HeadView::Front => (&CAP_CROWN, 0),
         HeadView::Back => (&CAP_CROWN, CAP_BAND - 1),
         HeadView::Side => (&CAP_CROWN, CAP_BAND),
@@ -256,7 +259,7 @@ pub(crate) fn cap_look(cap: Cap, brow: Brow, emit: &mut impl FnMut(ArtPoint, i32
         }
     };
     let (centre, depth) = ((east - west + 1).div_euclid(2), crown.len() as i32);
-    match cap.view {
+    match brow.view {
         HeadView::Front => {
             (1..depth).for_each(|row| band(row, centre..=centre, ink(CAP_SHADE)));
             band(-1, centre - 1..=centre, ink(CAP_SHADE));
@@ -345,5 +348,39 @@ fn stamp(
             y: y + i32::from(dy),
         };
         emit(at, 1, c, coverage);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The densest art's cap takes its shape from its own frame's view, whatever
+    /// the base art's, which the effect carries for the base look.
+    #[test]
+    fn a_dense_cap_takes_its_own_frames_view() {
+        let look = |base: HeadView, view: HeadView| {
+            let cap = Cap {
+                ink: Rgb::from_u32(0xececec),
+                line: Rgb::from_u32(0x010101),
+                view: base,
+                flip: false,
+            };
+            let brow = Brow {
+                at: ArtPoint { x: 40, y: 40 },
+                reach: (10, 10),
+                view,
+            };
+            let mut drawn = Vec::new();
+            cap_look(cap, brow, &mut |at, side, c, _| drawn.push((at, side, c)));
+            drawn
+        };
+        let (front, side) = (HeadView::Front, HeadView::Side);
+        assert_eq!(look(front, side), look(side, side));
+        assert_ne!(
+            look(side, front),
+            look(side, side),
+            "one shape for two views"
+        );
     }
 }

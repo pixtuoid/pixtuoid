@@ -1021,27 +1021,6 @@ mod tests {
         );
     }
 
-    /// A cap is shaped by its base art's view and set on the hair its densest
-    /// art's view dresses.
-    #[test]
-    fn a_head_faces_one_way_at_both_densities() {
-        use strum::VariantArray as _;
-        let pack = test_office();
-        for &piece in Piece::VARIANTS
-            .iter()
-            .filter(|p| p.kind() == validate::PieceKind::Character)
-        {
-            for i in 0..pack.piece(piece).frames().len() {
-                let [base, densest] = [
-                    RenderScale::ONE,
-                    RenderScale::from(pack.max_density_variant()),
-                ]
-                .map(|scale| densest_frame(&pack, piece, i, scale).head.map(|h| h.view));
-                assert_eq!(base, densest, "{piece:?} frame {i}");
-            }
-        }
-    }
-
     /// Each bundled building ships a variant at the bundled art's density,
     /// beside the base the classic painter draws, for a city drawn on that
     /// art's grid.

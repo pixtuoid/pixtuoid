@@ -3918,10 +3918,10 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     );
 }
 
-/// At half its alert and half its power the glow's hue is neither theme colour,
-/// nor one the sign is drawn in.
+/// The glow keeps the sign's hue undimmed: at half its alert and half its
+/// power, that hue is neither theme colour nor one the sign is drawn in.
 #[test]
-fn the_neon_glow_takes_its_tubes_hue() {
+fn the_neon_glow_keeps_its_hue_as_the_sign_dims() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let pack = test_office();
     let layout =
