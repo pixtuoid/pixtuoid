@@ -507,6 +507,10 @@ fn a_lap_names_every_merge_key_apart() {
             by: Resolution::Approved(id()),
         },
         AgentEvent::usage(agent_id, 1, Some(id())),
+        AgentEvent::Reply {
+            agent_id,
+            reply_id: id(),
+        },
     ] {
         lap.name(&mut event);
         assert_eq!(

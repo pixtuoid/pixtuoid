@@ -142,8 +142,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     };
 
     // A present-but-non-integer OR negative `step_index` must skip the line: a
-    // negative would mint an id no result step can end, leaving the slot stuck
-    // Running until the reducer's stale-sweep.
+    // negative would mint an id no result step can end.
     let Some(step_index) = obj
         .get("step_index")
         .and_then(|v| v.as_i64())

@@ -23,7 +23,8 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one
 ///   on the transport that raised it, its call's first there or one naming no
-///   call.
+///   call;
+/// - which open calls a new reply ends: those a transcript has named.
 ///
 /// A call's facts merge on its record whatever transport carries them. Lives
 /// on the source side because every `Source` implementor must tag its own

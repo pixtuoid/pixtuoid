@@ -765,7 +765,8 @@ const ROLE_TOOL_RESULT: &str = "toolResult";
 /// The assistant-content block a tool call arrives in. Its `id` is a REQUIRED
 /// pairing key on a block we decode, so an absent one is upstream drift rather than
 /// a line we ignore — breadcrumb, then drop. An unkeyable `toolResult` is the same
-/// case: it could never close its Start, leaking Running forever.
+/// case: it could never close its Start, so the call would show Running until the
+/// next reply.
 const BLOCK_TOOL_CALL: &str = "toolCall";
 
 /// The tool-call block's intent as omp resolved it: the model's `i` trimmed of
