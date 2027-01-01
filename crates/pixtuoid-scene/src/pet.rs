@@ -118,12 +118,22 @@ pub struct Pet {
 }
 
 impl Pet {
-    /// A pet of `kind` with its default name — the no-custom-name case.
-    pub fn defaulted(kind: PetKind) -> Self {
+    /// A pet of `kind` called `name`, trimmed, or by its kind's default name where
+    /// that leaves nothing.
+    pub fn named(kind: PetKind, name: &str) -> Self {
+        let name = match name.trim() {
+            "" => kind.default_name(),
+            name => name,
+        };
         Self {
             kind,
-            name: kind.default_name().to_string(),
+            name: name.to_string(),
         }
+    }
+
+    /// A pet of `kind` with its default name — the no-custom-name case.
+    pub fn defaulted(kind: PetKind) -> Self {
+        Self::named(kind, "")
     }
 }
 
@@ -145,6 +155,12 @@ mod tests {
     fn default_name_cat_and_dog() {
         assert_eq!(PetKind::Cat.default_name(), "Office Cat");
         assert_eq!(PetKind::Dog.default_name(), "Office Dog");
+    }
+
+    #[test]
+    fn a_pets_name_is_trimmed_and_a_blank_one_falls_back() {
+        assert_eq!(Pet::named(PetKind::Cat, "  Mittens  ").name, "Mittens");
+        assert_eq!(Pet::named(PetKind::Dog, "   ").name, "Office Dog");
     }
 
     #[test]
