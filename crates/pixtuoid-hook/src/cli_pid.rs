@@ -41,7 +41,7 @@ const INTERPOSER_SHELLS: &[&str] = &[
 ];
 
 /// Terminator for a cyclic/corrupt snapshot, not a tuning knob (a real chain
-/// interposes one shell, two with a `.cmd` wrapper or npm's hook launcher).
+/// interposes one shell, two with a `.cmd` wrapper).
 const MAX_HOPS: usize = 8;
 
 fn is_interposer(exe: &str) -> bool {

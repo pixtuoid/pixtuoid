@@ -189,14 +189,14 @@ and the full error is in the log file.
 ### `pixtuoid connect` says it can't locate `pixtuoid-hook`
 
 Connecting a source installs a hook that runs the small `pixtuoid-hook` shim,
-so `connect` has to find it: first on `$PATH`, then next to the `pixtuoid`
-binary. Every packaged install (Homebrew, npm, the release archives) ships
-both, but `cargo install pixtuoid` installs only the main binary, and moving
-an install by hand can separate them.
+so `connect` has to find it: next to the `pixtuoid` binary, else on `$PATH`.
+Every packaged install (Homebrew, npm, the release archives) ships both, but
+`cargo install pixtuoid` installs only the main binary, and moving an install
+by hand can separate them.
 
 Either install the shim (`cargo install pixtuoid-hook`), or set
-**`$PIXTUOID_HOOK`** to its absolute path. That wins over both places, and it
-is written into the agent CLI's config, which is why it must be absolute.
+**`$PIXTUOID_HOOK`** to its absolute path when you connect. That wins over both
+places, and `connect` writes it into the agent CLI's config.
 
 ### The truecolor check
 

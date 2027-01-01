@@ -115,7 +115,8 @@ pub(crate) fn render_hash(
 /// than into the crate dir.
 ///
 /// A fake of each plugin host's CLI leads PATH, since connecting one runs its
-/// `plugin` commands.
+/// `plugin` commands. A connect gets a stand-in shim, since `-p pixtuoid` alone builds
+/// none for it to locate.
 #[cfg(unix)]
 pub(crate) fn isolated(args: &[&str], home: &std::path::Path) -> std::process::Command {
     use std::os::unix::fs::PermissionsExt;
@@ -138,6 +139,7 @@ pub(crate) fn isolated(args: &[&str], home: &std::path::Path) -> std::process::C
             pixtuoid_core::source::hook::SOCKET_ENV,
             home.join("hook.sock"),
         )
+        .env("PIXTUOID_HOOK", "/usr/bin/true")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         cmd.env("LLVM_PROFILE_FILE", profile);

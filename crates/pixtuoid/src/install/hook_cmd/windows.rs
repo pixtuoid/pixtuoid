@@ -23,7 +23,7 @@ pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
 /// Whether `path` starts at a drive's root or a network share. `Path::is_absolute` goes by
 /// the rules of the OS it runs on
 /// (<https://doc.rust-lang.org/1.100.0/std/path/struct.Path.html#method.is_absolute>).
-fn is_absolute(path: &str) -> bool {
+pub(super) fn is_absolute(path: &str) -> bool {
     match path.as_bytes() {
         [b'\\' | b'/', b'\\' | b'/', ..] => true,
         [drive, b':', b'\\' | b'/', ..] => drive.is_ascii_alphabetic(),
@@ -139,8 +139,7 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
-    use crate::install::verify::{ShimRef, shell_shim_ref};
+    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim, shell_shim};
 
     #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
@@ -180,11 +179,7 @@ mod tests {
             let path = format!(r"C:\{dir}\pixtuoid-hook.exe");
             let command = windows_hook_command(&path, "codewhale");
             for command in [format!("{command}{EVENT_FLAG}session_start"), command] {
-                assert_eq!(
-                    shell_shim_ref(&command),
-                    ShimRef::Absolute(path.clone().into()),
-                    "{command}"
-                );
+                assert_eq!(shell_shim(&command), Some(path.clone().into()), "{command}");
                 assert!(invokes_shim(&command), "{command}");
             }
         }
@@ -220,14 +215,16 @@ mod tests {
         };
         vec![
             // <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>,
-            // and Node's for Kimi's `shell: true`
+            // Node's for Kimi's `shell: true`
             // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>,
-            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>).
-            ("Reasonix, Kimi", cmd(format!("/d /s /c \"{command}\""))),
-            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>;
-            // agy passes the command to cmd "exactly as written"
-            // (<https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md>, 1.5.8).
-            ("CodeWhale, agy", cmd(format!("/C {command}"))),
+            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>),
+            // and, without `/d`, agy's (`target::ANTIGRAVITY`).
+            (
+                "Reasonix, Kimi, agy",
+                cmd(format!("/d /s /c \"{command}\"")),
+            ),
+            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>
+            ("CodeWhale", cmd(format!("/C {command}"))),
             ("Codex, cmd", cmd(format!("/c \"{command}\""))),
             ("Codex, Windows PowerShell", powershell("powershell.exe")),
             ("Codex, PowerShell", powershell("pwsh.exe")),
@@ -252,7 +249,7 @@ mod tests {
         ] {
             let dir = root.path().join(dir);
             std::fs::create_dir(&dir).unwrap();
-            let shim = dir.join(crate::install::io::hook_sibling_name());
+            let shim = dir.join(crate::install::io::hook_file_name());
             std::fs::copy(&exe, &shim).unwrap();
             let shim = shim.to_str().unwrap();
             for path in [shim.to_string(), shim.replace('\\', "/")] {

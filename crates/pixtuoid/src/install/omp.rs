@@ -14,7 +14,7 @@
 //! — the orchestrator's `write_atomic` can't delete, and the stub is a harmless
 //! empty module.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -54,20 +54,13 @@ pub(crate) fn detect_installed() -> bool {
     pixtuoid_core::source::omp::omp_agent_dir().is_some_and(|dir| dir.exists())
 }
 
-/// omp runs extensions under Bun and spawns the shim by embedded path (no
-/// PATH reliance), so `_explicit` — Claude's bare-vs-absolute switch — is
-/// irrelevant here: omp always needs the absolute path.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
     Ok(EXTENSION.holds_hooks(content))
 }
 
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{baked_shim, sentinel_plugin_schema};
-    sentinel_plugin_schema(&EXTENSION, content, baked_shim(content))
+    use crate::install::verify::{baked_hook_path, sentinel_plugin_schema};
+    sentinel_plugin_schema(&EXTENSION, content, baked_hook_path(content))
 }
 
 pub(crate) fn render_extension(hook_path: &str) -> Result<String> {
@@ -131,22 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_schema_reports_the_baked_shim_and_every_way_the_bridge_can_be_dead() {
-        use crate::install::verify::ShimRef;
-
-        let installed = render_extension("/opt/bin/pixtuoid-hook").unwrap();
-        let sound = verify_schema(&installed);
-        assert!(
-            sound.issues.is_empty(),
-            "a freshly rendered extension is sound — got {:?}",
-            sound.issues
-        );
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(std::path::PathBuf::from("/opt/bin/pixtuoid-hook")),
-            "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
-
+    fn verify_schema_reports_every_way_the_bridge_can_be_dead() {
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");
         assert!(
             verify_schema(&unsubstituted)
@@ -213,13 +191,5 @@ mod tests {
         let p = temp_env::with_vars(vars, default_config_path).expect("a home resolves");
         let agent = home.path().join(".omp").join("agent");
         assert_eq!(p, agent.join("extensions").join("pixtuoid.ts"));
-    }
-
-    #[test]
-    fn hook_command_returns_the_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
     }
 }

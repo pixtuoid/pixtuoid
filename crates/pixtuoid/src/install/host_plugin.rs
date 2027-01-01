@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-use crate::install::hook_cmd::is_exec_form;
+use crate::install::hook_cmd::{is_exec_form, shell_shim};
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef, assemble, named_shim, shell_shim_ref};
+use crate::install::verify::{SchemaParse, assemble};
 
 /// The marketplace and the plugin share one name, so the plugin id is
 /// `pixtuoid@pixtuoid`.
@@ -146,7 +146,7 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
     };
     let hooks = doc.pointer(at.hooks).and_then(Value::as_object);
     let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     for ev in events {
         let entry = hooks
             .and_then(|h| h.get(*ev))
@@ -156,18 +156,18 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
             missing.push(*ev);
             continue;
         };
-        if shim == ShimRef::Unknown {
-            shim = entry.pointer(at.hook).map_or(ShimRef::Unknown, hook_shim);
+        if shim.is_none() {
+            shim = entry.pointer(at.hook).and_then(hook_shim);
         }
     }
     assemble(&missing, shim, vec![])
 }
 
-fn hook_shim(hook: &Value) -> ShimRef {
+fn hook_shim(hook: &Value) -> Option<PathBuf> {
     match hook["command"].as_str() {
-        Some(program) if is_exec_form(hook) => named_shim(program),
-        Some(command) => shell_shim_ref(command),
-        None => ShimRef::Unknown,
+        Some(program) if is_exec_form(hook) => Some(program.into()),
+        Some(command) => shell_shim(command),
+        None => None,
     }
 }
 

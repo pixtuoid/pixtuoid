@@ -17,7 +17,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge::{self, SentinelPlugin};
 use crate::install::target::{CliConfig, HostRegistration, PluginReload, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
@@ -113,18 +113,8 @@ pub(crate) fn detect_installed() -> bool {
     }
 }
 
-/// The plugin spawns the shim by embedded path, so `_explicit` changes nothing.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn render_plugin(hook_path: &str) -> Result<String> {
     merge::bake_hook_path(PLUGIN_TEMPLATE, hook_path, "hermes")
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    crate::install::verify::baked_hook_path_after(content, HOOK_DECL)
-        .map_or(ShimRef::Unknown, ShimRef::Absolute)
 }
 
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
@@ -132,7 +122,8 @@ pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    crate::install::verify::sentinel_plugin_schema(&PLUGIN, content, installed_shim(content))
+    use crate::install::verify::{baked_hook_path_after, sentinel_plugin_schema};
+    sentinel_plugin_schema(&PLUGIN, content, baked_hook_path_after(content, HOOK_DECL))
 }
 
 /// The plugin dir that holds `config`.
@@ -272,11 +263,6 @@ mod tests {
         assert!(installed.contains(r#"HOOK_PATH = "/Users/Jane Doe/bin/pixtuoid-hook""#));
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/Users/Jane Doe/bin/pixtuoid-hook")),
-            "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
     }
 
     #[test]
@@ -292,7 +278,7 @@ mod tests {
                 "{why}: {:?}",
                 v.issues
             );
-            assert_eq!(v.shim, ShimRef::Unknown);
+            assert_eq!(v.shim, None);
         }
     }
 
@@ -303,21 +289,6 @@ mod tests {
         for content in [&removed, "def register(ctx):\n    pass\n"] {
             assert!(!holds_hooks(content).unwrap(), "{content}");
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_absolute_path() {
-        let cmd = hook_command(Path::new("/Users/Jane Doe/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "/Users/Jane Doe/bin/pixtuoid-hook");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
     }
 
     #[test]

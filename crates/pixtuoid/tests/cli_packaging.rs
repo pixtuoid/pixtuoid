@@ -464,26 +464,6 @@ fn neither_binary_imports_the_vc_runtime_or_opengl() {
     }
 }
 
-/// Claude Code's hooks run the shim by its bare name, so a connect that put it nowhere a
-/// CLI finds it is one whose hooks never run.
-#[cfg(unix)]
-#[test]
-fn a_connect_warns_while_the_shim_is_off_path() {
-    let home = tempfile::TempDir::new().expect("tempdir");
-    let shim = built_shim();
-    let connect = || {
-        let out = common::isolated(&["connect", "claude-code"], home.path())
-            .output()
-            .expect("run pixtuoid");
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8_lossy(&out.stdout).contains("under no absolute PATH entry")
-    };
-    assert!(connect(), "beside pixtuoid is not on PATH");
-    std::os::unix::fs::symlink(shim, home.path().join(".fake-bin/pixtuoid-hook"))
-        .expect("put the shim on PATH");
-    assert!(!connect(), "a shim on PATH needs no warning");
-}
-
 /// A classic console prints a color code as text until a program that writes to it
 /// turns the codes on
 /// (<https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#output-sequences>).

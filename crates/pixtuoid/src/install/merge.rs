@@ -482,9 +482,7 @@ mod tests {
 
     /// The JSON strip's own shapes go, Claude Code's group without the `_pixtuoid` key its
     /// own writer drops and its exec form included; a user's hook, mixed group and empty
-    /// list stay, as does a spaced path with no `args`, which no shell runs whole. The
-    /// census of the release commands `invokes_shim` reads is `hook_cmd`'s predicate
-    /// test; the exec form, which only `args` marks, is pinned here.
+    /// list stay, as does a spaced path with no `args`, which no shell runs whole.
     #[test]
     fn the_shim_strip_takes_its_json_shapes_and_leaves_the_users() {
         let ours = |cmd: &str| json!({ "command": cmd });
@@ -771,31 +769,5 @@ command = \"notify-send done\" # theirs
             .clone();
         prune_empty(&mut after, "emptied");
         assert_eq!(after.keys().collect::<Vec<_>>(), ["kept", "last"]);
-    }
-
-    #[test]
-    fn hook_path_str_returns_utf8_path() {
-        let p = std::path::Path::new("/opt/bin/pixtuoid-hook");
-        assert_eq!(hook_path_str(p).unwrap(), "/opt/bin/pixtuoid-hook");
-    }
-
-    #[test]
-    fn hook_path_str_rejects_non_utf8() {
-        let bad = non_utf8_path();
-        let err = hook_path_str(&bad).unwrap_err().to_string();
-        assert!(err.contains("non-UTF-8"), "{err}");
-    }
-
-    #[cfg(unix)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::unix::ffi::OsStrExt;
-        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/\xff\xfehook"))
-    }
-
-    #[cfg(windows)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::windows::ffi::OsStringExt;
-        // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
-        std::ffi::OsString::from_wide(&[0x005C, 0x0078, 0xD800, 0x0068]).into()
     }
 }

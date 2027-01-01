@@ -1974,7 +1974,7 @@ mod tests {
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![format!("shim binary missing: {shim}")],
                 by_hand: by_hand.map(String::from).into_iter().collect(),
-                shims: vec![crate::install::verify::ShimRef::Absolute(shim.into())],
+                shim: Some(shim.into()),
                 ..Default::default()
             });
             let mut report = summary_report(vec![broken]);
@@ -2747,9 +2747,7 @@ mod tests {
         let d = diag(
             Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![],
-                notes: vec![
-                    "pixtuoid-hook is under no absolute entry of this process's PATH".into(),
-                ],
+                notes: vec!["could not read the shim path from the managed hook command".into()],
                 ..Default::default()
             }),
             LogScanResult::default(),
@@ -2967,7 +2965,7 @@ mod tests {
                 install: Some(crate::install::verify::SchemaVerifyResult {
                     issues: vec![],
                     notes: vec![
-                        "pixtuoid-hook is under no absolute entry of this process's PATH".into(),
+                        "could not read the shim path from the managed hook command".into(),
                     ],
                     ..Default::default()
                 }),
@@ -2980,7 +2978,7 @@ mod tests {
             "sound-with-notes still ✓: {s}"
         );
         assert!(
-            s.contains("\n          \u{21b3} note: pixtuoid-hook is under no absolute entry of this process's PATH"),
+            s.contains("\n          \u{21b3} note: could not read the shim path from the managed hook command"),
             "note on its own ↳ line: {s}"
         );
         assert!(
