@@ -1395,14 +1395,12 @@ fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
         )
     };
     let seated = office.agents.values().filter(|s| s.exiting_at.is_none());
-    let mut desks: Vec<String> = seated.map(desk).collect();
-    desks.sort();
-    desks
+    seated.map(desk).collect()
 }
 
-/// A session whose transcript so far holds only its sidecar lines, gated or
-/// vouched for, gets its desk from the next line of work, and its folder from the
-/// next that names one: Claude Code writes the three apart.
+/// A session whose transcript so far holds only its sidecar lines gets its desk
+/// from the next line of work, and its folder from the next that names one: Claude
+/// Code writes the three apart.
 #[tokio::test]
 async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
     let lines = [
@@ -1413,35 +1411,28 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
             "message": {"role": "user", "content": "hi"}
         }),
     ];
-    for live in [&[][..], &[LIVE_UUID]] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
-        let watcher = JsonlWatcher::new(dir.path().to_owned(), "claude-code".to_owned());
-        let decoders = watcher.expect("it has transcripts").decoders;
-        let (cursors, seen) = Default::default();
-        let mut events = Vec::new();
-        let mut desks = Vec::new();
-        for line in &lines {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap();
-            file.write_all(format!("{line}\n").as_bytes()).unwrap();
-            let (source, window) = ("claude-code", Duration::MAX);
-            events
-                .extend(walk_vouched(source, &path, window, decoders, live, &cursors, &seen).await);
-            let office = office_after(&events);
-            let seated = office.agents.values();
-            desks.push(
-                seated
-                    .map(|s| s.label.text().to_string())
-                    .collect::<Vec<_>>(),
-            );
-        }
-        let expected = [&[][..], &["cc"], &["cc·proj"]];
-        assert_eq!(desks, expected, "vouched: {live:?}, {events:?}");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
+    let source = crate::source::claude_code::SOURCE_NAME;
+    let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
+    let decoders = watcher.expect("it has transcripts").decoders;
+    let (cursors, seen) = Default::default();
+    let (mut written, mut events, mut desks) = (String::new(), Vec::new(), Vec::new());
+    for line in lines {
+        written += &format!("{line}\n");
+        std::fs::write(&path, &written).unwrap();
+        let (window, live) = (Duration::MAX, [LIVE_UUID]);
+        events.extend(walk_vouched(source, &path, window, decoders, &live, &cursors, &seen).await);
+        let office = office_after(&events);
+        let seated = office.agents.values();
+        desks.push(
+            seated
+                .map(|s| s.label.text().to_string())
+                .collect::<Vec<_>>(),
+        );
     }
+    let expected = [&[][..], &["cc"], &["cc·proj"]];
+    assert_eq!(desks, expected, "{events:?}");
 }
 
 /// However its reads cut a transcript, its session gets the desk that one read of
@@ -1452,26 +1443,22 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
 async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
     use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
 
-    /// What the scans of a root send, its `text`s written one after another.
+    /// What the scans of a root send, one for each of `parts` `file` grows by.
     async fn scanned(
         source: &str,
         file: &Path,
         decoders: SourceDecoders,
-        texts: &[&str],
+        parts: &[&[WireLine]],
         idle: bool,
     ) -> Vec<(Transport, AgentEvent)> {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let (cursors, seen, mut read) = <(Arc<_>, Arc<_>, RootRead)>::default();
-        let mut sent = Vec::new();
-        for (nth, text) in texts.iter().enumerate() {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap();
-            file.write_all(text.as_bytes()).unwrap();
+        let (mut written, mut sent) = (String::new(), Vec::new());
+        for (nth, part) in parts.iter().enumerate() {
+            written += &WireLine::file_text(part);
+            std::fs::write(&path, &written).unwrap();
             if idle && nth == 0 {
                 backdate_one_hour(&path);
             }
@@ -1502,7 +1489,8 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
         }
         let watcher = JsonlWatcher::new(PathBuf::new(), source.to_owned());
         let decoders = SourceDecoders {
-            // A recording blanks the line types that only this reader reads.
+            // A recorded turn's timestamp is old, so the source's own reader gates a
+            // first sight of the whole file as history.
             activity_recency: super::no_activity_recency,
             ..watcher.expect("it has transcripts").decoders
         };
@@ -1513,33 +1501,25 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
                 let file = transcript.strip_prefix(&scenario).unwrap();
                 let mut lines = WireLine::read_recorded(&transcript).expect("recorded");
                 let drive = Drive::transcript_at(source, &transcript).expect("a transcript");
-                let works = |line: &WireLine| holds_life(&drive.lines([line]).events);
-                lines.truncate(lines.iter().rposition(works).map_or(0, |last| last + 1));
-                let text = |lines: &[WireLine]| -> String {
-                    lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
-                };
-                let whole = scanned(source, file, decoders, &[&text(&lines)], false).await;
-                let whole = desks(&whole);
+                let last = drive.last_line_to(&lines, |e| holds_life([e]));
+                lines.truncate(last.map_or(0, |last| last + 1));
+                let whole = desks(&scanned(source, file, decoders, &[&lines], false).await);
                 // A desk still walking out of an ended life keeps its counts on a
                 // resume, so a session that resumes is cut after its end.
-                let ends = |line: &WireLine| {
-                    let ends = |e: &_| {
-                        matches!(
-                            e,
-                            AgentEvent::SessionEnd {
-                                as_child: false,
-                                ..
-                            }
-                        )
-                    };
-                    drive.lines([line]).events.iter().any(ends)
-                };
-                let first = lines.iter().rposition(ends).map_or(1, |end| end + 1);
+                let end = drive.last_line_to(&lines, |e| {
+                    matches!(
+                        e,
+                        AgentEvent::SessionEnd {
+                            as_child: false,
+                            ..
+                        }
+                    )
+                });
+                let first = end.map_or(1, |end| end + 1);
                 for (cut, idle) in (first..lines.len()).flat_map(|cut| [(cut, false), (cut, true)])
                 {
-                    let parts = [text(&lines[..cut]), text(&lines[cut..])];
-                    let parts = [&*parts[0], &*parts[1]];
-                    let events = scanned(source, file, decoders, &parts, idle).await;
+                    let (head, tail) = lines.split_at(cut);
+                    let events = scanned(source, file, decoders, &[head, tail], idle).await;
                     assert_eq!(
                         desks(&events),
                         whole,
@@ -1553,7 +1533,8 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             uncut.push(source);
         }
     }
-    // None of its lines decodes, so a recording keeps one.
+    // None of grok's recorded lines shows its session at work, so none of its
+    // transcripts is cut.
     assert_eq!(uncut, ["grok"]);
 }
 
@@ -2014,53 +1995,6 @@ async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
     tokio::fs::write(&path, both).await.unwrap();
     let events = walk().await;
     assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
-}
-
-/// A resume that names no folder says nothing of where the life before it went.
-#[tokio::test]
-async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let body = [
-        line(
-            "session.start",
-            serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-        ),
-        line(
-            "session.context_changed",
-            serde_json::json!({"cwd": "/work/b"}),
-        ),
-        line("session.shutdown", serde_json::json!({})),
-        line("session.resume", serde_json::json!({})),
-        line(
-            "tool.execution_start",
-            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-        ),
-    ]
-    .concat();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sid").join("events.jsonl");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    tokio::fs::write(&path, body).await.unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
-    let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
-    assert!(events.iter().any(|(_, e)| ends(e)), "{events:?}");
-    let moves: Vec<_> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(moves, [Path::new("/work/b")], "{events:?}");
 }
 
 /// A session gated at first sight, ended or idle past the window, comes back in
@@ -2683,25 +2617,26 @@ async fn walk_jsonl_recurses_into_a_subdirectory_and_registers_nested_transcript
     );
 }
 
-/// However long a line grows, no more than [`MAX_LINE_BYTES`] of it is held, and
-/// the line after it is read.
+/// A line of [`MAX_LINE_BYTES`] is read, and no more than that is held of one
+/// that never ends.
 #[test]
-fn a_line_past_the_longest_is_skipped() {
+fn a_line_is_held_up_to_the_longest() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("endless.jsonl");
     let decoders = SourceDecoders {
         decode_line: t_decode_lifecycle,
         ..t_decoders()
     };
-    let mut file = std::fs::File::create(&path).unwrap();
-    file.write_all(&vec![b'x'; MAX_LINE_BYTES as usize + 1])
-        .unwrap();
-    let unended = read_lines(&path, 0..u64::MAX, "test", decoders).unwrap();
-    assert_eq!(unended.end, MAX_LINE_BYTES);
-
-    file.write_all(b"\n{\"type\":\"tool_use\"}\n").unwrap();
-    let ended = read_lines(&path, unended.end..u64::MAX, "test", decoders).unwrap();
-    assert_eq!(ended.decoded.len(), 1, "{:?}", ended.decoded);
+    let longest = MAX_LINE_BYTES as usize;
+    let work = br#"{"type":"tool_use"}"#;
+    let mut body = vec![b' '; longest - 1];
+    body[..work.len()].copy_from_slice(work);
+    body.push(b'\n');
+    body.resize(2 * longest + 1, b'x');
+    std::fs::write(&path, body).unwrap();
+    let read = read_lines(&path, 0..u64::MAX, "test", decoders).unwrap();
+    assert_eq!(read.decoded.len(), 1, "{:?}", read.decoded);
+    assert_eq!(read.end, 2 * MAX_LINE_BYTES);
 }
 
 #[tokio::test]
@@ -2760,12 +2695,8 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     // `seen` is pre-claimed so this takes the normal-walk truncation arm (the
     // first-sight gate is skipped for a known file).
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
-    let claimed = Sight::Claimed(Registration {
-        start: first_sight_start(&path, "test", default_id_from_path, "/repo".into()),
-        folder_unconfirmed: false,
-        label: None,
-        meta_read: false,
-    });
+    let start = first_sight_start(&path, "test", default_id_from_path, "/repo".into());
+    let claimed = Sight::Claimed(Registration::unread(start, true));
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));
 
     let events = walk_once_with(

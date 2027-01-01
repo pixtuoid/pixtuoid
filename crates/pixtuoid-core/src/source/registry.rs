@@ -274,7 +274,7 @@ pub(crate) struct Transcript {
     )]
     pub(crate) meta_file: Option<MetaFile>,
     /// The folder a transcript line names
-    /// ([`HeadFields`](crate::source::first_sight::HeadFields)). The walker
+    /// ([`FolderFields`](crate::source::first_sight::FolderFields)). The walker
     /// dispatches by the SCANNED source, so one source's shape is never tried
     /// against another's transcript.
     pub(crate) cwd_extractor: CwdExtractor,

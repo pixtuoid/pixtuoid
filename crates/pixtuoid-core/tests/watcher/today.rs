@@ -20,7 +20,7 @@ use pixtuoid_core::{Reducer, SceneState};
 
 use crate::{
     Watched, a_first_sight_ends, a_replay_closes, append, codex_meta_line, codex_work_line,
-    collect_until, fast_watch, recorded, split_before_last, stage, text, write_lines,
+    collect_until, fast_watch, recorded, split_before_last, stage, write_lines,
 };
 
 /// Past the watcher's default first-sight window: no clock may be what tells a
@@ -102,9 +102,9 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         }
         let (head, tail) = split_before_last(source, &transcript, counts);
         let staged = if source == "claude-code" {
-            stamped_now(&text(&head))
+            stamped_now(&WireLine::file_text(&head))
         } else {
-            text(&head)
+            WireLine::file_text(&head)
         };
         let (dir, path) = stage(&transcript, &scenario_dir, &staged);
 
@@ -122,7 +122,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         let (tokens, calls) = totals(&fold.scene);
         replayed_tokens += tokens;
 
-        append(&path, &text(&tail));
+        append(&path, &WireLine::file_text(&tail));
         fold.until(source, counts).await;
         handle.abort();
 

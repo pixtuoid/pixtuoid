@@ -1,7 +1,7 @@
-//! A transcript's first sight: the head scan, the [`Registration`] the JSONL
-//! watcher sends, what of its read still follows ([`past_registration`]), and the
-//! lifecycle verdict on when it registers again. The harness runs the same code,
-//! and a wasm-clean build has neither caller.
+//! A transcript's first sight: the [`Registration`] the JSONL watcher sends,
+//! what of its read still follows ([`past_registration`]), and the lifecycle
+//! verdict on when it registers again. The harness runs the same code, and a
+//! wasm-clean build has neither caller.
 
 #[cfg(feature = "native")]
 use std::collections::BTreeMap;
@@ -11,7 +11,8 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::AgentEvent;
-use crate::source::decoder::{CwdExtractor, ParentExtractor, detect_parent_id};
+use crate::source::decoder::detect_parent_id;
+use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 
 /// What a path's first sight still holds. Absent = never registered (new, gated
 /// at EOF, or head still undecided), or fully retired by an exit un-claim.
@@ -58,16 +59,16 @@ impl Sight {
         }
     }
 
-    /// Fold `life`, one life of a read, and the read's `head` into `sight`, and
-    /// return what to send ahead of it: the registration when the read
-    /// `registers`, else the folder that `head` is the first to name of a claimed
+    /// Fold `life`, one life of a read, and the read's `folder_fields` into
+    /// `sight`, and return what to send ahead of it: the registration when the
+    /// read `registers`, else the folder they are the first to name of a claimed
     /// session. `first` is asked for the claim when no read has made one.
     pub(crate) fn take_in(
         sight: &mut Option<Self>,
         life: &[AgentEvent],
         own: AgentId,
         registers: bool,
-        head: Option<HeadFields>,
+        folder_fields: Option<FolderFields>,
         first: impl FnOnce() -> Option<Registration>,
     ) -> (Option<Registration>, Option<AgentEvent>) {
         let claimed = matches!(sight, Some(Self::Claimed(_)));
@@ -75,7 +76,7 @@ impl Sight {
             || (matches!(sight, Some(Self::Ended(_))) && !registers);
         let mut claim = sight.take().and_then(Self::claim).or_else(first);
         let folder = claim.as_mut().and_then(|claim| {
-            let folder = head.and_then(|head| claim.place(head));
+            let folder = folder_fields.and_then(|fields| claim.place(fields));
             claim.take_in(life);
             folder
         });
@@ -140,7 +141,21 @@ impl From<SessionStart> for AgentEvent {
 }
 
 impl Registration {
-    /// This claim once its session has ended: a resume can be in another folder.
+    /// The claim a path makes before any read of it: no name of its own yet, and
+    /// its meta file unread.
+    pub(crate) fn unread(start: SessionStart, folder_known: bool) -> Self {
+        Self {
+            start,
+            folder_unconfirmed: !folder_known,
+            label: None,
+            meta_read: false,
+        }
+    }
+
+    /// This claim once its session has ended: a resume can be in another folder
+    /// that no line names. omp resumes a session whose folder is gone in the one
+    /// it is launched from
+    /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.1/packages/coding-agent/src/main.ts#L957>).
     fn over(self) -> Self {
         Self {
             folder_unconfirmed: true,
@@ -148,18 +163,18 @@ impl Registration {
         }
     }
 
-    /// Take the folder a read's `head` names, and the parent beside it, when none
+    /// Take the folder a read's `fields` name, and the parent beside it, when none
     /// is known, and return the folder's event: Claude Code's first turn lines
     /// (`queue-operation`) name none, and a read can end between them and the line
     /// that does.
-    fn place(&mut self, head: HeadFields) -> Option<AgentEvent> {
+    fn place(&mut self, fields: FolderFields) -> Option<AgentEvent> {
         if !self.folder_unconfirmed {
             return None;
         }
         let start = &mut self.start;
-        start.cwd = head.cwd;
+        start.cwd = fields.cwd;
         start.parent_id =
-            (start.parent_id).or_else(|| Some(AgentId::from_parts(&start.source, &head.parent?)));
+            (start.parent_id).or_else(|| Some(AgentId::from_parts(&start.source, &fields.parent?)));
         self.folder_unconfirmed = false;
         Some(AgentEvent::Cwd {
             agent_id: start.agent_id,
@@ -251,8 +266,9 @@ pub(crate) fn last_life<'a>(
     events.into_iter().filter_map(|ev| evidence(ev, own)).last()
 }
 
-/// Every agent `events` name, each with its own [`last_life`], in one pass: a long
-/// session's can name hundreds of children.
+/// Every agent `events` name, each with the last [`Life`] evidence of its own
+/// events alone: unlike [`last_life`], no other agent's start or turn traffic is
+/// life for it. One pass, as a long session can name hundreds of children.
 #[cfg(feature = "native")]
 pub(crate) fn last_lives(events: &[AgentEvent]) -> BTreeMap<AgentId, Option<Life>> {
     let mut lives = BTreeMap::new();
@@ -292,24 +308,23 @@ pub(crate) fn each_life(events: Vec<AgentEvent>, own: AgentId) -> Vec<Vec<AgentE
 
 /// What the first line of a read to name a folder says of its session.
 #[derive(Debug)]
-pub(crate) struct HeadFields {
+pub(crate) struct FolderFields {
     cwd: PathBuf,
     parent: Option<String>,
 }
 
-impl HeadFields {
-    /// What `line` says, as the source's own extractors read it (invariant #3): an
-    /// if-chain trying every source's shape against every transcript lets a
-    /// foreign-shaped line label a session with a foreign, identity-bearing cwd.
-    pub(crate) fn of(
-        line: &Value,
-        cwd: CwdExtractor,
-        parent: Option<ParentExtractor>,
-    ) -> Option<Self> {
-        Some(Self {
-            cwd: cwd(line)?,
-            parent: parent.and_then(|named| named(line)),
-        })
+impl FolderFields {
+    /// Keep in `kept` what `line` says, unless a line of the read before it named
+    /// a folder, as `source`'s own extractors read it (invariant #3): an if-chain
+    /// trying every source's shape against every transcript lets a foreign-shaped
+    /// line label a session with a foreign, identity-bearing cwd.
+    pub(crate) fn keep_first(kept: &mut Option<Self>, line: &Value, source: &str) {
+        if kept.is_none() {
+            *kept = cwd_extractor_for(source)(line).map(|cwd| Self {
+                cwd,
+                parent: parent_extractor_for(source).and_then(|named| named(line)),
+            });
+        }
     }
 }
 

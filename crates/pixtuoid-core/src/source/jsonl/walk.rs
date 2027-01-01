@@ -9,10 +9,9 @@ use tracing::{debug, warn};
 use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    HeadFields, Life, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    FolderFields, Life, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
     last_lives, past_registration, transcript_session,
 };
-use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Transport};
 
 use super::health::FailureLatch;
@@ -498,7 +497,7 @@ async fn send_read(
     let WatchCtx { seen, tx, .. } = ctx;
     let Lines {
         decoded,
-        mut head,
+        mut folder_fields,
         shows_activity,
         ..
     } = read;
@@ -513,11 +512,11 @@ async fn send_read(
             replaying,
         })
     };
-    // A replay starts no child it also ends, which would walk in only to leave:
-    // `Sight::registers` holds the path's own session to the same rule.
+    // A replay starts no child it also ends, which would walk in only to leave.
     let walks_in = |ev: &AgentEvent| match ev {
         AgentEvent::SessionStart { agent_id, .. } => {
-            !replays || agents.get(agent_id) != Some(&Some(Life::Ended))
+            let verdict = agents.get(agent_id).copied().flatten();
+            Sight::registers(None, true, verdict, replays)
         }
         _ => true,
     };
@@ -530,7 +529,8 @@ async fn send_read(
             let registers = shows_activity
                 && Sight::registers(sight.as_ref(), holds_life(&life), verdict, replays);
             let first = || first.take();
-            let sent = Sight::take_in(&mut sight, &life, own, registers, head.take(), first);
+            let fields = folder_fields.take();
+            let sent = Sight::take_in(&mut sight, &life, own, registers, fields, first);
             seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
             (claimed, registers, sent)
         };
@@ -566,7 +566,7 @@ async fn send_read(
 #[derive(Default)]
 pub(super) struct Lines {
     pub(super) decoded: Vec<AgentEvent>,
-    head: Option<HeadFields>,
+    folder_fields: Option<FolderFields>,
     /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
     shows_activity: bool,
     /// Where in the file the next read starts.
@@ -591,7 +591,6 @@ pub(super) fn read_lines(
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(span.start))?;
     let mut file = BufReader::new(file.take(span.end - span.start));
-    let (cwd, parent) = (cwd_extractor_for(source), parent_extractor_for(source));
     // Normalized like `id_derive`, or on Windows the hook key and the per-line
     // key disagree and every JSONL event lands on a phantom id.
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
@@ -622,7 +621,7 @@ pub(super) fn read_lines(
                     continue;
                 }
             };
-            read.head = (read.head.take()).or_else(|| HeadFields::of(&v, cwd, parent));
+            FolderFields::keep_first(&mut read.folder_fields, &v, source);
             (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
             read.shows_activity = read.shows_activity
                 || (decoders.activity_recency)(&bytes) != TailActivity::SidecarOnly;
@@ -676,17 +675,10 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
 /// The claim `path` alone makes, before a read from its top.
 fn first_claim(path: &Path, decoders: SourceDecoders, source: &str) -> Registration {
     let folder = (decoders.cwd_derive)(path);
-    Registration {
-        folder_unconfirmed: folder.is_none(),
-        start: first_sight_start(
-            path,
-            source,
-            id_deriver(decoders),
-            folder.unwrap_or_default(),
-        ),
-        label: None,
-        meta_read: false,
-    }
+    let folder_known = folder.is_some();
+    let folder = folder.unwrap_or_default();
+    let start = first_sight_start(path, source, id_deriver(decoders), folder);
+    Registration::unread(start, folder_known)
 }
 
 /// What a read sends of `registration`, of a path `claimed` before it or not,

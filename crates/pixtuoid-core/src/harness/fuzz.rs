@@ -74,22 +74,20 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
         return None;
     }
     let drive = Drive::transcript_at(source, Path::new(path))?.registering();
-    let parsed: Vec<Value> = records(body).flatten().collect();
-    for line in &parsed {
-        let _ = (row.cwd_extractor)(line);
-        let _ = row.parent_extractor.map(|extract| extract(line));
+    for line in records(body).flatten() {
+        let _ = (row.cwd_extractor)(&line);
+        let _ = row.parent_extractor.map(|extract| extract(&line));
     }
     #[cfg(feature = "native")]
-    native_reads(row, source, Path::new(path), body, &parsed);
+    native_reads(row, source, Path::new(path), body);
     Some(drive.body(&WireBody::unchecked(body.to_vec())))
 }
 
 #[cfg(feature = "native")]
-fn native_reads(row: &Transcript, source: &str, path: &Path, body: &[u8], parsed: &[Value]) {
+fn native_reads(row: &Transcript, source: &str, path: &Path, body: &[u8]) {
     let native = row.native;
     let _ = native.activity_recency.map(|recency| recency(body));
-    let named = || parsed.iter().find_map(row.cwd_extractor);
-    let cwd = (native.cwd_derive.and_then(|derive| derive(path))).or_else(named);
+    let cwd = native.cwd_derive.and_then(|derive| derive(path));
     let _ = crate::state::SlotLabel::from_cwd_or_prefix(source, &cwd.unwrap_or_default());
     let _ = native.path_label.map(|label| label(path));
 }
