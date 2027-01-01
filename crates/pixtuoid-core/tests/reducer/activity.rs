@@ -136,6 +136,15 @@ fn a_new_reply_ends_the_calls_of_the_ones_before() {
     call(&mut r, &mut scene, "asks", Transport::Hook);
     call(&mut r, &mut scene, "asks", Transport::Jsonl);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
+    reply(&mut r, &mut scene, "one");
+    reply(&mut r, &mut scene, "two");
+    assert!(
+        matches!(
+            scene.agents[&id].state,
+            ActivityState::RequiresAction { .. }
+        ),
+        "a transcript read again from its top"
+    );
     reply(&mut r, &mut scene, "three");
     assert_eq!(scene.agents[&id].state, ActivityState::Idle, "nobody waits");
 }
