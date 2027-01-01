@@ -31,7 +31,7 @@ kind = "dog"        # name omitted → "Office Dog"
 | `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor, and once every floor is full an agent waits without a desk until a desk frees. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
 | `look` | `"auto"` | Which office the TUI draws: see [The look](#the-look). |
 | `motion` | `"auto"` | How much of the office moves: see [Motion](#motion). |
-| `[floating] title-bar` | `false` | Request a dedicated drag area. See [The floating window](#the-floating-window). |
+| `[floating] title-bar` | `false` | Whether the `pixtuoid floating` window has a title bar, a dedicated drag area for when agents fill the window. See [The floating window](#the-floating-window). |
 | `[[pets]]` | every kind, default names | The office's pets: see [Pets](#pets). |
 
 ### The look
@@ -87,23 +87,6 @@ Leave the section out to pick from every kind. For no pets, set `pets = []` up
 with the other plain keys, above the first `[table]` line
 ([TOML](https://toml.io/en/v1.1.0#table)).
 
-### The floating window
-
-Drag the office where the pointer changes to the move cursor. For a dedicated
-drag area when agents fill the window, set this in `config.toml`:
-
-```toml
-[floating]
-title-bar = true
-```
-
-The default is frameless. Pixtuoid leaves this setting untouched on close.
-The [Wayland client-side decoration](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/Cargo.toml#L72-L74)
-is built without a title-text renderer.
-
-Desktop previews can show agent labels. If those are private, close the
-office before sharing your whole screen.
-
 ## Settings pixtuoid writes
 
 Don't edit these: pixtuoid rewrites them.
@@ -112,7 +95,7 @@ Don't edit these: pixtuoid rewrites them.
 |-----|---------------|
 | `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows at most once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
 | `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected while pixtuoid's hooks for it are installed, whatever this table says. |
-| `[floating]` | The `pixtuoid floating` window's size, place and zoom. See [Floating window geometry and zoom](#floating-window-geometry-and-zoom). |
+| `[floating]` | The `pixtuoid floating` window's size, place and zoom. See [The floating window](#the-floating-window). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
 
 Connect or disconnect a CLI in the **Sources panel** (`s`), or with `pixtuoid
@@ -122,10 +105,14 @@ source's characters stay hidden even while its transcripts are still on disk.
 An office that is already open, `pixtuoid serve` included, follows a change made
 anywhere but in itself only after a restart.
 
-### Floating window geometry and zoom
+### The floating window
 
-`[floating]` holds the window's `width`, `height`, `x` and `y`, rewritten
-when the window closes.
+Drag the office where the pointer changes to the move cursor, or by the title
+bar that `title-bar` gives it.
+
+`[floating]` holds the window's `width`, `height`, `x` and `y`. After you move
+or resize the window, or zoom the office, pixtuoid saves it once it has held
+still for a moment, or as it closes. `title-bar` stays as you set it.
 
 - At the default size, 720×500, pixtuoid leaves `width` and `height` out of the
   file.
@@ -133,8 +120,10 @@ when the window closes.
   does.
 - `x` and `y` are dropped when the OS can't report the window's position; the
   next launch lets the OS place it.
-- If the window reports that it is minimized at quit, pixtuoid keeps the last
-  saved size and position and still saves zoom.
+- A window closed while minimized opens again at the size and place it had
+  before. So does one closed while maximized on Windows and Linux, though a
+  change made just before you minimized or maximized it may be lost there. On
+  macOS a window enlarged with its green button opens at that size.
 - `zoom` is how many density steps the office is zoomed from its automatic
   scale: Cmd/Ctrl `+` and `-` change it, and Cmd/Ctrl `0` resets it. At zero
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the
@@ -143,6 +132,11 @@ when the window closes.
 - On Wayland the window can't keep itself on top, which
   [winit doesn't support there](https://docs.rs/winit/0.30.13/winit/window/enum.WindowLevel.html#platform-specific):
   use the compositor's own always-on-top action or window rule.
+- The [Wayland client-side decoration](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/Cargo.toml#L72-L74)
+  is built without a title-text renderer.
+
+Desktop previews can show agent labels. If those are private, close the
+office before sharing your whole screen.
 
 ### Sound
 

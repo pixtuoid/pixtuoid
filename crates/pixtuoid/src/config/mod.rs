@@ -148,12 +148,14 @@ pub(crate) fn resolve_audio(config: &AppConfig) -> AudioConfig {
 }
 
 /// A setting a painter saves when the user changes it (volume once its readout
-/// fades).
+/// fades, the floating window once it rests).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, enum_map::Enum)]
 pub(crate) enum Setting {
     Appearance,
     Mute,
     Volume,
+    /// The floating window's size, place and zoom.
+    Window,
 }
 
 impl Setting {
@@ -163,6 +165,7 @@ impl Setting {
             Setting::Appearance => "appearance",
             Setting::Mute => "mute",
             Setting::Volume => "volume",
+            Setting::Window => "window",
         }
     }
 }
@@ -186,6 +189,7 @@ impl SaveOutcome {
                 }
                 Setting::Mute => tracing::warn!(error = ?e, "failed to persist audio mute"),
                 Setting::Volume => tracing::warn!(error = ?e, "failed to persist audio volume"),
+                Setting::Window => tracing::warn!(error = ?e, "failed to persist the window"),
             }
         }
         Self {
@@ -460,8 +464,7 @@ pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FloatingSave {
-    /// `None` preserves the last saved size and position on a minimized quit.
-    pub(crate) geometry: Option<FloatingGeometry>,
+    pub(crate) geometry: FloatingGeometry,
     pub(crate) zoom: Zoom,
 }
 
@@ -475,7 +478,15 @@ pub(crate) struct FloatingGeometry {
 }
 
 pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
-    let &FloatingSave { geometry, zoom } = save;
+    let &FloatingSave {
+        geometry:
+            FloatingGeometry {
+                width,
+                height,
+                position,
+            },
+        zoom,
+    } = save;
     update_config(path, |doc| {
         let mut write_key = |key: &str, val: Option<i64>| {
             match val {
@@ -496,20 +507,13 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
             "zoom",
             (zoom != Zoom::default()).then(|| i64::from(zoom.steps())),
         );
-        if let Some(FloatingGeometry {
-            width,
-            height,
-            position,
-        }) = geometry
-        {
-            let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-            write_key("width", resized.then(|| i64::from(width)));
-            write_key("height", resized.then(|| i64::from(height)));
-            // If the OS could not report a position, drop stale coordinates
-            // so the OS places the window on the next launch.
-            write_key("x", position.map(|p| i64::from(p.x)));
-            write_key("y", position.map(|p| i64::from(p.y)));
-        }
+        let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+        write_key("width", resized.then(|| i64::from(width)));
+        write_key("height", resized.then(|| i64::from(height)));
+        // If the OS could not report a position, drop stale coordinates
+        // so the OS places the window on the next launch.
+        write_key("x", position.map(|p| i64::from(p.x)));
+        write_key("y", position.map(|p| i64::from(p.y)));
     })
 }
 

@@ -9,7 +9,7 @@
 //! (render), `floating::overlays` and `floating::compose` (the chrome and the
 //! frame), `floating::geometry` (the window/monitor rect math),
 //! `floating::cadence` (the animation throttle), and `floating::lifecycle`
-//! (the redraw's pacing and the exit order).
+//! (the redraw's pacing, the window's saves and the exit order).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +23,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 use super::geometry::{DESKTOP_UNIT, Monitor, ScaledWindow, Zoom};
+use super::lifecycle::{SavedWindow, SizedBy};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -55,6 +56,8 @@ pub(crate) struct FloatingApp {
     /// [`FloatingEvent::Landed`].
     landing: crate::panels::LandedTx,
     saves: crate::panels::Saves,
+    /// `None` until `resumed` opens the window.
+    saved_window: Option<SavedWindow>,
     /// The modifier keys held, which a key is read with.
     modifiers: winit::keyboard::ModifiersState,
     /// What the frame on screen shows beside the office.
@@ -240,6 +243,7 @@ impl FloatingApp {
             connected,
             landing,
             saves,
+            saved_window: None,
             modifiers: winit::keyboard::ModifiersState::empty(),
             // Until `resumed` names the platform: presenting every frame is
             // safe on any.
@@ -540,6 +544,42 @@ impl FloatingApp {
         self.renderer
             .record(&mut self.jank, now - started, now - presenting, now);
     }
+
+    /// The window moved or resized, or its office zoomed.
+    fn window_changed(&mut self) {
+        if let Some(saved) = &mut self.saved_window {
+            saved.changed(Instant::now());
+        }
+    }
+
+    fn save_window(&mut self) {
+        let (Some(window), Some(saved)) = (&self.window, &mut self.saved_window) else {
+            return;
+        };
+        saved.save(
+            as_saved(window, self.zoom),
+            SizedBy::of(window.is_minimized(), || window.is_maximized()),
+            self.ui.unsaved[config::Setting::Window],
+            &self.saves,
+        );
+    }
+}
+
+/// `window` as the config keeps it, the office at `zoom`.
+fn as_saved(window: &Window, zoom: Zoom) -> config::FloatingSave {
+    let scale = window.scale_factor();
+    let size = window.inner_size().to_logical::<u32>(scale);
+    config::FloatingSave {
+        geometry: config::FloatingGeometry {
+            width: size.width,
+            height: size.height,
+            position: window
+                .outer_position()
+                .ok()
+                .map(|p| DESKTOP_UNIT.spot(p, scale)),
+        },
+        zoom,
+    }
 }
 
 impl super::lifecycle::Redraw for FloatingApp {
@@ -574,43 +614,11 @@ impl super::lifecycle::Redraw for FloatingApp {
     }
 }
 
-fn save_at_quit(
-    minimized: Option<bool>,
-    zoom: Zoom,
-    read_geometry: impl FnOnce() -> config::FloatingGeometry,
-) -> config::FloatingSave {
-    config::FloatingSave {
-        geometry: (minimized != Some(true)).then(read_geometry),
-        zoom,
-    }
-}
-
 impl super::lifecycle::Teardown for FloatingApp {
-    /// Best-effort: a save error must not block quitting.
     fn persist(&mut self) {
         // A run shorter than a summary's window still reports its spread.
         self.jank.finish(Instant::now());
-        let Some(window) = &self.window else {
-            return;
-        };
-        let save = save_at_quit(window.is_minimized(), self.zoom, || {
-            let scale = window.scale_factor();
-            let size = window.inner_size().to_logical::<u32>(scale);
-            config::FloatingGeometry {
-                width: size.width,
-                height: size.height,
-                position: window
-                    .outer_position()
-                    .ok()
-                    .map(|p| DESKTOP_UNIT.spot(p, scale)),
-            }
-        });
-        self.saves.save(move |path| {
-            if let Err(e) = config::save_floating(path, &save) {
-                tracing::warn!(error = ?e, "pixtuoid floating: could not persist window geometry");
-            }
-            None
-        });
+        self.save_window();
     }
 
     fn hide_window(&mut self) {
@@ -735,6 +743,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 .map(|h| h.as_raw()),
         );
         window.request_redraw();
+        self.saved_window = Some(SavedWindow::new(as_saved(&window, self.zoom)));
         self.window = Some(window);
         self.gpu = Some(gpu);
     }
@@ -786,6 +795,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 {
                     self.zoom = zoom;
                     window.request_redraw();
+                    self.window_changed();
                     return;
                 }
                 if self.key(&event) {
@@ -809,8 +819,10 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                     let minimized = window.is_minimized();
                     self.clock.set_minimized(minimized, Instant::now());
                 }
+                self.window_changed();
                 self.request_redraw();
             }
+            WindowEvent::Moved(_) => self.window_changed(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = position;
                 self.cursor_in = true;
@@ -851,6 +863,14 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self
+            .saved_window
+            .as_mut()
+            .is_some_and(|saved| saved.rested(now))
+        {
+            self.save_window();
+        }
         // The window's own overlays that move with the clock are motion the
         // office can't count.
         let until = if self.ui.overlay_moves() {
@@ -861,7 +881,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // The redraw REQUEST rides the same deadline as the wait: requesting one
         // unconditionally here leaves winit a pending redraw, so `WaitUntil` never
         // sleeps and both cadences collapse to max-rate (see `super::cadence`).
-        let (due, deadline) = self.clock.poll(Instant::now(), until);
+        let (due, deadline) = self.clock.poll(now, until);
         event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
         if let Some(due) = due {
             super::lifecycle::wake(self, due);
@@ -872,23 +892,6 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn quit_always_saves_zoom_and_skips_geometry_only_when_minimized() {
-        let zoom = Zoom::new(2);
-        let save = save_at_quit(Some(true), zoom, || panic!("read minimized geometry"));
-        assert_eq!((save.geometry, save.zoom), (None, zoom));
-
-        let geometry = config::FloatingGeometry {
-            width: 500,
-            height: 310,
-            position: Some(crate::floating::geometry::DesktopSpot { x: 12, y: 34 }),
-        };
-        for minimized in [Some(false), None] {
-            let save = save_at_quit(minimized, zoom, || geometry);
-            assert_eq!((save.geometry, save.zoom), (Some(geometry), zoom));
-        }
-    }
 
     #[test]
     fn the_title_bar_is_opt_in_and_keeps_the_office_on_top() {

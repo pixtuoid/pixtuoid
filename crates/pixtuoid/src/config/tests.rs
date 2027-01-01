@@ -820,11 +820,11 @@ zoom = 1 # k
     save_floating(
         &p,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 640,
                 height: 480,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
+            },
             zoom: Zoom::new(3),
         },
     )
@@ -931,11 +931,11 @@ fn save_floating_roundtrips_geometry_and_preserves_other_settings() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
@@ -959,11 +959,11 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
@@ -971,11 +971,11 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 500,
                 height: 360,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
@@ -1012,11 +1012,11 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
+            },
             zoom: Zoom::new(3),
         },
     )
@@ -1028,11 +1028,11 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
@@ -1051,11 +1051,11 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
     let path = dir.path().join("config.toml");
     let save = |width, height| {
         let save = FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width,
                 height,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         };
         save_floating(&path, &save).unwrap();
@@ -1092,11 +1092,11 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
@@ -1106,8 +1106,7 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     assert!(text.contains("width = 520"), "{text}");
 }
 
-/// The user's key in a table pixtuoid rewrites: it loads, and the close-time
-/// save keeps it.
+/// The user's key in a table pixtuoid rewrites: it loads, and a save keeps it.
 #[test]
 fn the_floating_title_bar_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
@@ -1117,43 +1116,17 @@ fn the_floating_title_bar_key_loads_and_survives_a_save() {
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
+            },
             zoom: Zoom::new(1),
         },
     )
     .unwrap();
     let f = resolve_floating(&load(&path, &mut Vec::new()));
     assert_eq!((f.title_bar, f.width, f.height), (true, 520, 330));
-}
-
-/// A minimized window's quit: the last saved geometry stays, and the zoom
-/// changed before minimizing is still written.
-#[test]
-fn save_floating_without_geometry_keeps_the_saved_geometry_and_writes_the_zoom() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
-    std::fs::write(
-        &path,
-        "[floating]\nwidth = 500\nheight = 310\nx = 12\ny = 34\n",
-    )
-    .unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: None,
-            zoom: Zoom::new(2),
-        },
-    )
-    .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!(
-        (f.width, f.height, f.position, f.zoom),
-        (500, 310, Some(DesktopSpot { x: 12, y: 34 }), Zoom::new(2))
-    );
 }
 
 #[test]
@@ -1376,6 +1349,7 @@ fn the_docs_state_each_settings_values_and_default() {
             "| `motion` | `\"{}\"` |",
             name(resolve_motion(&unset, &mut w).to_possible_value())
         ),
+        format!("| `[floating] title-bar` | `{}` |", floating.title_bar),
         format!("(`muted = {}`)", audio.muted),
         format!(
             "`volume` runs from {:.1} to {:.1}, clamped, and defaults to {:.1}",

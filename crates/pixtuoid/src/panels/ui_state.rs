@@ -124,7 +124,7 @@ pub(crate) struct UiState {
     /// The panel job running off the loop, until its result lands.
     pub(crate) running_job: Option<super::PanelJob>,
     /// The settings changed this run whose last save failed.
-    unsaved: enum_map::EnumMap<crate::config::Setting, bool>,
+    pub(crate) unsaved: enum_map::EnumMap<crate::config::Setting, bool>,
     drift: crate::doctor::DriftSeen,
     socket_path: std::path::PathBuf,
     /// Where the warn-floor log lives, for the Sources panel; `None` for a
