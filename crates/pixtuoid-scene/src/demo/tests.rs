@@ -511,6 +511,11 @@ fn a_lap_names_every_merge_key_apart() {
             agent_id,
             reply_id: id(),
         },
+        AgentEvent::Dispatched {
+            agent_id,
+            parent_id: agent_id,
+            tool_use_id: id(),
+        },
     ] {
         lap.name(&mut event);
         assert_eq!(

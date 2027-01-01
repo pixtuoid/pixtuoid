@@ -362,8 +362,7 @@ fn turn_effort(obj: &serde_json::Map<String, Value>) -> Option<&str> {
 
 /// FRESH spend from an assistant line's `usage` — new input + cache WRITES +
 /// output. `cache_read_input_tokens` is re-served context, not new spend, and
-/// dwarfs the rest. Sidechain lines carry usage too and key to the same session
-/// id, so the meter is the SESSION's burn, subagents included.
+/// dwarfs the rest.
 fn fresh_spend(message: &serde_json::Map<String, Value>) -> u64 {
     let Some(usage) = message.get("usage").and_then(|u| u.as_object()) else {
         return 0;
