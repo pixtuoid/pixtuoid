@@ -188,9 +188,9 @@ pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
     /// Every event folded for the reads fed, in order: each life's decoded
-    /// events. Where the drive is [`Drive::registering`], a registration leads each
-    /// life `Sight::registers` admits, `past_registration` drops what the watcher
-    /// would, and what the transcript's meta file holds comes after the read.
+    /// events. Where the drive is [`Drive::registering`], what the watcher leads a
+    /// life with comes before it, `past_registration` drops what the watcher would,
+    /// and what the transcript's meta file holds comes after the read.
     pub events: Vec<AgentEvent>,
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
@@ -737,10 +737,9 @@ impl Drive {
         }
     }
 
-    /// Lead each life of the transcript that `Sight::registers` admits, a life
-    /// after its own end within one read included, with the start and folder the
-    /// watcher's `send_read` would send for it, keyed by the source's
-    /// registry row.
+    /// Lead each life of the transcript, a life after its own end within one read
+    /// included, with what the watcher's `send_read` would (`Sight::take_in`),
+    /// keyed by the source's registry row.
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
     /// registered in production by the watcher, so an offline driver must

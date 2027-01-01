@@ -88,8 +88,8 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
 fn native_reads(row: &Transcript, source: &str, path: &Path, body: &[u8], parsed: &[Value]) {
     let native = row.native;
     let _ = native.activity_recency.map(|recency| recency(body));
-    let head_cwd = parsed.iter().find_map(row.cwd_extractor);
-    let cwd = head_cwd.or_else(|| native.cwd_derive.and_then(|derive| derive(path)));
+    let named = || parsed.iter().find_map(row.cwd_extractor);
+    let cwd = (native.cwd_derive.and_then(|derive| derive(path))).or_else(named);
     let _ = crate::state::SlotLabel::from_cwd_or_prefix(source, &cwd.unwrap_or_default());
     let _ = native.path_label.map(|label| label(path));
 }

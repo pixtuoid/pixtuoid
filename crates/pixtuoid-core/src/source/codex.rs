@@ -316,11 +316,11 @@ fn turn_of(obj: &Map<String, Value>, event: &str) -> Option<TurnKey> {
 
 /// `payload.cwd`, on the head `session_meta` and each `turn_context`.
 pub(crate) fn extract_codex_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("payload")?.get("cwd")?.as_str().map(PathBuf::from)
+    non_empty(v.get("payload")?.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// A thread-spawned child's rollout names its parent on the head
-/// `session_meta` line, beside the cwd where the head scan stops
+/// `session_meta` line, beside the cwd
 /// (`codex-rs/protocol/src/protocol.rs:3262` at rust-v0.163.0); its flat path
 /// names none.
 pub(crate) fn extract_codex_parent(v: &Value) -> Option<String> {

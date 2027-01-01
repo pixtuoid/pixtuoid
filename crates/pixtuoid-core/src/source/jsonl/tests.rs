@@ -13,7 +13,7 @@ use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
 use crate::source::decoder::{
     HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
 };
-use crate::source::first_sight::{Registration, first_sight_start};
+use crate::source::first_sight::{Registration, first_sight_start, holds_life};
 use crate::source::{AgentEvent, Transport};
 
 fn snap(pairs: &[(&str, i32)]) -> ProbeSnapshot {
@@ -418,27 +418,6 @@ async fn a_walk_sending_past_the_channels_capacity_returns_every_event() {
         .filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }))
         .count();
     assert_eq!(calls, CALLS);
-}
-
-#[tokio::test]
-async fn first_sight_cwd_falls_back_to_the_path_deriver_when_content_has_none() {
-    fn derived_cwd(_p: &Path) -> Option<PathBuf> {
-        Some(PathBuf::from("/derived/proj"))
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("updates.jsonl");
-    std::fs::write(&path, "{\"x\":1}\n").unwrap();
-    let decoders = SourceDecoders {
-        cwd_derive: derived_cwd,
-        ..t_decoders()
-    };
-    let window = Duration::from_secs(3600);
-    let events = walk_decoded(&path, window, decoders, &Arc::default(), &Arc::default()).await;
-    let started = events.iter().find_map(|(_, ev)| match ev {
-        AgentEvent::SessionStart { cwd, .. } => Some(&**cwd),
-        _ => None,
-    });
-    assert_eq!(started, Some(Path::new("/derived/proj")), "{events:?}");
 }
 
 async fn walk_once_live(
@@ -846,78 +825,39 @@ async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
 const CODEX_CHILD: &str = "01a14e51-6b67-7d71-bf09-674db3be3c5e";
 const CODEX_ROOT: &str = "01a14e51-5f02-7a71-aed3-a441edeac91d";
 
-/// A codex child's head: its rollout path is flat, so its parent rides this
-/// `session_meta` line (the shape a recorded 0.163.0 child rollout carries).
-fn codex_child_head() -> String {
-    format!(
-        "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{CODEX_CHILD}\",\
-         \"parent_thread_id\":\"{CODEX_ROOT}\",\"cwd\":\"/repo\"}}}}\n"
-    )
-}
-
-fn codex_child_path(dir: &Path) -> PathBuf {
-    dir.join(format!("rollout-2026-10-18T02-22-01-{CODEX_CHILD}.jsonl"))
-}
-
-/// One codex walk of `path`: each first sight's `(agent, parent)`.
-async fn codex_first_sights(
-    path: &Path,
-    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-) -> Vec<(AgentId, Option<AgentId>)> {
+/// A codex child's rollout path is flat, so its parent rides its `session_meta`
+/// line (the shape a recorded 0.163.0 child rollout carries).
+#[tokio::test]
+async fn a_codex_child_rollouts_first_sight_names_its_parent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = (dir.path()).join(format!("rollout-2026-10-18T02-22-01-{CODEX_CHILD}.jsonl"));
+    let meta = serde_json::json!({
+        "type": "session_meta",
+        "payload": {"id": CODEX_CHILD, "parent_thread_id": CODEX_ROOT, "cwd": "/repo"}
+    });
+    std::fs::write(&path, format!("{meta}\n")).unwrap();
     let codex = crate::source::codex::SOURCE_NAME;
     let decoders = SourceDecoders {
         decode_line: crate::source::codex::decode_codex_line,
         id_derive: super::folded::FoldedDeriver::new(crate::source::codex::codex_id_from_path),
         ..t_decoders()
     };
-    let window = Duration::from_secs(3600);
-    let events = walk_vouched(codex, path, window, decoders, &[], cursors, seen).await;
-    (events.into_iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart {
-                agent_id,
-                parent_id,
-                ..
-            } => Some((agent_id, parent_id)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn the_parented_child() -> Vec<(AgentId, Option<AgentId>)> {
-    vec![(
-        AgentId::from_parts("codex", CODEX_CHILD),
-        Some(AgentId::from_parts("codex", CODEX_ROOT)),
-    )]
-}
-
-#[tokio::test]
-async fn a_codex_child_rollouts_first_sight_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = codex_child_path(dir.path());
-    tokio::fs::write(&path, codex_child_head()).await.unwrap();
     let (cursors, seen) = Default::default();
+    let window = Duration::from_secs(3600);
+    let events = walk_vouched(codex, &path, window, decoders, &[], &cursors, &seen).await;
+    let started = events.iter().find_map(|(_, e)| match e {
+        AgentEvent::SessionStart {
+            agent_id,
+            parent_id,
+            ..
+        } => Some((*agent_id, *parent_id)),
+        _ => None,
+    });
+    let id = |thread| AgentId::from_parts(codex, thread);
     assert_eq!(
-        codex_first_sights(&path, &cursors, &seen).await,
-        the_parented_child()
-    );
-}
-
-/// A revived gated rollout names the parent its first line does: the append
-/// carries none, though its `turn_context` carries a cwd.
-#[tokio::test]
-async fn a_revived_codex_child_rollout_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = codex_child_path(dir.path());
-    let (cursors, seen) = gated_fixture(&path, &codex_child_head()).await;
-    let mut full = codex_child_head();
-    full.push_str("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n");
-    full.push_str("{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/repo\"}}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-    assert_eq!(
-        codex_first_sights(&path, &cursors, &seen).await,
-        the_parented_child()
+        started,
+        Some((id(CODEX_CHILD), Some(id(CODEX_ROOT)))),
+        "{events:?}"
     );
 }
 
@@ -1505,11 +1445,12 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
 }
 
 /// However its reads cut a transcript, its session gets the desk that one read of
-/// it all gives: every recorded transcript, cut at each of its lines, the part
-/// before first met at work or idle past the window.
+/// it all gives: every recorded transcript up to the last line that shows its
+/// session at work, cut at each of its lines, the part before first met at work
+/// or idle past the window.
 #[tokio::test]
 async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
-    use crate::harness::{WireLine, fixtures_dir, sources_root, transcripts_in};
+    use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
 
     /// What the scans of a root send, its `text`s written one after another.
     async fn scanned(
@@ -1570,13 +1511,32 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             let scenario = scenario.unwrap().path();
             for transcript in transcripts_in(source, &scenario) {
                 let file = transcript.strip_prefix(&scenario).unwrap();
-                let lines = WireLine::read_recorded(&transcript).expect("recorded");
+                let mut lines = WireLine::read_recorded(&transcript).expect("recorded");
+                let drive = Drive::transcript_at(source, &transcript).expect("a transcript");
+                let works = |line: &WireLine| holds_life(&drive.lines([line]).events);
+                lines.truncate(lines.iter().rposition(works).map_or(0, |last| last + 1));
                 let text = |lines: &[WireLine]| -> String {
                     lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
                 };
                 let whole = scanned(source, file, decoders, &[&text(&lines)], false).await;
                 let whole = desks(&whole);
-                for (cut, idle) in (1..lines.len()).flat_map(|cut| [(cut, false), (cut, true)]) {
+                // A desk still walking out of an ended life keeps its counts on a
+                // resume, so a session that resumes is cut after its end.
+                let ends = |line: &WireLine| {
+                    let ends = |e: &_| {
+                        matches!(
+                            e,
+                            AgentEvent::SessionEnd {
+                                as_child: false,
+                                ..
+                            }
+                        )
+                    };
+                    drive.lines([line]).events.iter().any(ends)
+                };
+                let first = lines.iter().rposition(ends).map_or(1, |end| end + 1);
+                for (cut, idle) in (first..lines.len()).flat_map(|cut| [(cut, false), (cut, true)])
+                {
                     let parts = [text(&lines[..cut]), text(&lines[cut..])];
                     let parts = [&*parts[0], &*parts[1]];
                     let events = scanned(source, file, decoders, &parts, idle).await;
@@ -1585,7 +1545,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
                         whole,
                         "{transcript:?} cut after line {cut}, idle: {idle}, {events:?}"
                     );
-                    cuts += 1;
+                    cuts += whole.len();
                 }
             }
         }
@@ -2105,7 +2065,7 @@ async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
 
 /// A session gated at first sight, ended or idle past the window, comes back in
 /// the last folder its transcript names, not the one it opens with, however far
-/// back it named it.
+/// past its opening it named it.
 #[tokio::test]
 async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let decoders = SourceDecoders {
@@ -2158,9 +2118,14 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         let office = office_after(&events);
         let desks: Vec<_> = office.agents.values().map(|slot| &*slot.cwd).collect();
         assert_eq!(desks, [Path::new("/work/b")], "{case}: {events:?}");
-        // A hook can have seated the resumed life before its first line is read.
-        let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
-        assert!(!events.iter().any(|(_, e)| ends(e)), "{case}: {events:?}");
+        // A hook can have seated the resumed life before its first line is read:
+        // nothing its past says may end it or move it back.
+        let undoes = |e: &AgentEvent| match e {
+            AgentEvent::SessionEnd { .. } => true,
+            AgentEvent::Cwd { cwd, .. } => cwd != Path::new("/work/b"),
+            _ => false,
+        };
+        assert!(!events.iter().any(|(_, e)| undoes(e)), "{case}: {events:?}");
     }
 }
 

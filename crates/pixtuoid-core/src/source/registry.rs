@@ -273,12 +273,12 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) meta_file: Option<MetaFile>,
-    /// First-sight cwd extractor for the walker's transcript head scan. The
-    /// walker dispatches by the SCANNED source, so one source's shape is never
-    /// tried against another's transcript.
+    /// The folder a transcript line names
+    /// ([`HeadFields`](crate::source::first_sight::HeadFields)). The walker
+    /// dispatches by the SCANNED source, so one source's shape is never tried
+    /// against another's transcript.
     pub(crate) cwd_extractor: CwdExtractor,
-    /// First-sight parent extractor for the same head scan, which stops at the
-    /// cwd's line: a parent must sit on or before it.
+    /// The parent that same line names: one on another line is never read.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")

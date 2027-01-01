@@ -189,8 +189,7 @@ impl Registration {
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
         let SessionStart { agent_id, cwd, .. } = &self.start;
-        let holds = !cwd.as_os_str().is_empty() && !self.folder_unconfirmed;
-        let folder = holds.then(|| AgentEvent::Cwd {
+        let folder = (!self.folder_unconfirmed).then(|| AgentEvent::Cwd {
             agent_id: *agent_id,
             cwd: cwd.clone(),
         });
