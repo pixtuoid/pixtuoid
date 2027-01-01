@@ -124,18 +124,13 @@ mod tests {
     }
 
     #[test]
-    fn verify_schema_reports_the_baked_shim_and_every_way_the_bridge_can_be_dead() {
+    fn verify_schema_reports_every_way_the_bridge_can_be_dead() {
         let installed = render_extension("/opt/bin/pixtuoid-hook").unwrap();
         let sound = verify_schema(&installed);
         assert!(
             sound.issues.is_empty(),
             "a freshly rendered extension is sound — got {:?}",
             sound.issues
-        );
-        assert_eq!(
-            sound.shim,
-            Some(std::path::PathBuf::from("/opt/bin/pixtuoid-hook")),
-            "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
         );
 
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");

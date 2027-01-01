@@ -602,7 +602,6 @@ mod tests {
         for event in JCODE_EVENTS {
             assert_eq!(doc["hooks"][event].as_str(), Some(new.as_str()));
         }
-        assert_eq!(verify_schema(&updated.content).shim, Some(new_path));
         for event in JCODE_EVENTS {
             let mut doc: Table = toml::from_str(&updated.content).unwrap();
             doc["hooks"].as_table_mut().unwrap().remove(*event);

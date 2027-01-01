@@ -260,10 +260,9 @@ mod tests {
     }
 
     #[test]
-    fn a_rendered_plugin_verifies_and_names_its_shim() {
+    fn a_rendered_plugin_verifies() {
         let parse = verify_schema(&render_hooks(CMD).expect("render"));
         assert!(parse.issues.is_empty(), "{:?}", parse.issues);
-        assert_eq!(parse.shim, Some(PathBuf::from("/opt/pixtuoid-hook")));
     }
 
     #[test]

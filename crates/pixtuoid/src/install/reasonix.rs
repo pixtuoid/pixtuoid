@@ -496,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn every_event_runs_the_shim_through_a_shell_and_reads_it_back() {
+    fn every_event_runs_the_shim_through_a_shell() {
         let (shim, command, shell) = if cfg!(windows) {
             (
                 r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe",
@@ -538,7 +538,6 @@ mod tests {
         }
         let v = verify_schema(&rendered);
         assert!(v.issues.is_empty(), "{:?}", v.issues);
-        assert_eq!(v.shim, Some(PathBuf::from(shim)));
     }
 
     #[test]

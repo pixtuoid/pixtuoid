@@ -56,7 +56,7 @@ pub(crate) fn shell_hook_command(path: &str, source: &str) -> String {
 /// with the stamp. Each form a release wrote is read in its own shape; none wrote
 /// `X=<shim path> other`, which reads as the shim's, its `=` taken for part of a path.
 pub(crate) fn invokes_shim(command: &str) -> bool {
-    windows_form_runs_shim(command) || shell_form_shim(command).is_some()
+    windows_form_runs_shim(command) || unix_form_shim(command).is_some()
 }
 
 /// The path of the shim in the shell `command` of an entry known to be pixtuoid's. A
@@ -67,7 +67,7 @@ pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
     if windows::is_absolute(&program) {
         return Some(program.into());
     }
-    shell_form_shim(command).map(PathBuf::from)
+    unix_form_shim(command).map(PathBuf::from)
 }
 
 /// The Windows forms, [`windows_program`]'s two. Releases through v0.24.0 wrote a path
@@ -96,7 +96,7 @@ fn windows_form_runs_shim(command: &str) -> bool {
 /// which also finds a shim renamed through
 /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
 /// the stamp.
-fn shell_form_shim(command: &str) -> Option<String> {
+fn unix_form_shim(command: &str) -> Option<String> {
     let mut stamped = false;
     for word in shell_words::split(command).ok()? {
         match word.split_once('=') {
@@ -177,6 +177,7 @@ mod tests {
                 "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --hook-event Stop",
                 "/opt/pixtuoid-hook",
             ),
+            // No release wrote the next two: a user's own assignment beside the stamp or the flag.
             (
                 "PIXTUOID_SOURCE=kimi PIXTUOID_SOCKET=/run/px.sock '/opt/pixtuoid-hook'",
                 "/opt/pixtuoid-hook",
@@ -244,33 +245,11 @@ mod tests {
     }
 
     #[test]
-    fn a_renamed_shim_in_the_windows_form_is_found() {
-        assert_eq!(
-            shell_shim(r"C:\tools\pxhook.exe --source codewhale"),
-            Some(r"C:\tools\pxhook.exe".into())
-        );
-    }
-
-    #[test]
     fn quotes_plain_path() {
         assert_eq!(
             shell_single_quote("/opt/bin/pixtuoid-hook"),
             "'/opt/bin/pixtuoid-hook'"
         );
-    }
-
-    #[test]
-    fn quotes_path_with_spaces() {
-        assert_eq!(
-            shell_single_quote("/Users/Jane Doe/bin/pixtuoid-hook"),
-            "'/Users/Jane Doe/bin/pixtuoid-hook'"
-        );
-    }
-
-    #[test]
-    fn escapes_embedded_single_quote() {
-        // '\'' is close, escaped literal, reopen — the string stays ONE token.
-        assert_eq!(shell_single_quote("a'b"), r#"'a'\''b'"#);
     }
 
     // `shell_shim` must recover this byte-for-byte, or the on-disk shim

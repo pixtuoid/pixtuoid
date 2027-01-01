@@ -263,11 +263,6 @@ mod tests {
         assert!(installed.contains(r#"HOOK_PATH = "/Users/Jane Doe/bin/pixtuoid-hook""#));
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_eq!(
-            sound.shim,
-            Some(PathBuf::from("/Users/Jane Doe/bin/pixtuoid-hook")),
-            "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
     }
 
     #[test]

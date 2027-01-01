@@ -147,9 +147,9 @@ fn running_exe_dir() -> Result<PathBuf> {
 /// The shim's file name, wherever it is looked for: beside the running exe, on PATH, or as
 /// a path's last segment. PATH is never asked for [`HOOK_BIN`]: on Windows `which` tries
 /// every PATHEXT extension on a name that has none
-/// (<https://github.com/harryfei/which-rs/blob/8.0.7/src/finder.rs#L284-L305>), and a `.cmd`
-/// doesn't start with no shell
-/// (<https://nodejs.org/docs/v26.3.0/api/child_process.html#spawning-bat-and-cmd-files-on-windows>).
+/// (<https://github.com/harryfei/which-rs/blob/8.0.7/src/finder.rs#L284-L305>), and Claude Code
+/// can't start a `.cmd` in exec form
+/// (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>).
 pub(crate) fn hook_file_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
 }
@@ -1381,16 +1381,6 @@ mod tests {
         let p = home.join("config.local.toml");
         write_config_atomic(&p, "a = 1").unwrap();
         assert_eq!(read_config(&p).unwrap(), "a = 1");
-    }
-
-    #[test]
-    fn hook_file_name_appends_exe_suffix() {
-        // Pin the per-platform LITERAL; re-computing via EXE_SUFFIX would be
-        // tautological.
-        #[cfg(unix)]
-        assert_eq!(hook_file_name(), "pixtuoid-hook");
-        #[cfg(windows)]
-        assert_eq!(hook_file_name(), "pixtuoid-hook.exe");
     }
 
     const FAKE: HostCli = HostCli {

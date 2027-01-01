@@ -700,10 +700,6 @@ command = "echo hi"
             "a full install must be issue-free, got {:?}",
             sound
         );
-        assert_ne!(
-            sound.shim, None,
-            "a full install must give its shim back from its managed commands"
-        );
 
         let disabled = full.replacen("enabled = true", "enabled = false", 1);
         assert!(

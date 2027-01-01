@@ -216,14 +216,16 @@ mod tests {
         };
         vec![
             // <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>,
-            // and Node's for Kimi's `shell: true`
+            // Node's for Kimi's `shell: true`
             // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>,
-            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>).
-            ("Reasonix, Kimi", cmd(format!("/d /s /c \"{command}\""))),
-            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>;
-            // agy passes the command to cmd "exactly as written"
-            // (<https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md>, 1.5.8).
-            ("CodeWhale, agy", cmd(format!("/C {command}"))),
+            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>),
+            // and, without `/d`, agy's (`target::ANTIGRAVITY`).
+            (
+                "Reasonix, Kimi, agy",
+                cmd(format!("/d /s /c \"{command}\"")),
+            ),
+            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>
+            ("CodeWhale", cmd(format!("/C {command}"))),
             ("Codex, cmd", cmd(format!("/c \"{command}\""))),
             ("Codex, Windows PowerShell", powershell("powershell.exe")),
             ("Codex, PowerShell", powershell("pwsh.exe")),

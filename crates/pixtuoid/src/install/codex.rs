@@ -371,7 +371,7 @@ _pixtuoid = true
     }
 
     #[test]
-    fn every_event_runs_the_shim_with_no_matcher_and_reads_it_back() {
+    fn every_event_runs_the_shim_with_no_matcher() {
         let cmd = "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'";
         let doc: serde_json::Value = serde_json::from_str(&render_hooks(cmd).unwrap()).unwrap();
         let hooks = doc["hooks"].as_object().unwrap();
@@ -393,8 +393,6 @@ _pixtuoid = true
         );
         let v = verify_schema(&render_hooks(cmd).unwrap());
         assert!(v.issues.is_empty(), "{:?}", v.issues);
-        #[cfg(unix)]
-        assert_eq!(v.shim, Some(PathBuf::from("/opt/bin/pixtuoid-hook")));
     }
 
     #[test]

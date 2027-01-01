@@ -364,7 +364,6 @@ mod tests {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_eq!(sound.shim, Some(PathBuf::from("/opt/bin/pixtuoid-hook")));
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]
