@@ -383,7 +383,6 @@ async fn walk_vouched(
         let source: Arc<str> = Arc::from(source);
         let live = Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors,
             seen,
@@ -1098,7 +1097,6 @@ async fn session_exit_drains_pending_bytes_so_a_straggler_walk_cannot_resurrect(
     let decoders = t_decoders();
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -1164,7 +1162,6 @@ async fn session_exit_purges_live_so_a_probe_failure_pass_cannot_revouch() {
     let source: Arc<str> = Arc::from("test");
     let decoders = t_decoders();
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -1278,7 +1275,6 @@ async fn a_decoded_terminators_ended_claim_is_not_revouched_into_a_full_replay()
         ..t_decoders()
     };
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -1458,7 +1454,6 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             }
             let events = collected(async |tx: &TaggedSender| {
                 let ctx = WatchCtx {
-                    departed: &Mutex::default(),
                     source: &Arc::from(source),
                     cursors: &cursors,
                     seen: &seen,
@@ -1656,7 +1651,6 @@ async fn scan_pass_re_vouches_a_transiently_gated_live_file() {
         ..t_decoders()
     };
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -1795,7 +1789,6 @@ async fn a_revouch_refuses_an_ended_transcript_until_its_next_append() {
         ..t_decoders()
     };
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2238,7 +2231,6 @@ async fn walk_refuses_symlinked_entries() {
     let source: Arc<str> = Arc::from("test");
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2307,7 +2299,6 @@ async fn session_exit_parks_truncated_transcript_so_a_straggler_walk_cannot_resu
     let source: Arc<str> = Arc::from("test");
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2373,7 +2364,6 @@ async fn park_if_truncated_below_cursor_lands_exactly_at_new_eof() {
     let source: Arc<str> = Arc::from("test");
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2411,7 +2401,6 @@ async fn scan_root_on_unreadable_root_latches_failure_and_emits_nothing() {
     let source: Arc<str> = Arc::from("test");
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2445,7 +2434,6 @@ async fn scan_root_on_absent_root_is_healthy_and_emits_nothing() {
     let source: Arc<str> = Arc::from("test");
     let live = Arc::new(Mutex::new(HashSet::new()));
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2484,7 +2472,6 @@ async fn scan_root_recovers_after_a_failed_root_reports_success_once() {
         .unwrap();
 
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -2758,7 +2745,6 @@ async fn revouch_pass_prunes_deleted_files_from_cursors() {
     let source: Arc<str> = Arc::from("test");
     let decoders = t_decoders();
     let ctx = WatchCtx {
-        departed: &Mutex::default(),
         source: &source,
         cursors: &cursors,
         seen: &seen,
@@ -3573,7 +3559,6 @@ mod follow {
         let seen = Arc::new(Mutex::new(HashMap::new()));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors: &cursors,
             seen: &seen,
@@ -3606,7 +3591,6 @@ mod follow {
         let seen = Arc::new(Mutex::new(HashMap::new()));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors: &cursors,
             seen: &seen,
@@ -3661,7 +3645,6 @@ mod follow {
         let seen = Arc::new(Mutex::new(HashMap::new()));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors: &cursors,
             seen: &seen,
@@ -3698,7 +3681,6 @@ mod follow {
         let seen = Arc::new(Mutex::new(HashMap::new()));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors: &cursors,
             seen: &seen,
@@ -3743,7 +3725,6 @@ mod follow {
         )])));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
-            departed: &Mutex::default(),
             source: &source,
             cursors: &cursors,
             seen: &seen,
@@ -3849,7 +3830,6 @@ mod backlog {
 
     struct Memory {
         cursors: Arc<Mutex<HashMap<PathBuf, u64>>>,
-        departed: Mutex<HashSet<AgentId>>,
         seen: Arc<Mutex<HashMap<PathBuf, Sight>>>,
         live: Arc<Mutex<HashSet<String>>>,
     }
@@ -3858,7 +3838,6 @@ mod backlog {
         fn new() -> Self {
             Self {
                 cursors: Arc::new(Mutex::new(HashMap::new())),
-                departed: Mutex::default(),
                 seen: Arc::new(Mutex::new(HashMap::new())),
                 live: Arc::new(Mutex::new(HashSet::new())),
             }
@@ -3870,7 +3849,6 @@ mod backlog {
                 let ctx = WatchCtx {
                     source: &source,
                     cursors: &self.cursors,
-                    departed: &self.departed,
                     seen: &self.seen,
                     tx,
                     window: WINDOW,
@@ -3935,18 +3913,14 @@ mod backlog {
         }
 
         async fn read(&self, pass: Pass) -> Vec<Sent> {
-            self.read_with(decoders(), pass).await
-        }
-
-        async fn read_with(&self, decoders: SourceDecoders, pass: Pass) -> Vec<Sent> {
             let events = match pass {
-                Boot => self.walk(true, decoders).await,
-                Walk => self.walk(false, decoders).await,
+                Boot => self.walk(true, decoders()).await,
+                Walk => self.walk(false, decoders()).await,
                 Scan => {
                     let root = self.dir.path().to_path_buf();
                     let read = &self.read;
                     (self.memory.sends(async move |ctx: &WatchCtx<'_>| {
-                        scan_root(&root, decoders, ctx, &mut *read.lock().await).await;
+                        scan_root(&root, decoders(), ctx, &mut *read.lock().await).await;
                     }))
                     .await
                 }
@@ -4039,46 +4013,6 @@ mod backlog {
             REPLAYED,
             "moved back, the same directory"
         );
-    }
-
-    /// A rename reports its two paths in no order between them, and a scan meets
-    /// the new one alone.
-    #[tokio::test]
-    async fn a_transcript_moved_to_another_folder_replays_there() {
-        use crate::source::claude_code::cc_id_from_path;
-        let by_stem = SourceDecoders {
-            decode_line: |path, source, v| {
-                t_decode_lifecycle(&cc_id_from_path(Path::new(path)), source, v)
-            },
-            id_derive: super::super::folded::FoldedDeriver::new(cc_id_from_path),
-            ..decoders()
-        };
-        for passes in [&["old", "new"][..], &["new", "old"], &["scan"]] {
-            let mut tail = Tail::new(WORK);
-            tail.read_with(by_stem, Scan).await;
-            let old = tail.path.clone();
-            let new = tail.dir.path().join("moved").join("t.jsonl");
-            std::fs::create_dir(new.parent().unwrap()).unwrap();
-            std::fs::rename(&old, &new).unwrap();
-            let mut read = Vec::new();
-            for pass in passes {
-                let pass = match *pass {
-                    "scan" => Scan,
-                    path => {
-                        let of = if path == "old" { &old } else { &new };
-                        tail.path.clone_from(of);
-                        Walk
-                    }
-                };
-                read.extend(tail.read_with(by_stem, pass).await);
-            }
-            let replayed = [Start, Cwd, Rename, Closes, Usage, Tool, Opens];
-            assert_eq!(read, replayed, "{passes:?}");
-            tail.path = new;
-            tail.append(USAGE);
-            let since = tail.read_with(by_stem, Walk).await;
-            assert_eq!(since, [Opens, Usage], "{passes:?}, then live");
-        }
     }
 
     #[test]

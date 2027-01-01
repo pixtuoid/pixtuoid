@@ -209,24 +209,6 @@ async fn a_file_read_again_from_its_top_starts_no_turn_that_ended() {
     session.rests("a resume");
 }
 
-/// A session that enters or leaves a worktree is recorded under its new folder
-/// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
-#[tokio::test]
-async fn a_file_moved_to_another_folder_starts_no_turn_that_ended() {
-    let mut session = Session::holding(&[prompt("p0"), reply("r0")]);
-    session.reads_a_replay().await;
-    session.hook("SessionStart", None);
-    session.prompts("p1").await;
-    session.hook("Stop", Some("p1"));
-    session.rests("its last end");
-
-    std::fs::create_dir(session.root.path().join("moved")).expect("its next dir");
-    std::fs::rename(session.file("proj"), session.file("moved")).expect("moved");
-    append(&session.file("moved"), &text(&[reply("r-moved")]));
-    session.reads_reply("r-moved").await;
-    session.rests("a move");
-}
-
 #[tokio::test]
 async fn a_prompt_answered_before_the_watch_began_starts_no_turn() {
     let held = [prompt("p1"), reply("r1"), prompt("p2"), reply("r2")];

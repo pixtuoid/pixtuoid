@@ -224,8 +224,6 @@ pub(super) async fn scan_root(
             for entry in entries {
                 walk_jsonl(&entry, decoders, ctx, replaying).await;
             }
-            // Each that moved was met at its new path.
-            ctx.departed.lock().await.clear();
             if let Some(e) = truncated_by {
                 // Latched, unlike the subdirectory twin below: truncation here
                 // hides every remaining PROJECT, and there is only one root.
@@ -261,7 +259,6 @@ pub(super) async fn walk_jsonl(
     let WatchCtx {
         source,
         cursors,
-        departed: _,
         seen,
         tx,
         window,
@@ -275,9 +272,11 @@ pub(super) async fn walk_jsonl(
         Ok(m) => m,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::NotFound {
-                // This walk is the last the watcher hears of the path. NotFound ONLY —
+                // This walk is the last the watcher hears of the path, so retire its
+                // map entries or they leak for the process lifetime. NotFound ONLY —
                 // a transient EACCES must not drop a live session's cursor.
-                retire(path, decoders, ctx).await;
+                cursors.lock().await.remove(path);
+                seen.lock().await.remove(path);
             }
             return;
         }
@@ -416,16 +415,11 @@ pub(super) async fn walk_jsonl(
         return;
     }
 
-    let own = own_agent(path, source, decoders);
     let session_read = SessionRead {
-        own,
+        own: own_agent(path, source, decoders),
         shows_activity: read.shows_activity,
         // A known file's read from the top follows a truncation or a re-vouch.
-        replays: if known {
-            cursor_now == 0
-        } else {
-            replaying || met_elsewhere(own, decoders, ctx).await
-        },
+        replays: if known { cursor_now == 0 } else { replaying },
     };
     // A session with no claim, never registered or un-claimed by an exit, and now
     // at work: what comes before this read says its folder, its name and its
@@ -464,26 +458,6 @@ pub(super) async fn walk_jsonl(
     }
     send_read(path, read, session_read, first, decoders, ctx).await;
     read_meta_file(path, decoders, ctx).await;
-}
-
-/// Drop what the watcher holds of a `path` that is gone, which would leak for the
-/// process lifetime.
-pub(super) async fn retire(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
-    if ctx.cursors.lock().await.remove(path).is_some() {
-        let own = own_agent(path, ctx.source, decoders);
-        ctx.departed.lock().await.insert(own);
-    }
-    ctx.seen.lock().await.remove(path);
-}
-
-/// Whether `own`'s transcript was known at another path: Claude Code moves it as
-/// its session changes folder
-/// (<https://code.claude.com/docs/en/worktrees#transcript-location>), and a rename
-/// reports its old path and its new one in no order.
-async fn met_elsewhere(own: AgentId, decoders: SourceDecoders, ctx: &WatchCtx<'_>) -> bool {
-    ctx.departed.lock().await.contains(&own)
-        || (ctx.cursors.lock().await.keys())
-            .any(|known| own_agent(known, ctx.source, decoders) == own)
 }
 
 /// [`read_lines`] off the runtime's own threads; `None` when `path` can't be

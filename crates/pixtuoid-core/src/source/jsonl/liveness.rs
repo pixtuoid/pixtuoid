@@ -11,7 +11,7 @@ use crate::source::exit_watch::ExitWatch;
 use crate::source::first_sight::Life;
 use crate::source::{AgentEvent, TaggedSender, Transport, fd_probe};
 
-use super::walk::{park_if_truncated_below_cursor, retire, tail_life, walk_jsonl};
+use super::walk::{park_if_truncated_below_cursor, tail_life, walk_jsonl};
 use super::{SourceDecoders, WatchCtx};
 
 /// One healthy liveness-probe observation: which agent processes are verified
@@ -465,7 +465,7 @@ pub(super) async fn revouch_gated_files(decoders: SourceDecoders, ctx: &WatchCtx
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     // Prune, or a lost notify Remove leaves a forever-candidate.
-                    retire(&path, decoders, ctx).await;
+                    ctx.cursors.lock().await.remove(&path);
                 }
                 continue;
             }

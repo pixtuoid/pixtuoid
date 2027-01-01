@@ -8,7 +8,6 @@ use notify::RecursiveMode;
 use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
-use crate::AgentId;
 use crate::source::exit_watch::ExitWatch;
 use crate::source::{DEFAULT_POLL_INTERVAL, TaggedSender};
 
@@ -105,8 +104,6 @@ mod folded {
 struct WatchCtx<'a> {
     source: &'a Arc<str>,
     cursors: &'a Arc<Mutex<HashMap<PathBuf, u64>>>,
-    /// The sessions whose transcript left a known path since the last scan.
-    departed: &'a Mutex<HashSet<AgentId>>,
     /// First-sight state, by path: a claim, an end, or a head refusal.
     seen: &'a Arc<Mutex<HashMap<PathBuf, Sight>>>,
     tx: &'a TaggedSender,
@@ -368,7 +365,6 @@ impl JsonlWatcher {
     /// If the watch root cannot be read at boot, or exists but cannot be watched.
     pub async fn run(self, tx: TaggedSender) -> Result<()> {
         let cursors: Arc<Mutex<HashMap<PathBuf, u64>>> = Arc::new(Mutex::new(HashMap::new()));
-        let departed = Mutex::new(HashSet::new());
         let seen_sessions: Arc<Mutex<HashMap<PathBuf, Sight>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let live: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
@@ -430,7 +426,6 @@ impl JsonlWatcher {
             let ctx = WatchCtx {
                 source: &source_arc,
                 cursors: &cursors,
-                departed: &departed,
                 seen: &seen_sessions,
                 tx: &tx,
                 window: self.initial_window,
@@ -457,7 +452,6 @@ impl JsonlWatcher {
             let ctx = WatchCtx {
                 source: &source_arc,
                 cursors: &cursors,
-                departed: &departed,
                 seen: &seen_sessions,
                 tx: &tx,
                 window: self.initial_window,
