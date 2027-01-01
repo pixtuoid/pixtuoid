@@ -13,7 +13,7 @@ use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
 use crate::source::decoder::{
     HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
 };
-use crate::source::first_sight::{Registration, first_sight_start, holds_life};
+use crate::source::first_sight::{Registration, first_sight_start};
 use crate::source::{AgentEvent, Transport};
 
 fn snap(pairs: &[(&str, i32)]) -> ProbeSnapshot {
@@ -425,32 +425,20 @@ async fn first_sight_cwd_falls_back_to_the_path_deriver_when_content_has_none() 
     fn derived_cwd(_p: &Path) -> Option<PathBuf> {
         Some(PathBuf::from("/derived/proj"))
     }
-    async fn first_sight_cwd(line: &str) -> PathBuf {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("updates.jsonl");
-        std::fs::write(&path, format!("{line}\n")).unwrap();
-        let decoders = SourceDecoders {
-            cwd_derive: derived_cwd,
-            ..t_decoders()
-        };
-        let window = Duration::from_secs(3600);
-        for (_, ev) in walk_decoded(&path, window, decoders, &Arc::default(), &Arc::default()).await
-        {
-            if let AgentEvent::SessionStart { cwd, .. } = ev {
-                return cwd;
-            }
-        }
-        panic!("no SessionStart emitted for {line:?}");
-    }
-
-    assert_eq!(
-        first_sight_cwd(r#"{"x":1}"#).await,
-        PathBuf::from("/derived/proj")
-    );
-    assert_eq!(
-        first_sight_cwd(r#"{"cwd":"/content/proj"}"#).await,
-        PathBuf::from("/content/proj")
-    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("updates.jsonl");
+    std::fs::write(&path, "{\"x\":1}\n").unwrap();
+    let decoders = SourceDecoders {
+        cwd_derive: derived_cwd,
+        ..t_decoders()
+    };
+    let window = Duration::from_secs(3600);
+    let events = walk_decoded(&path, window, decoders, &Arc::default(), &Arc::default()).await;
+    let started = events.iter().find_map(|(_, ev)| match ev {
+        AgentEvent::SessionStart { cwd, .. } => Some(&**cwd),
+        _ => None,
+    });
+    assert_eq!(started, Some(Path::new("/derived/proj")), "{events:?}");
 }
 
 async fn walk_once_live(
@@ -1472,93 +1460,141 @@ fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
     desks
 }
 
-/// A session idle past the window when pixtuoid starts, whose next line brings it
-/// back, gets the desk that a boot reading the same lines gives it: every recorded
-/// transcript, cut at the last line that shows its session at work.
+/// A session whose transcript so far holds only its sidecar lines, gated or
+/// vouched for, gets its desk from the next line of work, and its folder from the
+/// next that names one: Claude Code writes the three apart.
 #[tokio::test]
-async fn an_idle_session_comes_back_to_the_desk_its_whole_transcript_gives() {
-    use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
+async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
+    let lines = [
+        serde_json::json!({"type": "api-request-route", "sessionId": LIVE_UUID}),
+        serde_json::json!({"type": "queue-operation", "operation": "enqueue"}),
+        serde_json::json!({
+            "type": "user", "cwd": "/work/proj",
+            "message": {"role": "user", "content": "hi"}
+        }),
+    ];
+    for live in [&[][..], &[LIVE_UUID]] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
+        let watcher = JsonlWatcher::new(dir.path().to_owned(), "claude-code".to_owned());
+        let decoders = watcher.expect("it has transcripts").decoders;
+        let (cursors, seen) = Default::default();
+        let mut events = Vec::new();
+        let mut desks = Vec::new();
+        for line in &lines {
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .unwrap();
+            file.write_all(format!("{line}\n").as_bytes()).unwrap();
+            let (source, window) = ("claude-code", Duration::MAX);
+            events
+                .extend(walk_vouched(source, &path, window, decoders, live, &cursors, &seen).await);
+            let office = office_after(&events);
+            let seated = office.agents.values();
+            desks.push(
+                seated
+                    .map(|s| s.label.text().to_string())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let expected = [&[][..], &["cc"], &["cc·proj"]];
+        assert_eq!(desks, expected, "vouched: {live:?}, {events:?}");
+    }
+}
 
-    /// The desks after its last line brings it back, and after one read of all.
-    async fn both_ways(
+/// However its reads cut a transcript, its session gets the desk that one read of
+/// it all gives: every recorded transcript, cut at each of its lines, the part
+/// before first met at work or idle past the window.
+#[tokio::test]
+async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
+    use crate::harness::{WireLine, fixtures_dir, sources_root, transcripts_in};
+
+    /// What the scans of a root send, its `text`s written one after another.
+    async fn scanned(
         source: &str,
-        scenario: &Path,
-        transcript: &Path,
-    ) -> Option<[Vec<String>; 2]> {
-        let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
-        let lines = WireLine::read_recorded(transcript).expect("recorded");
-        let cut = (lines.iter())
-            .rposition(|line| holds_life(&drive.lines([line]).events))
-            .filter(|cut| *cut > 0)?;
-        let text = |lines: &[WireLine]| -> String {
-            lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
-        };
-        let (before, last) = (text(&lines[..cut]), text(&lines[cut..=cut]));
+        file: &Path,
+        decoders: SourceDecoders,
+        texts: &[&str],
+        idle: bool,
+    ) -> Vec<(Transport, AgentEvent)> {
         let root = tempfile::tempdir().unwrap();
-        let path = (root.path()).join(transcript.strip_prefix(scenario).unwrap());
+        let path = root.path().join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let watcher = JsonlWatcher::new(root.path().to_owned(), source.to_owned());
-        let decoders = SourceDecoders {
-            // A recording blanks the line types that only this reader reads.
-            activity_recency: super::no_activity_recency,
-            ..watcher.expect("it has transcripts").decoders
-        };
-        // A scan of one watcher's, which a fresh `memory` makes its boot.
-        let scan = async |memory: &mut (Arc<_>, Arc<_>, RootRead), window| {
-            let (cursors, seen, read) = memory;
-            collected(async |tx: &TaggedSender| {
+        let (cursors, seen, mut read) = <(Arc<_>, Arc<_>, RootRead)>::default();
+        let mut sent = Vec::new();
+        for (nth, text) in texts.iter().enumerate() {
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+            if idle && nth == 0 {
+                backdate_one_hour(&path);
+            }
+            let events = collected(async |tx: &TaggedSender| {
                 let ctx = WatchCtx {
                     source: &Arc::from(source),
-                    cursors,
-                    seen,
+                    cursors: &cursors,
+                    seen: &seen,
                     tx,
-                    window,
+                    window: Duration::from_secs(60),
                     live: &Arc::default(),
                     follower: None,
                 };
-                scan_root(root.path(), decoders, &ctx, read).await;
-            })
-            .await
-        };
-        std::fs::write(&path, format!("{before}{last}")).unwrap();
-        let whole = scan(&mut Default::default(), Duration::MAX).await;
-
-        std::fs::write(&path, &before).unwrap();
-        backdate_one_hour(&path);
-        let (mut memory, window) = (Default::default(), Duration::from_secs(60));
-        let gated = scan(&mut memory, window).await;
-        assert!(gated.is_empty(), "premise, {transcript:?}: {gated:?}");
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .unwrap();
-        file.write_all(last.as_bytes()).unwrap();
-        let back = scan(&mut memory, window).await;
-        Some([back, whole].map(|events| desks(&events)))
+                scan_root(root.path(), decoders, &ctx, &mut read).await;
+            });
+            let events = events.await;
+            assert!(!idle || nth > 0 || events.is_empty(), "premise: {events:?}");
+            sent.extend(events);
+        }
+        sent
     }
 
-    let mut silent = Vec::new();
+    let mut uncut = Vec::new();
     for row in crate::source::registry::REGISTRY {
         let source = row.name;
         if crate::source::registry::transcript_for(source).is_none() {
             continue;
         }
-        let mut cut = 0;
+        let watcher = JsonlWatcher::new(PathBuf::new(), source.to_owned());
+        let decoders = SourceDecoders {
+            // A recording blanks the line types that only this reader reads.
+            activity_recency: super::no_activity_recency,
+            ..watcher.expect("it has transcripts").decoders
+        };
+        let mut cuts = 0;
         for scenario in std::fs::read_dir(fixtures_dir(&sources_root(), source)).unwrap() {
             let scenario = scenario.unwrap().path();
             for transcript in transcripts_in(source, &scenario) {
-                if let Some([back, whole]) = both_ways(source, &scenario, &transcript).await {
-                    assert_eq!(back, whole, "{transcript:?}");
-                    cut += 1;
+                let file = transcript.strip_prefix(&scenario).unwrap();
+                let lines = WireLine::read_recorded(&transcript).expect("recorded");
+                let text = |lines: &[WireLine]| -> String {
+                    lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
+                };
+                let whole = scanned(source, file, decoders, &[&text(&lines)], false).await;
+                let whole = desks(&whole);
+                for (cut, idle) in (1..lines.len()).flat_map(|cut| [(cut, false), (cut, true)]) {
+                    let parts = [text(&lines[..cut]), text(&lines[cut..])];
+                    let parts = [&*parts[0], &*parts[1]];
+                    let events = scanned(source, file, decoders, &parts, idle).await;
+                    assert_eq!(
+                        desks(&events),
+                        whole,
+                        "{transcript:?} cut after line {cut}, idle: {idle}, {events:?}"
+                    );
+                    cuts += 1;
                 }
             }
         }
-        if cut == 0 {
-            silent.push(source);
+        if cuts == 0 {
+            uncut.push(source);
         }
     }
-    // Its hooks carry every activity, so none of its lines decodes.
-    assert_eq!(silent, ["grok"]);
+    // None of its lines decodes, so a recording keeps one.
+    assert_eq!(uncut, ["grok"]);
 }
 
 #[tokio::test]
@@ -2095,14 +2131,9 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         serde_json::json!({"toolCallId": "t", "toolName": "view"}),
     );
     let window = Duration::from_secs(60);
-    for (case, then, idle) in [
-        (
-            "ended",
-            line("session.shutdown", serde_json::json!({})),
-            false,
-        ),
-        ("idle", String::new(), true),
-        ("a megabyte on", "\n".repeat(HEAD_BYTES), true),
+    for (case, then) in [
+        ("ended", line("session.shutdown", serde_json::json!({}))),
+        ("idle", String::new()),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sid").join("events.jsonl");
@@ -2112,7 +2143,7 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
             format!("{start}{}{moved}{then}", "\n".repeat(HEAD_BYTES)),
         )
         .unwrap();
-        if idle {
+        if then.is_empty() {
             backdate_one_hour(&path);
         }
         let (cursors, seen) = Default::default();
@@ -2765,7 +2796,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     // first-sight gate is skipped for a known file).
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let claimed = Sight::Claimed(Registration {
-        start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
+        start: first_sight_start(&path, "test", default_id_from_path, "/repo".into()),
         folder_unconfirmed: false,
         label: None,
         meta_read: false,
@@ -4418,52 +4449,6 @@ async fn a_life_after_its_own_end_registers_again_within_one_read() {
         seen.lock().await.get(&path),
         Some(Sight::Claimed(_))
     ));
-}
-
-/// A life after its own end on a claimed path keeps the name its claim held,
-/// though its own lines carry none.
-#[tokio::test]
-async fn a_claimed_paths_life_after_its_end_keeps_its_name() {
-    const HEAD: &str =
-        "{\"type\":\"title\",\"title\":\"Named\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
-    const TOOL: &str = "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"tu-1\",\"name\":\"bash\",\"arguments\":{}}]}}\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("claimed.jsonl");
-    tokio::fs::write(&path, format!("{HEAD}{TOOL}"))
-        .await
-        .unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let decoders = SourceDecoders {
-        decode_line: crate::source::omp::decode_omp_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::omp::omp_id_from_path),
-        ..t_decoders()
-    };
-    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    walk().await;
-    assert!(matches!(
-        seen.lock().await.get(&path),
-        Some(Sight::Claimed(_))
-    ));
-
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::write_all(&mut f, format!("{OMP_EXIT_LINE}{TOOL}").as_bytes())
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
-    drop(f);
-    let live = walk().await;
-    let names: Vec<&str> = (live.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Rename { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(names, ["test·Named"], "{live:?}");
 }
 
 /// A claimed path's re-registration hints the last name a read gave its own

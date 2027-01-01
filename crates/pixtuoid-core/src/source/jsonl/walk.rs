@@ -439,10 +439,15 @@ pub(super) async fn walk_jsonl(
         false => None,
     };
     cursors.lock().await.insert(path.to_path_buf(), read.end);
-    let mut first = first_claim(path, &read, decoders, source);
+    let claim = || first_claim(path, decoders, source);
+    let mut first = (cursor_now == 0).then(claim);
     if let Some(past) = past {
-        let claim = first_claim(path, &past, decoders, source);
-        send_read(path, past, claim, true, decoders, ctx).await;
+        // Sidecar lines alone too: the read after them showed the session at work.
+        let past = Lines {
+            shows_activity: true,
+            ..past
+        };
+        send_read(path, past, Some(claim()), true, decoders, ctx).await;
         // Its past's end is no news, and a resume's first lines may show no life
         // (omp's text-only turn), which registers a path unseen but not one ended.
         let mut seen = seen.lock().await;
@@ -493,6 +498,7 @@ async fn send_read(
     let WatchCtx { seen, tx, .. } = ctx;
     let Lines {
         decoded,
+        mut head,
         shows_activity,
         ..
     } = read;
@@ -517,19 +523,21 @@ async fn send_read(
     };
     for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
         let verdict = last_life(&life, own);
-        let (claimed, registers, registration) = {
+        let (claimed, registers, (registration, folder)) = {
             let mut seen = seen.lock().await;
             let mut sight = seen.remove(path);
             let claimed = matches!(sight, Some(Sight::Claimed(_)));
             let registers = shows_activity
                 && Sight::registers(sight.as_ref(), holds_life(&life), verdict, replays);
-            let registration = Sight::take_in(&mut sight, &life, own, registers, || first.take());
+            let first = || first.take();
+            let sent = Sight::take_in(&mut sight, &life, own, registers, head.take(), first);
             seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
-            (claimed, registers, registration)
+            (claimed, registers, sent)
         };
         let registered = registration
             .into_iter()
-            .flat_map(|registration| registration_events(path, registration, claimed, decoders));
+            .flat_map(|registration| registration_events(path, registration, claimed, decoders))
+            .chain(folder);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
         // sight.
@@ -558,7 +566,6 @@ async fn send_read(
 #[derive(Default)]
 pub(super) struct Lines {
     pub(super) decoded: Vec<AgentEvent>,
-    /// What the file's opening lines say, when the read starts there.
     head: Option<HeadFields>,
     /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
     shows_activity: bool,
@@ -589,7 +596,6 @@ pub(super) fn read_lines(
     // key disagree and every JSONL event lands on a phantom id.
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     let mut read = Lines {
-        head: (span.start == 0).then(HeadFields::default),
         end: span.start,
         ..Lines::default()
     };
@@ -616,9 +622,7 @@ pub(super) fn read_lines(
                     continue;
                 }
             };
-            if let Some(head) = &mut read.head {
-                head.take_in(&v, cwd, parent);
-            }
+            read.head = (read.head.take()).or_else(|| HeadFields::of(&v, cwd, parent));
             (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
             read.shows_activity = read.shows_activity
                 || (decoders.activity_recency)(&bytes) != TailActivity::SidecarOnly;
@@ -669,26 +673,20 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// The claim a `read` from `path`'s top makes, in the folder its head names;
-/// `None` for a read that starts past it.
-fn first_claim(
-    path: &Path,
-    read: &Lines,
-    decoders: SourceDecoders,
-    source: &str,
-) -> Option<Registration> {
-    let head = read.head.clone()?;
-    // Content-derived cwd wins; the PATH deriver covers sources carrying
-    // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
-    let cwd = (head.cwd)
-        .or_else(|| (decoders.cwd_derive)(path))
-        .unwrap_or_default();
-    Some(Registration {
-        start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-        folder_unconfirmed: false,
+/// The claim `path` alone makes, before a read from its top.
+fn first_claim(path: &Path, decoders: SourceDecoders, source: &str) -> Registration {
+    let folder = (decoders.cwd_derive)(path);
+    Registration {
+        folder_unconfirmed: folder.is_none(),
+        start: first_sight_start(
+            path,
+            source,
+            id_deriver(decoders),
+            folder.unwrap_or_default(),
+        ),
         label: None,
         meta_read: false,
-    })
+    }
 }
 
 /// What a read sends of `registration`, of a path `claimed` before it or not,

@@ -17,9 +17,9 @@
 //!    through `Sight::registers`, the head scan and `first_sight_start` from
 //!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`) and
 //!    a claim's `LabelHint` stay out, as does every reader in the
-//!    registry's native-only `NativeTranscript` column (the title, the label, a
-//!    path-derived cwd, and the tail-activity reader whose sidecar-only verdict
-//!    vetoes a registration), which a wasm-clean build lacks.
+//!    registry's native-only `NativeTranscript` column (the path's label, its
+//!    cwd, and the tail-activity reader whose sidecar-only verdict vetoes a
+//!    registration), which a wasm-clean build lacks.
 //! 2. **Transport is load-bearing** (the reducer reads it,
 //!    [`Transport`](crate::Transport) says for what), so it is not a free
 //!    parameter.
@@ -323,7 +323,7 @@ fn default_now() -> SystemTime {
 /// measure no pixels for it.
 pub const DRIVEN_DESKS: usize = 64;
 
-/// [`Drive::first_sight`]'s working directory when its head names none. Production then
+/// [`Drive::first_sight`]'s working directory, until a line names one. Production
 /// derives one from the path (`cwd_derive`, native-only) or leaves it empty, and
 /// an empty cwd registers the reducer's unknown-cwd ghost, which is not what any
 /// driver wants to observe.
@@ -800,41 +800,27 @@ impl Drive {
         Some(transcript_session(source, path, registry::id_deriver_for(source)).1)
     }
 
-    /// The claim the watcher's first sight makes of this transcript, its head read
-    /// off `read` alone.
-    fn first_sight(&self, read: &[u8]) -> Option<Registration> {
+    /// The claim the watcher's first sight makes of this transcript's path, in the
+    /// stand-in.
+    fn first_sight(&self) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
-        let cwd = registry::cwd_extractor_for(source);
-        let parent = registry::parent_extractor_for(source);
-        let mut fields = HeadFields::default();
-        for line in crate::source::admit::parsed(read) {
-            fields.take_in(&line, cwd, parent);
-        }
-        // The stand-in is no folder its head named, so it moves no desk that has
-        // one.
-        let stands_in = fields.cwd.is_none();
+        let (id_for, cwd) = (registry::id_deriver_for(source), STAND_IN_CWD.into());
         Some(Registration {
-            start: first_sight_start(
-                path,
-                source,
-                registry::id_deriver_for(source),
-                fields.cwd.unwrap_or_else(|| PathBuf::from(STAND_IN_CWD)),
-                fields.parent,
-            ),
-            folder_unconfirmed: stands_in,
+            start: first_sight_start(path, source, id_for, cwd),
+            folder_unconfirmed: true,
             label: None,
             meta_read: false,
         })
     }
-}
 
-/// Lines joined back into the bytes a first sight reads.
-fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
-    lines
-        .map(|l| l.as_ref().to_owned())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes()
+    /// The [`HeadFields`] of a read of this transcript's `lines`.
+    fn head<S: AsRef<str>>(&self, lines: &[Option<S>]) -> Option<HeadFields> {
+        let (source, _) = self.keyed_on()?;
+        let cwd = registry::cwd_extractor_for(source);
+        let parent = registry::parent_extractor_for(source);
+        let parsed = |line: &S| serde_json::from_str::<Value>(line.as_ref()).ok();
+        (lines.iter().flatten()).find_map(|line| HeadFields::of(&parsed(line)?, cwd, parent))
+    }
 }
 
 /// Ticks `reducer` from `from` to `to`, in steps too short to read as the
@@ -868,8 +854,8 @@ pub struct Fold {
 /// One event a read delivers: a registration's, or the wire's own.
 #[derive(Debug, Clone)]
 enum Delivered {
-    /// A registration's start, or the folder it sends where no line of its life
-    /// decoded a `Cwd`.
+    /// A registration's start, or the folder a read's head names where no line of
+    /// its life decoded a `Cwd`.
     Registration(AgentEvent),
     Wire(AgentEvent),
 }
@@ -1030,21 +1016,23 @@ impl Fold {
         self.driven.events.push(event);
     }
 
-    /// What `drive` leads `life` with, one life of a read of `lines`, when
-    /// `drive` is registering and [`Sight::registers`] admits it, else `None`.
-    fn registration<S: AsRef<str>>(
+    /// What `drive`, when it is registering, leads `life` with ([`Sight::take_in`]),
+    /// one life of a read with `head`.
+    fn registration(
         &mut self,
         drive: &Drive,
         own: Option<AgentId>,
-        lines: &[Option<S>],
+        head: Option<HeadFields>,
         life: &[AgentEvent],
-    ) -> Option<Registration> {
-        let id = own.filter(|_| drive.registering)?;
+    ) -> (Option<Registration>, Option<AgentEvent>) {
+        let Some(id) = own.filter(|_| drive.registering) else {
+            return (None, None);
+        };
         let mut sight = self.sights.remove(&id);
         let verdict = last_life(life, id);
         let registers = Sight::registers(sight.as_ref(), holds_life(life), verdict, false);
-        let first = || drive.first_sight(&joined(lines.iter().flatten()));
-        let sent = Sight::take_in(&mut sight, life, id, registers, first);
+        let first = || drive.first_sight();
+        let sent = Sight::take_in(&mut sight, life, id, registers, head, first);
         self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }
@@ -1094,9 +1082,10 @@ impl Fold {
             Some(own) => each_life(decoded, own),
             None => vec![decoded],
         };
+        let mut head = drive.head(lines);
         let mut fed = Vec::new();
         for life in lives {
-            let registration = self.registration(drive, own, lines, &life);
+            let (registration, folder) = self.registration(drive, own, head.take(), &life);
             let moved = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
             let named = life
                 .iter()
@@ -1111,6 +1100,7 @@ impl Fold {
                 true => Delivered::Wire(ev),
                 false => Delivered::Registration(ev),
             }));
+            fed.extend(folder.map(Delivered::Registration));
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
         fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));

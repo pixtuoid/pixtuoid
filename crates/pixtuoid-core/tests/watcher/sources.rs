@@ -14,8 +14,7 @@ use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
 use crate::{
-    TRAIL, Watched, append, backdate, collect_for, collect_until, fast_watch, first_of, start_id,
-    text, write_lines,
+    TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, text, write_lines,
 };
 
 #[tokio::test]
@@ -710,11 +709,10 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers()
     }
 }
 
-/// omp titles a root on its first line, which goes before what brings the root's
-/// session back: an append to a file first met idle, or a resume in the file of a
-/// session that ended.
+/// omp titles a root on its first line, which a resume in the same file doesn't
+/// repeat.
 #[tokio::test]
-async fn an_omp_root_that_comes_back_goes_by_its_title() {
+async fn a_resumed_omp_root_goes_by_its_title() {
     use std::time::SystemTime;
 
     use pixtuoid_core::Reducer;
@@ -745,41 +743,26 @@ async fn an_omp_root_that_comes_back_goes_by_its_title() {
             }]
         }
     });
-    for resumed_before_boot in [false, true] {
-        let case = format!("resumed before boot: {resumed_before_boot}");
-        let dir = TempDir::new().unwrap();
-        let sessions_root = dir.path().to_path_buf();
-        let cwd_dir = sessions_root.join("-dev-proj");
-        tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
-        let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
-        let [title, header] = [&title, &header].map(Clone::clone);
-        if resumed_before_boot {
-            let resumed = [title, header, exit.clone(), tool.clone()];
-            write_lines(&transcript, &resumed).await;
-        } else {
-            write_lines(&transcript, &[title, header]).await;
-            backdate(&transcript, 7 * 24 * 3600);
-        }
+    let dir = TempDir::new().unwrap();
+    let sessions_root = dir.path().to_path_buf();
+    let cwd_dir = sessions_root.join("-dev-proj");
+    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
+    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
+    write_lines(&transcript, &[title, header, exit, tool]).await;
 
-        let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-        let handle = tokio::spawn(async move {
-            Box::new(OmpSource::single_root(sessions_root))
-                .run(tx)
-                .await
-        });
-        let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-        if !resumed_before_boot {
-            let gated = collect_for(&mut fold.rx, TRAIL, "a stale root's first sight").await;
-            assert!(gated.is_empty(), "{gated:?}");
-            append(&transcript, &format!("{tool}\n"));
-        }
-        let call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
-        fold.until(&case, call).await;
-        handle.abort();
-        let slots = fold.scene.agents.values();
-        let labels: Vec<_> = slots.map(|slot| slot.label.text().to_string()).collect();
-        assert_eq!(labels, ["om·Ship the parser"], "{case}");
-    }
+    let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let handle = tokio::spawn(async move {
+        Box::new(OmpSource::single_root(sessions_root))
+            .run(tx)
+            .await
+    });
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    fold.until("the resumed life's call", call).await;
+    handle.abort();
+    let slots = fold.scene.agents.values();
+    let labels: Vec<_> = slots.map(|slot| slot.label.text().to_string()).collect();
+    assert_eq!(labels, ["om·Ship the parser"]);
 }
 
 #[tokio::test]

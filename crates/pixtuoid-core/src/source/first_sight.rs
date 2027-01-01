@@ -58,31 +58,34 @@ impl Sight {
         }
     }
 
-    /// Fold `life`, one life of a read, into `sight`, and return the
-    /// registration to send ahead of it when the read `registers`. `first` is
-    /// asked for the claim when no read has made one.
+    /// Fold `life`, one life of a read, and the read's `head` into `sight`, and
+    /// return what to send ahead of it: the registration when the read
+    /// `registers`, else the folder that `head` is the first to name of a claimed
+    /// session. `first` is asked for the claim when no read has made one.
     pub(crate) fn take_in(
         sight: &mut Option<Self>,
         life: &[AgentEvent],
         own: AgentId,
         registers: bool,
+        head: Option<HeadFields>,
         first: impl FnOnce() -> Option<Registration>,
-    ) -> Option<Registration> {
-        let seated = registers || matches!(sight, Some(Self::Claimed(_)));
+    ) -> (Option<Registration>, Option<AgentEvent>) {
+        let claimed = matches!(sight, Some(Self::Claimed(_)));
         let over = last_life(life, own) == Some(Life::Ended)
             || (matches!(sight, Some(Self::Ended(_))) && !registers);
-        let claim = sight.take().and_then(Self::claim).or_else(first);
-        let claim = claim.map(|mut claim| {
+        let mut claim = sight.take().and_then(Self::claim).or_else(first);
+        let folder = claim.as_mut().and_then(|claim| {
+            let folder = head.and_then(|head| claim.place(head));
             claim.take_in(life);
-            claim
+            folder
         });
-        let sent = claim.clone().filter(|_| registers);
+        let registration = claim.clone().filter(|_| registers);
         *sight = match claim {
             claim if over => Some(Self::Ended(claim.map(Registration::over))),
-            Some(claim) if seated => Some(Self::Claimed(claim)),
+            Some(claim) if registers || claimed => Some(Self::Claimed(claim)),
             _ => None,
         };
-        sent
+        (registration, folder.filter(|_| claimed && !registers))
     }
 }
 
@@ -90,12 +93,12 @@ impl Sight {
 /// reads nothing again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
-    /// The [`first_sight_start`] its first sight built, in the folder that sight
-    /// resolved or the last `Cwd` decoded since.
+    /// The [`first_sight_start`] its first sight built, in the folder its path
+    /// names, else the first a line named, or the last `Cwd` decoded since.
     pub(crate) start: SessionStart,
-    /// Whether `start`'s folder is not known to hold the session: it is the
-    /// harness's stand-in, or the session has ended since its transcript named it,
-    /// and no `Cwd` has been decoded since. It still names a desk with no folder,
+    /// Whether `start`'s folder is not known to hold the session: it is empty or
+    /// the harness's stand-in, or the session has ended since its transcript named
+    /// it, and no line has named one since. It still names a desk with no folder,
     /// and moves no other.
     pub(crate) folder_unconfirmed: bool,
     /// The session's own name: the last `Rename` a read decoded for it. `None`
@@ -137,14 +140,31 @@ impl From<SessionStart> for AgentEvent {
 }
 
 impl Registration {
-    /// This claim once its session has ended: a resume can be in another folder,
-    /// and is a life its meta file's word is sent for anew.
+    /// This claim once its session has ended: a resume can be in another folder.
     fn over(self) -> Self {
         Self {
             folder_unconfirmed: true,
-            meta_read: false,
             ..self
         }
+    }
+
+    /// Take the folder a read's `head` names, and the parent beside it, when none
+    /// is known, and return the folder's event: Claude Code's first turn lines
+    /// (`queue-operation`) name none, and a read can end between them and the line
+    /// that does.
+    fn place(&mut self, head: HeadFields) -> Option<AgentEvent> {
+        if !self.folder_unconfirmed {
+            return None;
+        }
+        let start = &mut self.start;
+        start.cwd = head.cwd;
+        start.parent_id =
+            (start.parent_id).or_else(|| Some(AgentId::from_parts(&start.source, &head.parent?)));
+        self.folder_unconfirmed = false;
+        Some(AgentEvent::Cwd {
+            agent_id: start.agent_id,
+            cwd: start.cwd.clone(),
+        })
     }
 
     /// Take in what a read `said` of its session since: a rename or a folder.
@@ -271,29 +291,26 @@ pub(crate) fn each_life(events: Vec<AgentEvent>, own: AgentId) -> Vec<Vec<AgentE
     lives
 }
 
-/// What a transcript's opening lines say of its session, as the source's own
-/// extractors read them (invariant #3): an if-chain trying every source's shape
-/// against every transcript lets a foreign-shaped line label a session with a
-/// foreign, identity-bearing cwd.
-#[derive(Debug, Default, Clone)]
+/// What the first line of a read to name a folder says of its session.
+#[derive(Debug)]
 pub(crate) struct HeadFields {
-    pub(crate) cwd: Option<PathBuf>,
-    pub(crate) parent: Option<String>,
+    cwd: PathBuf,
+    parent: Option<String>,
 }
 
 impl HeadFields {
-    /// Take in the next `line`, up to the one that names the cwd: a later one
-    /// holding another session's header would rename the parent.
-    pub(crate) fn take_in(
-        &mut self,
+    /// What `line` says, as the source's own extractors read it (invariant #3): an
+    /// if-chain trying every source's shape against every transcript lets a
+    /// foreign-shaped line label a session with a foreign, identity-bearing cwd.
+    pub(crate) fn of(
         line: &Value,
         cwd: CwdExtractor,
         parent: Option<ParentExtractor>,
-    ) {
-        if self.cwd.is_none() {
-            self.cwd = cwd(line);
-            self.parent = (self.parent.take()).or_else(|| parent.and_then(|named| named(line)));
-        }
+    ) -> Option<Self> {
+        Some(Self {
+            cwd: cwd(line)?,
+            parent: parent.and_then(|named| named(line)),
+        })
     }
 }
 
@@ -311,14 +328,13 @@ pub(crate) fn transcript_session(
 }
 
 /// The [`SessionStart`] a transcript's first sight registers for its
-/// [`transcript_session`]; its `subagents/` nesting names the parent before its
-/// head does.
+/// [`transcript_session`]; its `subagents/` nesting names the parent before a
+/// line does.
 pub(crate) fn first_sight_start(
     path: &Path,
     source: &str,
     id_for: impl FnOnce(&Path) -> String,
     cwd: PathBuf,
-    head_parent: Option<String>,
 ) -> SessionStart {
     let (session_id, agent_id) = transcript_session(source, path, id_for);
     SessionStart {
@@ -326,15 +342,13 @@ pub(crate) fn first_sight_start(
         source: source.to_string(),
         session_id,
         cwd,
-        parent_id: detect_parent_id(path, source)
-            .or_else(|| head_parent.map(|p| AgentId::from_parts(source, &p))),
+        parent_id: detect_parent_id(path, source),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::registry::cwd_extractor_for;
 
     /// The registration gate: a read that holds no life registers only as a
     /// first sight that does not end; a live read that holds life registers even
@@ -393,39 +407,5 @@ mod tests {
         for (events, verdict) in rows {
             assert_eq!(last_life(events, own), verdict, "{events:?}");
         }
-    }
-
-    /// The cwd `source`'s own extractor reads off `text`'s opening lines.
-    fn head_cwd(source: &str, text: &[u8]) -> Option<PathBuf> {
-        let mut head = HeadFields::default();
-        for line in crate::source::admit::parsed(text) {
-            head.take_in(&line, cwd_extractor_for(source), None);
-        }
-        head.cwd
-    }
-
-    #[test]
-    fn the_head_scan_dispatches_the_scanned_sources_shape() {
-        let top = br#"{"cwd":"/repo/a"}"#;
-        assert_eq!(head_cwd("omp", top), Some(PathBuf::from("/repo/a")));
-        assert_eq!(
-            head_cwd("test", top),
-            Some(PathBuf::from("/repo/a")),
-            "an unregistered harness source keeps the shared top-level default"
-        );
-        let nested = br#"{"type":"session_meta","payload":{"cwd":"/repo/b","id":"u"}}"#;
-        assert_eq!(head_cwd("codex", nested), Some(PathBuf::from("/repo/b")));
-        let mixed = b"not-json\n{\"type\":\"noise\"}\n{\"cwd\":\"/repo/c\"}\n";
-        assert_eq!(head_cwd("omp", mixed), Some(PathBuf::from("/repo/c")));
-    }
-
-    #[test]
-    fn cc_head_scan_ignores_codex_shaped_payload_cwd() {
-        let codex_shaped = br#"{"type":"session_meta","payload":{"cwd":"/foreign/repo","id":"u"}}"#;
-        assert_eq!(
-            head_cwd("claude-code", codex_shaped),
-            None,
-            "a foreign source's cwd shape must not extract for a CC transcript"
-        );
     }
 }
