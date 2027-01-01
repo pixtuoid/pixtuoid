@@ -400,25 +400,31 @@ mod tests {
         );
     }
 
-    fn opened() -> FloatingSave {
+    fn placed(x: i32, y: i32) -> FloatingSave {
         FloatingSave {
             geometry: FloatingGeometry {
                 width: 500,
                 height: 310,
-                position: Some(DesktopSpot { x: 12, y: 34 }),
+                position: Some(DesktopSpot { x, y }),
             },
             zoom: Zoom::default(),
         }
     }
 
-    fn moved() -> FloatingSave {
-        let mut moved = opened();
-        moved.geometry.position = Some(DesktopSpot { x: 56, y: 78 });
-        moved
+    fn configured() -> FloatingSave {
+        placed(12, 34)
     }
 
-    /// A window configured where [`moved`] is that came as [`opened`], and the
-    /// file its saves go to.
+    fn opened() -> FloatingSave {
+        placed(56, 78)
+    }
+
+    fn moved() -> FloatingSave {
+        placed(90, 91)
+    }
+
+    /// A window the config holds as [`configured`], that came as [`opened`], and
+    /// the file its saves go to.
     struct Saving {
         saved: SavedWindow,
         saves: Saves,
@@ -433,7 +439,7 @@ mod tests {
             let path = dir.path().join("config.toml");
             let (landing, landed) = tokio::sync::mpsc::unbounded_channel();
             Self {
-                saved: SavedWindow::new(opened(), sized_by, moved().geometry),
+                saved: SavedWindow::new(opened(), sized_by, configured().geometry),
                 saves: Saves::spawn(path.clone(), landing).expect("a save thread"),
                 landed,
                 path,
@@ -474,7 +480,7 @@ mod tests {
     #[test]
     fn the_window_rests_once_a_settle_after_its_last_change() {
         let t0 = Instant::now();
-        let mut saved = SavedWindow::new(opened(), SizedBy::User, opened().geometry);
+        let mut saved = SavedWindow::new(opened(), SizedBy::User, configured().geometry);
         saved.changed(t0);
         let dragged = t0 + SETTLE / 2;
         saved.changed(dragged);
@@ -528,7 +534,13 @@ mod tests {
         let mut saving = Saving::new(SizedBy::System);
         saving.save(FloatingSave { zoom, ..opened() }, SizedBy::System);
         saving.written();
-        assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
+        assert_eq!(
+            saving.held(),
+            FloatingSave {
+                zoom,
+                ..configured()
+            }
+        );
     }
 
     #[test]
