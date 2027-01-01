@@ -27,7 +27,8 @@ jobs:
       - uses: ./.github/actions/setup-cargo-just
         with:
           enable-cache: 'false'
-          tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete
+          # Not yq: `crate-licenses` runs on the image's here, as it does at a tag.
+          tools: just shfmt shellcheck jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete github:EmbarkStudios/cargo-about
       - uses: ./.github/actions/setup-npm
         with:
           directory: .
@@ -38,6 +39,12 @@ jobs:
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
       - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/org-rules@main
+      # release.yml runs both only once a version is tagged.
+      - if: ${{ !cancelled() }}
+        run: |
+          crates=$(mktemp)
+          just crate-licenses "$crates"
+          just stage-notices "$(mktemp -d)" "$crates"
       # Generated-file freshness is formatter-class, so every PR push runs it
       # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
       # preliminary step runs "linters, formatters, unit tests, basic compile
@@ -64,7 +71,7 @@ jobs:
         id: plugin-types
         if: ${{ !cancelled() }}
         with:
-          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
+          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml
       # `bump plugin-types` names each host at its pin.
       - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
         run: just plugin-types
@@ -75,11 +82,11 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           paths: deny.toml
+          npm: 'false'
       - if: ${{ !cancelled() && steps.policy.outputs.changed == 'true' }}
         run: just deny-advisories
-      # Judges only the dependencies a PR adds or changes, in every manifest the
-      # dependency graph reads: an advisory published against code the PR leaves
-      # alone is Dependabot alerts' to report, not this PR's to fail on.
+      # An advisory against a dependency the PR leaves alone isn't its to fail on:
+      # audit.yml's header says what judges those.
       - if: ${{ !cancelled() }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
@@ -107,7 +114,7 @@ jobs:
       - uses: ./.github/actions/setup-alsa
       - uses: ./.github/actions/setup-cargo-just
         with:
-          tools: just yq cargo:cargo-public-api
+          tools: just cargo:cargo-public-api
       - run: just clippy
       # rustdoc warnings and doctests are invisible to clippy and nextest.
       - if: ${{ !cancelled() }}

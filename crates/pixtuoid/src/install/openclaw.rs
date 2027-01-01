@@ -178,12 +178,6 @@ pub(crate) fn detect_installed() -> bool {
     openclaw_state_dir().is_ok_and(|d| d.exists())
 }
 
-/// The shim's absolute path, baked into the plugin — the gateway runs it under
-/// Node, so there is no PATH to rely on.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
     let dir = plugin_dir()?;
     let manifest = json!({
@@ -505,12 +499,14 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
-/// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
-/// `Unknown` and `verify_target` reads it from that file instead. The HARD checks
-/// are the two config-level facts only WE write: ONE enabled entry, under any key
-/// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
+/// in the SEPARATE plugin `index.js`, NOT this config, so `shim` is `None`
+/// and `verify_target` reads it from that file instead. A HARD
+/// check is a config fact only this plugin's loading needs: ONE enabled
+/// entry, under any key [`is_plugin_id`] accepts, its `load.paths` dir
+/// registration, and no `allow` or `deny` list that shuts it out. The user's own
+/// `plugins.enabled = false` is a NOTE.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef};
+    use crate::install::verify::SchemaParse;
     let Ok(root) = serde_json::from_str::<Value>(content) else {
         // NOT "broken": OpenClaw may load a document our strict parser rejects, as
         // `parse_for_merge`'s doc cites.
@@ -619,7 +615,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         issues,
         by_hand,
         notes,
-        shim: ShimRef::Unknown,
+        shim: None,
     }
 }
 
@@ -1715,13 +1711,5 @@ mod tests {
             assert!(out.changed);
             assert!(serde_json::from_str::<Value>(&out.content).is_ok());
         });
-    }
-
-    #[test]
-    fn hook_command_returns_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
     }
 }

@@ -3,60 +3,66 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     turn:
-      Id: 9c3d2341-53af-411b-842a-76dd132f4a4c
+      Id: 35a59636-8765-42d3-8844-f8d02dde5843
 - Identity:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
+    cwd: /tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 9947320605656840838
+    by: Answered
 - ToolUseStart:
-    agent_id: 11508489433569837047
-    tool_use_id: call_ULqKBmYe8w5vzIYr
+    agent_id: 9947320605656840838
+    tool_use_id: call_O3aGqgRijNj95evF
     detail:
       Generic:
-        display: ask_user_question
+        tool: ask_user_question
+        target: ~
+        kind: Other
 - Identity:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     reason: User question requested
+    elicitation: true
 - Identity:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     source: grok
-    session_id: d75c8111-ba71-48cf-9747-81c1e21dcb94
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: d79a48d3-6444-4629-b8ab-86cb1f430e0a
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 11508489433569837047
-    tool_use_id: call_ULqKBmYe8w5vzIYr
+    agent_id: 9947320605656840838
+    tool_use_id: call_O3aGqgRijNj95evF
 - TurnEnd:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     turn:
-      Id: 9c3d2341-53af-411b-842a-76dd132f4a4c
+      Id: 35a59636-8765-42d3-8844-f8d02dde5843
 - SessionEnd:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838
     as_child: false
 - TurnEnd:
-    agent_id: 11508489433569837047
+    agent_id: 9947320605656840838

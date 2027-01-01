@@ -11,7 +11,7 @@ use crate::sprite::{Rgb, RgbBuffer};
 use pixtuoid_core::{AgentId, SceneState};
 
 use super::palette::blend_pixel;
-use crate::layout::{Furniture, Point, SceneLayout, desk_walk_anchor_facing, furniture_def};
+use crate::layout::{Point, SceneLayout, furniture_def};
 use crate::walk::WalkState;
 
 const BLOCKED: Rgb = Rgb {
@@ -76,12 +76,7 @@ fn paint_mask(buf: &mut RgbBuffer, layout: &SceneLayout) {
 }
 
 fn paint_approach(buf: &mut RgbBuffer, layout: &SceneLayout) {
-    // The desk's chair, not its top-left corner, and its OWN facing: what
-    // `desk_approach_cell` asks the approach of.
-    let desks = layout.home_desks.iter().map(|d| {
-        let chair = desk_walk_anchor_facing(d.at, d.facing, layout.inner);
-        (Furniture::Desk, chair, d.facing)
-    });
+    let desks = (layout.home_desks.iter()).map(|d| d.approached(layout.inner));
     let waypoints = (layout.waypoints.iter()).map(|w| (w.kind.furniture(), w.pos, w.facing));
     for (kind, pos, facing) in waypoints.chain(desks) {
         for c in layout.approach_cells(kind, pos, facing) {
@@ -174,7 +169,7 @@ mod tests {
 
     #[test]
     fn debug_layer_marks_desk_approach_distinct_from_the_chair() {
-        use crate::layout::Facing;
+        use crate::layout::{Facing, Furniture, desk_walk_anchor_facing};
         let l = SceneLayout::compute(crate::layout::Viewport::full(200, 130), Some(8), 0).unwrap();
         // A south-only layout paints the same blobs whichever facing the layer reads.
         assert!(

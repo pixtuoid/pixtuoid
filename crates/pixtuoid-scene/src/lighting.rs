@@ -430,8 +430,8 @@ pub(crate) enum ScreenWork {
 pub(crate) fn screen_work(agent: &AgentSlot) -> Option<ScreenWork> {
     match &agent.state {
         ActivityState::Running {
-            item: Some(ToolUse { kind, .. }),
-        } => Some(ScreenWork::ToolUse(*kind)),
+            item: Some(ToolUse { tool, .. }),
+        } => Some(ScreenWork::ToolUse(tool.kind())),
         ActivityState::Running { item: None } => Some(ScreenWork::Turn),
         ActivityState::Idle | ActivityState::RequiresAction { .. } => None,
     }

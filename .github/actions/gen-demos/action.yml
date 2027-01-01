@@ -4,16 +4,16 @@ description: 'Renders site/public/demos/ (clips, posters, stills) from this chec
 runs:
   using: 'composite'
   steps:
-    # The demos are a pure function of the renderer, the manifest and the theme
-    # and weather lists it expands, so an unchanged set restores them instead
-    # of building and encoding again. The justfile's gen-media recipe only
-    # forwards to the script, and pyproject.toml reaches the render only
-    # through uv.lock, which UV_DEV runs `--locked`.
+    # The key holds the renderer and the manifest, all that the demos are a
+    # function of but ffmpeg: a new one (mise.toml's `latest`) re-encodes nothing.
+    # The justfile's gen-media recipe only forwards to the script, and
+    # pyproject.toml reaches the render only through uv.lock, which UV_DEV runs
+    # `--locked`.
     - id: cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: site/public/demos
-        key: site-demos-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/gen-media.py', 'scripts/media.json', 'site/src/themes.json', 'site/src/weather.json', 'uv.lock', '.github/actions/gen-demos/action.yml') }}
+        key: site-demos-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/gen-media.py', 'scripts/media.json', 'uv.lock', '.github/actions/gen-demos/action.yml') }}
 
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-alsa

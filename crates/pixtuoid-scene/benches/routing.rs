@@ -9,7 +9,7 @@
 use criterion::{Criterion, criterion_main};
 use pixtuoid_scene::floor::floor_seed;
 use pixtuoid_scene::layout::{Point, SceneLayout, Size, Viewport};
-use pixtuoid_scene::pathfind::find_path;
+use pixtuoid_scene::pathfind;
 
 /// A compact and a wide classic office.
 const SIZES: [Size; 2] = [Size { w: 192, h: 160 }, Size { w: 360, h: 240 }];
@@ -32,7 +32,7 @@ fn layout_compute(c: &mut Criterion) {
 
 fn find_path_group(c: &mut Criterion) {
     let l = layout(CLASSIC_WIDE).expect("the wide office lays out");
-    let route = |from: Point, to: Point| find_path(&l.walkable, None, from, to, to);
+    let route = |from: Point, to: Point| pathfind::find_route(&l, from, to, to);
     let door = l.door_threshold;
     let desks: Vec<Point> = l.home_desks.iter().map(|d| d.at).collect();
     // Each case must route as its name claims, else it measures another query.

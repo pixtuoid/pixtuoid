@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "jcode",
-  "version": "jcode v1.11.7 (632b29e76)",
-  "captured": "2026-12-19",
+  "version": "jcode v1.12.2 (a90f59a72)",
   "command": "just hermetic --record jcode",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 3
   },
-  "aimock": "1.50.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/jcode/hermetic/tool-run.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

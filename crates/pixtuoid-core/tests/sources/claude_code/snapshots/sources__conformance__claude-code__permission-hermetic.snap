@@ -2,66 +2,81 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 1741319098439120171
+    reply_id: msg_k0L9FuPRy1yZ4X0W
 - ModelInfo:
-    agent_id: 12576223906390596905
-    model: claude-opus-5-5
+    agent_id: 1741319098439120171
+    model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     fresh_tokens: 19
-    reading_id: msg_Cl6B-6s5qGWVtfdM
-    copy_id: msg_Cl6B-6s5qGWVtfdM
+    reading_id: msg_k0L9FuPRy1yZ4X0W
+    copy_id: msg_k0L9FuPRy1yZ4X0W
 - ToolUseStart:
-    agent_id: 12576223906390596905
-    tool_use_id: toolu_hVjA8DtiKpRo56fP
+    agent_id: 1741319098439120171
+    tool_use_id: toolu_eQt7-bIdYk77_yVA
     detail:
       Generic:
-        display: "Bash: rm NOTE.txt"
-    copy_id: toolu_hVjA8DtiKpRo56fP
+        tool: Bash
+        target: rm NOTE.txt
+        kind: Shell
+    copy_id: toolu_eQt7-bIdYk77_yVA
 - ToolUseEnd:
-    agent_id: 12576223906390596905
-    tool_use_id: toolu_hVjA8DtiKpRo56fP
+    agent_id: 1741319098439120171
+    tool_use_id: toolu_eQt7-bIdYk77_yVA
 - SessionStart:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     source: claude-code
-    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 12576223906390596905
-    model: claude-opus-5-5
+    agent_id: 1741319098439120171
+    model: claude-opus-5-6
 - Identity:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     source: claude-code
-    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 12576223906390596905
-    tool_use_id: toolu_hVjA8DtiKpRo56fP
+    agent_id: 1741319098439120171
+    tool_use_id: toolu_eQt7-bIdYk77_yVA
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 12576223906390596905
-    tool_use_id: toolu_hVjA8DtiKpRo56fP
+    agent_id: 1741319098439120171
+    tool_use_id: toolu_eQt7-bIdYk77_yVA
     detail:
       Generic:
-        display: "Bash: rm NOTE.txt"
+        tool: Bash
+        target: rm NOTE.txt
+        kind: Shell
 - Identity:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     source: claude-code
-    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     reason: permission
     tool_name: Bash
 - Identity:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     source: claude-code
-    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: 3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     reason: Claude needs your permission
+    asker: NamedOrBelow
+- Identity:
+    agent_id: 1741319098439120171
+    source: claude-code
+    session_id: 3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b
+    cwd: /tmp/pixtuoid-capture/proj
+- TurnEnd:
+    agent_id: 1741319098439120171
 - SessionEnd:
-    agent_id: 12576223906390596905
+    agent_id: 1741319098439120171
     as_child: false

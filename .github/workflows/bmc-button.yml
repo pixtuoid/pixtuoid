@@ -29,7 +29,8 @@ concurrency:
 jobs:
   button:
     name: render and publish
-    if: github.repository_id == '1245333424'
+    # As star-history.yml's.
+    if: github.repository_id == '1245333424' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

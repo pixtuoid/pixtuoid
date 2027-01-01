@@ -13,6 +13,7 @@ use pixtuoid_core::remote::{Changed, Outcome};
 use pixtuoid_core::remote::{SourceRow, SourceState};
 use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
+use pixtuoid_scene::display::Icon;
 
 use crate::config;
 use crate::install::verify::{Repair, SchemaVerifyResult};
@@ -99,7 +100,7 @@ pub(crate) struct OutcomeRow {
 pub(crate) const OPEN_OFFICE_STEP: &str = "an office already open shows this once restarted";
 
 impl OutcomeRow {
-    /// `done`'s row, a failure's reason control-char-stripped.
+    /// `done`'s row, a failure's reason on one line.
     pub(crate) fn new(id: &str, done: &Result<Made>) -> Self {
         let (outcome, message, notes) = match done {
             Ok(made) => {
@@ -111,12 +112,8 @@ impl OutcomeRow {
             }
             Err(e) => (
                 WireOutcome::Failed,
-                // Where the untrusted value enters the row: it can quote what
-                // `Changed`'s doc names, and `sources_cli::text_lines` prints it to a
-                // real terminal (R0615-06).
-                Some(crate::strip_control_chars(
-                    &crate::install::io::failure_reason(e),
-                )),
+                // `sources_cli::text_lines` prints it as one line.
+                Some(crate::install::io::failure_reason(e).replace('\n', " ")),
                 Vec::new(),
             ),
         };
@@ -139,11 +136,12 @@ impl OutcomeRow {
 pub(crate) struct SourceStatus {
     pub id: String,
     pub display_name: String,
+    /// Whether pixtuoid has it connected, its CLI present or not.
     pub connected: bool,
     pub cli_present: bool,
     /// The source's worst issue as one line, then the command to run next, where there
-    /// is one, or `null` if none was found: a broken install or decode drift, set for
-    /// a source connected in config, its CLI present or not.
+    /// is one, or `null` if none was found: a `connected` source's broken install or
+    /// decode drift.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -263,6 +261,7 @@ fn converge_owned_with(
             Pickup::Watches => false,
             Pickup::Plugin(host) => match &host.refresh {
                 Refresh::NextStart => rewrote,
+                Refresh::Watches => false,
                 Refresh::Recopy(copy) => recopy(host, copy, t).unwrap_or_else(|e| {
                     tracing::warn!(cli = t.name, error = ?e, "could not re-copy the plugin to this build");
                     false
@@ -358,7 +357,7 @@ pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
 /// what that did, which every surface that connects one words.
 ///
 /// **Honors the explicit id — it does NOT gate on CLI presence.** Unlike the
-/// in-TUI panel (which renders an absent CLI as `NoCli` and refuses the toggle),
+/// in-TUI panel (which renders an absent CLI as `NoCli` and refuses its connect),
 /// this installs for any registered id even if that CLI isn't installed yet —
 /// pre-provisioning for automation/onboarding where the caller stated intent. A
 /// plugin-host source is the exception: it registers through its CLI, which must
@@ -432,11 +431,10 @@ mod made {
             sid: &'static str,
             on: bool,
             outcome: WireOutcome,
-            hook_off_path: bool,
             step: Option<&'static str>,
             plugin_left: Option<&'static str>,
         ) -> Self {
-            let changed = Changed::new(sid, on, outcome.into(), hook_off_path, step, plugin_left);
+            let changed = Changed::new(sid, on, outcome.into(), step, plugin_left);
             Self { outcome, changed }
         }
 
@@ -550,7 +548,7 @@ fn reconcile_from(
 
 /// A change of `sid` to `on` that had nothing to do.
 fn unchanged(sid: &'static str, on: bool) -> Made {
-    Made::new(sid, on, WireOutcome::NoOp, false, None, None)
+    Made::new(sid, on, WireOutcome::NoOp, None, None)
 }
 
 /// Re-read `source_id`'s connection into the live gate after a change, whatever its
@@ -578,15 +576,14 @@ pub(crate) fn connect_source(
 /// Both install outcomes leave the source connected; matched whole, so a new one
 /// must be ruled on here.
 fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
-    let (hook_off_path, step) = match done {
+    let step = match done {
         ConnectOutcome::Installed(InstallReport {
             outcome: InstallOutcome::Installed | InstallOutcome::AlreadyUpToDate,
-            path_warning,
             step,
-        }) => (path_warning, step),
-        ConnectOutcome::FlagOnly => (false, None),
+        }) => step,
+        ConnectOutcome::FlagOnly => None,
     };
-    Made::new(sid, true, WireOutcome::Connected, hook_off_path, step, None)
+    Made::new(sid, true, WireOutcome::Connected, step, None)
 }
 
 /// [`connect_source`]'s disconnect.
@@ -613,14 +610,7 @@ fn disconnected_change(sid: &'static str, done: DisconnectOutcome) -> Made {
         }) => plugin_left_registered.map(|cli| cli.command),
         DisconnectOutcome::FlagOnly => None,
     };
-    Made::new(
-        sid,
-        false,
-        WireOutcome::Disconnected,
-        false,
-        None,
-        plugin_left,
-    )
+    Made::new(sid, false, WireOutcome::Disconnected, None, plugin_left)
 }
 
 /// What the Sources panel's
@@ -715,11 +705,20 @@ pub enum ConnState {
 
 impl ConnState {
     /// The word each of pixtuoid's own surfaces shows it by.
-    pub(crate) fn word(self) -> &'static str {
+    pub(crate) const fn word(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::Disconnected => "disconnected",
             Self::NoCli { .. } => "no CLI",
+        }
+    }
+
+    /// Whether the source is connected, its CLI present or not.
+    pub(crate) fn is_connected(self) -> bool {
+        match self {
+            Self::Connected => true,
+            Self::Disconnected => false,
+            Self::NoCli { connected } => connected,
         }
     }
 }
@@ -729,7 +728,7 @@ impl ConnState {
 pub struct ConnectionRow {
     /// The core source id — joined to an install target via `Target.core_source`.
     pub source_id: &'static str,
-    /// 2-char badge id (`cc`/`cx`/…), from the source descriptor.
+    /// 2-char label prefix (`cc`/`cx`/…), from the source descriptor.
     pub label_prefix: &'static str,
     pub display_name: &'static str,
     pub state: ConnState,
@@ -778,9 +777,10 @@ impl Health {
     /// As one line: the defect, then its [`remedy`](Self::remedy), a reconnect
     /// worded as `reconnect`, the surface's own way to it.
     pub(crate) fn line(&self, state: ConnState, reconnect: &str) -> String {
+        let sign = Icon::Warning.terminal();
         let defect = match self {
-            Self::Broken { summary, .. } => format!("⚠ {summary}"),
-            Self::Drift(n) => format!("⚠ {n} decode drift"),
+            Self::Broken { summary, .. } => format!("{sign} {summary}"),
+            Self::Drift(n) => format!("{sign} {n} decode drift"),
         };
         match self.remedy(state) {
             Some(Remedy::Reconnect) => format!("{defect} — {reconnect}"),
@@ -917,15 +917,11 @@ pub(crate) fn build_rows(connected: &HashSet<String>, log: &str) -> Vec<Connecti
     build_rows_from(inputs)
 }
 
-/// The wire `connected` is deliberately PRESENT-AND-BOUND (`state == Connected`),
-/// NOT [`ConnState::NoCli`]'s own `connected`, which stays `true` for a
-/// connected-but-absent source. Changing it is a `--json`
-/// contract change needing `gen-contract`.
 fn status_from_row(r: &ConnectionRow) -> SourceStatus {
     SourceStatus {
         id: r.source_id.to_string(),
         display_name: r.display_name.to_string(),
-        connected: matches!(r.state, ConnState::Connected),
+        connected: r.state.is_connected(),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
         health: r.health_line(&connect_command(&[r.source_id])),
     }
@@ -936,9 +932,9 @@ pub(crate) fn died(source_id: &str, deaths: &[SourceDeath]) -> bool {
     deaths.iter().any(|death| death.source == source_id)
 }
 
-/// What a paired device learns of `row`, not [`SourceStatus`], which can't tell
-/// a connected absent CLI from a disconnected one. No `..`: a field added to
-/// [`ConnectionRow`] must be ruled in or out here.
+/// What a paired device learns of `row`, not [`SourceStatus`], whose `health` can
+/// quote a path. No `..`: a field added to [`ConnectionRow`] must be ruled in or
+/// out here.
 #[cfg(feature = "serve")]
 fn device_row(row: &ConnectionRow, deaths: &[SourceDeath], drifted: &[&str]) -> SourceRow {
     let ConnectionRow {
@@ -1045,19 +1041,19 @@ mod tests {
             "a by-hand fix comes before any connect"
         );
         let by_hand = Some(SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            by_hand: vec!["file unreadable: /x (denied); fix it by hand".into()],
             ..Default::default()
         });
         assert_eq!(
             health(by_hand, LogScanResult::default()),
             Some(Health::Broken {
-                summary: "install broken: config unreadable: /x (denied); fix it by hand".into(),
+                summary: "install broken: file unreadable: /x (denied); fix it by hand".into(),
                 repair: Repair::ByHand
             })
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook not on PATH".into()],
+            notes: vec!["could not read the shim path from the managed hook command".into()],
             ..Default::default()
         });
         for (install, why) in [
@@ -1163,6 +1159,23 @@ mod tests {
                 "enabled {enabled}, stale {stale}, errs {errs}"
             );
         }
+    }
+
+    /// A host whose running sessions load the rewrite has nothing left to load.
+    #[test]
+    fn a_launch_announces_no_host_that_watches_its_plugin() {
+        let refreshed = converge_owned_with(
+            &[&crate::install::target::ANTIGRAVITY],
+            &set(&["antigravity"]),
+            |_| Ok(false),
+            |_| {
+                Ok(Some(install::Converged {
+                    rewritten: vec![(PathBuf::from("/x/hooks.json"), String::new())],
+                    failed: Vec::new(),
+                }))
+            },
+        );
+        assert!(refreshed.is_empty());
     }
 
     static RELOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1531,18 +1544,12 @@ mod tests {
     }
 
     #[test]
-    fn only_codex_dsh_and_openclaw_name_a_step_of_their_own() {
+    fn only_the_listed_targets_name_a_step_of_their_own() {
         let step = |id| by_source(id).and_then(Target::step);
         let dsh = step("dsh").expect("dsh needs a restart step");
         assert!(
             dsh.contains("restart") && dsh.contains("web") && dsh.contains("first connect"),
             "web hot-reloads the patch a first connect writes, never the plugin file — got {dsh:?}"
-        );
-
-        let codex = step("codex").expect("codex needs a trust step");
-        assert!(
-            codex.contains("Hooks need review"),
-            "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
         for t in install::TARGETS {
             let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) else {
@@ -1558,16 +1565,19 @@ mod tests {
             }
         }
 
-        // OpenClaw's reads the config a connect wrote, which
-        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
+        // Codex's and CodeWhale's are pinned in
+        // `install_target_round_trips_every_registered_target`, and OpenClaw's, which
+        // reads the config a connect wrote, in
+        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads`.
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "dsh" || id == "openclaw" {
+            if ["codex", "codewhale", "dsh", "openclaw"].contains(&id) {
                 continue;
             }
             assert!(
                 by_source(id).and_then(|t| t.own_step).is_none(),
                 "{id} names a step of its own (`own_step`) — if that is intended, \
-                 assert it here"
+                 list it here and pin its words in \
+                 `install_target_round_trips_every_registered_target`"
             );
         }
         assert!(step("not-a-source").is_none());
@@ -1592,7 +1602,6 @@ mod tests {
                 };
                 let report = InstallReport {
                     outcome: InstallOutcome::Installed,
-                    path_warning: false,
                     step: Some(step),
                 };
                 let made = connected_change(t.core_source, ConnectOutcome::Installed(report));
@@ -1608,27 +1617,20 @@ mod tests {
         assert!(cut.is_empty(), "{cut:#?}");
     }
 
+    /// The two bits are independent, so a consumer can offer the disconnect of a
+    /// source whose CLI was uninstalled.
     #[test]
-    fn status_from_row_connected_is_present_and_bound_not_persisted_intent() {
-        let row = |state| ConnectionRow {
-            source_id: "claude-code",
-            label_prefix: "cc",
-            display_name: "Claude Code",
-            state,
-            config_path: None,
-            target: None,
-            health: None,
-        };
-        let connected = status_from_row(&row(ConnState::Connected));
-        assert!(connected.connected, "Connected → wire connected:true");
-        assert!(connected.cli_present, "Connected → present");
-
-        let nocli_intent_on = status_from_row(&row(ConnState::NoCli { connected: true }));
-        assert!(
-            !nocli_intent_on.connected,
-            "NoCli persisted-intent true must NOT leak as wire connected (present-and-bound is false)"
-        );
-        assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
+    fn status_from_row_publishes_the_connection_whether_or_not_the_cli_is_present() {
+        for no_cli in [false, true] {
+            for connected in [false, true] {
+                let status = status_from_row(&plain_row(conn_state(no_cli, connected)));
+                assert_eq!(
+                    (status.connected, status.cli_present),
+                    (connected, !no_cli),
+                    "{status:?}"
+                );
+            }
+        }
     }
 
     /// What each surface prescribes, by the one decision.
@@ -1716,7 +1718,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "serve")]
     fn plain_row(state: ConnState) -> ConnectionRow {
         ConnectionRow {
             source_id: "claude-code",
@@ -1821,36 +1822,14 @@ mod tests {
         assert!(!line.contains("sentinel"), "{line}");
     }
 
-    /// Both install outcomes read as connected: the flag flip is the real action.
     #[test]
-    fn a_connects_report_rides_its_line() {
-        use crate::install::{InstallOutcome, InstallReport};
-        let line = |outcome, path_warning, step| {
-            let report = InstallReport {
-                outcome,
-                path_warning,
-                step,
-            };
-            connected_change("openclaw", ConnectOutcome::Installed(report))
-                .changed()
-                .line("OpenClaw")
+    fn a_connect_that_changed_no_file_reads_as_connected() {
+        let report = crate::install::InstallReport {
+            outcome: crate::install::InstallOutcome::AlreadyUpToDate,
+            step: None,
         };
-        let plain = "\u{2713} OpenClaw connected";
-        assert_eq!(line(InstallOutcome::Installed, false, None), plain);
-        assert_eq!(line(InstallOutcome::AlreadyUpToDate, false, None), plain);
-        let noted = line(InstallOutcome::Installed, true, None);
-        let hook = crate::install::io::HOOK_BIN;
-        assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
-        let stepped = line(
-            InstallOutcome::Installed,
-            false,
-            Some("restart the gateway"),
-        );
-        assert_eq!(stepped, format!("{plain} \u{b7} restart the gateway"));
-        let flag = connected_change("copilot", ConnectOutcome::FlagOnly)
-            .changed()
-            .line("Copilot CLI");
-        assert_eq!(flag, "\u{2713} Copilot CLI connected");
+        let made = connected_change("openclaw", ConnectOutcome::Installed(report));
+        assert_eq!(made.outcome(), WireOutcome::Connected);
     }
 
     #[test]
@@ -2178,7 +2157,7 @@ mod tests {
 
         assert_eq!(
             connect(&cfg, "copilot").unwrap(),
-            Made::new("copilot", true, WireOutcome::Connected, false, None, None)
+            Made::new("copilot", true, WireOutcome::Connected, None, None)
         );
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(
@@ -2189,14 +2168,7 @@ mod tests {
 
         assert_eq!(
             disconnect(&cfg, "copilot").unwrap(),
-            Made::new(
-                "copilot",
-                false,
-                WireOutcome::Disconnected,
-                false,
-                None,
-                None
-            )
+            Made::new("copilot", false, WireOutcome::Disconnected, None, None)
         );
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(app.sources.get("copilot"), None, "an off flag is not kept");
@@ -2278,7 +2250,6 @@ mod tests {
             "codex",
             true,
             WireOutcome::Connected,
-            false,
             Some("restart it"),
             None,
         );
@@ -2329,8 +2300,8 @@ mod tests {
     /// the Raycast types generated from it.
     fn assert_contract(schema: &schemars::Schema, file: &str) {
         let generated = serde_json::to_string_pretty(schema).unwrap() + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../integrations/raycast/contract")
+        let path = pixtuoid_core::harness::repo_root()
+            .join("integrations/raycast/contract")
             .join(file);
         let committed = snapbox::Data::read_from(&path, Some(snapbox::data::DataFormat::Text));
         snapbox::assert_data_eq!(generated, committed.raw());

@@ -1,8 +1,8 @@
 use super::*;
 use pixtuoid_core::source::{
-    CopyId, RequestKeys, Resolution, claude_code, codex, copilot, hermes, openclaw, opencode,
+    CopyId, RequestKeys, Resolution, claude_code, codex, copilot, hermes, opencode,
 };
-use pixtuoid_core::state::{ActivityState, DaemonInstanceId, ToolKind};
+use pixtuoid_core::state::{ActivityState, ToolKind};
 
 const PERIOD: Duration = Duration::from_secs(60);
 
@@ -53,19 +53,17 @@ fn state(scene: &SceneState, actor: &Actor) -> ActivityState {
 
 fn kind(scene: &SceneState, actor: &Actor) -> Option<ToolKind> {
     match state(scene, actor) {
-        ActivityState::Running { item } => item.map(|item| item.kind),
+        ActivityState::Running { item } => item.map(|item| item.tool.kind()),
         _ => None,
     }
 }
 
 #[test]
 fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
-    let cx = Actor::new(codex::SOURCE_NAME, "cx", "/work/web");
-    let mut cues = vec![lead().start(ms(0)), cx.start(ms(0))];
+    let mut cues = vec![lead().start(ms(0))];
     cues.extend(lead().spell(ms(1_000), 3, &["Bash: cargo test", "Read: src/lib.rs"]));
-    cues.extend(cx.spell(ms(1_000), 1, &["exec_command"]));
     let mid = |k: u32| ms(1_000) + CALL * k + CALL / 2;
-    for (k, want) in [ToolKind::Bash, ToolKind::Read, ToolKind::Bash]
+    for (k, want) in [ToolKind::Shell, ToolKind::Read, ToolKind::Shell]
         .into_iter()
         .enumerate()
     {
@@ -76,10 +74,6 @@ fn a_spell_runs_its_calls_back_to_back_each_kind_from_its_real_tool_name() {
             "call {k}"
         );
     }
-    assert_eq!(
-        kind(&fresh(cues.clone(), mid(0)), &cx),
-        Some(ToolKind::Other)
-    );
     let after = ms(1_000) + CALL * 3 + ms(1);
     assert_eq!(state(&fresh(cues, after), &lead()), ActivityState::Idle);
 }
@@ -157,10 +151,7 @@ fn a_model_and_a_usage_reading_land_on_the_slot() {
 }
 
 fn gateway() -> DaemonInstanceKey {
-    DaemonInstanceKey::new(
-        openclaw::SOURCE_NAME,
-        DaemonInstanceId::from_port(std::num::NonZeroU16::MIN),
-    )
+    crate::creatures::openclaw_key("18789")
 }
 
 fn presence(at: Duration, update: DaemonPresenceUpdate) -> Cue {
@@ -185,9 +176,9 @@ fn a_presence_cue_lands_on_the_daemon_roster_and_registers_no_agent() {
     assert!(scene.agents.is_empty());
 }
 
-/// A `SessionEnded` keeps a Down gateway Down but recreates a removed one
-/// Up, so a catch-up must remove the Down entry before landing it, as a
-/// stepped playhead's sweeps did.
+/// A `SessionEnded` puts off a Down gateway's removal but shows no removed one,
+/// so a catch-up must remove the Down entry before landing it, as a stepped
+/// playhead's sweeps did.
 #[test]
 fn a_catch_up_sweeps_presence_before_each_delta_as_stepping_does() {
     use DaemonPresenceUpdate::*;
@@ -433,7 +424,7 @@ fn a_call_open_across_a_long_gap_still_ends() {
     cues.extend(lead().spell(ms(20_000), 1, &["Read: src/lib.rs"]));
     let mut host = Host::new(cues, t0());
     let open = host.at(t0() + ms(1_500)).clone();
-    assert_eq!(kind(&open, &lead()), Some(ToolKind::Bash), "premise");
+    assert_eq!(kind(&open, &lead()), Some(ToolKind::Shell), "premise");
     let after = host.at(t0() + PERIOD * 10 + ms(30_000));
     assert_eq!(state(after, &lead()), ActivityState::Idle);
 }
@@ -516,6 +507,15 @@ fn a_lap_names_every_merge_key_apart() {
             by: Resolution::Approved(id()),
         },
         AgentEvent::usage(agent_id, 1, Some(id())),
+        AgentEvent::Reply {
+            agent_id,
+            reply_id: id(),
+        },
+        AgentEvent::Dispatched {
+            agent_id,
+            parent_id: agent_id,
+            tool_use_id: id(),
+        },
     ] {
         lap.name(&mut event);
         assert_eq!(

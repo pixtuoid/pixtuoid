@@ -8,8 +8,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, delegating_pair_on, identity,
-    proof_of_life, sess_end, tool_use_start, turn_end, user_action_request,
+    HOOK_AND_TRANSCRIPT, delegating_pair, delegating_pair_on, identity, proof_of_life, sess_end,
+    tool_use_start, turn_end, user_action_request,
 };
 
 #[test]
@@ -569,7 +569,7 @@ fn codex_vouched_idle_slot_outlives_short_idle_reap() {
     );
     assert!(
         scene.agents.get(&ghost).unwrap().exiting_at.is_some(),
-        "an unvouched codex slot keeps the 5-min short-idle reap"
+        "an unvouched codex slot keeps the short-idle reap"
     );
 }
 
@@ -583,14 +583,14 @@ fn proof_of_life_on_delegating_parent_shields_its_running_subtree() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let (parent, child) = delegating_pair(&mut r, &mut scene, "pol-shield", t0);
     let grandchild = AgentId::from_parts(
-        DRAIN_INFERRED,
+        "claude-code",
         "/p/pol-shield/subagents/agent-1/subagents/agent-2.jsonl",
     );
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: grandchild,
-            source: DRAIN_INFERRED.into(),
+            source: "claude-code".into(),
             session_id: "g".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(child),
@@ -715,7 +715,7 @@ fn vouched_idle_parent_without_tasks_does_not_shield_idle_child() {
     r.tick(&mut scene, sweep_at);
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "a vouched but non-delegating parent must NOT shield its idle child — the 30-min backstop holds"
+        "a vouched but non-delegating parent must NOT shield its idle child — the idle backstop holds"
     );
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_none(),
@@ -732,7 +732,7 @@ fn a_workflow_agents_command_may_run_to_claude_codes_ceiling() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let (_, child) = delegating_pair_on(&mut r, &mut scene, "wf", t0, "claude-code");
+    let (_, child) = delegating_pair(&mut r, &mut scene, "wf", t0);
     let started = t0 + Duration::from_secs(1);
     tool_use_start(
         &mut r,
@@ -796,25 +796,23 @@ fn unknown_cwd_agent_reaps_faster() {
     let mut reducer = Reducer::new();
     let id = AgentId::from_parts("codex", "/p/ghost.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    reducer.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: id,
-            source: "codex".into(),
-            session_id: "s".into(),
-            cwd: PathBuf::new(),
-            parent_id: None,
-        },
-        t0,
-        Transport::Jsonl,
-    );
+    // Each live read of a transcript that names no folder registers it again.
+    for _ in 0..2 {
+        reducer.apply(
+            &mut scene,
+            AgentEvent::SessionStart {
+                agent_id: id,
+                source: "codex".into(),
+                session_id: "s".into(),
+                cwd: PathBuf::new(),
+                parent_id: None,
+            },
+            t0,
+            Transport::Jsonl,
+        );
+    }
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd, "empty cwd should set unknown_cwd");
-    let label = slot.label.clone();
-    assert!(
-        label.contains('#'),
-        "empty cwd should produce source#N label, got {label}"
-    );
 
     sweep_through(
         &mut reducer,
@@ -826,6 +824,42 @@ fn unknown_cwd_agent_reaps_faster() {
         scene.agents.get(&id).unwrap().exiting_at.is_some(),
         "unknown-cwd agent should reap after STALE_UNKNOWN_CWD_TIMEOUT"
     );
+}
+
+/// `/` gives its desk no name, but the session's folder is known.
+#[test]
+fn a_session_in_the_root_folder_keeps_the_ordinary_idle_window() {
+    use pixtuoid_core::state::reducer::{STALE_IDLE_TIMEOUT, STALE_UNKNOWN_CWD_TIMEOUT};
+    let mut scene = SceneState::uniform(4);
+    let mut reducer = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "s");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    reducer.apply(
+        &mut scene,
+        AgentEvent::SessionStart {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "s".into(),
+            cwd: PathBuf::from("/"),
+            parent_id: None,
+        },
+        t0,
+        Transport::Jsonl,
+    );
+    let mut swept = t0;
+    for (window, leaves) in [
+        (STALE_UNKNOWN_CWD_TIMEOUT, false),
+        (STALE_IDLE_TIMEOUT, true),
+    ] {
+        let past = t0 + window + Duration::from_secs(1);
+        sweep_through(&mut reducer, &mut scene, swept, past);
+        swept = past;
+        assert_eq!(
+            scene.agents[&id].exiting_at.is_some(),
+            leaves,
+            "past {window:?}"
+        );
+    }
 }
 
 #[test]
@@ -875,7 +909,7 @@ fn parented_empty_cwd_subagent_is_not_ghost_reaped() {
             .agents
             .get(&child)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a parented empty-cwd subagent must not be reaped on the 3-min ghost timer"
+        "a parented empty-cwd subagent must not be reaped on the unknown-cwd reap"
     );
 }
 
@@ -935,7 +969,7 @@ fn session_end_cascades_to_grandchildren() {
     );
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "grandchild should cascade to exiting via BFS"
+        "grandchild should cascade to exiting"
     );
 }
 
@@ -1138,7 +1172,7 @@ fn stale_sweep_cascades_to_grandchildren() {
 
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "grandchild should cascade-exit via BFS through the stale grandparent"
+        "grandchild should cascade-exit through the stale grandparent"
     );
 }
 
@@ -1277,12 +1311,13 @@ fn stale_sweep_spares_subagent_blocked_under_a_requires_action_parent() {
         &mut scene,
         child,
         Some("c-tool"),
-        Some("WebFetch: /x"),
+        Some("Bash: curl https://example.com"),
         t0 + Duration::from_secs(1),
         Transport::Hook,
     );
-    // The child's tool needs permission, but CC's Notification hook lands on
-    // the PARENT.
+    // The child's sandboxed command asks for a network host, which CC reports
+    // for the session alone, in a `Notification`
+    // (https://code.claude.com/docs/en/hooks#permissionrequest).
     user_action_request(
         &mut r,
         &mut scene,
@@ -1434,19 +1469,19 @@ fn an_idle_lead_stays_while_its_subagent_works() {
 }
 
 #[test]
-fn reasonix_delegating_slot_survives_the_tool_timeout() {
+fn codewhale_delegating_slot_survives_the_tool_timeout() {
     use pixtuoid_core::source::ToolDetail;
     use pixtuoid_core::state::reducer::{STALE_BLOCKED_TIMEOUT, STALE_TOOL_TIMEOUT};
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
-    let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
+    let id = AgentId::from_parts("codewhale", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: id,
-            source: "reasonix".into(),
+            source: "codewhale".into(),
             session_id: "/Users/dev/proj".into(),
             cwd: "/Users/dev/proj".into(),
             parent_id: None,
@@ -1454,10 +1489,9 @@ fn reasonix_delegating_slot_survives_the_tool_timeout() {
         t0,
         Transport::Hook,
     );
-    // Reasonix hooks carry no tool id.
     r.apply(
         &mut scene,
-        AgentEvent::tool_use_start(id, None, Some(ToolDetail::Task)),
+        AgentEvent::tool_use_start(id, Some("call_1".into()), Some(ToolDetail::Task)),
         t0,
         Transport::Hook,
     );
@@ -1473,7 +1507,7 @@ fn reasonix_delegating_slot_survives_the_tool_timeout() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a hook-silent Delegating rx slot must not be swept on the tool timeout"
+        "a hook-silent Delegating slot must not be swept on the tool timeout"
     );
     sweep_through(
         &mut r,

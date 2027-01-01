@@ -20,11 +20,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::AgentId;
-use crate::source::decoder::{cwd_basename_label, display_safe, label_prefix_for};
+use crate::source::decoder::display_safe;
 use crate::state::{
-    ActivityState, AgentSlot, DaemonInstanceId, DaemonLiveness, DaemonPresence, DaemonRoster,
-    DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel, Today, ToolKind,
-    ToolUse, TurnKey, UsageObservation,
+    ActivityState, AgentSlot, CalledTool, DaemonInstanceId, DaemonLiveness, DaemonPresence,
+    DaemonRoster, DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel,
+    Today, ToolKind, ToolUse, TurnKey, UsageObservation,
 };
 
 mod change;
@@ -279,7 +279,7 @@ impl From<ToolKind> for Tool {
             ToolKind::Task => Self::Task,
             ToolKind::Edit => Self::Edit,
             ToolKind::Read => Self::Read,
-            ToolKind::Bash => Self::Bash,
+            ToolKind::Shell => Self::Bash,
             ToolKind::Search => Self::Search,
             ToolKind::Other => Self::Other,
         }
@@ -292,7 +292,7 @@ impl From<Tool> for ToolKind {
             Tool::Task => Self::Task,
             Tool::Edit => Self::Edit,
             Tool::Read => Self::Read,
-            Tool::Bash => Self::Bash,
+            Tool::Bash => Self::Shell,
             Tool::Search => Self::Search,
             Tool::Other => Self::Other,
         }
@@ -321,7 +321,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         desk: _,
         tool_call_count,
         running_ms,
-        unknown_cwd,
+        unknown_cwd: _,
         parent_id,
         pid: _,
         model,
@@ -334,11 +334,11 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         id: *agent_id,
         parent: *parent_id,
         source: source.to_string(),
-        cwd_basename: (!unknown_cwd).then(|| cwd_basename(cwd)).flatten(),
+        cwd_basename: cwd_basename(cwd),
         activity: match state {
             ActivityState::Idle => Activity::Idle,
             ActivityState::Running { item } => Activity::Running {
-                tool: item.as_ref().map(|use_| use_.kind.into()),
+                tool: item.as_ref().map(|use_| use_.tool.kind().into()),
             },
             ActivityState::RequiresAction { reason: _ } => Activity::RequiresAction,
         },
@@ -755,7 +755,7 @@ pub struct SourceRow {
     attention: bool,
 }
 
-/// A row's text, a stranger's once it has crossed the wire, made safe to
+/// A peer's text, a stranger's once it has crossed the wire, made safe to
 /// display as it is read.
 fn display_safe_text<'de, D: Deserializer<'de>>(text: D) -> Result<String, D::Error> {
     String::deserialize(text).map(|text| display_safe(&text))
@@ -1004,16 +1004,12 @@ fn inflate_agent(
     local: &impl Fn(u64) -> SystemTime,
 ) -> AgentSlot {
     let source = display_safe(&agent.source);
-    let prefix = label_prefix_for(&source);
     let cwd = (agent.cwd_basename.as_deref())
         .and_then(|name| cwd_basename(Path::new(name)))
         .map(PathBuf::from);
     let unknown_cwd = cwd.is_none();
     let cwd = cwd.unwrap_or_default();
-    let label = cwd_basename_label(prefix, &cwd).map_or_else(
-        || SlotLabel::prefix_fallback(prefix),
-        SlotLabel::cwd_derived,
-    );
+    let label = SlotLabel::from_cwd_or_prefix(&source, &cwd);
     let state_started_at = local(agent.state_since_ms);
     AgentSlot {
         agent_id: agent.id,
@@ -1028,8 +1024,7 @@ fn inflate_agent(
             Activity::Running { tool } => ActivityState::Running {
                 item: tool.map(|tool| ToolUse {
                     tool_use_id: None,
-                    detail: None,
-                    kind: tool.into(),
+                    tool: CalledTool::Kind(tool.into()),
                 }),
             },
             Activity::RequiresAction => ActivityState::RequiresAction { reason: None },
@@ -1121,7 +1116,7 @@ mod tests {
             source: Arc::from("claude-code"),
             session_id: Arc::from(format!("session-of-{name}")),
             cwd: Arc::from(Path::new(&format!("/Users/someone/work/{name}"))),
-            label: SlotLabel::cwd_derived(format!("cc·{name}")),
+            label: SlotLabel::derived(format!("cc·{name}")),
             state,
             state_started_at: at(AT - 2_000),
             last_event_at: at(AT - 1_000),
@@ -1142,14 +1137,13 @@ mod tests {
         }
     }
 
-    /// Every wire field and tag, as `remote.golden.json` froze them.
+    /// The scene `remote.golden.json` froze.
     fn full_scene() -> SceneState {
         let mut scene = SceneState::uniform(4);
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("toolu_1")),
-                detail: Some(Arc::from("Edit /Users/someone/work/secret.rs")),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit: /Users/someone/work/secret.rs".into()),
             }),
         };
         let mut lead = slot("lead", running);
@@ -1166,21 +1160,20 @@ mod tests {
         child.parent_id = Some(lead.agent_id);
         child.exiting_at = Some(at(AT - 100));
         let mut ghost = slot("ghost", ActivityState::Idle);
-        ghost.unknown_cwd = true;
+        ghost.cwd = Arc::from(Path::new(""));
         for s in [lead, child, ghost] {
             scene.agents.insert(s.agent_id, s);
         }
         for (name, kind) in [
             ("task", ToolKind::Task),
             ("read", ToolKind::Read),
-            ("bash", ToolKind::Bash),
+            ("bash", ToolKind::Shell),
             ("search", ToolKind::Search),
             ("other", ToolKind::Other),
         ] {
             let item = Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind,
+                tool: CalledTool::Kind(kind),
             });
             let s = slot(name, ActivityState::Running { item });
             scene.agents.insert(s.agent_id, s);
@@ -1272,11 +1265,18 @@ mod tests {
             lead.state,
             ActivityState::Running {
                 item: Some(ToolUse {
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Kind(ToolKind::Edit),
                     ..
                 })
             }
         ));
+    }
+
+    #[test]
+    fn a_device_reads_each_tool_kind_the_server_sent() {
+        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
+            assert_eq!(ToolKind::from(Tool::from(kind)), kind);
+        }
     }
 
     /// A day with nothing counted sends no field, and a reader drops the number
@@ -1680,10 +1680,11 @@ mod tests {
 
     /// What a peer wrote beside `GOLDEN`, one sample per file; frozen as
     /// `GOLDEN` is.
-    const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/remote");
+    const SAMPLES: &str = "fuzz/seeds/remote";
 
     fn sample(name: &str) -> String {
-        std::fs::read_to_string(Path::new(SAMPLES).join(name)).expect(name)
+        let samples = crate::harness::repo_root().join(SAMPLES);
+        std::fs::read_to_string(samples.join(name)).expect(name)
     }
 
     /// `text`, the line sample `name`, still applies, and is kept by `scene`,
@@ -1811,31 +1812,14 @@ mod tests {
                 },
             ),
             answer("answer-unsupported", Answer::Unsupported),
-            changed(
-                "changed",
-                Changed::new(
-                    "openclaw",
-                    true,
-                    Outcome::Connected,
-                    true,
-                    Some("restart the gateway"),
-                    None,
-                ),
-            ),
+            changed("changed", Changed::off_path()),
             changed(
                 "changed-disconnected",
-                Changed::new(
-                    "codex",
-                    false,
-                    Outcome::Disconnected,
-                    false,
-                    None,
-                    Some("codex"),
-                ),
+                Changed::new("codex", false, Outcome::Disconnected, None, Some("codex")),
             ),
             changed(
                 "changed-no-op",
-                Changed::new("kimi", true, Outcome::NoOp, false, None, None),
+                Changed::new("kimi", true, Outcome::NoOp, None, None),
             ),
             changed("changed-no-cli", Changed::no_cli("kimi")),
             changed("changed-failed", Changed::failed("kimi", false, false)),
@@ -1852,7 +1836,7 @@ mod tests {
                 &in_ultracode(),
             ),
         ];
-        let on_disk: BTreeSet<_> = std::fs::read_dir(SAMPLES)
+        let on_disk: BTreeSet<_> = std::fs::read_dir(crate::harness::repo_root().join(SAMPLES))
             .expect("the samples")
             .map(|entry| {
                 entry
@@ -1912,7 +1896,7 @@ mod tests {
 
     /// The body of `recipe` in the workspace's justfile.
     fn recipe(recipe: &str) -> String {
-        let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../justfile");
+        let justfile = crate::harness::repo_root().join("justfile");
         let justfile = std::fs::read_to_string(justfile).expect("the justfile");
         let header = format!("\n{recipe}:\n");
         let at = justfile.find(&header).expect("the recipe") + header.len();
@@ -1927,12 +1911,12 @@ mod tests {
     #[test]
     fn wire_frozen_freezes_these_samples_and_reads_every_closed_kind() {
         let gate = recipe("wire-frozen");
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = crate::harness::repo_root();
         let freeze = (gate.lines().map(str::trim_start))
             .find(|line| line.starts_with("git diff --exit-code"))
             .expect("wire-frozen's freeze");
         let names = |path: &str| {
-            let path = Path::new(path).canonicalize().expect(path);
+            let path = root.join(path).canonicalize().expect(path);
             let named = |word: &str| root.join(word).canonicalize().is_ok_and(|p| p == path);
             freeze.split_whitespace().any(named)
         };
@@ -2390,7 +2374,7 @@ mod tests {
             agents[1].state,
             ActivityState::Running {
                 item: Some(ToolUse {
-                    kind: ToolKind::Other,
+                    tool: CalledTool::Kind(ToolKind::Other),
                     ..
                 })
             }

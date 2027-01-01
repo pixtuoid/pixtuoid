@@ -46,19 +46,19 @@ pub mod dev {
     };
     pub use crate::floating::offscreen::{OfficeRenderer, Pressing, WindowFrame};
     pub use crate::floating::overlays::{
-        OverlayLayers, Overlays, footer_budget, panel_names, panel_preview,
+        OverlayLayers, Overlays, footer_budget, panel_frames, panel_names, panels_grid,
     };
     pub use crate::pacing::{Protocol, cutaway_office, forget_frame, render, renderer, warm};
-    pub use crate::panels::OverlayFrame;
     pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     pub use crate::panels::ui_state::{
         AppearanceFrame, AppearancePick, RenderFrames, VersionPopupFrame, footer_warning,
-        popup_whole,
     };
     pub use crate::panels::welcome::{OnboardingFrame, WelcomeRow, dim_opening};
     pub use crate::panels::widgets::grid_of;
-    pub use crate::snapshot_flags::{ClockArgs, named_parser, parse_pair, parse_size, pet_parser};
+    pub use crate::snapshot_flags::{
+        ClockArgs, named_parser, parse_pair, parse_size, pet_parser, weather_parser,
+    };
     pub use crate::sources::{ConnState, ConnectionRow};
     #[cfg(unix)]
     pub use crate::term::{QUERY_TIMEOUT, TTY_READ_CHUNK};
@@ -86,16 +86,9 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
-/// `s`'s first line, stripped, for a one-line summary. The cut comes first
-/// because [`strip_control_chars`] joins the lines.
-pub(crate) fn strip_first_line(s: &str) -> String {
-    strip_control_chars(s.lines().next().unwrap_or_default())
-}
-
-/// A path as a terminal shows it, stripped. A path from config, env or a
-/// hand-editable hook command is stripped where it enters the text that
-/// quotes it; per-output-site stripping already missed the `doctor` stdout
-/// path once.
+/// A path as a terminal shows it, stripped, for a text that prints as it is. An error
+/// quotes a path raw instead: it quotes more than paths, so whatever prints one
+/// strips all of it.
 pub(crate) fn display_path(p: &std::path::Path) -> String {
     strip_control_chars(&p.display().to_string())
 }
@@ -330,8 +323,7 @@ pub(crate) mod test_io {
 
     /// The text of the repo file at `path`, which a test pins to the code.
     pub(crate) fn repo_file(path: &str) -> String {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        std::fs::read_to_string(root.join(path))
+        std::fs::read_to_string(pixtuoid_core::harness::repo_root().join(path))
             .unwrap_or_else(|e| panic!("{path} moved or was renamed: {e}"))
     }
 
@@ -680,13 +672,5 @@ mod tests {
     fn keeps_ordinary_text_and_non_bidi_unicode() {
         let s = "hello wörld café 日本語 🦞";
         assert_eq!(strip_control_chars(s), s);
-    }
-
-    #[test]
-    fn a_first_line_drops_the_rest() {
-        let report = "parse error at line 1, column 7\n  |\n1 | not = =\n  |       ^";
-        assert_eq!(strip_first_line(report), "parse error at line 1, column 7");
-        assert_eq!(strip_first_line("one line\u{202e}"), "one line");
-        assert_eq!(strip_first_line(""), "");
     }
 }

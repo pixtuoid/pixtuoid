@@ -189,7 +189,7 @@ impl SceneLayout {
     /// but the door's.
     pub(crate) fn window_bays(&self) -> impl Iterator<Item = WindowBay> + use<> {
         let door = self.door_rect();
-        window_bays(self.wall_span(), door.x..door.x + door.width)
+        window_bays(self.wall_span(), door.x..door.right())
     }
 
     /// The box the elevator door's art covers.

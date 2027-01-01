@@ -1,8 +1,8 @@
 //! The baseline a New finding is judged against: at each discriminator of the
-//! files a source's decoders read, hook payloads aside, the values they dropped.
-//! A hermetic recording writes it into its scenario's provenance ([`Dropped`]);
-//! a run that drops a value there its recording did not is New, a type the CLI
-//! added that no decoder reads.
+//! files a source's decoders read, hook payloads aside, the values they dropped
+//! and none names. A hermetic recording writes it into its scenario's provenance
+//! ([`Dropped`]); a run that drops another such value there is New: a type the
+//! CLI added, or writes on the run's OS and not the recording's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -38,25 +38,14 @@ impl Dropped {
             .filter(|(p, s)| named.contains(s) && !shown.contains(p))
             .map(|(p, _)| (p, BTreeSet::new()))
             .collect();
-        for (p, v) in blanked(&at, pairs) {
+        for (p, v) in unnamed_at(&named, &at, pairs) {
             at.entry(p).or_default().insert(v);
         }
-        Ok(Self {
-            os: std::env::consts::OS
-                .try_into()
-                .map_err(std::io::Error::other)?,
-            at,
-        })
-    }
-
-    /// Whether a run on this OS is judged against it: a type only another OS's
-    /// build writes is not New there.
-    pub(crate) fn judges_here(&self) -> bool {
-        self.os.as_str() == std::env::consts::OS
+        Ok(Self { at })
     }
 
     /// Each `(pointer, value)` `pairs` drop at this baseline's discriminators
-    /// that it lacks.
+    /// that it lacks and no decoder of `source` names.
     ///
     /// # Errors
     ///
@@ -66,10 +55,11 @@ impl Dropped {
         source: &str,
         pairs: &[Pair],
     ) -> std::io::Result<BTreeSet<(String, String)>> {
+        let named = literals::own_exact(source)?;
         // Judged again on the run, so a baseline recorded before a pointer
         // proved to be text names nothing New there.
-        let shown = shown_at(&literals::own_exact(source)?, pairs);
-        Ok(blanked(&self.at, pairs)
+        let shown = shown_at(&named, pairs);
+        Ok(unnamed_at(&named, &self.at, pairs)
             .into_iter()
             .filter(|(p, v)| {
                 !shown.contains(p) && !self.at.get(p).is_some_and(|seen| seen.contains(v))
@@ -97,15 +87,6 @@ pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair
     Ok(out)
 }
 
-/// Why a run judged no new types.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unjudged {
-    /// It has no recording yet: one `--record` writes its baseline.
-    NoBaseline,
-    /// Its baseline was recorded on this other OS.
-    RecordedOn(String),
-}
-
 /// The baseline `s`'s recording wrote; none for a scenario not yet recorded.
 ///
 /// # Errors
@@ -122,21 +103,21 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
     Ok(Provenance::read_if_any(&path)?.map(|p| p.dropped().clone()))
 }
 
-/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its
-/// kept unit does not: what the strip blanked there.
-fn blanked(at: &BTreeMap<String, BTreeSet<String>>, pairs: &[Pair]) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for (raw, kept) in pairs {
-        for (r, k) in raw.iter().zip(kept) {
-            let kept = string_set(k);
-            out.extend(
-                string_set(r)
-                    .into_iter()
-                    .filter(|leaf| at.contains_key(&leaf.0) && !kept.contains(leaf)),
-            );
-        }
-    }
-    out
+/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that no
+/// decoder names; where [`shown_at`] lacks the pointer, the strip blanked it. A
+/// value a decoder names is no type the CLI added, wherever it sits: Claude
+/// Code's `api-request-blob` can hold a copy of a `user` line's `tool_result`.
+fn unnamed_at(
+    named: &BTreeSet<String>,
+    at: &BTreeMap<String, BTreeSet<String>>,
+    pairs: &[Pair],
+) -> BTreeSet<(String, String)> {
+    pairs
+        .iter()
+        .flat_map(|(raw, _)| raw)
+        .flat_map(string_set)
+        .filter(|(p, v)| at.contains_key(p) && !named.contains(v))
+        .collect()
 }
 
 /// Each pointer where `pairs` keep a string no decoder names: text a decoder
@@ -190,20 +171,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_type_kept_blank_for_another_field_is_dropped_too() {
-        let raw = vec![
-            json!({"type": "tool.execution_start"}),
-            json!({"type": "assistant.turn_start", "cwd": "/w"}),
-        ];
-        let kept = vec![
-            json!({"type": "tool.execution_start"}),
-            json!({"type": "", "cwd": "/w"}),
-        ];
-        let d = Dropped::of("copilot", &[(raw, kept)]).expect("parse");
-        assert!(d.at["/type"].contains("assistant.turn_start"), "{d:?}");
-    }
-
     /// claude-code decides on each content block's `type`
     /// (`claude_code.rs`' `tool_use` check), an array element's field.
     #[test]
@@ -233,7 +200,6 @@ mod tests {
         let d = Dropped::of("grok", &pairs).expect("parse");
         assert!(!d.at.contains_key("/params/update/title"), "{d:?}");
         let recorded = Dropped {
-            os: d.os.clone(),
             at: BTreeMap::from([("/params/update/title".to_owned(), BTreeSet::new())]),
         };
         assert_eq!(

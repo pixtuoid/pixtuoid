@@ -3,17 +3,17 @@
 //! `AgentEvent` sequence is snapshotted (insta yaml), and every decoded event
 //! must share ONE `AgentId` (a mismatch = two sprites for one session).
 //!
-//! Neither drive is SEEDED — this harness asserts what the WIRE alone produces,
+//! Neither drive is REGISTERING — this harness asserts what the WIRE alone produces,
 //! so a transcript that registers nothing on its own is a fact the snapshot
-//! shows rather than one a seed hides. The one exception is a transcript of no
+//! shows rather than one a registration hides. The one exception is a transcript of no
 //! events (`harness::EVENTLESS_TRANSCRIPTS`), whose first sight is all it
-//! brings to coalesce, so `decode_fixture` seeds it.
+//! brings to coalesce, so `decode_fixture` registers it.
 //!
 //! Adding a CLI = drop a fixture dir; the decoder comes from the source's
 //! `DESCRIPTOR` in its `source/` module — no harness edit but that list's row,
 //! for a transcript of no events. Snapshots stay portable because the decoder
 //! is fed the fixture's *relative* path, and `AgentId` is a deterministic hash
-//! of that key; a seed reads the file itself, which keys it by its stem.
+//! of that key; the first sight reads the file itself, which keys it by its stem.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -102,11 +102,11 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
         let lines = fixture_lines(transcript);
         let mut driven = drive.lines(&lines);
         // A transcript of no events contributes only the watcher's first
-        // sight, so that seed coalesces. Any other source's stays unseeded, so
-        // the ZERO-events guard still fails it.
+        // sight, so that registration coalesces. No other source's drive
+        // registers, so the ZERO-events guard still fails it.
         if driven.events.is_empty() && EVENTLESS_TRANSCRIPTS.contains(&source) {
             driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
-                .seeded()
+                .registering()
                 .lines(&lines);
         }
         driven.assert_clean(&format!("transcript {}", transcript.display()));
@@ -133,12 +133,12 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
 }
 
 /// The WATCHER half of coalescing: `all_source_fixtures_decode_and_coalesce`
-/// seeds only a transcript that decodes to no events, so the first-sight seed —
+/// registers only a transcript that decodes to no events, so the first sight —
 /// the thing production actually registers with — goes unexercised there for
 /// every other. Windows folds the key's case, so there this also checks that
 /// the registry row's deriver and the source's decoder agree on the folded key.
 #[test]
-fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
+fn a_registering_drive_coalesces_with_each_transcripts_own_decoder() {
     let mut ran = 0;
     let mut silent = BTreeSet::new();
     for (source, scenario_dir) in conformance_scenarios() {
@@ -151,25 +151,25 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         let drive = Drive::transcript_at(&source, &transcript)
             .unwrap_or_else(|| panic!("{source}: no transcript decoder"));
         let lines = fixture_lines(&transcript);
-        // With no events of its own, the seed has nothing here to agree with:
+        // With no events of its own, the registration has nothing here to agree with:
         // `all_source_fixtures_decode_and_coalesce` coalesces it with the hooks.
         if drive.lines(&lines).events.is_empty() {
             silent.insert(source);
             continue;
         }
-        let driven = drive.seeded().lines(&lines);
-        driven.assert_clean(&format!("seeded transcript {}", transcript.display()));
+        let driven = drive.registering().lines(&lines);
+        driven.assert_clean(&format!("registering transcript {}", transcript.display()));
 
         let ids: BTreeSet<_> = driven.events.iter().map(AgentEvent::agent_id).collect();
         assert!(
-            driven.events.len() >= 2,
-            "{source}: the seed plus this transcript's own events, got {:?}",
+            driven.wire_events() > 0,
+            "{source}: this transcript's own events beside the first sight, got {:?}",
             driven.events
         );
         assert_eq!(
             ids.len(),
             1,
-            "{source}/{}: the first-sight seed and the decoded lines must be ONE agent \
+            "{source}/{}: the first sight and the decoded lines must be ONE agent \
              — the registry row's id deriver disagrees with this source's own decoder \
              keying, got {ids:?}",
             scenario_dir.file_name().unwrap().to_string_lossy(),
@@ -177,12 +177,12 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         assert_eq!(
             driven.registered(),
             1,
-            "{source}: a seeded transcript must register exactly one slot"
+            "{source}: a registering drive must make exactly one slot"
         );
         ran += 1;
     }
     assert!(ran > 0, "no transcript fixtures found");
-    assert_skipped_eventless("the seeded check", silent.iter().map(String::as_str));
+    assert_skipped_eventless("the registering check", silent.iter().map(String::as_str));
 }
 
 /// A source whose coalescing its own test pins, on rounds that can't live

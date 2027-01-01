@@ -1,17 +1,24 @@
 {
   "origin": "recorded",
   "cli": "kimi",
-  "version": "2.10.1",
-  "captured": "2026-12-16",
+  "version": "2.12.0",
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 28
+    "blanked": 46
   },
-  "aimock": "1.49.2",
+  "aimock": "1.61.0",
   "script": "tests/sources/kimi/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {}
+  },
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "2:/agent_id",
+      "3:/agent_id",
+      "4:/agent_id",
+      "6:/agent_id",
+      "7:/agent_id"
+    ]
   }
 }

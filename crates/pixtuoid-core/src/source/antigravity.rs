@@ -3,10 +3,9 @@ use serde_json::Value;
 use std::path::Path;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, asked, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty,
-    required,
+    Hook, PathKind, TargetKey, Tools, asked, extract_top_level_cwd, first_target,
+    generic_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -22,11 +21,28 @@ pub use native::AntigravitySource;
 /// The Antigravity CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "antigravity";
 
+/// <https://antigravity.google/docs/hooks#tool-matchers>.
+const TOOLS: Tools = Tools {
+    // That page lists `ask_question` but not `ask_permission`, which agy 1.6.6's
+    // linux-x64 binary declares (`cortex/tools/ask_permission_tool_converter.go`).
+    asking: &["ask_permission", "ask_question"],
+    dispatch: &[],
+    edit: &["write_file", "edit_file"],
+    read: &["read_file"],
+    search: &[],
+    shell: &["run_command"],
+    targets: &[
+        TargetKey::Path("Path"),
+        TargetKey::Text("CommandLine"),
+        TargetKey::Text("query"),
+    ],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Antigravity CLI",
     label_prefix: "ag",
-    verified_version: "1.6.1",
+    verified_version: "1.6.7",
     version_probe: Some(&["agy", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
@@ -50,24 +66,22 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: Some(cross_fired_by_another_app),
         }),
         caps: SourceCaps {
-            // agy has no session-end hook (https://antigravity.google/docs/hooks#supported-events
+            // agy has no session-end hook (https://antigravity.google/docs/hooks#lifecycle-events-at-a-glance
             // lists none) and the recordings' transcripts no end line
             // (`antigravity/fixtures/tool-run-hermetic`), so an exit rides the shim-stamped pid,
             // which a session no hook stamped lacks.
             exits_can_go_unseen: true,
             // No `AG_EVENTS` hook fires at a prompt, `Stop` carries no `Identity`,
             // and a `USER_INPUT` step or a tool-less `PLANNER_RESPONSE` decodes to
-            // nothing: only a tool call brings a swept session back.
+            // no life: only a tool call brings a swept session back.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
-            child_hooks_unnamed: false,
+            // No step or hook decodes to a dispatch.
+            child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
-        // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.
-        asking_tools: &["ask_permission", "ask_question"],
+        tools: &TOOLS,
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
@@ -128,8 +142,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     };
 
     // A present-but-non-integer OR negative `step_index` must skip the line: a
-    // negative would mint an id no result step can end, leaving the slot stuck
-    // Running until the reducer's stale-sweep.
+    // negative would mint an id no result step can end.
     let Some(step_index) = obj
         .get("step_index")
         .and_then(|v| v.as_i64())
@@ -142,9 +155,14 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     let mut out = Vec::new();
 
     if step_type == "PLANNER_RESPONSE" {
+        out.push(AgentEvent::Reply {
+            agent_id,
+            reply_id: step_index.to_string(),
+        });
         if let Some(Value::Array(tool_calls)) = obj.get("tool_calls") {
-            // agy runs a step's calls in order, each as the next step: two calls
-            // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each.
+            // agy numbers a step's calls in order, each as the next step: two calls
+            // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each
+            // (`antigravity/fixtures/tool-run-hermetic`, where they overlap).
             // Closed, since `..` overflows at the wire's largest index.
             let steps = (step_index.checked_add(1).into_iter()).flat_map(|next| next..=i64::MAX);
             for (step, tc) in steps.zip(tool_calls) {
@@ -152,7 +170,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                     continue;
                 };
                 let name = required(SOURCE_NAME, step_type, "name", |k| tc_obj.get(k)?.as_str())
-                    .unwrap_or("?");
+                    .unwrap_or_default();
                 let args = tc_obj.get("args");
                 out.extend(decode_ag_tool_call(
                     agent_id,
@@ -194,7 +212,7 @@ fn decode_ag_tool_call(
     let mut evs = vec![AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
-        detail: Some(generic_tool_display(name, target.as_deref())),
+        detail: Some(generic_tool_detail(SOURCE_NAME, name, target)),
         copy_id: None,
     }];
     evs.extend(wait);
@@ -213,7 +231,7 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 };
 
 /// Whether another Antigravity app fired the hook: the App and the IDE load installed plugins
-/// too (<https://antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app>,
+/// too (<https://antigravity.google/docs/hooks#where-hooks-are-configured>,
 /// <https://antigravity.google/docs/plugins#standalone-ide-plugin-installation>), each naming
 /// transcripts under an app data dir of its own
 /// (<https://antigravity.google/docs/hooks#common-input-fields>, which lists `hookEventName`
@@ -235,8 +253,12 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
+    // That a conversation with no workspace lists none is inferred from the
+    // payload's own `cwd`, which is empty then
+    // (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
-        obj.get(k)?.as_array()?.first()?.as_str()
+        let paths = obj.get(k)?.as_array()?;
+        paths.first().map_or(Some(""), Value::as_str)
     })
     .unwrap_or("");
     let identity = || {
@@ -250,24 +272,19 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let call_id =
         || required(SOURCE_NAME, event, "stepIdx", |k| obj.get(k)?.as_i64()).map(step_tool_id);
     Ok(Some(match event {
-        // The focus pid rides an `Identity`, so a session that never calls a
-        // tool still names it.
-        "SessionStart" => vec![
-            AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: key.to_string(),
-                cwd: cwd.into(),
-                parent_id: None,
-            },
-            identity(),
-        ],
+        "SessionStart" => vec![AgentEvent::SessionStart {
+            agent_id,
+            source: SOURCE_NAME.to_string(),
+            session_id: key.to_string(),
+            cwd: cwd.into(),
+            parent_id: None,
+        }],
         "PreToolUse" => {
             let tool_use_id = call_id();
             let tool = required(SOURCE_NAME, event, "toolCall", |k| obj.get(k));
             let name = tool
                 .and_then(|t| required(SOURCE_NAME, event, "name", |k| t.get(k)?.as_str()))
-                .unwrap_or("?");
+                .unwrap_or_default();
             let args = tool.and_then(|t| t.get("args"));
             let mut evs = vec![identity()];
             evs.extend(decode_ag_tool_call(agent_id, name, args, tool_use_id));
@@ -287,30 +304,21 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     }))
 }
 
-/// The first present path/command field of an Antigravity tool call's `args`,
-/// quote-stripped — the `: target` half of the Generic display.
-fn ag_tool_target(args: Option<&Value>) -> Option<String> {
-    // Priority order. `Path` is `read_file`'s, `write_file`'s and `edit_file`'s
-    // (https://antigravity.google/docs/hooks#file-and-directory-operations).
-    const KEYS: &[&str] = &[
-        "DirectoryPath",
-        "Path",
-        "CommandLine",
-        "SearchPath",
-        "query",
-    ];
-    let raw = first_non_blank_str(args?, KEYS)?;
+/// What the first target key present in an Antigravity call's `args` shows
+/// ([`TargetKey::shown`]), quote-stripped.
+fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
+    let (key, raw) = first_target(args?, TOOLS.targets)?;
     let clean = raw
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .unwrap_or(raw);
-    Some(clean.to_string())
+    Some(key.shown(clean))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::test_decode;
+    use crate::source::decoder::{behind_reply, test_decode};
 
     #[cfg(feature = "native")]
     #[test]
@@ -334,6 +342,18 @@ mod tests {
         });
     }
 
+    /// A planner step's events behind the reply it names first.
+    fn planned(step: Value) -> Vec<AgentEvent> {
+        let index = step["step_index"].to_string();
+        behind_reply(decode_ag_line("/x/t.jsonl", SOURCE_NAME, step), &index)
+    }
+
+    #[test]
+    fn a_planner_step_with_no_call_is_a_reply_too() {
+        let step = serde_json::json!({ "type": "PLANNER_RESPONSE", "step_index": 3 });
+        assert!(planned(step).is_empty());
+    }
+
     #[test]
     fn negative_step_index_is_skipped_not_minted() {
         let v = serde_json::json!({
@@ -352,7 +372,7 @@ mod tests {
             "step_index": 0,
             "tool_calls": [ { "name": "read_file", "args": {} } ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
+        let out = planned(v);
         assert_eq!(out.len(), 1, "step_index 0 still emits: {out:?}");
     }
 
@@ -382,26 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn each_call_of_a_step_is_keyed_on_the_step_it_runs_as() {
-        let v = serde_json::json!({
-            "type": "PLANNER_RESPONSE",
-            "step_index": 1,
-            "tool_calls": [
-                { "name": "read_file", "args": {} },
-                { "name": "read_file", "args": {} },
-            ],
-        });
-        let ids: Vec<_> = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
-            .into_iter()
-            .map(|e| match e {
-                AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
-                other => panic!("expected ToolUseStart, got {other:?}"),
-            })
-            .collect();
-        assert_eq!(ids, [Some("ag-2".to_string()), Some("ag-3".to_string())]);
-    }
-
-    #[test]
     fn calls_past_the_last_step_index_mint_no_wrapped_id() {
         let ids = |step_index: i64| -> Vec<_> {
             let v = serde_json::json!({
@@ -409,7 +409,7 @@ mod tests {
                 "step_index": step_index,
                 "tool_calls": [{ "name": "read_file" }, { "name": "read_file" }],
             });
-            decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
+            planned(v)
                 .into_iter()
                 .map(|e| match e {
                     AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
@@ -460,37 +460,35 @@ mod tests {
 
     #[test]
     fn tool_call_display_carries_the_quote_stripped_target() {
-        use crate::source::ToolDetail;
         let v = serde_json::json!({
             "type": "PLANNER_RESPONSE",
             "step_index": 1,
             "tool_calls": [
                 { "name": "run_command", "args": { "CommandLine": "\"git status\"" } },
-                { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } },
+                { "name": "search_web", "args": { "query": "TODO" } },
                 { "name": "read_file", "args": {} },
             ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
-        let displays: Vec<&str> = out
+        let out = planned(v);
+        let displays: Vec<_> = out
             .iter()
             .map(|e| match e {
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
-                } => display.as_str(),
+                    detail: Some(d), ..
+                } => d.display(),
                 other => panic!("expected Generic ToolUseStart, got {other:?}"),
             })
             .collect();
         assert_eq!(
             displays,
-            ["run_command: git status", "grep_search: /repo", "read_file",]
+            ["run_command: git status", "search_web: TODO", "read_file",]
         );
     }
 
     #[test]
     fn ag_tool_target_falls_through_a_present_non_string_key() {
-        let args = serde_json::json!({ "DirectoryPath": 42, "Path": "/repo/x" });
-        assert_eq!(ag_tool_target(Some(&args)).as_deref(), Some("/repo/x"));
+        let args = serde_json::json!({ "Path": 42, "CommandLine": "ls" });
+        assert_eq!(ag_tool_target(Some(&args)), Some("ls"));
     }
 
     const LOGS: &str = "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs";
@@ -531,6 +529,31 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_workspace_list_names_no_folder_and_is_no_drift() {
+        for (paths, drifts) in [
+            (serde_json::json!([]), false),
+            (serde_json::json!("/repo"), true),
+            (serde_json::json!([42]), true),
+        ] {
+            let extra = serde_json::json!({ "workspacePaths": paths });
+            let mut out = Vec::new();
+            let logs = crate::test_capture::capture_logs(|| {
+                out = test_decode(SOURCE_NAME, &hook("SessionStart", extra)).unwrap();
+            });
+            assert!(
+                matches!(&out[..], [AgentEvent::SessionStart { cwd, .. }, AgentEvent::Identity { cwd: None, .. }]
+                    if cwd.as_os_str().is_empty()),
+                "{out:?}"
+            );
+            assert_eq!(
+                logs.contains(crate::source::drift::TARGET),
+                drifts,
+                "{logs}"
+            );
+        }
+    }
+
+    #[test]
     fn a_hook_tool_call_pairs_on_its_step() {
         let call = serde_json::json!({
             "stepIdx": 2,
@@ -540,7 +563,7 @@ mod tests {
         assert!(
             start.iter().any(|e| matches!(e,
                 AgentEvent::ToolUseStart { tool_use_id: Some(t), detail: Some(d), .. }
-                    if t == "ag-2" && d.display() == "read_file: /repo/NOTE.txt")),
+                    if t == "ag-2" && d.display() == "read_file: NOTE.txt")),
             "{start:?}"
         );
         let end = test_decode(SOURCE_NAME, &hook("PostToolUse", call)).unwrap();

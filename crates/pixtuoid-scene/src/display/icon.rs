@@ -2,9 +2,10 @@
 //! painter draws an icon's art from the pack's `[icons]`; a terminal writes
 //! its [`Icon::terminal`] glyph, in the cells that glyph takes.
 
-/// What a terminal leads a badge with, in
-/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker); a pixel painter draws
-/// the plate's [`ring`](super::TextRun::ring) in its place.
+/// What leads a badge on a terminal, in
+/// [`BadgeInk::marker`](crate::badge::BadgeInk::marker), where a pixel painter
+/// draws the plate's [`ring`](super::TextRun::ring); and what leads a source's
+/// letters in a card or a panel, on every painter.
 pub const BADGE_MARKER: char = '\u{258c}';
 
 /// A symbol in a line of text, named by what it means.
@@ -51,10 +52,12 @@ pub enum Icon {
     MeterOn,
     /// A meter's empty step.
     MeterOff,
-    /// The selected row, or a group to open.
+    /// The selected row, the hovered badge, or a group to open.
     Pointer,
     /// An open group.
     Fold,
+    /// More rows below.
+    Below,
     /// Time spent.
     Clock,
     /// Buying the author a coffee.
@@ -93,7 +96,7 @@ impl Icon {
             Self::MeterOn => "meter_on",
             Self::MeterOff => "meter_off",
             Self::Pointer => "pointer",
-            Self::Fold => "fold",
+            Self::Fold | Self::Below => "fold",
             Self::Clock => "clock",
             Self::Coffee => "coffee",
             Self::Sound => "sound",
@@ -110,7 +113,7 @@ impl Icon {
 
     /// What a terminal writes for it: an arrow with no floor its way is
     /// hollow.
-    pub(crate) fn terminal(self) -> &'static str {
+    pub fn terminal(self) -> &'static str {
         match self {
             Self::Alert | Self::Up => "\u{25b2}",
             Self::Running => "\u{25cf}",
@@ -134,7 +137,7 @@ impl Icon {
             Self::MeterOn => "\u{25ae}",
             Self::MeterOff => "\u{25af}",
             Self::Pointer => "\u{25b8}",
-            Self::Fold => "\u{25be}",
+            Self::Fold | Self::Below => "\u{25be}",
             Self::Clock => "\u{25f7}",
             Self::Coffee => "\u{2615}",
             Self::Sound => "\u{2669}",

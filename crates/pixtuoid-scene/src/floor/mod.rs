@@ -945,12 +945,7 @@ struct NeonFade {
 
 impl NeonFade {
     fn at(&self, now: SystemTime) -> NeonLevels {
-        let t = crate::anim::eased_progress(
-            self.started_at,
-            NeonState::FADE_MS,
-            crate::anim::Easing::EaseInOutCubic,
-            now,
-        );
+        let t = crate::anim::eased_progress(self.started_at, NeonState::FADE_MS, now);
         // `to` EXACTLY at the end: `tick`'s stutter gate compares by equality.
         if t >= 1.0 {
             self.to
@@ -1127,12 +1122,7 @@ impl FloorTransition {
 
     /// Progress ratio 0.0 → 1.0 with ease-in-out curve.
     pub(crate) fn t(&self, now: SystemTime) -> f32 {
-        crate::anim::eased_progress(
-            self.started_at,
-            self.duration_ms as u32,
-            crate::anim::Easing::EaseInOutCubic,
-            now,
-        )
+        crate::anim::eased_progress(self.started_at, self.duration_ms as u32, now)
     }
 
     /// Whether the slide has finished (or a backward clock step past its duration ends it).

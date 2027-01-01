@@ -25,7 +25,7 @@ fn the_plugin_contract_is_the_committed_file() {
     opencode["turn_key"] = json!(pixtuoid_core::source::opencode::TURN);
     let mut hermes = row(&HERMES, "hermes_plugin.py");
     hermes["fields"] = json!(pixtuoid_core::source::hermes::DECODED_FIELDS);
-    hermes["detail_keys"] = json!(pixtuoid_core::source::hermes::DETAIL_KEYS);
+    hermes["detail_keys"] = json!(pixtuoid_core::source::hermes::detail_keys());
     hermes["outside_a_turn"] = json!(pixtuoid_core::source::hermes::OUTSIDE_A_TURN);
     let mut openclaw = row(&OPENCLAW, "openclaw_plugin.js");
     openclaw["id"] = json!(super::openclaw::PLUGIN_ID);

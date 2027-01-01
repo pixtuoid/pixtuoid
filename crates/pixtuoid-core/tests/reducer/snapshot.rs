@@ -64,9 +64,7 @@ fn full_scene_serialization_is_stable() {
         AgentEvent::tool_use_start(
             child,
             Some("tool-9".into()),
-            Some(ToolDetail::Generic {
-                display: "Read · src/main.rs".into(),
-            }),
+            Some("Read: src/main.rs".into()),
         ),
         at(2),
         Transport::Hook,
@@ -119,13 +117,7 @@ fn full_scene_serialization_is_stable() {
     );
     r.apply(
         &mut scene,
-        AgentEvent::tool_use_start(
-            winding,
-            Some("w-1".into()),
-            Some(ToolDetail::Generic {
-                display: "Bash · cargo test".into(),
-            }),
-        ),
+        AgentEvent::tool_use_start(winding, Some("w-1".into()), Some("Bash: cargo test".into())),
         at(6),
         Transport::Hook,
     );

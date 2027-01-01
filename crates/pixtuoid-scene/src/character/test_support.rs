@@ -38,11 +38,10 @@ pub(crate) fn make_slot(
     }
 }
 
-pub(crate) fn make_slot_cwd(id_path: &str, cwd: &str, unknown_cwd: bool) -> AgentSlot {
+pub(crate) fn make_slot_cwd(id_path: &str, cwd: &str) -> AgentSlot {
     let id = pixtuoid_core::AgentId::from_transcript_path(id_path);
     let mut s = make_slot(id, pixtuoid_core::state::ActivityState::Idle);
     s.cwd = std::sync::Arc::from(std::path::Path::new(cwd));
-    s.unknown_cwd = unknown_cwd;
     s
 }
 

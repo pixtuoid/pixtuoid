@@ -16,13 +16,11 @@
 # ── Scopes that only look narrow
 
 - id: site-build-composites-leave-rust-cache-to-the-job
-  file:
-    - .github/actions/gen-demos/action.yml
-    - .github/actions/gen-wasm/action.yml
+  file: .github/actions/gen-demos/action.yml
   why: >-
-    The site jobs run both, and a second rust-cache in one job empties the
-    first's target whenever the second saves (setup-cargo-just saves on main
-    only, past a cache miss). Post steps run last-first
+    The site jobs set one up before it, and a second rust-cache in one job
+    empties the first's target whenever the second saves (setup-cargo-just saves
+    on main only, past a cache miss). Post steps run last-first
     (https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L71),
     so the second's cleanup removes the `~/.cargo/bin` files present before it
     ran, cargo among them
@@ -42,7 +40,7 @@
 - id: bot-publish-runs-no-tree-code
   file:
     - .github/workflows/media-regen.yml
-    - .github/workflows/hermetic-nightly.yml
+    - .github/workflows/nightly.yml
   why: >-
     publish holds the bot App's key and the write token it mints, and commits
     what an earlier job produced: the media a render left, or the patch a leg
@@ -64,18 +62,20 @@
     - '.jobs.publish.steps += [{"uses": "./.github/actions/setup-cargo-just"}]'
     - '.jobs.publish.steps[0].with["persist-credentials"] = true'
 
-- id: media-render-job-only-reads
+- id: media-jobs-only-read
   file: .github/workflows/media-regen.yml
   why: >-
     Beside `bot-publish-runs-no-tree-code`: the render job runs the tree's code,
-    so it only reads.
+    so it only reads, and so does any job added beside it.
   assert: |
     .jobs.render.permissions == {"contents": "read"}
+      and ([.jobs[].permissions // {} | .[]] | all(. != "write"))
   break:
     - '.jobs.render.permissions.contents = "write"'
+    - '.jobs.other = {"permissions": {"issues": "write"}}'
 
 - id: nightly-files-issues-from-a-job-that-runs-no-tree-code
-  file: .github/workflows/hermetic-nightly.yml
+  file: .github/workflows/nightly.yml
   why: >-
     The nightly runs code the repo does not vet: the tree with every
     dependency's build script, and a third-party CLI's latest release. Those
@@ -99,7 +99,7 @@
 - id: write-token-jobs-run-no-tree-code
   file:
     - .github/workflows/media-regen.yml
-    - .github/workflows/hermetic-nightly.yml
+    - .github/workflows/nightly.yml
   against: policy/ci-observability/write-token-runs.yml
   why: >-
     Beside `bot-publish-runs-no-tree-code` and
@@ -108,16 +108,20 @@
     `against` names, so a script changes only beside an edit of that copy.
     Code also runs outside the `run:` text. A write-token job sets no
     `container`, which picks where its steps run, and no `services`, whose
-    images can share volumes with its steps; its steps set no `shell`, and
-    neither it nor the workflow sets `defaults`. Every `env` a write-token
-    job sees, the workflow's included, maps only the keys those jobs see
-    today.
+    images can share volumes with its steps; its steps set no `shell` and no
+    `working-directory`, and neither it nor the workflow sets `defaults`. In a
+    tree directory laid out as a bare repository, git reads that directory's
+    config, whose `core.fsmonitor` can name a command to run, unless
+    `safe.bareRepository` is `explicit`, which Git 2.x doesn't default to
+    (https://git-scm.com/docs/git-config#Documentation/git-config.txt-safebareRepository).
+    Every `env` a write-token job sees, the workflow's included, maps only the
+    keys those jobs see today.
   assert: |
     (.jobs | {publish, file} | with_entries(select(.value != null))) as $jobs
     | [$jobs[].steps[]?] as $steps
     | ($jobs | map_values([.steps[]? | .run // empty])) == $against[.name]
       and ([$jobs[] | has("container") or has("services")] | any | not)
-      and ([$steps[] | select(has("shell"))] == [])
+      and ([$steps[] | select(has("shell") or has("working-directory"))] == [])
       and ([.defaults, $jobs[].defaults] | all(. == null))
       and ([.env, $jobs[].env, $steps[].env | select(. != null)]
            | all(type == "object" and keys - ["GH_REPO", "GH_TOKEN", "HERMETIC_LABEL", "HERMETIC_LIMIT", "SOURCE"] == []))
@@ -126,6 +130,7 @@
     - '.jobs.publish.container = {"image": "ubuntu", "env": {"BASH_ENV": "scripts/x.sh"}}'
     - '.jobs.publish.services = {"x": {"image": "ubuntu"}}'
     - '(.jobs.publish.steps[] | select(has("run"))).shell = "bash scripts/x.sh {0}"'
+    - '(.jobs.publish.steps[] | select(has("run")))["working-directory"] = "site"'
     - '.jobs.publish.defaults = {"run": {"shell": "bash scripts/x.sh {0}"}}'
     - '.defaults = {"run": {"shell": "bash scripts/x.sh {0}"}}'
     - '(.jobs.publish.steps[] | select(has("run"))).env.BASH_ENV = "scripts/x.sh"'
@@ -137,7 +142,7 @@
   file: .github/workflows/hermetic.yml
   why: >-
     A New finding never fails a run, so a run that passed with one uploads its
-    runs only because its `new` step reads `hermetic::issues::VERDICTS`:
+    runs only because its `new` step reads `hermetic::night::VERDICTS`:
     without them the nightly's issue links no evidence of the new type. A run
     that timed out or
     was cancelled sets no `exit` and uploads only through `always()`, which
@@ -165,8 +170,8 @@
       .jobs.run.steps |= map(
         if (.uses // "") | startswith("actions/upload-artifact") then .if = "always() && (steps.run.outcome != 'success' || steps.run.outputs.exit != '0' || steps.new.outputs.any == 'true')" else . end)
 
-- id: hermetic-nightly-files-a-run-that-passed
-  file: .github/workflows/hermetic-nightly.yml
+- id: nightly-files-a-run-that-passed
+  file: .github/workflows/nightly.yml
   why: >-
     A leg that passes with a New finding leaves drift green, and so does a
     clean night that closes issues, so issues planned only on drift's failure
@@ -177,27 +182,30 @@
     - |
       .jobs.triage.if = "${{ always() && github.ref == 'refs/heads/main' && needs.drift.result == 'failure' }}"
 
-- id: hermetic-nightly-reads-only-the-legs-verdicts
+- id: nightly-reads-only-the-legs-verdicts
   file:
     - .github/workflows/hermetic.yml
-    - .github/workflows/hermetic-nightly.yml
+    - .github/workflows/nightly.yml
   expected: hermetic-verdicts-${{ github.run_id }}-
   why: >-
-    A failing leg's runs artifact holds its verdicts.json too, so a triage
-    download wider than the verdicts artifacts files that leg Lost in place
-    of its findings. Both files spell the stem rather than read it from
-    drift's outputs: on a night one leg was never acquired, triage logged
-    `DRIFT: {}` and `pattern: *` (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
+    A pattern that misses the legs' artifacts files every leg as lost and
+    proposes no bump, and a wider one reads the runs' files too, which the CLIs
+    could name for a leg. Both workflows spell the stem, and plan reads the
+    moved releases from those artifacts, so neither comes from drift's outputs:
+    on a night one leg was never acquired, drift had no outputs, and triage
+    logged `DRIFT: {}` and `pattern: *`
+    (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
   assert: |
-    [(.jobs.run.steps[]? | select(.with.path == "target/hermetic/runs/verdicts.json")
-      | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"),
-     (.jobs.triage.steps[]? | select((.uses // "") | startswith("actions/download-artifact"))
-      | .with.pattern == $expected + "*")]
-    == [true]
+    [.jobs.run.steps[]? | select(.with.path == "target/hermetic/${{ matrix.os }}-${{ matrix.shard }}.*")
+     | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"] as $up
+    | [.jobs | .plan, .triage | [.steps[]? | select((.uses // "") | startswith("actions/download-artifact"))
+       | .with.pattern == $expected + "*"]] as $down
+    | [$up, $down] | IN([[true], [[], []]], [[], [[true], [true]]])
   break:
     - '(.jobs[].steps[]?.with | objects | (.name, .pattern) | strings) |= sub("^hermetic-verdicts-"; "hermetic-verdict-")'
-    - '.jobs.triage.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-verdicts-${{ github.run_id }}-*"}}]'
     - '(.jobs[].steps[]?.with | objects | (.name, .pattern) | strings | select(startswith("hermetic-verdicts-"))) |= "hermetic-verdicts-${{ github.run_id }}-${{ github.run_attempt }}-" + ltrimstr("hermetic-verdicts-${{ github.run_id }}-")'
+    - '.jobs.triage.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-verdicts-${{ github.run_id }}-*"}}]'
+    - '.jobs.plan.steps += [{"uses": "actions/download-artifact@v8", "with": {"pattern": "hermetic-*-${{ github.run_id }}-*"}}]'
 
 - id: only-main-saves-the-rust-cache
   covers: Swatinem/rust-cache@
@@ -209,7 +217,7 @@
     Every ref restores main's rust-cache, and the cache quota evicts by last
     access
     (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits),
-    so a step that saves on other refs pushes main's full-tier entries out and
+    so a step that saves on other refs pushes main's entries out and
     they rebuild cold, with nothing red.
   assert: |
     [(.jobs[]?.steps[]?, .runs.steps[]?) | select((.uses // "") | startswith("Swatinem/rust-cache@"))] as $caches
@@ -256,29 +264,10 @@
     - (.jobs[].steps[]? | select(.run | strings | contains("gh cache list")) | .run) |= . + "\ngh cache list --ref refs/heads/main --json id\n"
     - (.jobs[].steps[]? | select(.run | strings | contains("gh cache list")) | .run) |= sub("gh cache list"; "gh api repos/{owner}/{repo}/actions/caches")
 
-- id: only-main-saves-the-binaryen-tarball
-  covers: actions/cache/save@
-  file: .github/actions/gen-wasm/action.yml
-  expected: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
-  why: >-
-    As only-main-saves-the-rust-cache's. The save repeats the restore's key and
-    paths, the paths being part of the cache version (https://github.com/actions/cache/blob/v6.1.0/README.md#cache-version): any difference saves an entry no restore hits.
-  assert: |
-    [.runs.steps[] | select((.uses // "") | startswith("actions/cache/"))] as $c
-    | [$c[] | select(.uses | startswith("actions/cache/save@"))] as $save
-    | ([$save[].if] == [$expected])
-      and $save[0].with.key == "${{ steps.cache.outputs.cache-primary-key }}"
-      and ([$c[].with.path] | length == 2 and .[0] == .[1])
-  break:
-    - (.runs.steps[] | select((.uses // "") | startswith("actions/cache/save@"))) |= del(.if)
-    - (.runs.steps[] | select((.uses // "") | startswith("actions/cache/save@")) | .if) = "steps.cache.outputs.cache-hit != 'true'"
-    - (.runs.steps[] | select((.uses // "") | startswith("actions/cache/save@")) | .with.key) = "binaryen"
-    - (.runs.steps[] | select((.uses // "") | startswith("actions/cache/save@")) | .with.path) = "/tmp/other.tar.gz"
-
 - id: hermetic-caches-restore-only-but-their-one-writer
   file:
     - .github/workflows/hermetic.yml
-    - .github/workflows/hermetic-nightly.yml
+    - .github/workflows/nightly.yml
   why: >-
     These workflows run agent CLIs nobody here vets, on runners holding the
     job's cache token, and a cache saved into main's scope reaches every ref's
@@ -300,7 +289,7 @@
     and (.jobs.build == null
          or ([.jobs.build.steps[] | .run // empty] == ["just hermetic-build"]
              and ([.jobs.build.steps[] | .uses // empty | sub("@.*"; "")]
-                  - ["actions/checkout", "./.github/actions/setup-cargo-just"]) == []))
+                  - ["actions/checkout", "./.github/actions/setup-alsa", "./.github/actions/setup-cargo-just"]) == []))
     and ([.jobs[].steps[]? | select((.uses // "") == "./.github/actions/setup-cargo-just") | .with["shared-key"]]
          | length > 0 and all(. == $expected))
     and ([(.env // {}), (.jobs[] | .env // {}) | keys[] | select(test("^(CARGO|CC|CFLAGS|CXX|CMAKE|RUST)"))] == [])
@@ -315,7 +304,7 @@
     - '(.jobs[].steps[]? | select((.uses // "") == "./.github/actions/setup-cargo-just") | .with["shared-key"]) = "other"'
 
 - id: hermetic-build-saves-the-mise-key-every-reader-restores
-  file: .github/workflows/hermetic-nightly.yml
+  file: .github/workflows/nightly.yml
   against: .github/workflows/hermetic.yml
   why: >-
     Every other job in both workflows only reads, and setup-tools keys the mise
@@ -334,18 +323,18 @@
 - id: hermetic-build-covers-every-run-os
   file:
     - .github/workflows/hermetic.yml
-    - .github/workflows/hermetic-nightly.yml
+    - .github/workflows/nightly.yml
   why: >-
     rust-cache keys a save by OS and arch
     (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L90-L93),
     so a `run` leg restores only what a `build` leg on its runner saved; a leg
     `build` lacks cold-builds every run with nothing red.
-  expected: macos-latest windows-latest
+  expected: macos-latest ubuntu-latest windows-latest
   assert: |
     [.jobs.run.strategy.matrix.include[]?.runner, .jobs.build.strategy.matrix.runner[]?] | join(" ") == $expected
   break:
-    - '.jobs.run.strategy.matrix.include += [{"runner": "ubuntu-latest"}]'
-    - '.jobs.build.strategy.matrix.runner += ["ubuntu-latest"]'
+    - '.jobs.run.strategy.matrix.include += [{"runner": "macos-26-intel"}]'
+    - '.jobs.build.strategy.matrix.runner += ["macos-26-intel"]'
 
 - id: oidc-only-on-the-tests-call
   file: .github/workflows/ci.yml
@@ -382,22 +371,18 @@
 # ── The merge gate
 
 - id: aggregators-judge-every-job
-  file:
-    - .github/workflows/ci.yml
-    - .github/workflows/hermetic.yml
+  file: .github/workflows/ci.yml
   why: >-
-    `gate` is the only CI check branch protection requires; hermetic's jobs are
-    all full-tier, and how a call whose every job skipped reports is
-    undocumented (the reusable-workflow reference names no skip:
-    https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
-    so its `required` is the job that always runs. A job skipped because a job it needs failed reports
-    "Success" and does not block a merge
+    `gate` is the only CI check branch protection requires. A job skipped
+    because a job it needs failed reports "Success" and does not block a merge
     (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
-    so each aggregator must run on `always()`, need every other job, and judge
-    them all through require-jobs, which counts skipped and cancelled as red.
+    so `gate` must run on `always()` and judge all it needs through
+    require-jobs, which counts skipped and cancelled as red. That is every job
+    but the ones `full-gate` needs beside it
+    (`full-gate-passes-only-a-full-run`).
   assert: |
-    (.jobs.gate // .jobs.required) as $agg
-    | ((.jobs | keys) - ["gate", "required"]) == ($agg.needs | sort)
+    .jobs.gate as $agg
+    | ((.jobs | keys) - ["gate", "full-gate"]) == ($agg.needs + (.jobs["full-gate"].needs - ["gate"]) | sort)
       and $agg.if == "${{ always() }}"
       and ($agg | has("continue-on-error") | not)
       and ([$agg.steps[]
@@ -407,17 +392,18 @@
            | length == 1)
   break:
     - '.jobs.unlisted = {"uses": "./.github/workflows/unlisted.yml"}'
-    - (.jobs.gate // .jobs.required).if = "${{ success() }}"
-    - (.jobs.gate // .jobs.required).needs |= .[1:]
+    - .jobs.gate.if = "${{ success() }}"
+    - .jobs.gate.needs |= .[1:]
+    - .jobs["full-gate"].needs -= ["hermetic"]
     - |
-      (.jobs.gate // .jobs.required).steps |= map(
+      .jobs.gate.steps |= map(
         if .uses == "pixtuoid/.github/.github/actions/require-jobs@main" then .with.results = "{}" else . end)
-    - (.jobs.gate // .jobs.required)["continue-on-error"] = true
+    - .jobs.gate["continue-on-error"] = true
     - |
-      (.jobs.gate // .jobs.required).steps |= map(
+      .jobs.gate.steps |= map(
         if .uses == "pixtuoid/.github/.github/actions/require-jobs@main" then .if = "${{ success() }}" else . end)
     - |
-      (.jobs.gate // .jobs.required).steps |= map(
+      .jobs.gate.steps |= map(
         if .uses == "pixtuoid/.github/.github/actions/require-jobs@main" then .["continue-on-error"] = true else . end)
 
 - id: group-jobs-skip-only-by-tier-or-scope
@@ -427,53 +413,76 @@
     - .github/workflows/ci-tests.yml
     - .github/workflows/site.yml
     - .github/workflows/raycast.yml
+    - .github/workflows/hermetic.yml
+    - .github/workflows/wait-gate.yml
+  covers: "workflow_call:"
   why: >-
-    A group's own aggregator reaches ci-gate only through the call's result, as
-    its jobs do, so it adds nothing for a failed job; what it judged was a skip,
-    which reads as success
+    A group's own aggregator reaches ci.yml's gates only through the call's
+    result, as its jobs do, so it adds nothing for a failed job; what it judged
+    was a skip, which reads as success
     (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
-    So these groups have none, and a job may skip only as a light-tier
-    full-only job or on its own path scope, never through `needs` on a job
-    that failed.
+    So these groups have none, and a job may skip only by its tier or on its own
+    path scope, never through `needs` on a job that failed. wait-gate.yml is no
+    group: `covers` lists every called workflow.
   assert: |
     all(.jobs[];
-      (.needs == null and (.if == null or .if == "${{ inputs.full }}"))
+      (.needs == null and (.if == null or (.if | IN("${{ inputs.merge }}", "${{ inputs.full }}"))))
       or (.needs == "scope" and .if == "needs.scope.outputs.changed == 'true'"))
   break:
     - '.jobs.extra = {"needs": "x", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
     - '.jobs.extra = {"if": "${{ !inputs.full }}", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
 
-- id: only-the-light-tier-passes-skipped-jobs
-  file: .github/workflows/hermetic.yml
+- id: the-full-tier-runs-the-site-e2e
+  file: .github/workflows/site.yml
   why: >-
-    A PR's light tier skips its full-only jobs by design and must still pass
-    ci-gate to enter the queue; the full tier judges the same jobs on the
-    queue's draft PR, so a skip counted green there would merge an untested
-    tree.
+    The call passes when `scope` skips `check`, and outside a PR no path is in
+    scope, so only `inputs.full` runs the e2e a release waits for.
   assert: |
-    [.jobs.required.steps[] | select(.uses == "pixtuoid/.github/.github/actions/require-jobs@main")]
-    | all(.with["allow-skipped"] == "${{ !inputs.full }}")
+    .jobs.scope.outputs.changed == "${{ inputs.full || steps.scope.outputs.changed == 'true' }}"
   break:
-    - |
-      .jobs.required.steps |= map(
-        if .uses == "pixtuoid/.github/.github/actions/require-jobs@main" then .with["allow-skipped"] = "true" else . end)
+    - .jobs.scope.outputs.changed = "${{ steps.scope.outputs.changed == 'true' }}"
 
-- id: only-the-queue-buys-the-full-tier
+- id: only-the-queue-and-main-buy-the-merge-tier
   file: .github/workflows/ci.yml
   why: >-
-    `full` alone decides which PR runs gets the full tier's Windows, macOS and
-    release runners; a PR outside the queue, or a fork naming its branch
-    `mergify/merge-queue/…`, that claimed it would bring back the starvation
-    two-step CI removes.
+    `merge` alone decides which PR runs get the macOS runner; a PR outside the
+    queue, or a fork naming its branch `mergify/merge-queue/…`, that claimed it
+    would bring back the starvation two-step CI removes.
   assert: |
-    [.jobs[].with.full | select(. != null)] | unique
+    [.jobs[].with.merge | select(. != null)] | unique
     == ["${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}"]
   break:
     - |
-      (.jobs[].with.full | select(. != null)) = "${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'mergify/merge-queue/') }}"
+      (.jobs[].with.merge | select(. != null)) = "${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'mergify/merge-queue/') }}"
     - |
-      (.jobs[].with.full | select(. != null)) = "${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/') && github.event.pull_request.head.repo.full_name == github.repository) }}"
-    - .jobs.site.with.full = true
+      (.jobs[].with.merge | select(. != null)) = "${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/') && github.event.pull_request.head.repo.full_name == github.repository) }}"
+    - .jobs.tests.with.merge = true
+
+- id: full-gate-passes-only-a-full-run
+  file: .github/workflows/ci.yml
+  against: release-plz.toml
+  why: >-
+    The full tier's jobs gate no merge, so `full-gate` is all that holds a
+    release to them: it must pass only once `gate` and `hermetic` did, and
+    `hermetic` must run on the condition every group's `full` has. Its `if`
+    keeps a status function, for the reason its comment gives. A release commit
+    is known by the title release-plz.toml gives it.
+  assert: |
+    ($against.workspace.pr_name | rtrimstr("{{ version }}")) as $title
+    | "${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '\($title)') }}" as $full
+    | ([.jobs[].with.full | select(. != null)] | unique == [$full])
+      and .jobs.hermetic.if == $full
+      and .jobs["full-gate"].needs == ["gate", "hermetic"]
+      and .jobs["full-gate"].if == "${{ !cancelled() && needs.gate.result == 'success' && needs.hermetic.result == 'success' }}"
+  break:
+    - .jobs["full-gate"].if = "${{ always() }}"
+    - del(.jobs["full-gate"].if)
+    - .jobs["full-gate"].if = "${{ needs.gate.result == 'success' && needs.hermetic.result == 'success' }}"
+    - .jobs["full-gate"].if = "${{ !cancelled() && needs.hermetic.result == 'success' }}"
+    - .jobs["full-gate"].if = "${{ !cancelled() && needs.gate.result == 'success' }}"
+    - .jobs.builds.with.full = false
+    - del(.jobs.hermetic.if)
+    - .jobs.gate.needs -= ["tests"] | .jobs["full-gate"].needs += ["tests"]
 
 # ── Publishing
 
@@ -486,9 +495,9 @@
   why: >-
     These jobs publish or force-push, so a fork must not run them: every entry
     job (one with no `needs`; the rest inherit its skip) gates on the
-    repository's id rather than its owner/name. A transfer keeps the id (the
-    old name 301s to /repositories/<id>), while a name gate would skip every
-    release after one, silently.
+    repository's id rather than its owner/name. The id is immutable
+    (https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims),
+    while a name gate would skip every release after a transfer, silently.
   assert: |
     [.jobs[] | select(has("needs") | not) | .if // ""] as $entries
     | ($entries | length > 0)
@@ -538,29 +547,52 @@
     - '.["cache-mode"] = "read"'
     - '.jobs.release["cache-mode"] = "write"'
 
-- id: release-workflows-install-only-just-from-mise
+- id: release-workflows-install-only-just-and-cargo-about-from-mise
   file:
     - .github/workflows/release.yml
     - .github/workflows/release-plz.yml
   why: >-
     These jobs build and publish with the release tokens in scope (see
     release-workflows-restore-no-cache), and most of mise.toml's tools are
-    unpinned `latest`: past just, setup-cargo-just's default, nothing it
-    downloads runs here.
+    unpinned `latest`: past just, setup-cargo-just's default, nothing mise
+    downloads runs here. release.yml's `notices` may run cargo-about: that job's
+    token only reads, and its one recipe compiles nothing and checks the binary's
+    sha256 first.
   assert: |
-    all(.jobs[].steps[]?;
-        if (.uses // "") | test("/setup-tools@") then .with.tools == "just"
-        elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
-        else true end)
+    all(.jobs | to_entries[]; .key as $name | .value as $job
+        | all($job.steps[]?;
+            if (.uses // "") | test("/setup-tools@") then
+              .with.tools == "just"
+              or ($name == "notices"
+                  and .with.tools == "just github:EmbarkStudios/cargo-about"
+                  and $job.permissions == {contents: "read"}
+                  and [$job.steps[].run // empty] == ["just crate-licenses crates.txt"])
+            elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
+            else true end))
   break:
     - '(.jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
     - 'limit(1; .jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
+    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses crates.txt"}]}'
+    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses crates.txt"}]}'
+    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses crates.txt"}, {run: "just build"}]}'
 
-- id: release-publishes-after-ci-gate
+- id: setup-cargo-just-installs-only-just-by-default
+  file: .github/actions/setup-cargo-just/action.yml
+  why: >-
+    `release-workflows-install-only-just-and-cargo-about-from-mise` lets
+    release-plz.yml's jobs call setup-cargo-just with no `tools:`, so this
+    default is the other half of its claim: a tool added here would install in
+    each of those jobs.
+  assert: |
+    .inputs.tools.default == "just"
+  break:
+    - '.inputs.tools.default = "just uv"'
+
+- id: release-publishes-after-the-full-tier
   file: .github/workflows/release-plz.yml
   why: >-
     The publish runs on the merge push, and the merge queue can land other PRs
-    while a release PR is open, so only a wait on that commit's own ci-gate
+    while a release PR is open, so only a wait on that commit's own full-gate
     proves the published tree passed CI. A job whose need failed or timed out
     is skipped unless its `if:` calls a status function
     (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
@@ -571,33 +603,36 @@
                                        and .with.command == "release"))] as $publishers
     | ($publishers | length == 1)
       and (($publishers[0].if // "") | test("always\\(|failure\\(|cancelled\\(") | not)
-      and ([$publishers[0].needs] | flatten | any(.[]; $jobs[.].uses == "./.github/workflows/wait-ci-gate.yml"))
+      and ([$publishers[0].needs] | flatten | any(.[]; $jobs[.] | .uses == "./.github/workflows/wait-gate.yml" and .with.check == "full-gate"))
   break:
     - del(.jobs.release.needs)
     - .jobs.release.if += " || always()"
     - .jobs["ci-passed"].uses = "./.github/workflows/other.yml"
+    - .jobs["ci-passed"].with.check = "ci-gate"
     - .jobs.dup = .jobs.release
 
-- id: release-builds-wait-for-ci-gate
+- id: release-builds-wait-for-their-gate
   file: .github/workflows/release.yml
   why: >-
     A tag is checked only for its ancestry and version, so a commit whose CI
     failed or has not finished would build and publish to npm and the GitHub
-    release; every build waits for that commit's own ci-gate, a tester tag's
-    included.
+    release; every build waits for that commit's own full-gate, or its ci-gate
+    for a tester tag, whose commit only its PR's run covers.
   assert: |
-    .jobs["ci-passed"].uses == "./.github/workflows/wait-ci-gate.yml"
+    .jobs["ci-passed"].uses == "./.github/workflows/wait-gate.yml"
+      and .jobs["ci-passed"].with.check == "${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}"
       and (.jobs["ci-passed"] | has("if") | not)
       and .jobs["ci-passed"].permissions.checks == "read"
-      and .jobs.build.needs == "ci-passed"
+      and (.jobs.build.needs | index(["ci-passed"]) != null)
   break:
     - .jobs["ci-passed"].uses = "./.github/workflows/other.yml"
     - .jobs["ci-passed"].if = "${{ false }}"
+    - .jobs["ci-passed"].with.check = "ci-gate"
     - del(.jobs["ci-passed"].permissions.checks)
-    - del(.jobs.build.needs)
+    - .jobs.build.needs -= ["ci-passed"]
 
-- id: the-ci-gate-wait-cannot-pass-unwaited
-  file: .github/workflows/wait-ci-gate.yml
+- id: the-gate-wait-cannot-pass-unwaited
+  file: .github/workflows/wait-gate.yml
   why: >-
     Both release paths proceed on this call's success, so neither its job nor
     its step may skip or swallow a wait that went red or timed out.
@@ -610,10 +645,10 @@
     - .jobs.wait.steps[0].if = "${{ false }}"
     - .jobs.wait.steps[0]["continue-on-error"] = true
 
-- id: every-main-push-gets-its-ci-gate
+- id: every-main-push-gets-its-gates
   file: .github/workflows/ci.yml
   why: >-
-    The release waits for ci-gate on its own merge commit, and a concurrency
+    The release waits for full-gate on its own merge commit, and a concurrency
     group's newer run replaces its pending one
     (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency),
     so a release commit whose run was replaced never gets one and the publish
@@ -644,7 +679,7 @@
     .jobs as $jobs
     | [$jobs | to_entries[] | select(any(.value.steps[]?; .env.PR_BRANCH_PREFIX != null
                                          and ((.run // "") | contains("/commits/$SHA/pulls"))))] as $detectors
-    | [$jobs[] | select(.uses == "./.github/workflows/wait-ci-gate.yml")] as $waits
+    | [$jobs[] | select(.uses == "./.github/workflows/wait-gate.yml")] as $waits
     | [$jobs[] | select(any(.steps[]?; (.run // "") | contains("just workspace-version")))] as $tagged
     | ($detectors | length == 1)
       and ($waits | length == 1)
@@ -664,18 +699,36 @@
 - id: release-archives-stage-every-notice
   file: .github/workflows/release.yml
   why: >-
-    The binary embeds OFL-1.1 fonts, whose license must travel with every copy
-    (crates/*/fonts/), and the archives ship only what these steps stage; npm
-    repackages them. A missing notice fails nothing, and `just stage-notices`
-    globs every embedded font's, so each packaging step must call it.
+    The embedded fonts' license (crates/pixtuoid-scene/fonts/OFL-Fusion-Pixel.txt:59-61)
+    and MIT, which crates in the binary are under
+    (https://spdx.org/licenses/MIT.html), ask every copy to carry their notice,
+    and the archives, which npm repackages, ship only what these steps stage.
+    `just stage-notices` collects them all, so each packaging step must call it.
   assert: |
     [.jobs.build.steps[] | select((.name // "") | startswith("Package"))]
-    | length == 2 and all(.run | contains("just stage-notices \"$DIR\""))
+    | length == 2 and all(.run | contains("just stage-notices \"$DIR\" crates.txt"))
   break:
     - |
       (.jobs.build.steps[] | select(.name == "Package (Windows)") | .run)
       |= sub("just stage-notices \"\\$DIR\""; "cp LICENSE \"$DIR/\"")
     - .jobs.build.steps |= map(select(.name != "Package (Unix)"))
+
+- id: npm-launcher-waits-for-its-platform-packages
+  file: .github/workflows/release.yml
+  why: >-
+    A launcher installed before its platform package is live gets no program, and
+    the release stays green.
+  assert: |
+    [.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run
+     | index("until npm pack --dry-run \"${name}@${VERSION}\"", "publish_one ./npm/pixtuoid")]
+    | all(. != null) and .[0] < .[1]
+  break:
+    - |
+      (.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run)
+      |= sub("until npm pack --dry-run"; "until npm view")
+    - |
+      (.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run)
+      |= "publish_one ./npm/pixtuoid\n" + .
 
 # ── Copies of the source registry
 

@@ -27,12 +27,9 @@ pub struct Recorded {
     pub cli: NonEmpty,
     /// The CLI's `--version` answer.
     pub version: NonEmpty,
-    /// The day it was recorded.
-    pub captured: NonEmpty,
     /// What recorded it.
     pub command: NonEmpty,
-    /// The scenario's own story, and any hand edit since, which nothing in the
-    /// bytes shows.
+    /// Any hand edit after the recording, which nothing in the bytes shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<NonEmpty>,
     /// What the strip did to the bytes.
@@ -72,11 +69,9 @@ pub enum Deidentified {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Dropped {
-    /// The OS it was recorded on.
-    pub(crate) os: NonEmpty,
     /// Each discriminator, a pointer (`*` for an array index) where the strip
     /// kept non-blank strings a decoder of the source names, and no other,
-    /// with the values the strip blanked at it.
+    /// with the values the strip blanked at it that no decoder names.
     pub(crate) at: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -173,7 +168,7 @@ mod tests {
     }
 
     const STRIPPED: &str = r#""deidentified":{"method":"decoder-allowlist","blanked":0}"#;
-    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"os":"o","at":{}}}"#;
+    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"at":{}}}"#;
 
     /// serde's docs (<https://serde.rs/container-attrs.html#deny_unknown_fields>) say nothing of
     /// `deny_unknown_fields` inside an internally tagged newtype variant; the
@@ -200,7 +195,6 @@ mod tests {
         for key in [
             "cli",
             "version",
-            "captured",
             "command",
             "deidentified",
             "aimock",
@@ -233,7 +227,6 @@ mod tests {
   "origin": "recorded",
   "cli": "copilot",
   "version": "1.0.98",
-  "captured": "2026-10-19",
   "command": "just hermetic --record copilot",
   "note": "n",
   "deidentified": {
@@ -244,7 +237,6 @@ mod tests {
   "aimock": "1.45.1",
   "script": "tests/sources/copilot/hermetic/tool-run.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/type": [
         "assistant.turn_start"

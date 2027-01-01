@@ -25,14 +25,14 @@ git_release_enable = false
 # (`pixtuoid-core-v0.18.0`) names a tag that does not exist.
 git_tag_name = "v{{ version }}"
 # Only a merged PR whose head branch carries `pr_branch_prefix` (the release
-# PR, or a hand-made branch for a bot-less release) may tag. A hand-made branch with ONE commit squashes to
-# that commit's title, so title it like `pr_name` below or the changelog lists it.
+# PR, or a hand-made branch for a bot-less release) may tag. Title a hand-made
+# branch's PR like `pr_name` below, or the changelog lists it and ci.yml skips
+# the full tier that its publish waits for.
 release_always = false
 # release-plz's own default
 # (https://release-plz.dev/docs/config#the-pr_branch_prefix-field), declared
-# because four mechanisms key on it: the tag gate above, the recovery path in
-# CONTRIBUTING.md#releasing, the merge queue's exclusion (pixtuoid/.github), and
-# release-plz.yml's release-merge job.
+# because three mechanisms key on it: the tag gate above, the merge queue's
+# exclusion (pixtuoid/.github), and release-plz.yml's release-merge job.
 pr_branch_prefix = "release-plz-"
 # The squash-merge title is the PR title, and the `^chore\(release\)` skip parser
 # below keeps it out of the changelog it is announcing. Never `{{ package }}`:

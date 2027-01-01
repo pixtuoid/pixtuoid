@@ -1,0 +1,13 @@
+---
+import { CLIP_SOURCES } from '../../config/clip-sources.mjs';
+import { demo } from '../demos';
+
+interface Props {
+  clip: string;
+}
+const { clip } = Astro.props;
+---
+
+{CLIP_SOURCES.map(({ ext, type }) => (
+  <source src={demo(`${clip}.${ext}`)} type={type} />
+))}

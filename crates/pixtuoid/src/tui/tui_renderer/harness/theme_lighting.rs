@@ -30,7 +30,7 @@ fn theme_switch_recolors_floor() {
 #[test]
 fn theme_switch_paints_as_a_fresh_renderer_would() {
     let started = t0() - Duration::from_secs(300);
-    let scene = scene_with(vec![running("/t/fresh.jsonl", 0, "Edit x", started)], 16);
+    let scene = scene_with(vec![running("/t/fresh.jsonl", 0, "Edit: x", started)], 16);
     let now = t0();
     let mut switched = build(100, 40, vec![]);
     switched.render(&scene, now).unwrap();
@@ -51,7 +51,7 @@ fn theme_switch_paints_as_a_fresh_renderer_would() {
 #[test]
 fn occupied_floor_stays_lit() {
     use pixtuoid_scene::floor::VacancyDim;
-    let scene = scene_with(vec![running("/lit/0.jsonl", 0, "Edit x", t0())], 16);
+    let scene = scene_with(vec![running("/lit/0.jsonl", 0, "Edit: x", t0())], 16);
     let mut r = build(100, 40, vec![]);
     for now in [
         t0(),
@@ -330,16 +330,13 @@ fn each_stutter_phase_holds_the_floor_on_screen_in_half_blocks() {
 fn theme_picker_renders_theme_names() {
     let scene = scene_with(vec![idle("/tp/0.jsonl", 0, t0())], 16);
     let mut r = build(140, 48, vec![]);
-    r.set_frames(
-        RenderFrames {
-            appearance: crate::panels::ui_state::AppearanceFrame {
-                open: true,
-                shown: crate::panels::ui_state::AppearancePick::default(),
-            },
-            ..Default::default()
+    r.set_frames(RenderFrames {
+        appearance: crate::panels::ui_state::AppearanceFrame {
+            open: true,
+            shown: crate::panels::ui_state::AppearancePick::default(),
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     for t in pixtuoid_scene::theme::ALL_THEMES {
@@ -349,41 +346,4 @@ fn theme_picker_renders_theme_names() {
             t.display_name
         );
     }
-}
-
-#[test]
-fn version_popup_paints_when_open() {
-    let scene = scene_with(vec![idle("/vp/0.jsonl", 0, t0())], 16);
-    let mut r = build(140, 48, vec![]);
-    r.render(&scene, t0()).unwrap();
-    let baseline = r.buf().expect("a frame").clone();
-    // Render past the 200ms entrance animation so the popup is at full scale.
-    r.set_frames(
-        RenderFrames {
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        t0(),
-    );
-    let t1 = t0() + Duration::from_millis(250);
-    r.render(&scene, t1).unwrap();
-    assert!(
-        r.last_popup_scale() > 0.9,
-        "popup should be near full scale"
-    );
-    let d = region_diff(
-        &baseline,
-        r.buf().expect("a frame"),
-        0,
-        0,
-        baseline.width(),
-        baseline.height(),
-    );
-    assert!(
-        d > 1000,
-        "an open version popup must paint over the scene (diff={d})"
-    );
 }

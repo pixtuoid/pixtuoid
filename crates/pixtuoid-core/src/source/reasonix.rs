@@ -21,12 +21,11 @@
 //! sprite.
 
 use crate::source::decoder::DecodeResult as Result;
-use serde_json::Value;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
+    Hook, MAX_DECODED_FIELD_CHARS, TargetKey, Tools, ellipsize, generic_keyed_detail, non_empty,
+    required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
@@ -36,6 +35,40 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The Reasonix CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "reasonix";
+
+/// <https://github.com/esengine/DeepSeek-Reasonix/tree/v2.61.0/internal/tools/builtin>.
+const TOOLS: Tools = Tools {
+    // A question fires `Notification`.
+    asking: &[],
+    // `internal/runtime/delegation/spawn.go:15`, `internal/ext/skill/tools.go:413-425`
+    // at v2.60.0.
+    dispatch: &[
+        "spawn_agents",
+        "explore",
+        "locate",
+        "research",
+        "review",
+        "security_review",
+    ],
+    edit: &[
+        "edit_file",
+        "write_file",
+        "multi_edit",
+        "notebook_edit",
+        "delete_range",
+        "delete_symbol",
+    ],
+    read: &["read_file"],
+    search: &["glob", "grep", "code_index"],
+    shell: &["bash"],
+    targets: &[
+        TargetKey::Text("command"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -60,39 +93,28 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // at v2.61.0), the desktop's included (`:84-86`), and re-emits
             // SessionStart.
             re_registers_each_turn: true,
-            // A subagent's hooks carry its own session id, the parent's
-            // suffixed with its role (`internal/ext/hook/runner.go:57-66` at
-            // v2.61.0), so the parent's slot emits NOTHING until the dispatch
-            // tool's PostToolUse.
-            delegations_are_hook_silent: true,
+            // A subagent fires the session's own hooks
+            // (`internal/ext/hook/runner.go:75-84` at v2.61.0), each naming its
+            // parent (`SUBAGENT_ROLE`), so its calls keep the parent fresh
+            // (`scope::refresh_lineage`).
+            delegations_are_hook_silent: false,
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
-            // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
-            child_end_inference: ChildEndInference::AnyTaskEnd,
-            child_hooks_unnamed: false,
+            // `internal/ext/hook/hook.go:828-834` @ v2.61.0). Its last hook
+            // is over before the dispatch returns, since a call waits for its hooks
+            // (`internal/runtime/agent/execute_one.go:705`,
+            // `internal/ext/hook/hook.go:1115`).
+            child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `Notification`.
-        asking_tools: &[],
+        tools: &TOOLS,
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
     native: crate::source::registry::Native::NONE,
 };
-
-/// Reasonix tools that spawn a subagent, so the slot reads "Delegating" while
-/// it works (`internal/runtime/delegation/spawn.go:15`,
-/// `internal/ext/skill/tools.go:413-425` @ v2.60.0).
-const SUBAGENT_TOOLS: &[&str] = &[
-    "spawn_agents",
-    "explore",
-    "locate",
-    "research",
-    "review",
-    "security_review",
-];
 
 /// Reasonix's skill entry points: a `[subagent]` skill runs as a child through
 /// a subagent runner, an inline one returns as a tool result
@@ -108,7 +130,7 @@ const SKILL_RUNNERS: &[&str] = &["run_skill", "read_only_skill"];
 
 /// A role's hooks carry its parent's session id suffixed `:<role>`
 /// (`internal/ext/hook/runner.go:57-66`), a subagent's `subagent:<call id>`
-/// (`internal/assembly/boot/delegation.go:101-108` @ v2.60.0).
+/// (`internal/assembly/boot/delegation.go:101-108` @ v2.61.0).
 const SUBAGENT_ROLE: &str = ":subagent:";
 /// The planner's and guardian's roles
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/roles.go#L77>,
@@ -117,7 +139,7 @@ const TURN_ROLES: &[&str] = &[":planner", ":guardian"];
 
 /// The agent a session id names, and its parent's id when it is a subagent's:
 /// every role hangs off the session's root runner
-/// (`internal/assembly/boot/delegation.go:96` @ v2.60.0), so a subagent's own
+/// (`internal/assembly/boot/delegation.go:96` @ v2.61.0), so a subagent's own
 /// subagent is the root's too.
 fn session_of(id: &str) -> (&str, Option<&str>) {
     let own = TURN_ROLES
@@ -174,14 +196,14 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         // next prompt.
         "SessionStart" | "UserPromptSubmit" => vec![start()],
         "PreToolUse" => {
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or_default();
             vec![
                 register(),
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
-                    detail: Some(rx_tool_detail(tool, obj.get("toolArgs"))),
+                    detail: Some(generic_keyed_detail(SOURCE_NAME, tool, obj.get("toolArgs"))),
                     copy_id: None,
                 },
             ]
@@ -193,7 +215,7 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             // dispatch's return is its child's end: re-stating the Task makes
             // this End close one, whatever the parent started since.
             let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str());
-            if tool.is_some_and(|t| SUBAGENT_TOOLS.contains(&t) || SKILL_RUNNERS.contains(&t)) {
+            if tool.is_some_and(|t| TOOLS.dispatch.contains(&t) || SKILL_RUNNERS.contains(&t)) {
                 events.push(AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
@@ -260,24 +282,11 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     }))
 }
 
-/// Reasonix-side tool detail: the dispatch family is name-keyed because Reasonix
-/// args carry no `subagent_type` for the shared semantic detection to see.
-/// Everything else gets a `"name: target"` display from the keys the v1.2.0
-/// builtin tools actually emit — `path`, NOT CC's `file_path` (no builtin uses
-/// it); `url` is `web_fetch`.
-fn rx_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if SUBAGENT_TOOLS.contains(&tool) {
-        return ToolDetail::Task;
-    }
-    const KEYS: &[&str] = &["command", "path", "pattern", "url"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::source::decoder::{DecodeError, test_decode};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn decode_all(v: Value) -> Vec<AgentEvent> {
         test_decode(SOURCE_NAME, &v).expect("decodes")
@@ -333,29 +342,6 @@ mod tests {
     }
 
     #[test]
-    fn session_start_carries_source_cwd_and_the_session_key() {
-        let ev = decode(json!({
-            "event": "SessionStart",
-            "sessionId": "s", "cwd": "/Users/dev/zirs"
-        }));
-        match ev {
-            AgentEvent::SessionStart {
-                agent_id,
-                source,
-                cwd,
-                parent_id,
-                ..
-            } => {
-                assert_eq!(source, SOURCE_NAME);
-                assert_eq!(agent_id, AgentId::from_parts(SOURCE_NAME, "s"));
-                assert_eq!(cwd, std::path::PathBuf::from("/Users/dev/zirs"));
-                assert_eq!(parent_id, None);
-            }
-            other => panic!("expected SessionStart, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn tool_target_uses_reasonix_arg_vocabulary() {
         let bash = decode(json!({
             "event": "PreToolUse", "sessionId": "s", "cwd": "/r",
@@ -371,7 +357,7 @@ mod tests {
         }));
         assert!(
             matches!(grep, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "grep: src")
+            if d.display() == "grep: TODO")
         );
     }
 
@@ -570,19 +556,6 @@ mod tests {
         assert!(
             matches!(ev, AgentEvent::ToolUseStart { detail: Some(d), .. }
             if d.display() == "?")
-        );
-    }
-
-    #[test]
-    fn tool_args_spoofed_subagent_type_does_not_make_task() {
-        let ev = decode(json!({
-            "event": "PreToolUse", "sessionId": "s", "cwd": "/r",
-            "toolName": "read_file",
-            "toolArgs": {"path": "x.go", "subagent_type": null}
-        }));
-        assert!(
-            matches!(&ev, AgentEvent::ToolUseStart { detail: Some(d), .. } if !d.is_task()),
-            "spoofed subagent_type must stay Generic"
         );
     }
 

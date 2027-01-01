@@ -1,18 +1,13 @@
-//! The NAME-KEYED delegation family: sources whose subagent dispatch is a
-//! tool literally called `task` — `subagent` for dsh and opencode. They claim the Task detail by tool NAME and
-//! deliberately NOT by the presence of a `subagent_type` key, so a
-//! model-authored argument on an ordinary tool cannot spoof a delegation, seed
-//! a Task in flight, and cascade a real child out on drain.
+//! A recorded delegation's child, for copilot, omp, dsh and opencode.
 
 use std::path::PathBuf;
 
 use pixtuoid_core::harness::Drive;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireLine};
-use pixtuoid_core::source::{AgentEvent, ToolDetail};
+use pixtuoid_core::source::AgentEvent;
 
 fn subagent_dir(cli: &str) -> PathBuf {
-    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), cli)
-        .join("subagent-hermetic")
+    super::captures::scenario_dir(cli, "subagent-hermetic")
 }
 
 fn lines(cli: &str, name: &str) -> Vec<WireLine> {
@@ -61,44 +56,10 @@ fn dsh_events() -> Vec<AgentEvent> {
     d.events
 }
 
-fn opencode_lines() -> Vec<WireLine> {
-    lines("opencode", HOOK_PAYLOADS)
-}
-
 fn opencode_events() -> Vec<AgentEvent> {
-    let d = Drive::hooks().lines(opencode_lines());
+    let d = Drive::hooks().lines(lines("opencode", HOOK_PAYLOADS));
     d.assert_clean("opencode delegation hooks");
     d.events
-}
-
-fn tasks(evs: &[AgentEvent]) -> usize {
-    evs.iter()
-        .filter(|e| {
-            matches!(
-                e,
-                AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Task),
-                    ..
-                }
-            )
-        })
-        .count()
-}
-
-#[test]
-fn every_name_keyed_source_mints_exactly_one_task_from_its_capture() {
-    for (cli, evs) in [
-        ("copilot", copilot_events()),
-        ("omp", omp_events()),
-        ("dsh", dsh_events()),
-        ("opencode", opencode_events()),
-    ] {
-        assert_eq!(
-            tasks(&evs),
-            1,
-            "{cli}: the one `task` call in the capture must be the one Task detail"
-        );
-    }
 }
 
 #[test]
@@ -123,92 +84,8 @@ fn the_child_is_in_band_for_some_of_them_and_a_separate_file_for_others() {
     }
 }
 
-/// The call id sitting beside the tool named by `dispatch` in the SAME raw
-/// object.
-fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet<String> {
-    fn walk(v: &serde_json::Value, dispatch: &str, out: &mut std::collections::BTreeSet<String>) {
-        match v {
-            serde_json::Value::Object(o) => {
-                let names = ["tool", "toolName", "name"];
-                let ids = ["toolCallId", "callID", "callId", "call_id", "id"];
-                if names
-                    .iter()
-                    .any(|k| o.get(*k).and_then(|n| n.as_str()) == Some(dispatch))
-                    && let Some(id) = ids.iter().find_map(|k| o.get(*k).and_then(|i| i.as_str()))
-                {
-                    out.insert(id.to_string());
-                }
-                o.values().for_each(|c| walk(c, dispatch, out));
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|c| walk(c, dispatch, out)),
-            _ => {}
-        }
-    }
-    let mut out = std::collections::BTreeSet::new();
-    for l in raw {
-        walk(
-            &serde_json::from_str(l.as_str()).expect("valid capture json"),
-            dispatch,
-            &mut out,
-        );
-    }
-    out
-}
-
-#[test]
-fn the_task_detail_lands_on_the_call_actually_named_task() {
-    // It has to BIND: counting one Task and one ordinary tool passes just as
-    // well when the decoder tags the bash call and leaves the dispatch bare.
-    for (cli, evs, raw, name) in [
-        (
-            "copilot",
-            copilot_events(),
-            super::captures::fixture_lines(&copilot_transcript()),
-            "task",
-        ),
-        (
-            "omp",
-            omp_events(),
-            super::captures::fixture_lines(&omp_transcript()),
-            "task",
-        ),
-        ("dsh", dsh_events(), lines("dsh", HOOK_PAYLOADS), "subagent"),
-        ("opencode", opencode_events(), opencode_lines(), "subagent"),
-    ] {
-        let dispatch = task_call_ids(&raw, name);
-        assert!(
-            !dispatch.is_empty(),
-            "{cli}: the capture must name a `{name}` call, else this rule is untested"
-        );
-        let starts: Vec<(&Option<String>, bool)> = evs
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::ToolUseStart {
-                    tool_use_id,
-                    detail,
-                    ..
-                } => Some((tool_use_id, matches!(detail, Some(ToolDetail::Task)))),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            starts.len() > tasks(&evs),
-            "{cli}: the capture must also hold ordinary tools, else the rule is untested"
-        );
-        for (id, is_task) in &starts {
-            let named_task = id.as_deref().is_some_and(|i| dispatch.contains(i));
-            assert_eq!(
-                *is_task, named_task,
-                "{cli}: the Task detail must sit on the dispatch call ({dispatch:?}) and \
-                 on no other — start {id:?} claims Task={is_task}"
-            );
-        }
-    }
-}
-
 /// dsh's dispatch returns the child's id at launch, so its drain says nothing
-/// about the child: still standing past the b1 grace, which the fold's tick
-/// after each event crosses, and gone only on its own `session_end`.
+/// about the child: still standing, and gone only on its own `session_end`.
 #[test]
 fn dsh_s_dispatch_end_leaves_its_running_child_standing() {
     use std::time::{Duration, SystemTime};

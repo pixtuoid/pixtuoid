@@ -15,7 +15,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
 use pixtuoid::dev::{OfficeRenderer, ScaledWindow, WindowFrame, XrgbSurface, window_geometry};
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::cutaway::chrome_cell;
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PetInputs};
@@ -31,8 +31,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_a".into()),
-                    detail: Some("Write: src/foo.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Write: src/foo.rs".into()),
                 }),
             },
         ),
@@ -48,8 +47,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_d".into()),
-                    detail: Some("Bash: cargo test".into()),
-                    kind: ToolKind::Bash,
+                    tool: CalledTool::Detail("Bash: cargo test".into()),
                 }),
             },
         ),
@@ -59,8 +57,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_e".into()),
-                    detail: Some("Grep: TODO".into()),
-                    kind: ToolKind::Search,
+                    tool: CalledTool::Detail("Grep: TODO".into()),
                 }),
             },
         ),
@@ -249,16 +246,18 @@ fn main() -> Result<()> {
     }
     let buf = renderer.buf().context("a frame")?;
     let (bw, bh) = (buf.width(), buf.height());
-    let cell = chrome_cell(at);
+    let frames = panel
+        .and_then(|name| pixtuoid::dev::panel_frames(&name, &scene, theme, now))
+        .unwrap_or_default();
     let next = pixtuoid::dev::Overlays {
         window: (win_w, win_h),
         // Audible so the ♩ suffix shows; no transient flash in a static snapshot.
         footer: renderer.footer(
             &scene,
-            pixtuoid::dev::footer_budget(win_w as usize, cell),
+            pixtuoid::dev::footer_budget(win_w as usize, chrome_cell(at)),
             true,
             None,
-            None,
+            &frames,
         ),
         tooltip: hover.and_then(|cursor| {
             let tip = renderer.drawn_hit_at(cursor, at).and_then(|hit| {
@@ -266,9 +265,7 @@ fn main() -> Result<()> {
             })?;
             Some((tip, (cursor.0 as i32, cursor.1 as i32)))
         }),
-        panels: panel.and_then(|name| {
-            pixtuoid::dev::panel_preview(&name, &scene, theme, ((win_w, win_h), cell), now)
-        }),
+        panels: pixtuoid::dev::panels_grid(&frames, ((win_w, win_h), at), now, theme),
     };
     let mut overlays = pixtuoid::dev::OverlayLayers::default();
     overlays.update(next, at, (theme, &pack));

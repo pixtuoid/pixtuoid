@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -13,7 +14,9 @@ use pixtuoid_core::source::codex::CodexSource;
 use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
-use crate::{TRAIL, collect_for, collect_until, fast_watch, first_of, start_id, text};
+use crate::{
+    TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, write_lines,
+};
 
 #[tokio::test]
 async fn codex_source_run_emits_events_from_rollout() {
@@ -74,7 +77,7 @@ async fn antigravity_source_run_emits_events_from_transcript() {
         "step_index": 1,
         "cwd": "/repo",
         "type": "PLANNER_RESPONSE",
-        "tool_calls": [ { "name": "list_dir", "args": { "DirectoryPath": "\"/repo/src\"" } } ]
+        "tool_calls": [ { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } } ]
     });
     let mut f = tokio::fs::OpenOptions::new()
         .create(true)
@@ -407,6 +410,29 @@ async fn omp_source_run_watches_profile_roots_beside_the_primary() {
     handle.abort();
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
+    use pixtuoid_core::source::omp::OmpSource;
+
+    fast_watch();
+    let dir = TempDir::new().unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+
+    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
+    let result = tokio::time::timeout(
+        crate::DEADLINE,
+        Box::new(OmpSource::single_root(looped.join("sessions"))).run(tx),
+    )
+    .await;
+    assert!(
+        matches!(result, Ok(Err(_))),
+        "every watcher failing must propagate to the deaths surface (#157)"
+    );
+}
+
 /// An `OmpSource` over `dir`'s primary root, its profile roots every
 /// `dir/profiles/<entry>/agent/sessions`, sorted; a backstop past every test
 /// deadline leaves binding a new profile to the profiles-dir watch.
@@ -477,7 +503,7 @@ async fn omp_source_rescan_hot_plugs_a_profile_created_mid_run() {
 
     // A second profile re-lists the first: the already-bound root must not be
     // disturbed. (Watcher-count dedup itself is not observable here — one
-    // watcher already emits SessionStart twice, seed + decoded header.)
+    // watcher already emits SessionStart twice, registration + decoded header.)
     let later =
         write_profile_session(dir.path(), "later", "0197f0aa-0000-7000-8000-000000000023").await;
     collect_until(&mut rx, "a second profile must gain a watcher too", |e| {
@@ -525,9 +551,7 @@ async fn omp_source_hot_plugs_a_profiles_dir_created_mid_run() {
 /// windows-test.
 fn omp_watcher_key(p: &std::path::Path) -> String {
     use pixtuoid_core::source::omp::omp_id_from_path;
-    omp_id_from_path(std::path::Path::new(
-        &pixtuoid_core::id::normalize_path_key(&p.to_string_lossy()),
-    ))
+    omp_id_from_path(std::path::Path::new(&pixtuoid_core::id::path_key(p)))
 }
 
 async fn write_omp_header(path: &std::path::Path, id: &str) {
@@ -644,7 +668,7 @@ async fn omp_source_run_never_registers_the_change_journal() {
 }
 
 #[tokio::test]
-async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_seeds() {
+async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers() {
     use pixtuoid_core::source::omp::OmpSource;
 
     fast_watch();
@@ -660,7 +684,7 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_seeds() {
         let cwd_dir = sessions_root.join("-dev-proj");
         tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
         // Pre-existing, mtime "now" — inside the default initial window, so
-        // ONLY the ended-marker gate can suppress the seed.
+        // ONLY the ended-marker gate can suppress the registration.
         std::fs::write(
             cwd_dir.join("2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001.jsonl"),
             &content,
@@ -684,80 +708,60 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_seeds() {
     }
 }
 
+/// omp titles a root on its first line, which a resume in the same file doesn't
+/// repeat.
 #[tokio::test]
-async fn omp_oversized_first_sight_uses_the_head_title_through_source_wiring() {
+async fn a_resumed_omp_root_goes_by_its_title() {
+    use std::time::SystemTime;
+
+    use pixtuoid_core::Reducer;
     use pixtuoid_core::source::omp::OmpSource;
 
-    // Keeps the tool start outside the bounded pending-task tail while forcing
-    // the production oversized-skip branch; the no-Activity assertion below
-    // fails if this ever stops being oversized.
-    const BACKLOG_PADDING_BYTES: usize = 2 * 1024 * 1024;
     const ROOT_STEM: &str = "2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001";
 
     fast_watch();
-    let dir = TempDir::new().unwrap();
-    let sessions_root = dir.path().to_path_buf();
-    let cwd_dir = sessions_root.join("-dev-proj");
-    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
-    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
-
     let title = serde_json::json!({
-        "type": "title", "v": 1, "title": "Oversized root title",
+        "type": "title", "v": 1, "title": "Ship the parser",
         "source": "auto", "updatedAt": "t", "pad": ""
     });
     let header = serde_json::json!({
         "type": "session", "version": 3, "id": "0197f0aa-0000-7000-8000-000000000001",
         "timestamp": "2026-07-09T08:00:00.000Z", "cwd": "/dev/proj"
     });
+    let exit = serde_json::json!({
+        "type": "custom", "customType": "session_exit", "data": {}, "id": "x",
+        "parentId": null, "timestamp": "t"
+    });
     let tool = serde_json::json!({
         "type": "message", "id": "m", "parentId": null, "timestamp": "t",
         "message": {
             "role": "assistant", "timestamp": 1,
             "content": [{
-                "type": "toolCall", "id": "tool-before-padding",
-                "name": "bash", "arguments": {"command": "true"}
+                "type": "toolCall", "id": "t", "name": "bash",
+                "arguments": {"command": "true"}
             }]
         }
     });
-    let padding = serde_json::json!({
-        "type": "ignored", "padding": "x".repeat(BACKLOG_PADDING_BYTES)
-    });
-    tokio::fs::write(
-        &transcript,
-        format!("{title}\n{header}\n{tool}\n{padding}\n"),
-    )
-    .await
-    .unwrap();
+    let dir = TempDir::new().unwrap();
+    let sessions_root = dir.path().to_path_buf();
+    let cwd_dir = sessions_root.join("-dev-proj");
+    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
+    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
+    write_lines(&transcript, &[title, header, exit, tool]).await;
 
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let handle = tokio::spawn(async move {
         Box::new(OmpSource::single_root(sessions_root))
             .run(tx)
             .await
     });
-
-    let mut events = collect_until(&mut rx, "the oversized root's Rename", |e| {
-        matches!(e, AgentEvent::Rename { .. })
-    })
-    .await;
-    events.extend(collect_for(&mut rx, TRAIL, "past its Rename").await);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    fold.until("the resumed life's call", call).await;
     handle.abort();
-
-    let rename_labels: Vec<&str> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Rename { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(rename_labels, vec!["om·Oversized root title"]);
-    let saw_activity = events
-        .iter()
-        .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }));
-    assert!(
-        !saw_activity,
-        "the buried tool must not replay; otherwise this never tested the oversized path"
-    );
+    let slots = fold.scene.agents.values();
+    let labels: Vec<_> = slots.map(|slot| slot.label.text().to_string()).collect();
+    assert_eq!(labels, ["om·Ship the parser"]);
 }
 
 #[tokio::test]
@@ -775,8 +779,7 @@ async fn codex_permission_hermetic_fixture_drives_the_reducer_through_its_turn()
         pixtuoid_core::harness::sources_root().join("codex/fixtures/permission-hermetic");
     let fixture = pixtuoid_core::harness::transcript_in("codex", &recorded)
         .unwrap_or_else(|found| panic!("one recorded rollout, found {found:?}"));
-    let lines = pixtuoid_core::harness::WireLine::read_recorded(&fixture)
-        .expect("committed permission-hermetic fixture");
+    let lines = WireLine::read_recorded(&fixture).expect("committed permission-hermetic fixture");
     let transcript = sessions_root
         .join("rollout-2026-01-01T00-00-00-0a0a0a0a-0b0b-0c0c-0d0d-0e0e0e0e0e0e.jsonl");
 
@@ -787,7 +790,9 @@ async fn codex_permission_hermetic_fixture_drives_the_reducer_through_its_turn()
 
     // Written in one shot: first sight reads the whole file from the top, so the
     // events arrive in file order without a flaky per-line sleep.
-    tokio::fs::write(&transcript, text(&lines)).await.unwrap();
+    tokio::fs::write(&transcript, WireLine::file_text(&lines))
+        .await
+        .unwrap();
 
     // The read of the finite fixture ends on the event its last line decodes to.
     let last = pixtuoid_core::harness::Drive::transcript_at("codex", &transcript)

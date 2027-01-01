@@ -5,8 +5,8 @@ on:
   workflow_call:
 
 jobs:
-  # A PR that leaves the extension and its contract inputs alone skips `check`;
-  # path-changed treats a push or dispatch run as unchanged.
+  # A PR that changes nothing `scope` compares skips `check`; path-changed treats
+  # a push or dispatch run as unchanged.
   scope:
     name: raycast in scope
     runs-on: ubuntu-latest
@@ -21,8 +21,7 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          # setup-npm installs the site's packageManager, so both are inputs too.
-          paths: integrations/raycast .github/workflows/raycast.yml .github/actions/setup-npm site/package.json
+          paths: integrations/raycast site/config/workspace-package.mjs .github/workflows/raycast.yml
 
   check:
     name: types · lint
@@ -40,24 +39,20 @@ jobs:
       - uses: ./.github/actions/setup-npm
         with:
           directory: integrations/raycast
-          # Raycast runs extensions on its own Node 22 runtime, and its CLI
-          # requires 22.22.2+
-          # (https://developers.raycast.com/misc/changelog#id-1.104.13-2026-04-22).
-          node-version-file: integrations/raycast/.nvmrc
       # Each schema's own freshness vs its Rust struct is gated separately, by the
       # `*_schema_matches_the_committed_contract` tests in ci-tests.yml.
       - name: contract types match the committed schemas
         run: npm run gen:contract && git diff --exit-code src/contract.ts src/contract-outcome.ts
-      # Writes raycast-env.d.ts (the manifest's generated `Preferences`), which
-      # tsc reads, and checks each command and tool the manifest names has its file
-      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.13.1/dist/commands/build/index.js
-      # lines 885, 909, 913).
+      # The type-check: only the `dist` environment runs
+      # `tsc -p tsconfig.json --noEmit`, over every file that config includes
+      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/build/index.js
+      # lines 920, 926). It also checks each command and tool the manifest names
+      # has its file (lines 916, 920).
       - run: npx ray build -e dist -I -o "$RUNNER_TEMP/ray-dist"
       # The store's icon and metadata checks; its prettier and eslint read only src/**
-      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.13.1/dist/commands/lint/index.js
+      # (https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/lint/index.js
       # lines 235, 243, 244).
       - run: npx ray lint
-      - run: npx tsc --noEmit
       - run: npm test
       - run: npx eslint .
       - run: npx prettier --check .

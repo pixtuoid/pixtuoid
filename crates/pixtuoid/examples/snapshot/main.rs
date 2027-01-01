@@ -22,6 +22,7 @@ use anyhow::{Context as _, Result};
 use clap::Parser;
 use pixtuoid::dev::DrawCtx;
 use pixtuoid_core::SceneState;
+use pixtuoid_scene::layout::Facing;
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::pack::load_bundled_pack;
 use ratatui::Terminal;
@@ -33,8 +34,8 @@ use crate::encode::{
 };
 use crate::pixel::PixelOffice;
 use crate::scenes::{
-    GatewayState, anim_scene, capture_live_scene, dashboard_scene, inject_openclaw_presence,
-    meeting_scene, sample_scene,
+    GatewayState, TARGETS, Target, anim_scene, capture_live_scene, dashboard_scene, facing_name,
+    inject_openclaw_presence, meeting_scene, sample_scene,
 };
 
 const COLS: u16 = 192;
@@ -62,8 +63,9 @@ struct SnapshotArgs {
     #[arg(long, default_value_t = 5)]
     listen_secs: u64,
 
-    /// After rendering the scene normally, overlay every non-walkable
-    /// pixel in semi-transparent red so the restricted zones are visible.
+    /// After rendering the scene normally, overlay the walkable debug layer:
+    /// blocked pixels red, approach sides green, seat cells magenta and
+    /// walking agents' routes cyan.
     #[arg(long)]
     debug_walkable: bool,
 
@@ -156,9 +158,8 @@ struct SnapshotArgs {
     clock: pixtuoid::dev::ClockArgs,
 
     /// Force a specific weather, bypassing the clock-based 10-minute cycle.
-    /// One of: clear | rain | storm | snow | fog | overcast | windy | smog.
-    #[arg(long)]
-    weather: Option<String>,
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::weather_parser())]
+    weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
 
     /// Force the keyboard help overlay open (for screenshots).
     #[arg(long, conflicts_with = "animation")]
@@ -213,16 +214,14 @@ struct SnapshotArgs {
     onboarding: bool,
 
     /// Animation-verification mode: render ONE agent walking to + settling at a
-    /// chosen furniture. One of: couch | sofa | chair | pantry |
-    /// printer | vending | island | snackshelf | desk. Forces `--gif`; the
-    /// agent is back-dated so its walk-out starts at frame 0.
-    #[arg(long)]
-    anim: Option<String>,
+    /// chosen furniture. Forces `--gif`, and pre-rolls to just before the walk-out
+    /// (for `desk`, to mid-sit).
+    #[arg(long, value_name = "PIECE", value_parser = target_parser())]
+    anim: Option<Target>,
 
-    /// Override the `--anim` pre-roll skip (ms). The default skips to the
-    /// walk-out (settle/sit follow); set a LARGER value to start the capture at
-    /// a later phase — e.g. desk_dwell + walk + sit_dwell to capture the LEAVE
-    /// (walk-back).
+    /// Override the `--anim` pre-roll (ms): set a LARGER value to start the
+    /// capture at a later phase — e.g. desk_dwell + walk + sit_dwell to capture
+    /// the LEAVE (walk-back).
     #[arg(long, requires = "anim", conflicts_with_all = ["pets", "navigate_at"])]
     anim_skip_ms: Option<u64>,
 
@@ -253,12 +252,11 @@ struct SnapshotArgs {
     )]
     warmup_secs: Option<f64>,
 
-    /// Restrict `--anim sofa`/`couch`/`chair` to a seat with a given SEATED
-    /// facing: `north` (back-view, `back_couch` sprite — sofa occludes the lower
-    /// body) or `south` (front-view, `seated` sprite). Also picks WHICH home desk
-    /// `--anim desk` stages, so the back-turned seat is reachable at all.
-    #[arg(long)]
-    anim_facing: Option<String>,
+    /// Stage `--anim`'s piece at a spot whose agent faces this way: `north` is the
+    /// back view, `south` the front, and a `chair` faces only `east` or `west`. For
+    /// `desk` it picks which home desk, so the back-turned seat is reachable at all.
+    #[arg(long, value_name = "FACING", requires = "anim", value_parser = facing_parser())]
+    anim_facing: Option<Facing>,
 
     /// Crop the generated PNG (and text preview) to the fixed crop window
     /// centered on the agent with this session id, or the one agent with this
@@ -270,10 +268,8 @@ struct SnapshotArgs {
 
     /// Crop the generated PNG (and text preview) to the fixed crop window
     /// centered on a furniture piece. Static-PNG path only.
-    /// One of: pantry | couch | vending | printer | meeting | sofa | chair |
-    /// island | snackshelf | desk.
-    #[arg(long, conflicts_with_all = ["gif", "anim"])]
-    crop_furniture: Option<String>,
+    #[arg(long, value_name = "PIECE", conflicts_with_all = ["gif", "anim"], value_parser = target_parser())]
+    crop_furniture: Option<Target>,
 
     /// Crop the generated PNG to the fixed crop window centered on the gateway
     /// lobster mascot `--openclaw` stages. Static-PNG path only.
@@ -332,6 +328,15 @@ fn pixel_look() -> impl clap::builder::TypedValueParser<Value = LookKind> {
     pixtuoid::dev::named_parser(LookKind::ALL, LookKind::name)
 }
 
+fn target_parser() -> impl clap::builder::TypedValueParser<Value = Target> {
+    pixtuoid::dev::named_parser(TARGETS, |(name, _)| name)
+}
+
+fn facing_parser() -> impl clap::builder::TypedValueParser<Value = Facing> {
+    const ALL: &[Facing] = &[Facing::North, Facing::South, Facing::East, Facing::West];
+    pixtuoid::dev::named_parser(ALL, facing_name)
+}
+
 fn parse_navigations(specs: &[String]) -> Result<Vec<(u64, usize)>> {
     specs
         .iter()
@@ -382,21 +387,13 @@ fn figure_target(
 fn main() -> Result<()> {
     let args = SnapshotArgs::parse();
 
-    let weather = match pixtuoid_scene::sky::WeatherPolicy::from_name(args.weather.as_deref()) {
-        Ok(w) => w,
-        Err(valid) => anyhow::bail!(
-            "unknown --weather {:?}; valid: {}",
-            args.weather.unwrap_or_default(),
-            valid.join(" | ")
-        ),
-    };
-
+    let weather = args.weather.unwrap_or_default();
     let now = args.clock.instant()?.unwrap_or_else(SystemTime::now);
     let cols = args.cols.unwrap_or(COLS);
     let rows = args.rows.unwrap_or(ROWS);
     let mut skip_ms = 0u64;
-    let scene = if let Some(target) = args.anim.as_deref() {
-        let (s, skip) = anim_scene(now, target, cols, rows, args.anim_facing.as_deref());
+    let scene = if let Some(target) = args.anim {
+        let (s, skip) = anim_scene(now, target, cols, rows, args.anim_facing);
         skip_ms = args.anim_skip_ms.unwrap_or(skip);
         eprintln!("ANIM pre-roll skip = {skip_ms}ms (default {skip}ms)");
         s
@@ -547,7 +544,6 @@ fn main() -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
-    let warning_text = pixtuoid::dev::footer_warning(&deaths, &[], false, &drifted);
     let mut office = pixtuoid_scene::floor::PerOffice::new();
     if args.empty {
         settle_empty(&mut floor, pixel.as_mut());
@@ -566,9 +562,8 @@ fn main() -> Result<()> {
 
     // Deterministic — no FS probes — so the demo image is reproducible across
     // machines.
-    let (connection_rows, connection_socket_line) = if args.connection {
+    let (connection_rows, connection_socket_path) = if args.connection {
         use pixtuoid::dev::{ConnState, ConnectionRow, DaemonRollup, LiveFacet, LiveInfo};
-        use std::path::PathBuf;
         use std::time::Duration;
         let mk = |id: &str, state, cfg: Option<&str>| {
             let d = registered(id);
@@ -650,9 +645,9 @@ fn main() -> Result<()> {
                 },
             ),
         ];
-        (rows, "socket  /run/user/501/pixtuoid.sock".to_string())
+        (rows, "/run/user/501/pixtuoid.sock".into())
     } else {
-        (Vec::new(), String::new())
+        (Vec::new(), PathBuf::new())
     };
     let onboarding_frame = if args.onboarding {
         use pixtuoid::dev::WelcomeRow;
@@ -692,7 +687,7 @@ fn main() -> Result<()> {
         selected: 0,
         confirm: None,
         result: None,
-        socket_line: connection_socket_line,
+        socket_path: connection_socket_path,
     };
     let frames = pixtuoid::dev::RenderFrames {
         appearance: pixtuoid::dev::AppearanceFrame {
@@ -710,6 +705,7 @@ fn main() -> Result<()> {
         dashboard: dashboard_frame,
         connection: connection_frame,
         onboarding: onboarding_frame,
+        warning: pixtuoid::dev::footer_warning(&deaths, &[], false, &drifted),
         ..Default::default()
     };
     let mut draw_ctx = DrawCtx::offscreen(
@@ -723,8 +719,7 @@ fn main() -> Result<()> {
     );
     draw_ctx.mouse_pos = args.hover;
     draw_ctx.debug_walkable = args.debug_walkable;
-    draw_ctx.footer = draw_ctx.footer.with_warning(warning_text.as_deref());
-    draw_ctx.overlays = frames.overlays(pixtuoid::dev::popup_whole(args.popup), &[]);
+    draw_ctx.set_frames(&frames);
     let drawn = draw_frame(&mut term, &mut draw_ctx, pixel.as_mut())?;
 
     if args.debug_walkable {
@@ -937,13 +932,6 @@ mod tests {
     }
 
     #[test]
-    fn crop_rect_fails_loudly_on_a_typo() {
-        let typo = crop_args(&["--crop-furniture", "fridge"]);
-        let err = furniture_crop(&typo, None, 192, 64).unwrap_err();
-        assert!(err.to_string().contains("valid: pantry"), "{err}");
-    }
-
-    #[test]
     fn crop_flags_conflict_with_gif_and_anim() {
         assert!(SnapshotArgs::try_parse_from(["snapshot", "--gif", "--crop-agent", "x"]).is_err());
         assert!(SnapshotArgs::try_parse_from(["snapshot", "--crop-mascot"]).is_err());
@@ -1029,6 +1017,12 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_facing_is_refused_without_an_agent_to_turn() {
+        let facing = ["snapshot", "--anim-facing", "north"];
+        assert!(SnapshotArgs::try_parse_from(facing).is_err());
     }
 
     /// The renderer path (`--pets` / `--navigate-at`) encodes from t=0, so clap

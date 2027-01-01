@@ -53,7 +53,7 @@ runs:
             timeout -k 10 "$ATTEMPT_TIMEOUT" sudo apt-get "${apt_opts[@]}" install "${install_opts[@]}" --download-only "${names[@]}"; then
             break
           fi
-          ((attempt < ATTEMPTS)) || { echo "::error title=apt download failed::$PACKAGES after $ATTEMPTS attempts"; exit 1; }
+          ((attempt < ATTEMPTS)) || { echo "::error title=apt download failed::${names[*]} after $ATTEMPTS attempts"; exit 1; }
           echo "::warning title=apt download retried::attempt $attempt of $ATTEMPTS"
         done
         sudo apt-get "${apt_opts[@]}" install "${install_opts[@]}" --no-download "${names[@]}"

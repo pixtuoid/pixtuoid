@@ -1,0 +1,15 @@
+{
+  "origin": "recorded",
+  "cli": "codewhale",
+  "version": "codewhale 0.10.6 (6b528cec9b3e)",
+  "command": "just hermetic --record codewhale",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 15
+  },
+  "aimock": "1.61.0",
+  "script": "tests/sources/codewhale/hermetic/child-cancel.json",
+  "dropped": {
+    "at": {}
+  }
+}

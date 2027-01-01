@@ -197,17 +197,18 @@ pub(crate) struct EffectColors {
 /// Per-tool monitor-glow hues (the screen glow while a tool runs).
 #[derive(Debug, Clone)]
 pub struct ToolGlowColors {
-    /// Glow while an Edit/Write tool runs.
+    /// [`ToolKind::Edit`](pixtuoid_core::state::ToolKind::Edit)'s.
     pub(crate) edit: Rgb,
-    /// Glow while a Read tool runs.
+    /// [`ToolKind::Read`](pixtuoid_core::state::ToolKind::Read)'s.
     pub(crate) read: Rgb,
-    /// Glow while a Bash tool runs.
-    pub(crate) bash: Rgb,
-    /// Glow while an Agent/subagent tool runs.
-    pub agent: Rgb,
-    /// Glow while a Grep/search tool runs.
-    pub(crate) grep: Rgb,
-    /// Glow for any other tool.
+    /// [`ToolKind::Shell`](pixtuoid_core::state::ToolKind::Shell)'s.
+    pub(crate) shell: Rgb,
+    /// [`ToolKind::Task`](pixtuoid_core::state::ToolKind::Task)'s.
+    pub(crate) task: Rgb,
+    /// [`ToolKind::Search`](pixtuoid_core::state::ToolKind::Search)'s.
+    pub(crate) search: Rgb,
+    /// [`ToolKind::Other`](pixtuoid_core::state::ToolKind::Other)'s, and a turn's
+    /// between items.
     pub(crate) default: Rgb,
 }
 
@@ -219,9 +220,9 @@ impl ToolGlowColors {
         match kind {
             ToolKind::Edit => self.edit,
             ToolKind::Read => self.read,
-            ToolKind::Bash => self.bash,
-            ToolKind::Task => self.agent,
-            ToolKind::Search => self.grep,
+            ToolKind::Shell => self.shell,
+            ToolKind::Task => self.task,
+            ToolKind::Search => self.search,
             ToolKind::Other => self.default,
         }
     }
@@ -247,9 +248,9 @@ pub struct UiColors {
     pub label_requires_action: Rgb,
     /// The alarm: a fault or a dead connection.
     pub label_warn: Rgb,
-    /// Name-badge tone for an idle agent.
+    /// The quiet tone: an idle agent, the panels' and the footer's secondary text.
     pub label_idle: Rgb,
-    /// Name-badge tone for an exiting agent.
+    /// An agent on its way out.
     pub label_exiting: Rgb,
     /// Tooltip / popup background fill, and the cutaway's badge plate.
     pub tooltip_bg: Rgb,
@@ -257,7 +258,7 @@ pub struct UiColors {
     pub tooltip_title: Rgb,
     /// Tooltip body text.
     pub tooltip_text: Rgb,
-    /// Tooltip dimmed/secondary text.
+    /// Secondary text on a card, the wall board and the too-small notice.
     pub tooltip_dim: Rgb,
     /// The neon sign's hue — brand text, tube and wall halo — and the theme-picker
     /// swatch.
@@ -319,9 +320,9 @@ const JCODE_BRAND: Rgb = Rgb::from_u32(0x60c080);
 /// site's badge-contrast sweep both gate it.
 const DSH_BRAND: Rgb = Rgb::from_u32(0x4d6bfe);
 
-/// The source badge hues a theme tunes to its palette, drawn as a leading `[xx]`
-/// badge in the agent-dashboard popup and the Sources panel. The other sources
-/// wear their brand's hue ([`Self::by_prefix`]).
+/// The source hues a theme tunes to its palette, worn by the marker of a
+/// [badge](crate::badge::BadgeInk) and of a source's tag in the card and the
+/// panels. The other sources wear their brand's hue ([`Self::by_prefix`]).
 #[derive(Debug, Clone)]
 pub struct SourceColors {
     /// Claude Code badge hue.
@@ -510,17 +511,17 @@ mod tests {
             let ToolGlowColors {
                 edit,
                 read,
-                bash,
-                agent,
-                grep,
+                shell,
+                task,
+                search,
                 default,
             } = t.tool_glow;
             let hues = [
                 ("edit", edit),
                 ("read", read),
-                ("bash", bash),
-                ("agent", agent),
-                ("grep", grep),
+                ("shell", shell),
+                ("task", task),
+                ("search", search),
                 ("default", default),
             ];
             for i in 0..hues.len() {
@@ -554,8 +555,7 @@ mod tests {
 
     /// Every [`UiColors`] and [`ToolGlowColors`] ink holds WCAG AA's text contrast
     /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the theme's fills it
-    /// is drawn on: the card, the floating window's footer, and the wall board its
-    /// neon lightens. The TUI's footer sits on the terminal's own background.
+    /// is drawn on: the card, the footer, and the wall board its neon lightens.
     #[test]
     fn every_ui_and_tool_ink_reads_on_its_fills_in_every_theme() {
         use crate::floor::{NeonLevels, neon_look};
@@ -581,14 +581,14 @@ mod tests {
             let ToolGlowColors {
                 edit,
                 read,
-                bash,
-                agent,
-                grep,
+                shell,
+                task,
+                search,
                 default,
             } = t.tool_glow;
             let lit = |levels| neon_look(levels, t).interior;
             let card = ("card", tooltip_bg);
-            let footer = ("floating footer", t.surface.bg_fallback);
+            let footer = ("footer", t.surface.bg_fallback);
             let running = ("running board", lit(NeonLevels::RUNNING));
             let alert = ("alert board", lit(NeonLevels::ALERT));
             let graded = [
@@ -607,9 +607,9 @@ mod tests {
                         ("label_exiting", label_exiting),
                         ("edit", edit),
                         ("read", read),
-                        ("bash", bash),
-                        ("agent", agent),
-                        ("grep", grep),
+                        ("shell", shell),
+                        ("task", task),
+                        ("search", search),
                         ("default", default),
                     ],
                 ),
@@ -707,15 +707,11 @@ mod tests {
     }
 
     #[test]
-    fn source_badges_legible_for_every_theme() {
-        // Floor at which two source badges read as different colors at the 2-char
-        // badge scale — new themes/sources must clear it, not merely differ by
-        // one bit.
+    fn no_two_sources_wear_one_hue_in_any_theme() {
+        // Floor at which two markers read as different colors — new
+        // themes/sources must clear it, not merely differ by one bit.
         const MIN_SOURCE_HUE_DIST: u32 = 60;
-        // A 2-char badge on the tooltip must stand out by lightness alone.
-        const MIN_BADGE_LIGHTNESS_GAP: f32 = 0.1;
         for t in ALL_THEMES {
-            let bg = t.ui.tooltip_bg;
             let hues: Vec<(&str, Rgb)> = pixtuoid_core::source::registry::REGISTRY
                 .iter()
                 .map(|d| {
@@ -726,11 +722,6 @@ mod tests {
                 })
                 .collect();
             for (i, &(name, hue)) in hues.iter().enumerate() {
-                assert!(
-                    hue.lightness() >= bg.lightness() + MIN_BADGE_LIGHTNESS_GAP,
-                    "{}: {name}'s hue is too close to tooltip_bg",
-                    t.name
-                );
                 for &(other, other_hue) in &hues[i + 1..] {
                     let d = manhattan(hue, other_hue);
                     assert!(

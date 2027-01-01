@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.353 (Claude Code)",
-  "captured": "2026-12-19",
+  "version": "2.1.358 (Claude Code)",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 326
+    "blanked": 371
   },
-  "aimock": "1.50.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/ultra-effort.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/attachment/type": [
         "agent_listing_delta",
@@ -39,16 +37,17 @@
         "last-prompt",
         "mode",
         "queue-operation",
+        "system",
         "tools-used",
         "user"
       ]
     }
   },
   "sentinel_reads": {
-    "36cbce9e-12b1-4eb2-8339-837ddc64195e.jsonl": [
+    "73d2b248-d278-449b-80a8-17cf8b64f14a.jsonl": [
       "16:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens",
-      "22:/message/usage/cache_creation_input_tokens"
+      "23:/message/usage/cache_creation_input_tokens"
     ]
   }
 }

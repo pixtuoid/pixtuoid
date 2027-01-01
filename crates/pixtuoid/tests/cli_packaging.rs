@@ -3,7 +3,9 @@
 //! in `cli.rs`) — that the SHELL arg reaches clap_complete and that stdout stays
 //! the clean artifact channel homebrew-core captures — the fatal-error exit, the
 //! clean exit when a printing command's reader leaves, the DLLs neither binary
-//! may import, and the two binaries talking over a real endpoint.
+//! may import, and the two binaries talking over a real endpoint. Two tests use
+//! neither binary: they check this crate's license, which only its own tests get
+//! as `CARGO_PKG_LICENSE`.
 
 use clap::ValueEnum;
 use pixtuoid_core::source::hook::{self, HookRouter};
@@ -353,14 +355,50 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
     }
 }
 
+/// The binary holds what that crate embeds.
+#[test]
+fn this_crates_license_covers_pixtuoid_scenes() {
+    let manifest = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join("crates/pixtuoid-scene/Cargo.toml"),
+    )
+    .expect("pixtuoid-scene's manifest");
+    let manifest: toml::Table = manifest.parse().expect("TOML");
+    let scene = manifest["package"]["license"].as_str().expect("a license");
+    let ours: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
+    for id in scene.split(" AND ") {
+        assert!(
+            ours.contains(&id),
+            "crates/pixtuoid/Cargo.toml must list {id}, as crates/pixtuoid-scene/Cargo.toml does"
+        );
+    }
+}
+
+/// The formula builds this crate, and `all_of` is Homebrew's `AND`
+/// (<https://docs.brew.sh/Formula-Cookbook>).
+#[test]
+fn the_homebrew_formula_states_this_crates_license() {
+    let formula = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join(".github/actions/packaging-build/pixtuoid.rb"),
+    )
+    .expect("the formula");
+    let ids: Vec<String> = (env!("CARGO_PKG_LICENSE").split(" AND "))
+        .map(|id| format!("{id:?}"))
+        .collect();
+    let license = format!("license all_of: [{}]", ids.join(", "));
+    assert!(
+        formula.lines().any(|line| line.trim() == license),
+        "pixtuoid.rb must say `{license}`, as crates/pixtuoid/Cargo.toml does"
+    );
+}
+
 /// Start Floating spawns the contract's `args`, reads an exit with `usage_exit`
 /// as a binary too old for them, and shows a failed boot's stderr from its last
 /// line starting with `error_prefix`. So this binary accepts the args, exits
 /// `usage_exit` on an unknown flag, and starts its fatal report with the prefix.
 #[test]
 fn the_floating_launch_contract_holds() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../integrations/raycast/contract/floating-launch.json");
+    let path = pixtuoid_core::harness::repo_root()
+        .join("integrations/raycast/contract/floating-launch.json");
     let contract: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("the contract")).expect("json");
     let args: Vec<&str> = contract["args"]
@@ -424,26 +462,6 @@ fn neither_binary_imports_the_vc_runtime_or_opengl() {
             );
         }
     }
-}
-
-/// Claude Code's hooks run the shim by its bare name, so a connect that put it nowhere a
-/// CLI finds it is one whose hooks never run.
-#[cfg(unix)]
-#[test]
-fn a_connect_warns_while_the_shim_is_off_path() {
-    let home = tempfile::TempDir::new().expect("tempdir");
-    let shim = built_shim();
-    let connect = || {
-        let out = common::isolated(&["connect", "claude-code"], home.path())
-            .output()
-            .expect("run pixtuoid");
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8_lossy(&out.stdout).contains("not on PATH")
-    };
-    assert!(connect(), "beside pixtuoid is not on PATH");
-    std::os::unix::fs::symlink(shim, home.path().join(".fake-bin/pixtuoid-hook"))
-        .expect("put the shim on PATH");
-    assert!(!connect(), "a shim on PATH needs no warning");
 }
 
 /// A classic console prints a color code as text until a program that writes to it

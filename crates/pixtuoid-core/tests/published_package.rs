@@ -18,15 +18,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use pixtuoid_core::harness::repo_root;
 
 fn cargo(args: &[&str]) -> String {
     let out = Command::new(env!("CARGO"))
         .args(args)
         .arg("--offline")
-        .current_dir(root())
+        .current_dir(repo_root())
         .output()
         .expect("run cargo");
     assert!(
@@ -80,7 +78,8 @@ fn ships(name: &str, file: &str) -> bool {
 
 #[test]
 fn every_published_crate_carries_the_root_license_text() {
-    let license = std::fs::read_to_string(root().join("LICENSE")).expect("read the root LICENSE");
+    let license =
+        std::fs::read_to_string(repo_root().join("LICENSE")).expect("read the root LICENSE");
     for krate in published() {
         let name = &krate.name;
         let text = std::fs::read_to_string(krate.dir.join("LICENSE")).ok();
@@ -164,7 +163,7 @@ fn a_tree_link_off_head_is_caught_however_many_segments_its_ref_spans() {
 #[test]
 fn every_copy_of_the_readme_link_prefixes_is_the_repositorys() {
     let prefixes = RepoPrefixes::of(&repository());
-    let read = |file: &str| std::fs::read_to_string(root().join(file)).expect("read the copy");
+    let read = |file: &str| std::fs::read_to_string(repo_root().join(file)).expect("read the copy");
     let raw = prefixes.raw.trim_end_matches('/');
     assert!(
         read("scripts/gen-readme.mjs").contains(&format!("const RAW = '{raw}';")),
@@ -182,7 +181,7 @@ fn every_copy_of_the_readme_link_prefixes_is_the_repositorys() {
 
 /// `[workspace.package] repository`, which every published crate inherits.
 fn repository() -> String {
-    let manifest: toml::Table = std::fs::read_to_string(root().join("Cargo.toml"))
+    let manifest: toml::Table = std::fs::read_to_string(repo_root().join("Cargo.toml"))
         .expect("read the root manifest")
         .parse()
         .expect("parse the root manifest");
@@ -222,7 +221,7 @@ impl RepoPrefixes {
                 !target.starts_with(head.as_str())
                     && rest.match_indices('/').any(|(at, _)| {
                         let path = &rest[at + 1..];
-                        root()
+                        repo_root()
                             .join(path.split(['#', '?']).next().unwrap_or(path))
                             .exists()
                     })

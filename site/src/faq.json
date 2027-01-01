@@ -2,7 +2,7 @@
   {
     "q": "will it slow my agent down?",
     "a": "never — the hook's send is time-capped and it always exits 0, by contract.",
-    "cite": "the hook-shim contract (AGENTS.md, architecture invariant 5)",
+    "cite": "the hook-shim contract (AGENTS.md)",
     "src": "AGENTS.md#architecture-invariants-load-bearing"
   },
   {

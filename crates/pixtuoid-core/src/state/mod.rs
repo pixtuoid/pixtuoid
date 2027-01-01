@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::id::AgentId;
+use crate::source::ToolDetail;
 
 mod calls;
 mod correlation;
@@ -22,55 +23,6 @@ pub use turn_key::TurnKey;
 
 /// Maximum number of office floors a `SceneState` tracks.
 pub const MAX_FLOORS: usize = 10;
-
-// serde has no blanket `Arc<T>` impl, and its opt-in `rc` feature wouldn't
-// cover `Arc<Path>` anyway (no `Box<Path>: Deserialize`), so the snapshot
-// crosses through an owned `String` / `PathBuf`.
-mod arc_str_serde {
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Arc<str>, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(v)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<str>, D::Error> {
-        Ok(Arc::from(String::deserialize(d)?.as_str()))
-    }
-}
-
-mod opt_arc_str_serde {
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Option<Arc<str>>, s: S) -> Result<S::Ok, S::Error> {
-        v.as_deref().serialize(s)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        d: D,
-    ) -> Result<Option<Arc<str>>, D::Error> {
-        Ok(Option::<String>::deserialize(d)?.map(|s| Arc::from(s.as_str())))
-    }
-}
-
-mod arc_path_serde {
-    use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub(crate) fn serialize<S: Serializer>(v: &Arc<Path>, s: S) -> Result<S::Ok, S::Error> {
-        let p: &Path = v;
-        p.serialize(s)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Path>, D::Error> {
-        Ok(Arc::from(PathBuf::deserialize(d)?.as_path()))
-    }
-}
 
 /// Floor-local desk index — indexes a single floor's
 /// `SceneLayout::home_desks` (see `SceneLayout::home_desk`).
@@ -98,55 +50,28 @@ impl FloorDesk {
     }
 }
 
-/// Semantic category of the tool a `Running` slot is running, derived ONCE at
-/// slot entry ([`ToolKind::from_detail`]) so downstream deciders — the
-/// reducer's stale-window policy and the painter's monitor-glow tint — match on
-/// a typed kind instead of re-parsing the human-facing `detail` string.
+/// Semantic category of the tool a `Running` slot is running
+/// ([`ToolDetail::kind`](crate::source::ToolDetail::kind)), for the reducer's
+/// stale-window policy and the painter's monitor-glow tint.
 ///
 /// Deliberately NOT `#[non_exhaustive]`: the painter's glow map matches every
 /// variant, so adding a kind is a compile error there rather than a silent
 /// fall into a wildcard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(strum::VariantArray))]
 pub enum ToolKind {
     /// Subagent dispatch (the typed `ToolDetail::Task`, displayed "Delegating").
     Task,
-    /// Edit / Write / MultiEdit.
+    /// Writes or edits a text file.
     Edit,
-    /// Read.
+    /// Reads a text file.
     Read,
-    /// Bash.
-    Bash,
-    /// Grep / Glob.
+    /// Runs a shell command or a code-mode cell, or talks to one running.
+    Shell,
+    /// Searches files, by name or by content.
     Search,
     /// Anything else, including a detail-less Running.
     Other,
-}
-
-impl ToolKind {
-    /// The one production derivation, run by the reducer at slot entry.
-    pub fn from_detail(detail: &crate::source::ToolDetail) -> Self {
-        match detail {
-            crate::source::ToolDetail::Task => ToolKind::Task,
-            crate::source::ToolDetail::Generic { display } => Self::from_display(display),
-        }
-    }
-
-    /// The Generic-display half: first alphanumeric token → kind. Deliberately
-    /// has NO `"Agent" | "Task" | "Delegating"` arm — delegation is carried by
-    /// the typed `ToolDetail::Task`, and a Generic tool merely spelling those
-    /// words must not inherit delegation policy (the stale-window carve-out).
-    pub fn from_display(display: &str) -> Self {
-        match display
-            .split_once(|c: char| !c.is_alphanumeric())
-            .map_or(display, |(head, _)| head)
-        {
-            "Edit" | "Write" | "MultiEdit" => ToolKind::Edit,
-            "Read" => ToolKind::Read,
-            "Bash" => ToolKind::Bash,
-            "Grep" | "Glob" => ToolKind::Search,
-            _ => ToolKind::Other,
-        }
-    }
 }
 
 /// What an agent slot is doing right now.
@@ -163,7 +88,6 @@ pub enum ActivityState {
     RequiresAction {
         /// Why the agent requires action, as its newest open request
         /// ([`UserActionRequest`](crate::AgentEvent::UserActionRequest)) gives it.
-        #[serde(with = "opt_arc_str_serde")]
         reason: Option<Arc<str>>,
     },
 }
@@ -172,49 +96,70 @@ pub enum ActivityState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolUse {
     /// The call's id (pairs Start↔End).
-    #[serde(with = "opt_arc_str_serde")]
     pub tool_use_id: Option<Arc<str>>,
-    /// The tool's display detail, when known.
-    #[serde(with = "opt_arc_str_serde")]
-    pub detail: Option<Arc<str>>,
-    /// The bucketed tool kind (drives the per-tool glow/tally).
-    pub kind: ToolKind,
+    /// The tool it calls.
+    pub tool: CalledTool,
+}
+
+/// What is known of the tool a [`ToolUse`] calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalledTool {
+    /// The tool and its target.
+    Detail(ToolDetail),
+    /// The tool's kind alone: what a [`crate::remote`] line carries, and
+    /// [`ToolKind::Other`] for a start with no detail.
+    Kind(ToolKind),
+}
+
+impl CalledTool {
+    /// The tool and its target, where known.
+    pub fn detail(&self) -> Option<&ToolDetail> {
+        match self {
+            Self::Detail(detail) => Some(detail),
+            Self::Kind(_) => None,
+        }
+    }
+
+    /// The kind of work it does (drives the per-tool glow and tally).
+    pub fn kind(&self) -> ToolKind {
+        match self {
+            Self::Detail(detail) => detail.kind(),
+            Self::Kind(kind) => *kind,
+        }
+    }
+
+    /// Whether it dispatches a subagent.
+    pub(crate) fn is_task(&self) -> bool {
+        self.kind() == ToolKind::Task
+    }
 }
 
 impl ToolUse {
-    /// What a start of `call` shows. Its kind is read off the typed `detail`
-    /// before that is erased to the HUD display string.
-    pub(crate) fn started(
-        call: Option<Arc<str>>,
-        detail: Option<&crate::source::ToolDetail>,
-    ) -> Self {
+    /// What a start of `call` shows.
+    pub(crate) fn started(call: Option<Arc<str>>, detail: Option<&ToolDetail>) -> Self {
         Self {
             tool_use_id: call,
-            detail: detail.map(|d| Arc::<str>::from(d.display())),
-            kind: detail.map_or(ToolKind::Other, ToolKind::from_detail),
+            tool: detail.map_or(CalledTool::Kind(ToolKind::Other), |d| {
+                CalledTool::Detail(d.clone())
+            }),
         }
     }
 }
 
-/// How an [`AgentSlot`]'s display label came to be — recorded at mint time so
-/// whether a later label replaces it ([`SlotLabel::yields_to`])
-/// doesn't rest on string-shape sniffing. One variant per REAL mint site.
+/// How an [`AgentSlot`]'s display label came to be, recorded at mint time so
+/// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Monotonic `{prefix}#N` ordinal minted with no cwd — no information, upgradable.
-    OrdinalGhost,
-    /// Bare registry prefix from an empty-cwd deriver fallback — upgradable.
-    PrefixFallback,
-    /// Derived from the cwd basename (`cc·repo`-style) — real information.
-    CwdDerived,
-    /// Externally supplied display name (subagent name, a rename) — real information.
+    /// Its folder's name, or the bare prefix where that names nothing: it follows
+    /// the session to another folder, and any rename replaces it.
+    Derived,
+    /// Externally supplied display name (subagent name, a rename).
     Renamed,
 }
 
 /// An [`AgentSlot`]'s display label + the provenance it was minted with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SlotLabel {
-    #[serde(with = "arc_str_serde")]
     text: Arc<str>,
     provenance: LabelProvenance,
 }
@@ -237,16 +182,18 @@ impl SlotLabel {
         }
     }
 
-    pub(crate) fn ordinal_ghost(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::OrdinalGhost)
+    pub(crate) fn derived(text: impl Into<Arc<str>>) -> Self {
+        Self::new(text, LabelProvenance::Derived)
     }
 
-    pub(crate) fn prefix_fallback(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::PrefixFallback)
-    }
-
-    pub(crate) fn cwd_derived(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::CwdDerived)
+    /// The name the folder `cwd` gives `source`'s agent, or the bare prefix when
+    /// `cwd` has no last part.
+    pub fn from_cwd_or_prefix(source: &str, cwd: &Path) -> Self {
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        Self::derived(
+            crate::source::decoder::cwd_basename_label(prefix, cwd)
+                .unwrap_or_else(|| prefix.to_owned()),
+        )
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {
@@ -258,29 +205,9 @@ impl SlotLabel {
         Arc::clone(&self.text)
     }
 
-    #[cfg(test)]
-    pub(crate) fn provenance(&self) -> LabelProvenance {
-        self.provenance
-    }
-
-    /// Whether this label is a placeholder, which any later label replaces.
-    pub(crate) fn is_upgradable(&self) -> bool {
-        matches!(
-            self.provenance,
-            LabelProvenance::OrdinalGhost | LabelProvenance::PrefixFallback
-        )
-    }
-
-    /// Whether `incoming` replaces this label: a rename's own name replaces
-    /// any, and anything else only a placeholder.
-    pub(crate) fn yields_to(&self, incoming: &Self) -> bool {
-        incoming.provenance == LabelProvenance::Renamed || self.is_upgradable()
-    }
-
-    /// Whether a [`LabelHint`](crate::AgentEvent::LabelHint)'s `hint` replaces
-    /// this label: as [`yields_to`](Self::yields_to), unless a rename named it.
-    pub(crate) fn yields_to_hint(&self, hint: &Self) -> bool {
-        self.provenance != LabelProvenance::Renamed && self.yields_to(hint)
+    /// Whether a rename gave this label, which only another replaces.
+    pub(crate) fn is_renamed(&self) -> bool {
+        self.provenance == LabelProvenance::Renamed
     }
 }
 
@@ -304,7 +231,7 @@ impl std::fmt::Display for SlotLabel {
     }
 }
 
-/// Test-fixture convenience: a plain string reads as a non-upgradable `Renamed`
+/// Test-fixture convenience: a plain string reads as a `Renamed`
 /// label. Production mint sites use the explicit constructors.
 impl From<&str> for SlotLabel {
     fn from(text: &str) -> Self {
@@ -326,13 +253,10 @@ pub struct AgentSlot {
     /// This agent's stable identity — the `SceneState::agents` map key.
     pub agent_id: AgentId,
     /// Registry name of the source that produced this agent (e.g. `claude-code`, `codex`).
-    #[serde(with = "arc_str_serde")]
     pub source: Arc<str>,
     /// Source-native session identifier this slot is keyed under.
-    #[serde(with = "arc_str_serde")]
     pub session_id: Arc<str>,
     /// The agent's working directory; its basename drives the derived label.
-    #[serde(with = "arc_path_serde")]
     pub cwd: Arc<Path>,
     /// Display name + how it was derived (see `SlotLabel`).
     pub label: SlotLabel,
@@ -356,29 +280,30 @@ pub struct AgentSlot {
     /// Its desk; `None` while it is unseated, counted but drawn nowhere. A new
     /// layout ([`SceneState::set_capacities`]) or a remote lender's return moves it.
     pub desk: Option<FloorDesk>,
-    /// Monotonic count of tool calls this agent has made this session.
+    /// Monotonic count of the tool calls pixtuoid has read from this agent, subagent
+    /// dispatches aside; short of its session's own where this slot began after an
+    /// end its transcript names, or after a sweep.
     pub tool_call_count: u32,
-    /// Cumulative milliseconds spent in the `Running` state.
+    /// Milliseconds spent in the `Running` spans that have ended;
+    /// [`Self::running_ms_at`] adds the open one.
     pub running_ms: u64,
-    /// Whether `cwd` is a placeholder rather than a real working directory.
+    /// Whether `cwd` is empty, with no parent at the session's start and no
+    /// hook's [`Identity`](crate::AgentEvent::Identity) since, so that the stale
+    /// sweep takes it early. On a device, whether its server named no folder.
     pub unknown_cwd: bool,
     /// The dispatching parent, for a subagent slot (`None` for a top-level session).
     pub parent_id: Option<AgentId>,
-    /// The agent process's pid + recycle marker — the focus-jump channel for
-    /// hook-only sources, refreshed per event and never downgraded to `None`.
+    /// The agent process's pid + recycle marker — the focus-jump channel for sources
+    /// a shim or plugin stamps, refreshed per event and never downgraded to `None`.
     /// The click-time guard re-reads the marker and refuses a recycled pid
-    /// (#527). Transcript-family sources stay `None` here — their pid channel
-    /// is the liveness probe, queried at click time.
+    /// (#527). Sources whose channel is `TranscriptProbe` stay `None` here: their
+    /// probe is queried at click time.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub pid: Option<crate::source::PidIdentity>,
     /// The RAW model string, uninterpreted wire truth: the last
     /// [`ModelInfo`](crate::AgentEvent::ModelInfo)'s, so a mid-session `/model`
     /// switch tracks, else the last [`ModelHint`](crate::AgentEvent::ModelHint)'s.
-    #[serde(
-        with = "opt_arc_str_serde",
-        skip_serializing_if = "Option::is_none",
-        default
-    )]
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub model: Option<Arc<str>>,
     /// The RAW effort level last seen. The scene layer shows the value only
     /// within its TTL — no sighting means it drops off.
@@ -390,8 +315,9 @@ pub struct AgentSlot {
     /// [`AgentEvent::Ultracode`]: crate::source::AgentEvent::Ultracode
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub ultracode: bool,
-    /// Session-cumulative FRESH tokens (new input + cache writes + output —
-    /// cache READS excluded), accumulated from `AgentEvent::Usage` deltas. Flat
+    /// FRESH tokens (new input + cache writes + output — cache READS excluded)
+    /// pixtuoid has read from this agent, short of its session's own as
+    /// `tool_call_count` is, accumulated from `AgentEvent::Usage` deltas. Flat
     /// (not inside `last_usage`) on purpose: a monotone accumulator like
     /// `tool_call_count`, independent of any one reading.
     #[serde(skip_serializing_if = "u64_is_zero", default)]
@@ -406,6 +332,19 @@ impl AgentSlot {
     /// out without a desk never takes one: seated, it would appear partway through its exit.
     pub fn claims_a_desk(&self) -> bool {
         self.desk.is_some() || self.exiting_at.is_none()
+    }
+
+    /// Milliseconds spent `Running` up to `now`, the open span included.
+    pub fn running_ms_at(&self, now: SystemTime) -> u64 {
+        let open = match self.state {
+            ActivityState::Running { .. } => now
+                .duration_since(self.state_started_at)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            ActivityState::Idle | ActivityState::RequiresAction { .. } => 0,
+        };
+        // A device's `running_ms` is whatever its server sent.
+        self.running_ms.saturating_add(open)
     }
 
     /// Whether its exit walk has had [`EXIT_GRACE_WINDOW`](reducer::EXIT_GRACE_WINDOW)
@@ -426,7 +365,6 @@ fn u64_is_zero(v: &u64) -> bool {
 #[non_exhaustive]
 pub struct EffortObservation {
     /// The RAW effort string as observed on the wire (uninterpreted).
-    #[serde(with = "arc_str_serde")]
     pub value: Arc<str>,
     /// When `value` was last observed — the effort's freshness clock.
     pub seen_at: SystemTime,
@@ -913,6 +851,37 @@ mod tests {
     }
 
     #[test]
+    fn the_time_running_counts_the_open_span_only_while_running() {
+        use std::time::Duration;
+        let slot = make_slot(AgentId::from_transcript_path("/p/run.jsonl"), 0);
+        let running = AgentSlot {
+            state: ActivityState::Running { item: None },
+            running_ms: 1_000,
+            ..slot
+        };
+        let entered = running.state_started_at;
+        let later = entered + Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(later), 3_000);
+        let backward = entered - Duration::from_secs(2);
+        assert_eq!(running.running_ms_at(backward), 1_000, "a backward clock");
+        let sent = AgentSlot {
+            running_ms: u64::MAX,
+            ..running.clone()
+        };
+        assert_eq!(sent.running_ms_at(later), u64::MAX);
+        for state in [
+            ActivityState::Idle,
+            ActivityState::RequiresAction { reason: None },
+        ] {
+            let resting = AgentSlot {
+                state,
+                ..running.clone()
+            };
+            assert_eq!(resting.running_ms_at(later), 1_000, "{:?}", resting.state);
+        }
+    }
+
+    #[test]
     fn scene_state_json_round_trips_losslessly() {
         // The tree has no PartialEq (deliberate), so round-trip stability is
         // asserted via canonical-JSON equality.
@@ -923,8 +892,7 @@ mod tests {
         slot_a.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("tuid-1")),
-                detail: Some(Arc::from("Read · src/main.rs")),
-                kind: ToolKind::Read,
+                tool: CalledTool::Detail("Read: main.rs".into()),
             }),
         };
         s.agents.insert(a, slot_a);

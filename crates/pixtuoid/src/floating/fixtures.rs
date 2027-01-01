@@ -1,4 +1,5 @@
-//! Test fixtures the floating modules' tests share.
+//! Test fixtures the floating modules' tests share; the Sources panel's test
+//! reads [`smallest_window`] too.
 
 use pixtuoid_core::state::SceneState;
 use pixtuoid_scene::layout::Size;
@@ -6,7 +7,7 @@ use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::sprite::format::Density;
 use winit::dpi::LogicalSize;
 
-use super::geometry::ScaledWindow;
+use super::geometry::{ScaledWindow, Zoom, min_window, window_geometry};
 
 /// The bundled pack's densest art, which the window draws at.
 pub(super) fn density() -> Density {
@@ -15,6 +16,13 @@ pub(super) fn density() -> Density {
 
 pub(super) fn window_1x(w: u32, h: u32) -> ScaledWindow {
     ScaledWindow::on_screen(LogicalSize::new(w, h), 1.0)
+}
+
+/// The smallest window a user can drag to, in px, and where it draws.
+pub(crate) fn smallest_window() -> ((u32, u32), PixelFit) {
+    let window = ScaledWindow::on_screen(min_window(density()), 1.0);
+    let at = window_geometry(window, density(), Zoom::default());
+    (window.physical.into(), at)
 }
 
 /// The window's geometry for an office `size` units big, at the test
@@ -35,7 +43,7 @@ pub(super) fn cutaway(size: Size) -> PixelFit {
 /// Local twin of the TUI harness's `running_on` — `tui` and `floating` are sibling
 /// painters that don't share code, test helpers included.
 pub(super) fn running_on(path: &str, floor: usize, desk: usize) -> pixtuoid_core::state::AgentSlot {
-    use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, AgentSlot, CalledTool, FloorDesk, ToolUse};
     use std::sync::Arc;
     let started = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     AgentSlot {
@@ -47,8 +55,7 @@ pub(super) fn running_on(path: &str, floor: usize, desk: usize) -> pixtuoid_core
         state: ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
-                kind: ToolKind::from_display("Edit"),
+                tool: CalledTool::Detail("Edit".into()),
             }),
         },
         state_started_at: started,

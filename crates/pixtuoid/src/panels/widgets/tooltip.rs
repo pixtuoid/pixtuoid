@@ -3,10 +3,9 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use super::to_color;
-use crate::panels::clip_widget_rect;
 use pixtuoid_core::AgentId;
 use pixtuoid_scene::display::cells::{CellMap, CellRect};
-use pixtuoid_scene::display::{Badge, HostText, TextRole, TextRun};
+use pixtuoid_scene::display::{Badge, HostText, Icon, TextRole, TextRun};
 use pixtuoid_scene::layout::Bounds;
 use pixtuoid_scene::look::Dim;
 use pixtuoid_scene::tooltip::Tooltip;
@@ -88,7 +87,8 @@ pub(crate) fn paint_badges(
         let on_plate = Style::default().bg(to_color(*plate));
         let line = if hovered == Some(*agent) {
             let style = on_plate.fg(Color::White).add_modifier(Modifier::BOLD);
-            Line::from(Span::styled(format!("\u{25b8}{}", name.text()), style))
+            let pointer = Icon::Pointer.terminal();
+            Line::from(Span::styled(format!("{pointer}{}", name.text()), style))
         } else {
             Line::from(vec![
                 Span::styled(
@@ -150,18 +150,18 @@ fn line_width(line: &Line<'_>) -> u16 {
 
 /// Write `line` into scene cells `at`, clipped to `scene_rect`.
 fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect: Rect) {
-    if let Some(r) = clip_widget_rect(
-        Rect {
-            x: scene_rect.x.saturating_add(at.x),
-            y: scene_rect.y.saturating_add(at.y),
-            width: at.w,
-            height: at.h,
-        },
-        scene_rect,
-    ) {
-        super::blank_cut_halves(f.buffer_mut(), r);
-        f.buffer_mut().set_line(r.x, r.y, &line, r.width);
+    let r = Rect {
+        x: scene_rect.x.saturating_add(at.x),
+        y: scene_rect.y.saturating_add(at.y),
+        width: at.w,
+        height: at.h,
     }
+    .intersection(scene_rect);
+    if r.is_empty() {
+        return;
+    }
+    super::blank_cut_halves(f.buffer_mut(), r);
+    f.buffer_mut().set_line(r.x, r.y, &line, r.width);
 }
 
 /// Paint `tip` by the pointer at `at`: its [`card`](Tooltip::card) where
@@ -174,7 +174,7 @@ pub(crate) fn paint_tooltip(
     theme: &pixtuoid_scene::theme::Theme,
 ) {
     let TooltipAt { mx, my, scene_rect } = at;
-    let card = tip.card(theme);
+    let card = tip.card(theme, scene_rect.width);
     let area = CellRect {
         x: scene_rect.x,
         y: scene_rect.y,
@@ -187,13 +187,11 @@ pub(crate) fn paint_tooltip(
         y: placed.y,
         width: placed.w,
         height: placed.h,
-    };
-    let Some(clipped) = clip_widget_rect(rect, scene_rect) else {
-        return;
-    };
-    super::cast_drop_shadow(f, clipped);
-    super::blank_cut_halves(f.buffer_mut(), clipped);
-    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), clipped);
+    }
+    .intersection(scene_rect);
+    super::cast_drop_shadow(f, rect);
+    super::blank_cut_halves(f.buffer_mut(), rect);
+    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), rect);
 }
 
 #[cfg(test)]
@@ -201,7 +199,7 @@ mod tests {
     use super::super::tests::{idle, slot_with};
     use super::{Dim, TooltipAt, paint_tooltip};
     use pixtuoid_scene::display::GatewayCard;
-    use pixtuoid_scene::tooltip::{DETAIL_CHARS, Tooltip, mascot_text as mascot_tooltip_text};
+    use pixtuoid_scene::tooltip::{Tooltip, mascot_text as mascot_tooltip_text};
 
     /// Each tooltip the TUI shows, built by the shared model and painted by
     /// [`paint_tooltip`], as `renderer::flush_classic` does.
@@ -1081,88 +1079,42 @@ mod tests {
         );
     }
 
+    /// A card over a narrow office is laid out for it, not cut by its edge.
     #[test]
-    fn both_detail_sources_clip_at_the_one_card_budget() {
-        use std::path::Path;
-        use std::sync::Arc;
-        use std::time::{Duration, SystemTime};
-
-        use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
-        use pixtuoid_core::{AgentId, SceneState};
-
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_716_286_800);
-        let id = AgentId::from_transcript_path("/budget/0.jsonl");
-        // Long enough that DETAIL_CHARS + 1 chars still exist to over-render.
-        let payload: String = ('a'..='z').chain('A'..='Z').collect();
-        let render = |state: ActivityState| {
-            let slot = AgentSlot {
-                agent_id: id,
-                source: Arc::from("claude-code"),
-                session_id: Arc::from("s"),
-                cwd: Arc::from(Path::new("/repo")),
-                label: "budget".into(),
-                state,
-                state_started_at: now,
-                created_at: now - Duration::from_secs(2),
-                arrived_at: Some(now - Duration::from_secs(2)),
-                last_event_at: now,
-                exiting_at: None,
-                desk: Some(FloorDesk::new(0, 0)),
-                tool_call_count: 0,
-                running_ms: 0,
-                unknown_cwd: false,
-                parent_id: None,
-                pid: None,
-                model: None,
-                effort: None,
-                ultracode: false,
-                tokens_used: 0,
-                last_usage: None,
-            };
-            let mut scene = SceneState::uniform(12);
-            scene.agents.insert(id, slot);
-            let mut term = Terminal::new(TestBackend::new(90, 30)).unwrap();
+    fn a_card_fits_the_office_it_opens_over() {
+        use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
+        let tool = format!("mcp__{}", "x".repeat(80));
+        let slot = slot_with(
+            ActivityState::Running {
+                item: Some(ToolUse {
+                    tool: CalledTool::Detail(tool.as_str().into()),
+                    tool_use_id: None,
+                }),
+            },
+            "cc\u{b7}web",
+        );
+        let id = slot.agent_id;
+        let mut scene = pixtuoid_core::SceneState::uniform(12);
+        scene.agents.insert(id, slot);
+        for cols in [30, 55, 160] {
+            let mut term = Terminal::new(TestBackend::new(cols, 30)).unwrap();
             term.draw(|f| {
-                paint_hover_tooltip(
-                    f,
-                    &scene,
-                    id,
-                    TooltipAt {
-                        mx: 20,
-                        my: 12,
-                        scene_rect: f.area(),
-                    },
-                    now,
-                    &theme::NORMAL,
-                );
+                let at = TooltipAt {
+                    mx: 2,
+                    my: 2,
+                    scene_rect: f.area(),
+                };
+                let now = std::time::SystemTime::UNIX_EPOCH;
+                paint_hover_tooltip(f, &scene, id, at, now, &theme::NORMAL);
             })
             .unwrap();
-            buffer_text(&term)
-        };
-
-        let budget = DETAIL_CHARS;
-        let fits: String = payload.chars().take(budget).collect();
-        let overruns: String = payload.chars().take(budget + 1).collect();
-
-        let running = render(ActivityState::Running {
-            item: Some(ToolUse {
-                detail: Some(Arc::from(format!("Read {payload}").as_str())),
-                kind: ToolKind::Read,
-                tool_use_id: None,
-            }),
-        });
-        assert!(
-            running.contains(&fits) && !running.contains(&overruns),
-            "the Running tool-detail row must clip at exactly {budget} chars, got: {running:?}"
-        );
-
-        let requires_action = render(ActivityState::RequiresAction {
-            reason: Some(Arc::from(payload.as_str())),
-        });
-        assert!(
-            requires_action.contains(&fits) && !requires_action.contains(&overruns),
-            "the RequiresAction reason row must clip at the SAME {budget} chars, got: {requires_action:?}"
-        );
+            let buf = term.backend().buffer();
+            let row = (0..buf.area.height)
+                .map(|y| -> String { (0..cols).map(|x| buf[(x, y)].symbol()).collect() })
+                .find(|row| row.contains("Running"))
+                .expect("the state's row");
+            assert!(row.trim_end().ends_with('\u{2026}'), "{cols}: {row:?}");
+        }
     }
 
     #[test]
@@ -1174,8 +1126,8 @@ mod tests {
             height: 24,
         };
 
-        // Box height is 3 (1 content line wrapped in `Padding::uniform(1)`), so the
-        // content row = box-top + 1.
+        // Box height is 3 (1 content line inside its padding), so the content row
+        // = box-top + 1.
         let mut top = Terminal::new(TestBackend::new(40, 24)).unwrap();
         top.draw(|f| {
             paint_simple_tooltip(

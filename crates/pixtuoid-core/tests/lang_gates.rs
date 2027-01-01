@@ -6,39 +6,19 @@
 //! `exclude`.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
+use pixtuoid_core::harness::{repo_root, tracked_files};
 use serde_json::Value;
 
 const PLUGIN_DIR: &str = "crates/pixtuoid/src/install";
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 fn read(path: &str) -> String {
-    std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-/// Every tracked path, as git spells it.
-fn tracked() -> Vec<String> {
-    let out = Command::new("git")
-        .current_dir(root())
-        .args(["ls-files", "-z"])
-        .output()
-        .expect("git ls-files");
-    assert!(out.status.success(), "git ls-files failed");
-    out.stdout
-        .split(|&b| b == 0)
-        .filter(|name| !name.is_empty())
-        .map(|name| String::from_utf8_lossy(name).into_owned())
-        .collect()
+    std::fs::read_to_string(repo_root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
 #[test]
 fn every_shipped_plugin_has_its_contract_row_and_its_selftest() {
-    let tracked = tracked();
+    let tracked = tracked_files();
     let contract: Value =
         serde_json::from_str(&read(&format!("{PLUGIN_DIR}/plugin-contract.json")))
             .expect("the contract");

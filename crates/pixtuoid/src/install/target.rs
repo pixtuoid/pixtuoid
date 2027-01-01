@@ -8,10 +8,16 @@ use anyhow::Result;
 /// that resolver too or it writes the developer's real plugin.
 pub(crate) type RenderBeside = fn(hook_cmd: &str) -> Result<Vec<(PathBuf, String)>>;
 
-pub(crate) type HookCommand = fn(resolved: &Path, explicit: bool) -> Result<String>;
-
-/// Where the shim a rendered plugin file bakes lives, read back from its content.
-pub(crate) type InstalledShim = fn(content: &str) -> crate::install::verify::ShimRef;
+/// How a target's hooks run the shim.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum HookForm {
+    /// Its CLI or plugin spawns the path with no shell.
+    Path,
+    /// Its CLI hands the command to a shell, where it names the target's source.
+    Shell,
+    /// Its CLI reads the command its own way.
+    Own(fn(shim: &Path) -> Result<String>),
+}
 
 /// A target's owned files, whichever kind of primary keys them: all `install::converge_files`
 /// is handed, so it cannot reach a config merge or a host registration.
@@ -19,9 +25,9 @@ pub(crate) type InstalledShim = fn(content: &str) -> crate::install::verify::Shi
 pub(crate) enum OwnedFiles {
     Primary {
         render: fn(hook_cmd: &str) -> Result<String>,
-        installed_shim: InstalledShim,
+        verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
     },
-    /// Its first file bakes the shim the way [`crate::install::verify::baked_shim`]
+    /// Its first file bakes the shim the way [`crate::install::verify::baked_hook_path`]
     /// reads it, the reader doctor's `check_beside_shim` shares.
     Beside(RenderBeside),
 }
@@ -38,21 +44,12 @@ impl OwnedFiles {
         }
     }
 
-    pub(crate) fn installed_shim(self, content: &str) -> crate::install::verify::ShimRef {
+    pub(crate) fn installed_shim(self, content: &str) -> Option<PathBuf> {
         match self {
-            OwnedFiles::Primary { installed_shim, .. } => installed_shim(content),
-            OwnedFiles::Beside(_) => crate::install::verify::baked_shim(content),
+            OwnedFiles::Primary { verify_schema, .. } => verify_schema(content).shim,
+            OwnedFiles::Beside(_) => crate::install::verify::baked_hook_path(content),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BinaryStrategy {
-    /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
-    /// (falls back to the bare name); warn if not on PATH.
-    BareNameOnPath,
-    /// EMBED the resolved absolute path. An unresolvable binary is FATAL.
-    EmbedAbsolute,
 }
 
 /// A merge's `changed` compares the PARSED document before and after, never the
@@ -80,16 +77,8 @@ pub struct Target {
     /// fn not a const). Errs when no home dir resolves — a CWD fallback would
     /// "succeed" with a file the CLI never reads.
     pub(crate) default_config_path: fn() -> Result<PathBuf>,
-    /// Build the command string written into config from the resolved binary.
-    /// `explicit` (the user set
-    /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV)) always wins
-    /// over a bare PATH-resolved name. Usually this IS the verbatim command written for every
-    /// event, but a Config target's `merge_install` MAY append a per-entry suffix —
-    /// CodeWhale bakes ` --event <name>` onto each entry, so its `hook_command`
-    /// returns a per-source BASE that `merge_install` extends.
-    pub(crate) hook_command: HookCommand,
+    pub(crate) hook_form: HookForm,
     pub(crate) primary: Primary,
-    pub(crate) binary_strategy: BinaryStrategy,
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
     pub(crate) presence_probe: fn() -> bool,
@@ -107,6 +96,17 @@ pub struct Target {
 }
 
 impl Target {
+    /// The command its hooks run `shim` by, whole for each event but CodeWhale's, whose
+    /// merge adds ` --event <name>`.
+    pub(crate) fn hook_command(&self, shim: &Path) -> Result<String> {
+        use crate::install::{hook_cmd::shell_hook_command, merge::hook_path_str};
+        match self.hook_form {
+            HookForm::Path => hook_path_str(shim).map(str::to_owned),
+            HookForm::Shell => Ok(shell_hook_command(hook_path_str(shim)?, self.core_source)),
+            HookForm::Own(command) => command(shim),
+        }
+    }
+
     /// Its source's [`display_name`](pixtuoid_core::source::display_name), or
     /// `core_source` for an id with no row, which
     /// `every_target_names_a_registered_source` keeps every shipped target off.
@@ -220,8 +220,8 @@ impl Pickup {
             Pickup::Watches => None,
             Pickup::NextStart => Some(RESTART_STEP),
             Pickup::Plugin(host) => match host.refresh {
-                // A connect runs the reload.
-                Refresh::Reload(_) => None,
+                // A running session loads the rewrite itself, or a connect runs the reload.
+                Refresh::Watches | Refresh::Reload(_) => None,
                 Refresh::NextStart | Refresh::Recopy(_) => Some(RESTART_STEP),
             },
         }
@@ -238,8 +238,8 @@ pub(crate) enum Primary {
         merge_install: fn(content: &str, hook_cmd: &str) -> Result<MergeOutcome>,
         /// Remove only managed entries. Same empty rule.
         merge_uninstall: fn(content: &str) -> Result<MergeOutcome>,
-        /// Verify the installed config is structurally sound — PURE over the config
-        /// content, extracting the shim path for `install::verify_target` to stat.
+        /// Verify the installed config is structurally sound, touching no file:
+        /// `install::verify_target` stats the shim path it extracts.
         /// Per-source format knowledge stays here, like the merge fns.
         verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
         /// Files pixtuoid owns beside the config, where [`RenderBeside`] says they
@@ -253,7 +253,6 @@ pub(crate) enum Primary {
     Owned {
         /// The primary's whole content, `hook_cmd` baked in.
         render: fn(hook_cmd: &str) -> Result<String>,
-        installed_shim: InstalledShim,
         /// Whether `content` holds hooks a disconnect removes; errs on content its
         /// format can't read.
         holds_hooks: fn(content: &str) -> Result<bool>,
@@ -308,11 +307,11 @@ impl Primary {
             Primary::Config { beside, .. } => beside.map(OwnedFiles::Beside),
             Primary::Owned {
                 render,
-                installed_shim,
+                verify_schema,
                 ..
             } => Some(OwnedFiles::Primary {
                 render,
-                installed_shim,
+                verify_schema,
             }),
         }
     }
@@ -347,7 +346,7 @@ impl HostRegistration {
     pub(crate) fn copy(&self) -> Option<&PluginCopy> {
         match &self.refresh {
             Refresh::Recopy(copy) => Some(copy),
-            Refresh::NextStart | Refresh::Reload(_) => None,
+            Refresh::NextStart | Refresh::Watches | Refresh::Reload(_) => None,
         }
     }
 }
@@ -356,6 +355,8 @@ impl HostRegistration {
 pub(crate) enum Refresh {
     /// Its next start loads the files in place.
     NextStart,
+    /// A running session loads the files in place again once they change.
+    Watches,
     Recopy(PluginCopy),
     Reload(PluginReload),
 }
@@ -406,23 +407,15 @@ pub(crate) const CLAUDE: Target = Target {
     name: "claude",
     core_source: pixtuoid_core::source::claude_code::SOURCE_NAME,
     default_config_path: crate::install::claude::default_config_path,
-    hook_command: crate::install::claude::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::claude::render_hooks,
-        installed_shim: crate::install::claude::installed_shim,
         holds_hooks: |c| {
             crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
         },
         removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::claude::verify_schema,
         retired: None,
-    },
-    // Windows: the exec form embeds the absolute path, and a hook spawned without
-    // a shell can't PATH-search, so an unresolvable binary is fatal there.
-    binary_strategy: if cfg!(windows) {
-        BinaryStrategy::EmbedAbsolute
-    } else {
-        BinaryStrategy::BareNameOnPath
     },
     presence_probe: crate::install::claude::detect_installed,
     own_step: None,
@@ -435,10 +428,11 @@ pub(crate) const CODEX: Target = Target {
     name: "codex",
     core_source: pixtuoid_core::source::codex::SOURCE_NAME,
     default_config_path: crate::install::codex::default_config_path,
-    hook_command: crate::install::codex::hook_command,
+    // Codex runs it on Windows too unless the entry sets a `commandWindows`
+    // (https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739).
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::codex::render_hooks,
-        installed_shim: crate::install::codex::installed_shim,
         holds_hooks: |c| {
             crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
         },
@@ -446,7 +440,6 @@ pub(crate) const CODEX: Target = Target {
         verify_schema: crate::install::codex::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codex::detect_installed,
     // Untrusted hooks never run, and a changed hook asks again
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
@@ -463,16 +456,14 @@ pub(crate) const REASONIX: Target = Target {
     name: "reasonix",
     core_source: pixtuoid_core::source::reasonix::SOURCE_NAME,
     default_config_path: crate::install::reasonix::default_config_path,
-    hook_command: crate::install::reasonix::hook_command,
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::reasonix::render_manifest,
-        installed_shim: crate::install::reasonix::installed_shim,
         holds_hooks: crate::install::reasonix::holds_hooks,
         removed: crate::install::reasonix::removed_manifest,
         verify_schema: crate::install::reasonix::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::reasonix::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::reasonix::HOST),
@@ -484,21 +475,29 @@ pub(crate) const CODEWHALE: Target = Target {
     name: "codewhale",
     core_source: pixtuoid_core::source::codewhale::SOURCE_NAME,
     default_config_path: crate::install::codewhale::default_config_path,
-    hook_command: crate::install::codewhale::hook_command,
+    hook_form: HookForm::Shell,
     primary: Primary::Config {
         merge_install: crate::install::codewhale::merge_install,
         merge_uninstall: crate::install::codewhale::merge_uninstall,
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:319-320,351-352`, `docs/HOOKS.md:36`, `docs/INSTALL.md:42-44` @ v0.10.6)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/PLUGINS.md?plain=1#L320-L321, `#L352-L353`, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/HOOKS.md?plain=1#L36, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/INSTALL.md?plain=1#L42-L44)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
-    own_step: None,
-    // Hooks load at launch, and only an action in a session, such as a workspace switch,
-    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
-    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
+    own_step: Some(OwnStep::Always(
+        "running sessions and the desktop app load the hooks once restarted",
+    )),
+    // Neither the CLI nor the desktop app picks up a config change by itself once running.
+    // The CLI's hooks load at launch, and only an action in a session, such as a
+    // workspace switch, rebinds them
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
+    // https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/ui/apply.rs#L3751-L3760).
+    // The desktop app's engine loads the hooks with each thread, from the config it holds in
+    // memory
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_threads/manager.rs#L16341-L16348),
+    // which it re-reads only on a request such as `POST /v1/config/reload`
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/app-server/src/runtime_api.rs#L15033-L15045).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
@@ -513,10 +512,9 @@ pub(crate) const OPENCODE: Target = Target {
     name: "opencode",
     core_source: pixtuoid_core::source::opencode::SOURCE_NAME,
     default_config_path: crate::install::opencode::default_config_path,
-    hook_command: crate::install::opencode::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::opencode::render_plugin,
-        installed_shim: crate::install::verify::baked_shim,
         holds_hooks: crate::install::opencode::holds_hooks,
         removed: || Ok(crate::install::opencode::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::opencode::verify_schema,
@@ -524,12 +522,14 @@ pub(crate) const OPENCODE: Target = Target {
         // plugin failed on every start (`packages/core/src/plugin/supervisor.ts:57-59`, v2.2.7).
         retired: Some(crate::install::opencode::V1_REMOVED_STUB),
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // A post-uninstall stub still exists, so detect on opencode's own dirs
     // rather than our plugin file.
     presence_probe: crate::install::opencode::detect_installed,
     own_step: None,
-    // `packages/core/src/plugin/supervisor.ts:219` watches `plugins/`.
+    // It reloads its plugins
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/plugin/supervisor.ts#L245-L264)
+    // on any change under its `plugins/`
+    // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/config/plugin/source.ts#L84-L93).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || pixtuoid_core::source::opencode::DECODED_EVENTS.to_vec(),
@@ -539,20 +539,18 @@ pub(crate) const GROK: Target = Target {
     name: "grok",
     core_source: pixtuoid_core::source::grok::SOURCE_NAME,
     default_config_path: crate::install::grok::default_config_path,
-    hook_command: crate::install::grok::hook_command,
+    hook_form: HookForm::Own(crate::install::grok::hook_command),
     primary: Primary::Owned {
         render: crate::install::grok::render_hooks,
-        installed_shim: crate::install::grok::installed_shim,
         holds_hooks: crate::install::grok::holds_hooks,
         removed: || Ok(crate::install::grok::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::grok::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::grok::detect_installed,
     own_step: None,
     // Hooks reload mid-session only on the user's `r` in its Hooks tab
-    // (`10-hooks.md:944-946` of the user guide grok unpacks).
+    // (`10-hooks.md:978-980` of the user guide grok 2.0.31 unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),
@@ -562,16 +560,14 @@ pub(crate) const HERMES: Target = Target {
     name: "hermes",
     core_source: pixtuoid_core::source::hermes::SOURCE_NAME,
     default_config_path: crate::install::hermes::default_config_path,
-    hook_command: crate::install::hermes::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::hermes::render_plugin,
-        installed_shim: crate::install::hermes::installed_shim,
         holds_hooks: crate::install::hermes::holds_hooks,
         removed: || Ok(crate::install::hermes::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::hermes::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // The plugin is ours, so probe Hermes's own home dir instead.
     presence_probe: crate::install::hermes::detect_installed,
     own_step: None,
@@ -584,7 +580,7 @@ pub(crate) const OPENCLAW: Target = Target {
     name: "openclaw",
     core_source: pixtuoid_core::source::openclaw::SOURCE_NAME,
     default_config_path: crate::install::openclaw::default_config_path,
-    hook_command: crate::install::openclaw::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Config {
         merge_install: crate::install::openclaw::merge_install,
         merge_uninstall: crate::install::openclaw::merge_uninstall,
@@ -593,7 +589,6 @@ pub(crate) const OPENCLAW: Target = Target {
         #[cfg(test)]
         no_owned_route: "a gateway start loads an `onStartup` plugin that isn't bundled only when the user's config enables it (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/plugins/gateway-startup-plugin-plan.ts#L239-L241)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
@@ -613,21 +608,21 @@ pub(crate) const JCODE: Target = Target {
     name: "jcode",
     core_source: pixtuoid_core::source::jcode::SOURCE_NAME,
     default_config_path: crate::install::jcode::default_config_path,
-    hook_command: crate::install::jcode::hook_command,
+    hook_form: HookForm::Own(crate::install::jcode::hook_command),
     primary: Primary::Config {
         merge_install: crate::install::jcode::merge_install,
         merge_uninstall: crate::install::jcode::merge_uninstall,
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (`docs/HOOKS.md:11` @ v0.99.1)",
+        no_owned_route: "no file but `~/.jcode/config.toml` holds hooks (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     own_step: None,
-    // Each hook lookup reads a config it reloads once the file's mtime or length
-    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
-    // `:416-418` @ v1.0.3).
+    // Each hook lookup (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230)
+    // reads a config it reloads once the file's mtime or length changes
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L245-L256,
+    // https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L329-L337).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),
@@ -637,7 +632,7 @@ pub(crate) const KIMI: Target = Target {
     name: "kimi",
     core_source: pixtuoid_core::source::kimi::SOURCE_NAME,
     default_config_path: crate::install::kimi::default_config_path,
-    hook_command: crate::install::kimi::hook_command,
+    hook_form: HookForm::Shell,
     primary: Primary::Config {
         merge_install: crate::install::kimi::merge_install,
         merge_uninstall: crate::install::kimi::merge_uninstall,
@@ -646,7 +641,6 @@ pub(crate) const KIMI: Target = Target {
         #[cfg(test)]
         no_owned_route: "a plugin's hooks need `/plugins install`, a TUI command with no CLI form (`docs/en/customization/plugins.md:33,57` @ 2.4.1)",
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // Kimi may not create config.toml until a provider is configured, so probe the
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
@@ -663,7 +657,7 @@ pub(crate) const DSH: Target = Target {
     name: "dsh",
     core_source: pixtuoid_core::source::dsh::SOURCE_NAME,
     default_config_path: crate::install::dsh::default_config_path,
-    hook_command: crate::install::dsh::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Config {
         merge_install: crate::install::dsh::merge_install,
         merge_uninstall: crate::install::dsh::merge_uninstall,
@@ -672,8 +666,6 @@ pub(crate) const DSH: Target = Target {
         #[cfg(test)]
         no_owned_route: "a plugin reaches every profile only by a row in the one home patch file (`apps/cli/src/profile-boot.ts:68-73` @ dsh-v0.2.1-rc.5)",
     },
-    // The plugin spawns the shim under Node by embedded path — no PATH.
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
     // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
     // to the home patch file, one of those it watches, and compares only modules under the
@@ -691,22 +683,20 @@ pub(crate) const OMP: Target = Target {
     name: "omp",
     core_source: pixtuoid_core::source::omp::SOURCE_NAME,
     default_config_path: crate::install::omp::default_config_path,
-    hook_command: crate::install::omp::hook_command,
+    hook_form: HookForm::Path,
     primary: Primary::Owned {
         render: crate::install::omp::render_extension,
-        installed_shim: crate::install::verify::baked_shim,
         holds_hooks: crate::install::omp::holds_hooks,
         removed: || Ok(crate::install::omp::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::omp::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     // A post-uninstall stub still exists, so detect on omp's own agent dir
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
     own_step: None,
-    // A session loads the extensions it discovers once, as it starts
-    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
+    // A running session finds a new extension once restarted, or on a `/reload`
+    // (`packages/coding-agent/src/sdk.ts:6908-6918` @ v19.9.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || pixtuoid_core::source::omp::DECODED_HOOK_EVENTS.to_vec(),
@@ -716,16 +706,16 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     name: "antigravity",
     core_source: pixtuoid_core::source::antigravity::SOURCE_NAME,
     default_config_path: crate::install::antigravity::default_config_path,
-    hook_command: crate::install::antigravity::hook_command,
+    // agy runs it as `sh -c <command>`, on Windows `cmd /s /c "<command>"`
+    // (`hookexec.newShellCommand` of its 1.6.7 linux-x64 and windows-x64 binaries).
+    hook_form: HookForm::Shell,
     primary: Primary::Owned {
         render: crate::install::antigravity::render_hooks,
-        installed_shim: crate::install::antigravity::installed_shim,
         holds_hooks: crate::install::antigravity::holds_hooks,
         removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::antigravity::verify_schema,
         retired: None,
     },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::antigravity::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::antigravity::HOST),
@@ -925,6 +915,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_hook_command_refuses_a_path_that_is_not_utf8() {
+        let bad = non_utf8_path();
+        for t in TARGETS {
+            let err = t.hook_command(&bad).unwrap_err().to_string();
+            assert!(err.contains("non-UTF-8"), "{}: {err}", t.name);
+        }
+    }
+
+    #[cfg(unix)]
+    fn non_utf8_path() -> std::path::PathBuf {
+        use std::os::unix::ffi::OsStrExt;
+        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/\xff\xfehook"))
+    }
+
+    #[cfg(windows)]
+    fn non_utf8_path() -> std::path::PathBuf {
+        use std::os::windows::ffi::OsStringExt;
+        // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
+        std::ffi::OsString::from_wide(&[0x0043, 0x003A, 0x005C, 0xD800]).into()
     }
 
     #[test]

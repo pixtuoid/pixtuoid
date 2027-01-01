@@ -1,0 +1,34 @@
+
+                                            ████████████
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                               ▒▒  ██                  █
+                                                   ██       v19.9.0
+
+                           Tip: Type `/` at the start of your prompt to browse every command
+
+                                                                                                                        
+ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                     
+                                                                                                                        
+
+ ✓ Read NOTE.txt
+
+ pong
+ ⏱ 2.9s · 23K tok · $0.05 this turn
+
+ ✓ Moved to /tmp/pixtuoid-run-x8pObA/pixtuoid-capture/proj/moved
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│ 📦 session-move                                                                                                      │
+│                                                                                                                      │
+│ This session's working directory moved from /tmp/pixtuoid-run-x8pObA/pixtuoid-capture/proj to                        │
+│ /tmp/pixtuoid-run-x8pObA/pixtuoid-capture/proj/moved. Paths from earlier turns under                                 │
+│ /tmp/pixtuoid-run-x8pObA/pixtuoid-capture/proj now live under /tmp/pixtuoid-run-x8pObA/pixtuoid-capture/proj/moved.  │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+                                                                                                                Hermetic
+ π > ◒ gpt-4.1 > 🗑 …-run-x8pObA/pixtuoid-capture/proj/moved > ⑂ master > $0.10 ▶─1%────────────────────╎┃────────────1M─
+╰─
+

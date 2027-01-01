@@ -41,7 +41,7 @@ pub(super) fn child_rollout(scenario: &str) -> (PathBuf, Vec<WireLine>) {
 fn rollout_drive(rollout: &std::path::Path) -> Drive {
     Drive::transcript_at(SRC, rollout)
         .expect("codex has a line decoder")
-        .seeded()
+        .registering()
 }
 
 fn t0() -> SystemTime {
@@ -212,9 +212,9 @@ fn a_spawn_returning_after_its_child_started_leaves_the_child_running() {
 }
 
 /// The child's rollout names its parent and cwd only in its head, which the
-/// watcher's first sight reads: the seed carries both.
+/// watcher's first sight reads: the registration carries both.
 #[test]
-fn a_seeded_child_rollout_starts_under_the_parent_its_head_names() {
+fn a_registering_child_rollout_starts_under_the_parent_its_head_names() {
     let (parent, child) = ids(SUBAGENT);
     let (rollout, lines) = child_rollout(SUBAGENT);
     let head = parsed(lines[0].as_str());
@@ -227,7 +227,7 @@ fn a_seeded_child_rollout_starts_under_the_parent_its_head_names() {
         ..
     } = &d.events[0]
     else {
-        panic!("the seed leads: {:?}", d.events.first());
+        panic!("the registration leads: {:?}", d.events.first());
     };
     assert_eq!(*agent_id, child);
     assert_eq!(*parent_id, Some(parent), "the head's parent_thread_id");

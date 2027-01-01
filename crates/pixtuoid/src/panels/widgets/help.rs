@@ -2,8 +2,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::{Overflow, Panel, to_color};
+use super::{Overflow, Panel, pad, to_color};
 use crate::panels::keys;
+use pixtuoid_scene::display::Icon;
+use pixtuoid_scene::display::text::cells;
 use pixtuoid_scene::theme::Theme;
 
 /// A key and what it does, one help row.
@@ -20,9 +22,8 @@ const ROW_INDENT: &str = "  ";
 /// key's names the look too where the picker offers one.
 fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
     let mut rows = vec![
-        shortcut(keys::QUIT, "quit"),
-        shortcut("Ctrl+C", "quit"),
-        shortcut(keys::PAUSE, "pause / resume"),
+        shortcut(format!("{} Ctrl+C Esc", keys::QUIT), "quit"),
+        shortcut(keys::PAUSE, "pause / play"),
     ];
     #[cfg(feature = "audio")]
     rows.extend([
@@ -42,8 +43,14 @@ fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
         shortcut(keys::DASHBOARD, "agent dashboard"),
         shortcut(keys::SOURCES, "sources (connect / health)"),
         shortcut(keys::HELP, "toggle this overlay"),
-        shortcut("\u{2191} \u{2193} j k", "switch floor"),
-        shortcut("PgUp / PgDn", "switch floor"),
+        shortcut(
+            format!(
+                "{} {} j k PgUp/Dn",
+                Icon::ArrowUp.terminal(),
+                Icon::ArrowDown.terminal()
+            ),
+            "switch floor",
+        ),
         shortcut("click agent", "focus its session"),
         shortcut(
             format!("{} (dashboard)", keys::DASHBOARD_FOCUS),
@@ -60,22 +67,21 @@ fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
 /// before its description instead of running into it.
 fn key_col_width(rows: &[Shortcut]) -> usize {
     rows.iter()
-        .map(|(k, _)| k.chars().count())
+        .map(|(k, _)| usize::from(cells(k)))
         .max()
         .unwrap_or(0)
         + 1
 }
 
-/// DERIVED from the rows it lists, never a literal — a hardcoded width hard-clips
-/// every long row mid-word at ANY terminal size (the panel is centered, not
-/// edge-limited).
+/// DERIVED from the rows it lists, never a literal — a hardcoded width cuts every
+/// long row at ANY terminal size (the panel is centered, not edge-limited).
 fn content_width(rows: &[Shortcut]) -> u16 {
     let widest_desc = rows
         .iter()
-        .map(|(_, d)| d.chars().count())
+        .map(|(_, d)| usize::from(cells(d)))
         .max()
         .unwrap_or(0);
-    (ROW_INDENT.chars().count() + key_col_width(rows) + widest_desc) as u16
+    (ROW_INDENT.len() + key_col_width(rows) + widest_desc) as u16
 }
 
 /// The shared shortcuts, then `host`'s own; `look_offered` where the
@@ -94,7 +100,7 @@ pub(crate) fn paint_help_overlay(
         lines.push(Line::from(vec![
             Span::raw(ROW_INDENT),
             Span::styled(
-                format!("{key:<key_col$}"),
+                pad(key.clone(), key_col),
                 Style::default()
                     .fg(to_color(theme.ui.neon_brand))
                     .add_modifier(Modifier::BOLD),
@@ -180,7 +186,7 @@ mod tests {
             let text = frame_offering(140, 40, &[], offered);
             let key_col = key_col_width(&rows(&[], offered));
             for (key, desc) in rows(&[], offered) {
-                let row = format!("{ROW_INDENT}{key:<key_col$}{desc}");
+                let row = format!("{ROW_INDENT}{}{desc}", pad(key, key_col));
                 assert!(
                     text.contains(&row),
                     "shortcut row clipped or gutter lost: {row:?}\nframe:\n{text}"
@@ -216,7 +222,7 @@ mod tests {
             "the column widens to the host's key"
         );
         for (key, desc) in rows(host, false) {
-            let row = format!("{ROW_INDENT}{key:<key_col$}{desc}");
+            let row = format!("{ROW_INDENT}{}{desc}", pad(key, key_col));
             assert!(text.contains(&row), "row {row:?} missing:\n{text}");
         }
         assert!(!frame_text(160, 50, &[]).contains("host only"));

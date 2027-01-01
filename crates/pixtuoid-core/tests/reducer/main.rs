@@ -15,10 +15,6 @@ use pixtuoid_core::source::{AgentEvent, RequestKeys, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
-/// The suppression tests' source: its subagents' hooks arrive under the
-/// parent's key, naming no child.
-const UNNAMED_CHILD_HOOKS: &str = "kimi";
-
 fn start_at(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, at: SystemTime) {
     start_as_at(reducer, scene, id, "claude-code", at);
 }
@@ -44,6 +40,17 @@ fn start_as_at(
     );
 }
 
+fn apply_hook_payload(
+    r: &mut Reducer,
+    scene: &mut SceneState,
+    payload: serde_json::Value,
+    now: SystemTime,
+) {
+    for ev in pixtuoid_core::source::decoder::decode_hook_payload(payload).expect("decodes") {
+        r.apply(scene, ev, now, Transport::Hook);
+    }
+}
+
 /// A claude-code background child's end: its run's notice on its root's
 /// transcript, as CC writes one for an idle root
 /// (`claude_code/fixtures/subagent-hermetic`).
@@ -64,16 +71,13 @@ fn cc_notice(r: &mut Reducer, scene: &mut SceneState, sid: &str, agent: &str, at
 
 const HOOK_AND_TRANSCRIPT: &str = "omp";
 
-/// The b1 tests' source: claude-code's caps, but a Task's drain arms b1.
-const DRAIN_INFERRED: &str = "copilot";
-
 fn delegating_pair(
     r: &mut Reducer,
     scene: &mut SceneState,
     slug: &str,
     t0: SystemTime,
 ) -> (AgentId, AgentId) {
-    delegating_pair_on(r, scene, slug, t0, DRAIN_INFERRED)
+    delegating_pair_on(r, scene, slug, t0, "claude-code")
 }
 
 fn delegating_pair_on(

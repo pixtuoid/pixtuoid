@@ -37,15 +37,15 @@ struct Verdict {
     lines: usize,
     /// Lines the watcher skips: not UTF-8, or not JSON.
     unparseable: usize,
-    /// Events the WIRE produced — the first-sight seed is NOT counted.
+    /// Events one live read of it sends of the wire's own: no registration.
     events: usize,
     /// Slots on the floor, reported only when the wire produced events — the
-    /// seed registers unconditionally, so counting it ungated made this read
+    /// registration makes one unconditionally, so counting it ungated made this read
     /// 1/1 for a file of pure garbage.
     registered: usize,
     /// Did the wire drive the slot through a lifecycle class? The
     /// anti-tautology column — a transcript can decode and register while
-    /// every event lands on an id the seed does not share.
+    /// every event lands on an id the registration does not share.
     drove: bool,
     /// Sprites the painter would draw for this transcript's agents.
     drawn: usize,
@@ -69,12 +69,13 @@ fn epoch(t: SystemTime) -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
-/// Drive one transcript through the production path. Seeded, because the
-/// WATCHER is what registers a transcript in production and a JSONL event for an
-/// unknown id is a documented no-op — unseeded, every file would report "parsed
-/// but never rendered" for a reason that has nothing to do with the decoder. The
-/// seed's own events are then excluded from every count, or the census would
-/// report a verdict on bytes that decoded to nothing.
+/// Drive one transcript through the production path. Registering, because the
+/// WATCHER is what registers a transcript in production and any other JSONL
+/// event for an unknown id is a documented no-op — without it, a file that
+/// decodes to no start would report "parsed but never rendered" for a reason
+/// that has nothing to do with the decoder. Its registrations are then left out of the
+/// event count, which gates the rest, or the census would report a verdict on
+/// bytes that decoded to nothing.
 fn check_file(
     source: &str,
     path: &Path,
@@ -96,7 +97,7 @@ fn check_file(
 
     let drive = Drive::transcript_at(source, path)
         .expect("main admits only a transcript-bearing source")
-        .seeded();
+        .registering();
     let mut fold = Fold::default();
     fold.feed_body(&drive, &body, now());
     let driven = fold.finish();
@@ -227,7 +228,7 @@ fn main() {
         totals.unparseable
     );
     println!(
-        "  events decoded    {} (the wire's own; first-sight seeds excluded)",
+        "  events sent       {} (the wire's own, each file as one live read; registrations excluded)",
         totals.events
     );
     println!(

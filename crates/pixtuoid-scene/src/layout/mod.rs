@@ -133,13 +133,12 @@ impl Bounds {
         })
     }
 
-    /// The box grown `dx` columns on each side, its west edge clamped at
-    /// column 0 and its east edge kept.
+    /// The box grown `dx` columns on each side, its west edge clamped at column 0.
     pub(crate) fn widened(self, dx: u16) -> Bounds {
         let x = self.x.saturating_sub(dx);
         Bounds {
             x,
-            width: self.x + self.width + dx - x,
+            width: self.right() + dx - x,
             ..self
         }
     }
@@ -350,6 +349,18 @@ pub struct HomeDesk {
     pub facing: Facing,
 }
 
+impl HomeDesk {
+    /// What [`SceneLayout::approach_cells`] takes for it. The CHAIR, not the
+    /// top-left the footprint is anchored at: a scan from that corner can't clear
+    /// the body to the EAST. Its OWN facing, which rotates the canonical
+    /// (facing-South) `ApproachSides`: a back-turned desk is approached from its
+    /// south front, not walled off there.
+    pub(crate) fn approached(self, inner: Bounds) -> (Furniture, Point, Facing) {
+        let chair = desk_walk_anchor_facing(self.at, self.facing, inner);
+        (Furniture::Desk, chair, self.facing)
+    }
+}
+
 /// The computed office geometry for one floor — quadrant bounds, per-agent
 /// desks, waypoints, decor, walls, and the walkability mask. Built once per
 /// `(viewport, max_desks, floor_seed)`.
@@ -499,8 +510,7 @@ pub(crate) const DESK_FOOT_H: u16 = 2;
 /// Lives in `layout` so `layout::decor` can read it without a module cycle.
 pub const CHARACTER_SPRITE_W: u16 = 8;
 /// Default character sprite height (px) — [`CHARACTER_SPRITE_W`]'s twin: the
-/// fallback where the pack's real frame isn't threaded. The pose offsets
-/// are a SEPARATE vertical-anchor concern.
+/// fallback where the pack's real frame isn't threaded.
 pub const CHARACTER_SPRITE_H: u16 = 12;
 /// Elevator-door sprite width in buffer px, read by the layout, the wall's
 /// window cut-out and the hover box; `every_hover_size_is_its_painted_sprite_size`
@@ -565,10 +575,6 @@ pub(crate) const BARE_OFFICE: Bounds = Bounds {
 /// deterministic tests/snapshots pass as `Some(TEST_DEFAULT_DESKS)`.
 #[cfg(test)]
 pub(crate) const TEST_DEFAULT_DESKS: usize = CLASSIC_OFFICE_DESKS;
-/// The desk-grid vertical gap unit (px) — the lounge-waypoint bound in the layout
-/// tests reads it; the pod grid itself prices its own spacing.
-#[cfg(test)]
-pub(crate) const DESK_GAP_Y: u16 = 14;
 const MIN_DUAL_MEETING_H: u16 = 80;
 
 /// Number of desks per side in a pod (`POD_SIDE * POD_SIDE` total).
@@ -588,9 +594,15 @@ const _: () = assert!((DESK_H + INTRA_POD_GAP_Y).is_multiple_of(2));
 pub(crate) const INTER_POD_AISLE_X: u16 = 20;
 /// Vertical (N-S) gap between adjacent pod ROWS. INTENTIONALLY < the E-W gap
 /// (landscape screens — see `INTER_POD_AISLE_X`). Shrinking it breaks
-/// `every_home_desk_has_a_reachable_approach_on_its_own_far_side`: the seat's
-/// far-side approach cell collides with the desk in the row above.
+/// `every_home_desk_approach_is_routable_from_the_door`: some desk is left
+/// with no side to come to it by.
 pub(crate) const INTER_POD_AISLE_Y: u16 = 18;
+/// One pod column's west edge to the next's.
+pub(crate) const POD_STRIDE_X: u16 =
+    POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
+/// One pod row's north edge to the next's.
+pub(crate) const POD_STRIDE_Y: u16 =
+    POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
 
 impl SceneLayout {
     /// The office of floor `floor_seed` on `viewport`, laid out inside its

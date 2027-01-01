@@ -10,22 +10,22 @@
 //!
 //! Two things here are load-bearing rather than incidental:
 //!
-//! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event
-//!    for an unknown id is a documented no-op, so a transcript driven with no
-//!    seed registers nothing however well it decodes. [`crate::harness::Drive::seeded`] stands
-//!    in for `emit_registration`, through `Sight::registers`, the head scan and
-//!    `first_sight_start` from the SAME registry row. The seed-at-EOF decision
-//!    (`should_seed_at_eof`) and a claim's `LabelHint` stay out, as does every
-//!    reader in the registry's native-only `NativeTranscript` column (the title,
-//!    the label, a path-derived cwd, and the tail-activity reader whose
-//!    sidecar-only verdict vetoes a registration), which a wasm-clean build lacks.
+//! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event but a
+//!    start is a documented no-op for an unknown id, so a transcript that
+//!    decodes to no start makes no slot however well it decodes.
+//!    [`crate::harness::Drive::registering`] stands in for `send_read`,
+//!    through `Sight::registers`, `Sight::take_in` and `first_sight_start` from
+//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`) and
+//!    a claim's `LabelHint` stay out, as does every reader in the
+//!    registry's native-only `NativeTranscript` column (the path's label, its
+//!    cwd, and the tail-activity reader whose sidecar-only verdict vetoes a
+//!    registration), which a wasm-clean build lacks.
 //! 2. **Transport is load-bearing** (the reducer reads it,
 //!    [`Transport`](crate::Transport) says for what), so it is not a free
 //!    parameter.
 
 use std::borrow::Borrow;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -33,16 +33,17 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use crate::source::DEFAULT_POLL_INTERVAL;
+use crate::source::admit::read_whole;
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, transcript_session,
+    FolderFields, Registration, SessionRead, Sight, each_life, first_sight_start,
+    past_registration, transcript_session,
 };
 use crate::source::registry;
-use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use crate::state::{ActivityState, SceneState};
 use crate::{AgentEvent, AgentId, Reducer, Transport};
 
 mod captures;
@@ -70,9 +71,44 @@ pub use captures::{
     watched_under, wire_units,
 };
 
+/// The repository root.
+pub fn repo_root() -> PathBuf {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    crate_dir
+        .ancestors()
+        .nth(2)
+        .unwrap_or(crate_dir)
+        .to_path_buf()
+}
+
 /// The committed corpus: every recorded capture, fixture and hermetic script.
 pub fn sources_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sources")
+}
+
+/// The fields of git's `-z` output.
+pub fn z_fields(out: &[u8]) -> Vec<String> {
+    let out = String::from_utf8_lossy(out);
+    out.split_terminator('\0').map(str::to_owned).collect()
+}
+
+/// Every tracked file still on disk, as git spells it. A symlink counts whatever it
+/// points at.
+///
+/// # Panics
+///
+/// If git can't list them.
+pub fn tracked_files() -> Vec<String> {
+    let root = repo_root();
+    let out = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["ls-files", "-z"])
+        .output()
+        .expect("git ls-files");
+    assert!(out.status.success(), "git ls-files failed: {out:?}");
+    let mut files = z_fields(&out.stdout);
+    files.retain(|path| root.join(path).symlink_metadata().is_ok());
+    files
 }
 
 /// The root a test's socket directory goes under. A unix socket's path must
@@ -115,11 +151,6 @@ fn naming(path: &Path, kind: std::io::ErrorKind, e: &dyn std::fmt::Display) -> s
 
 /// A lifecycle CLASS a driven wire pushed the slot through — asserted as
 /// reached-at-some-point, never as the terminal state.
-///
-/// A class, not a `ToolKind`: `from_display` is case-sensitive, so a lowercase
-/// wire tool name (`"bash"`) renders `Running(Other)` where `"Bash"` renders
-/// `Running(Bash)` — a cosmetic per-source difference that must not be frozen
-/// into a lifecycle assertion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reach {
     /// A tool call is in flight.
@@ -136,7 +167,7 @@ pub enum Reach {
 ///
 /// Never by content: a real hook payload carries the user's prompts, code and
 /// paths, and these render on a terminal.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LineFailure {
     /// 1-based index among the non-blank lines driven.
     pub(crate) line: usize,
@@ -153,22 +184,22 @@ impl std::fmt::Display for LineFailure {
 }
 
 /// Everything the pipeline observed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
     /// Every event folded for the reads fed, in order: each life's decoded
-    /// events, led by its seed when the drive is [`Drive::seeded`] and
-    /// `Sight::registers` admits it.
+    /// events. Where the drive is [`Drive::registering`], what the watcher leads a
+    /// life with comes before it, `past_registration` drops what the watcher would,
+    /// and what the transcript's meta file holds comes after the read.
     pub events: Vec<AgentEvent>,
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
     pub presence: Vec<PresenceMsg>,
-    /// The index in `events` of each SEED, which stands in for the watcher's
-    /// registration, not the wire's own output. A census reports
-    /// [`Self::wire_events`]: a seed registers a slot unconditionally, so
-    /// counting it scores garbage 1/1.
-    pub(crate) seeds: Vec<usize>,
+    /// The index in `events` of each `Delivered::Registration`. A census reports
+    /// [`Self::wire_events`]: a registration's start registers a slot
+    /// unconditionally, so counting it scores garbage 1/1.
+    pub(crate) registration_events: Vec<usize>,
     /// Non-blank lines driven (blank lines are skipped, not counted).
     pub lines: usize,
     /// Lines the watcher skips too, outside the decoder contract: not UTF-8, or
@@ -195,7 +226,7 @@ impl Driven {
             scene: SceneState::uniform(DRIVEN_DESKS),
             events: Vec::new(),
             presence: Vec::new(),
-            seeds: Vec::new(),
+            registration_events: Vec::new(),
             lines: 0,
             unparseable: 0,
             decode_errors: Vec::new(),
@@ -245,17 +276,17 @@ impl Driven {
         })
     }
 
-    /// Events the WIRE produced, excluding the registration seeds — the honest
+    /// How many of [`Self::events`] no registration sent: the honest
     /// numerator for any census.
     pub fn wire_events(&self) -> usize {
-        self.events.len() - self.seeds.len()
+        self.events.len() - self.registration_events.len()
     }
 
-    /// [`Self::events`] less its seeds, in order: what the wire alone produced.
+    /// The events [`Self::wire_events`] counts, in order.
     pub(crate) fn into_wire(self) -> impl Iterator<Item = AgentEvent> {
-        let seeds = self.seeds;
+        let registration_events = self.registration_events;
         (self.events.into_iter().enumerate())
-            .filter(move |(at, _)| seeds.binary_search(at).is_err())
+            .filter(move |(at, _)| registration_events.binary_search(at).is_err())
             .map(|(_, event)| event)
     }
 
@@ -288,29 +319,16 @@ fn default_now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(DEFAULT_NOW_EPOCH_SECS)
 }
 
-/// How far past `now` the cascade tick runs: past a deferred b1 cascade's
-/// grace, so it fires, and inside the exit grace, so a wire carrying its own
-/// `SessionEnd` still leaves the slot to observe.
-const CASCADE_TICK: Duration = Duration::from_secs(3);
-const _: () = assert!(
-    crate::state::reducer::B1_CASCADE_GRACE.as_nanos() < CASCADE_TICK.as_nanos()
-        && CASCADE_TICK.as_nanos() < crate::state::reducer::EXIT_GRACE_WINDOW.as_nanos()
-);
-
 /// PER-FLOOR desk capacity for the driven scene. Registration past the TOTAL is
 /// kept unseated: in the scene but drawn on no floor, so `wire_to_pixels` would
 /// measure no pixels for it.
-///
-/// SECOND consumer, in another crate: `wire_to_pixels` shapes its EMPTY pixel
-/// baseline with this same value, so changing it moves that test's measured
-/// delta.
 pub const DRIVEN_DESKS: usize = 64;
 
-/// The seed's working directory when its head names none. Production then
+/// [`Drive::first_sight`]'s working directory, until a line names one. Production
 /// derives one from the path (`cwd_derive`, native-only) or leaves it empty, and
 /// an empty cwd registers the reducer's unknown-cwd ghost, which is not what any
 /// driver wants to observe.
-const SEED_CWD: &str = "/pixtuoid/harness";
+const STAND_IN_CWD: &str = "/pixtuoid/harness";
 
 /// One line of wire bytes the harness reads (a capture's, via
 /// [`Self::read_recorded`]) or makes, the only line [`Drive::lines`],
@@ -371,6 +389,11 @@ impl WireLine {
     /// Its text.
     pub fn as_str(&self) -> &str {
         &self.line
+    }
+
+    /// `lines` as a file holds them.
+    pub fn file_text(lines: &[Self]) -> String {
+        lines.iter().map(|l| format!("{}\n", l.line)).collect()
     }
 }
 
@@ -490,7 +513,7 @@ fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, PathBuf
     Ok((capture, listed, bytes))
 }
 
-/// The capture under `root` that owns `file`, one [`captures`] lists whose
+/// The capture under `root` that owns `file`, one [`captures()`] lists whose
 /// provenance parses, and the path it lists `file` at ([`Capture::files`]):
 /// any other file is no recording. Canonical, so no link or `..` reaches out
 /// of one.
@@ -532,7 +555,7 @@ fn recorded_meta_file(root: &Path, file: &Path) -> std::io::Result<Option<(Captu
 pub struct Drive {
     transport: Transport,
     decode: Decode,
-    seeded: bool,
+    registering: bool,
 }
 
 /// What a [`Drive`]'s file is, which decides what reads of it the strip
@@ -636,7 +659,7 @@ impl Decode {
 impl Drive {
     /// [`Drive::transcript`] over the transcript at `path`.
     pub fn transcript_at(source: &str, path: &Path) -> Option<Self> {
-        Self::transcript(source, &path.to_string_lossy())
+        Self::keyed(source, &crate::id::path_key(path))
     }
 
     /// The drive for a capture's `file` of `source`'s: its hook payloads, a
@@ -652,13 +675,13 @@ impl Drive {
 
     /// Drive a transcript's lines through `source`'s own `LineDecoder` on
     /// `Transport::Jsonl`, keyed on `logical` normalized as the watcher
-    /// normalizes a transcript path: the ONE key the decoder and the seed both
-    /// read, as `walk_jsonl` hands the decoder and the id deriver one.
+    /// normalizes a transcript path: the ONE key the decoder and the first sight
+    /// both read, as `walk_jsonl` hands the decoder and the id deriver one.
     ///
     /// `None` when the source is hook-only, a daemon, or unregistered: a caller
     /// that silently fell back to some other decoder would census the wrong one.
     pub fn transcript(source: &str, logical: &str) -> Option<Self> {
-        Self::keyed(source, &crate::id::normalize_path_key(logical))
+        Self::transcript_at(source, Path::new(logical))
     }
 
     /// [`Drive::transcript`] on a `key` already normalized, so a test can
@@ -673,7 +696,7 @@ impl Drive {
                 logical: key.to_string(),
                 records: registry::classifier_for(source)(Path::new(key)) == PathKind::Records,
             },
-            seeded: false,
+            registering: false,
         })
     }
 
@@ -688,9 +711,9 @@ impl Drive {
             decode: Decode::MetaFile {
                 decode: meta_file.decode,
                 source: source.to_string(),
-                transcript: crate::id::normalize_path_key(&transcript.to_string_lossy()),
+                transcript: crate::id::path_key(&transcript),
             },
-            seeded: false,
+            registering: false,
         })
     }
 
@@ -709,28 +732,28 @@ impl Drive {
     /// source: the dispatcher routes by the payload's own `_pixtuoid_source`
     /// stamp.
     ///
-    /// There is no seed here by construction: a hook that may register carries
-    /// its identity (`SessionStart`/`Identity`), and a seed would hide one that
-    /// doesn't.
+    /// There is no first sight here by construction: a hook that may register
+    /// carries its identity (`SessionStart`/`Identity`), and a registration would
+    /// hide one that doesn't.
     pub fn hooks() -> Self {
         Self {
             transport: Transport::Hook,
             decode: Decode::Hooks,
-            seeded: false,
+            registering: false,
         }
     }
 
-    /// Lead each life of the transcript that `Sight::registers` admits, a life
-    /// after its own end within one read included, with the `SessionStart` the
-    /// watcher's `emit_registration` would emit for it, keyed by the source's
-    /// registry row.
+    /// Lead each life of the transcript, a life after its own end within one read
+    /// included, with what the watcher's `send_read` would (`Sight::take_in`),
+    /// keyed by the source's registry row.
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
-    /// registered in production by the watcher, so an offline driver must seed
-    /// it; one whose head line IS a `SessionStart` would only get a duplicate.
+    /// registered in production by the watcher, so an offline driver must
+    /// too; one whose head line IS a `SessionStart` gets both,
+    /// as the watcher sends both.
     #[must_use]
-    pub fn seeded(mut self) -> Self {
-        self.seeded = true;
+    pub fn registering(mut self) -> Self {
+        self.registering = true;
         self
     }
 
@@ -782,37 +805,35 @@ impl Drive {
         Some(transcript_session(source, path, registry::id_deriver_for(source)).1)
     }
 
-    /// The `SessionStart` the watcher's first sight emits for this transcript:
-    /// its head read off `read`, or off `head`, the transcript's start, where
-    /// `read` lacks what only a head carries.
-    fn seed(&self, read: &[u8], head: &[u8]) -> Option<AgentEvent> {
+    /// The claim the watcher's first sight makes of this transcript's path, in the
+    /// stand-in.
+    fn first_sight(&self) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
-        let parent = registry::parent_extractor_for(source);
-        let scan = |bytes: &[u8]| {
-            // The title deriver is in the native-only `NativeTranscript` column.
-            extract_head_fields(bytes, registry::cwd_extractor_for(source), None, parent)
-        };
-        let mut fields = scan(read);
-        if fields.lack_the_head(parent) {
-            fields = scan(head);
-        }
-        Some(first_sight_start(
-            path,
-            source,
-            registry::id_deriver_for(source),
-            fields.cwd.unwrap_or_else(|| PathBuf::from(SEED_CWD)),
-            fields.parent,
-        ))
+        let (id_for, cwd) = (registry::id_deriver_for(source), STAND_IN_CWD.into());
+        let start = first_sight_start(path, source, id_for, cwd);
+        Some(Registration::unread(start, false))
     }
-}
 
-/// Lines joined back into the bytes a first sight reads.
-fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
-    lines
-        .map(|l| l.as_ref().to_owned())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes()
+    /// The [`FolderFields`] of a read of this transcript's `lines`.
+    fn folder_fields<S: AsRef<str>>(&self, lines: &[Option<S>]) -> Option<FolderFields> {
+        let (source, _) = self.keyed_on()?;
+        let mut kept = None;
+        for line in lines.iter().flatten() {
+            if let Ok(line) = serde_json::from_str(line.as_ref()) {
+                FolderFields::keep_first(&mut kept, &line, source);
+            }
+        }
+        kept
+    }
+
+    /// The last of `lines` that, read alone, decodes to an event `is` accepts.
+    pub fn last_line_to(
+        &self,
+        lines: &[WireLine],
+        is: impl Fn(&AgentEvent) -> bool,
+    ) -> Option<usize> {
+        (lines.iter()).rposition(|line| self.lines([line]).events.iter().any(&is))
+    }
 }
 
 /// Ticks `reducer` from `from` to `to`, in steps too short to read as the
@@ -832,36 +853,30 @@ pub fn sweep_through(
 
 /// The harness's one reducer fold: batches of lines from any drives of one
 /// capture, each at its own instant, and ticks between them.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Fold {
     reducer: Reducer,
     driven: Driven,
-    /// Each seeded transcript's claim, through [`Sight::registers`].
-    sights: HashMap<AgentId, Sighted>,
+    /// Each registering drive's claim, through [`Sight::registers`].
+    sights: HashMap<AgentId, Sight>,
     /// The one capture every recorded read it takes comes from
     /// ([`Self::hold_read`]).
     capture: Option<Arc<Path>>,
 }
 
-/// A seeded transcript's claim and its head: the first read stands in for the
-/// file head the watcher reads back.
-#[derive(Debug, Clone)]
-struct Sighted {
-    sight: Sight,
-    head: Vec<u8>,
-}
-
-/// One event a read delivers: a seed, or the wire's own.
+/// One event a read delivers: a registration's, or the wire's own.
 #[derive(Debug, Clone)]
 enum Delivered {
-    Seed(AgentEvent),
+    /// A registration's start, or the folder a read's [`FolderFields`] name where
+    /// no line of its life decoded a `Cwd`.
+    Registration(AgentEvent),
     Wire(AgentEvent),
 }
 
 impl Delivered {
     fn event(&self) -> &AgentEvent {
         match self {
-            Self::Seed(event) | Self::Wire(event) => event,
+            Self::Registration(event) | Self::Wire(event) => event,
         }
     }
 }
@@ -884,9 +899,9 @@ impl Fold {
     /// # Panics
     ///
     /// If the read splices two recordings: a recorded line from a capture other
-    /// than the one the fold holds; a read, recorded or empty, of a seeded
-    /// transcript keyed on no file of a capture, or on another capture's; or a
-    /// meta file the fold's capture doesn't own.
+    /// than the one the fold holds; a read, recorded or empty, of a registering
+    /// drive's transcript keyed on no file of a capture, or on another
+    /// capture's; or a meta file the fold's capture doesn't own.
     pub fn feed<I>(&mut self, drive: &Drive, lines: I, at: SystemTime)
     where
         I: IntoIterator,
@@ -898,29 +913,32 @@ impl Fold {
         self.run(drive, text, at);
     }
 
-    /// [`Self::feed`] over wire bytes, cut into lines as the watcher cuts them: a
-    /// line that is not UTF-8 is unparseable, and costs only itself.
+    /// [`Self::feed`] over wire bytes, which the watcher's own [`read_whole`] cuts
+    /// into lines: one that is not UTF-8 is unparseable, and costs only itself.
     ///
     /// # Panics
     ///
     /// As [`Self::feed`].
     pub fn feed_body(&mut self, drive: &Drive, body: &WireBody, at: SystemTime) {
-        use crate::source::admit::{lines, whole};
         self.hold_read(drive, [&body.vouch]);
-        let lines = lines(whole(body.as_bytes())).map(Result::ok);
+        let mut lines = Vec::new();
+        read_whole(body.as_bytes(), |line| {
+            lines.push(line.ok().map(str::to_owned));
+        })
+        .expect("bytes in memory read");
         self.run(drive, lines, at);
     }
 
     /// Holds the fold to the one capture a read of `drive` comes from
     /// ([`Self::hold`]), so no read splices two recordings: the one each of its
     /// recorded lines names, and, unless the harness alone vouches for the
-    /// read, the one that owns `drive`'s seeded transcript.
+    /// read, the one that owns `drive`'s transcript when it registers.
     fn hold_read<'a>(&mut self, drive: &Drive, vouches: impl IntoIterator<Item = &'a Vouch>) {
         let vouches: Vec<&Vouch> = vouches.into_iter().collect();
-        // An empty read names no vouch, so it holds its seeded transcript's
+        // An empty read names no vouch, so it holds its registering drive's
         // capture too.
         let unchecked = !vouches.is_empty() && vouches.iter().all(|v| **v == Vouch::Unchecked);
-        if !unchecked && let Some((_, path)) = drive.keyed_on().filter(|_| drive.seeded) {
+        if !unchecked && let Some((_, path)) = drive.keyed_on().filter(|_| drive.registering) {
             let (own, _) = recorded_capture(&sources_root(), path)
                 .unwrap_or_else(|e| panic!("a read of a transcript no capture owns: {e}"));
             self.hold(&own.dir);
@@ -943,9 +961,44 @@ impl Fold {
         );
     }
 
+    /// Drops the record of steps already folded, which no later step reads.
+    fn forget_steps(&mut self) {
+        let Driven {
+            scene,
+            events,
+            presence,
+            registration_events,
+            lines,
+            unparseable,
+            decode_errors,
+            reaches,
+            waits,
+            breadcrumbs,
+        } = &mut self.driven;
+        // Each order dates a slot's `running_ms` differently, which would keep
+        // apart folds that agree on all else. Its `tool_call_count` and
+        // `tokens_used` stay, since `Merges::walk`'s callers compare them.
+        for slot in scene.agents.values_mut() {
+            slot.running_ms = 0;
+        }
+        events.clear();
+        presence.clear();
+        registration_events.clear();
+        (*lines, *unparseable, *waits) = (0, 0, 0);
+        decode_errors.clear();
+        reaches.clear();
+        breadcrumbs.clear();
+    }
+
     /// Advance to `at` with no line: past a grace window, its sweep fires.
     pub fn tick(&mut self, at: SystemTime) {
         self.reducer.tick(&mut self.driven.scene, at);
+        note_reached(&self.driven.scene, &mut self.driven.reaches);
+    }
+
+    /// [`sweep_through`] with no line.
+    pub fn sweep_through(&mut self, from: SystemTime, to: SystemTime) {
+        sweep_through(&mut self.reducer, &mut self.driven.scene, from, to);
         note_reached(&self.driven.scene, &mut self.driven.reaches);
     }
 
@@ -963,8 +1016,10 @@ impl Fold {
     /// classes it reaches.
     fn apply(&mut self, transport: Transport, delivered: Delivered, at: SystemTime) {
         let event = match delivered {
-            Delivered::Seed(event) => {
-                self.driven.seeds.push(self.driven.events.len());
+            Delivered::Registration(event) => {
+                self.driven
+                    .registration_events
+                    .push(self.driven.events.len());
                 event
             }
             Delivered::Wire(event) => event,
@@ -977,60 +1032,28 @@ impl Fold {
         self.driven.events.push(event);
     }
 
-    /// The seed `drive` leads `life` with, one life of a read of `lines`, when
-    /// `drive` is seeded and [`Sight::registers`] admits it, else `None`. A
-    /// seeded `drive`'s claim then follows `life`'s verdict.
-    fn registration<S: AsRef<str>>(
+    /// What `drive`, when it is registering, leads `life` with ([`Sight::take_in`]),
+    /// one life of a read with `folder_fields`.
+    fn registration(
         &mut self,
         drive: &Drive,
         own: Option<AgentId>,
-        lines: &[Option<S>],
+        folder_fields: Option<FolderFields>,
         life: &[AgentEvent],
-    ) -> Option<AgentEvent> {
-        let id = own.filter(|_| drive.seeded)?;
-        let verdict = last_life(life, id);
-        let read = joined(lines.iter().flatten());
-        let sighted = self.sights.get(&id);
-        let registers =
-            Sight::registers(sighted.map(|s| &s.sight), holds_life(life), verdict, false);
-        let seed = match sighted {
-            _ if !registers => None,
-            // A claim re-sends the start its first sight built, as the watcher's
-            // `Registration` does.
-            Some(Sighted {
-                sight: Sight::Claimed(claim),
-                ..
-            }) => Some(claim.start.clone()),
-            Some(Sighted { head, .. }) => drive.seed(&read, head),
-            None => drive.seed(&read, &read),
+    ) -> (Option<Registration>, Option<AgentEvent>) {
+        let Some(id) = own.filter(|_| drive.registering) else {
+            return (None, None);
         };
-        let meta_read = matches!(
-            sighted,
-            Some(Sighted {
-                sight: Sight::Claimed(Registration {
-                    meta_read: true,
-                    ..
-                }),
-                ..
-            })
-        );
-        let sight = match (verdict, &seed) {
-            (Some(Life::Ended), _) => Sight::Ended,
-            (_, Some(start)) => Sight::Claimed(Registration {
-                start: start.clone(),
-                label: None,
-                meta_read,
-            }),
-            (_, None) => return seed,
+        let mut sight = self.sights.remove(&id);
+        let read = SessionRead {
+            own: id,
+            // A recording blanks the line types that tell a sidecar line.
+            shows_activity: true,
+            replays: false,
         };
-        match self.sights.entry(id) {
-            Entry::Occupied(mut held) => held.get_mut().sight = sight,
-            Entry::Vacant(new) => {
-                let head = read.get(..HEAD_BYTES).unwrap_or(&read).to_vec();
-                new.insert(Sighted { sight, head });
-            }
-        }
-        seed
+        let sent = Sight::take_in(&mut sight, read, life, folder_fields, drive.first_sight());
+        self.sights.extend(sight.map(|sight| (id, sight)));
+        sent
     }
 
     /// `None` is a line whose bytes are not UTF-8, so not JSON either.
@@ -1064,9 +1087,9 @@ impl Fold {
     }
 
     /// What one live read of `lines` delivers: each life of `decoded`
-    /// ([`each_life`]) as a read of its own, led by any seed
-    /// [`Self::registration`] gives it, which also keeps the claim. Folds
-    /// nothing: [`Self::send`] does.
+    /// ([`each_life`]) as a read of its own, led by any [`Self::registration`] it
+    /// has, which also keeps the claim, and less what [`past_registration`] drops,
+    /// then the meta file's events. Folds nothing: [`Self::send`] does.
     fn deliver<S: AsRef<str>>(
         &mut self,
         drive: &Drive,
@@ -1078,12 +1101,25 @@ impl Fold {
             Some(own) => each_life(decoded, own),
             None => vec![decoded],
         };
+        let mut folder_fields = drive.folder_fields(lines);
         let mut fed = Vec::new();
         for life in lives {
-            fed.extend(
-                self.registration(drive, own, lines, &life)
-                    .map(Delivered::Seed),
-            );
+            let (registration, folder) = self.registration(drive, own, folder_fields.take(), &life);
+            let moved = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
+            let named = life
+                .iter()
+                .any(|ev| moved(ev) && Some(ev.agent_id()) == own);
+            let life = match own.filter(|_| drive.registering) {
+                Some(own) => past_registration(life, own, registration.is_some()),
+                None => life,
+            };
+            // The folder of a `Cwd` this life decoded is the wire's own.
+            let events = registration.into_iter().flat_map(Registration::into_events);
+            fed.extend(events.map(|ev| match named && moved(&ev) {
+                true => Delivered::Wire(ev),
+                false => Delivered::Registration(ev),
+            }));
+            fed.extend(folder.map(Delivered::Registration));
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
         fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
@@ -1092,24 +1128,17 @@ impl Fold {
 
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
-    /// file holds one whole value. Only a seeded drive's key is held to a
-    /// capture ([`Self::hold_read`]), so only it reads a meta file: an
-    /// unseeded key's could be composed. Once the fold holds a capture, the
+    /// file holds one whole value. Only a registering drive's key is held to a
+    /// capture ([`Self::hold_read`]), so only it reads a meta file: any
+    /// other drive's could be composed. Once the fold holds a capture, the
     /// meta file must be one it owns ([`recorded_meta_file`], [`Self::hold`]),
     /// since a link, in the key or in the meta file, can put it elsewhere.
     fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
-        let (
-            Some((source, path)),
-            Some(Sighted {
-                sight: Sight::Claimed(claim),
-                ..
-            }),
-        ) = (
+        let (Some((source, path)), Some(Sight::Claimed(claim))) = (
             drive.keyed_on(),
-            own.filter(|_| drive.seeded)
+            own.filter(|_| drive.registering)
                 .and_then(|id| self.sights.get_mut(&id)),
-        )
-        else {
+        ) else {
             return Vec::new();
         };
         let Some((meta_file, file)) =
@@ -1145,9 +1174,6 @@ impl Fold {
     ) {
         for event in self.deliver(drive, own, lines, decoded) {
             self.apply(drive.transport, event, at);
-            // Each event is observed BEFORE and AFTER a cascade tick, so a
-            // transient class a later event resolves still counts as reached.
-            self.tick(at + CASCADE_TICK);
         }
     }
 }
@@ -1210,16 +1236,8 @@ fn waiting(scene: &SceneState) -> std::collections::HashSet<AgentId> {
 fn note_reached(scene: &SceneState, reaches: &mut Vec<(AgentId, Reach)>) {
     for (&id, slot) in &scene.agents {
         let r = match &slot.state {
-            ActivityState::Running {
-                item:
-                    Some(ToolUse {
-                        kind: ToolKind::Task,
-                        ..
-                    }),
-            } => Reach::Delegating,
-            ActivityState::Running {
-                item: Some(ToolUse { .. }),
-            } => Reach::Running,
+            ActivityState::Running { item: Some(item) } if item.tool.is_task() => Reach::Delegating,
+            ActivityState::Running { item: Some(_) } => Reach::Running,
             ActivityState::Running { item: None } => Reach::RunningNoItem,
             ActivityState::RequiresAction { .. } => Reach::RequiresAction,
             ActivityState::Idle => continue,
@@ -1308,35 +1326,11 @@ mod tests {
     const TRANSCRIPT: &str = "/h/.omp/agent/sessions/-h-p/2026-09-19T18-16-13-370Z_01a0bae2-133a-769f-851a-927926fbca45.jsonl";
     const SOURCE: &str = "omp";
 
-    #[test]
-    fn an_unseeded_activity_only_transcript_decodes_but_registers_nothing() {
-        let d = Drive::transcript(SOURCE, TRANSCRIPT)
-            .unwrap()
-            .lines([tool_line()]);
-        assert!(!d.events.is_empty(), "the line must decode");
-        assert_eq!(
-            d.registered(),
-            0,
-            "a JSONL event for an unknown id is a no-op"
-        );
-        assert!(d.reaches.is_empty());
-    }
-
-    #[test]
-    fn the_first_sight_seed_registers_and_the_wire_drives_the_slot_running() {
-        let d = Drive::transcript(SOURCE, TRANSCRIPT)
-            .unwrap()
-            .seeded()
-            .lines([tool_line()]);
-        assert_eq!(d.registered(), 1);
-        assert_eq!(d.reached(), vec![Reach::Running]);
-    }
-
     /// A claimed transcript re-registers on a feed showing life and on no
     /// other, and re-registering its live slot leaves one slot as it was.
     #[test]
     fn a_claimed_transcript_re_registers_only_on_a_feed_showing_life() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
+        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
         let at = default_now();
         let title = serde_json::json!({"type": "title_change", "id": "x", "title": "Named"});
         let no_life = serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"});
@@ -1353,13 +1347,21 @@ mod tests {
             "{first:?}"
         );
         fold.feed(&drive, [wire(&no_life)], at);
-        assert_eq!(fold.driven().seeds.len(), 1, "a feed showing no life");
+        assert_eq!(
+            fold.driven().registration_events.len(),
+            1,
+            "a feed showing no life"
+        );
         fold.feed(&drive, [tool_line()], at);
-        assert_eq!(fold.driven().seeds.len(), 2, "a feed showing life");
+        assert_eq!(
+            fold.driven().registration_events.len(),
+            2,
+            "a feed showing life"
+        );
         assert_eq!(slots(&fold), first);
 
         let rollout = "/h/.codex/sessions/2026/10/27/rollout-2026-10-27T04-47-02-019e7762-9ded-7e33-8e5c-3b1c8f6f0a02.jsonl";
-        let child = Drive::transcript("codex", rollout).unwrap().seeded();
+        let child = Drive::transcript("codex", rollout).unwrap().registering();
         let head = serde_json::json!({"type": "session_meta", "payload": {
             "id": "019e7762-9ded-7e33-8e5c-3b1c8f6f0a02",
             "parent_thread_id": "019e7762-9ded-7e33-8e5c-3b1c8f6f0a01",
@@ -1373,7 +1375,12 @@ mod tests {
         let linked = slots(&fold);
         assert!(matches!(linked[..], [(_, Some(_))]), "{linked:?}");
         fold.feed(&child, [wire(&call)], at);
-        assert_eq!(fold.driven().seeds.len(), 2, "a child's feed showing life");
+        // Each registration is a start and the folder its head names.
+        assert_eq!(
+            fold.driven().registration_events.len(),
+            4,
+            "a child's feed showing life"
+        );
         assert_eq!(slots(&fold), linked);
     }
 
@@ -1381,17 +1388,17 @@ mod tests {
     /// which the watcher first-sights again.
     #[test]
     fn an_ended_transcript_showing_activity_again_is_first_sighted_again() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
+        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
         let at = default_now();
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
         fold.feed(&drive, [tool_line(), wire(&exit)], at);
-        let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
+        let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + Duration::from_secs(1);
         fold.tick(resumed);
         assert_eq!(fold.driven().registered(), 0, "the first life walked out");
         fold.feed(&drive, [tool_line()], resumed);
         let d = fold.finish();
-        assert_eq!(d.seeds.len(), 2);
+        assert_eq!(d.registration_events.len(), 2);
         assert_eq!(d.registered(), 1, "the second life registers");
     }
 
@@ -1399,12 +1406,12 @@ mod tests {
     /// new life.
     #[test]
     fn an_ended_transcripts_trailer_is_no_new_life() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
+        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
         let at = default_now();
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
         fold.feed(&drive, [tool_line(), wire(&exit)], at);
-        let after = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
+        let after = at + crate::state::reducer::EXIT_GRACE_WINDOW + Duration::from_secs(1);
         fold.tick(after);
         let fed = fold.driven().events.len();
         let trailer = serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"});
@@ -1414,7 +1421,7 @@ mod tests {
             d.events.len() > fed,
             "the trailer must decode, or this proves nothing"
         );
-        assert_eq!(d.seeds.len(), 1);
+        assert_eq!(d.registration_events.len(), 1);
         assert_eq!(d.registered(), 0);
     }
 
@@ -1422,7 +1429,7 @@ mod tests {
     /// short hook session does, its header's decoded start sent too.
     #[test]
     fn a_live_batch_that_works_and_ends_walks_in_and_out() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
+        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
         let head = serde_json::json!({"type": "session", "cwd": "/repo/head"});
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
@@ -1437,8 +1444,8 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            (lifecycle, d.seeds.len()),
-            (vec!["start", "start", "end"], 1)
+            (lifecycle, d.registration_events.len()),
+            (vec!["start", "start", "end"], 2)
         );
         let walked_out = d
             .scene
@@ -1453,7 +1460,7 @@ mod tests {
     /// nothing.
     #[test]
     fn a_recording_is_read_live_each_life_a_read_of_its_own() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
+        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().registering();
         let (tool, exit, trailer) = (
             tool_line(),
             wire(serde_json::json!({"type": "custom", "customType": "session_exit"})),
@@ -1466,7 +1473,10 @@ mod tests {
                 AgentEvent::SessionEnd { .. } => Some("end"),
                 _ => None,
             });
-            (starts_and_ends.collect::<Vec<_>>(), d.seeds.len())
+            (
+                starts_and_ends.collect::<Vec<_>>(),
+                d.registration_events.len(),
+            )
         };
         assert_eq!(lifecycle(&[&tool, &tool]), (vec!["start"], 1));
         assert_eq!(
@@ -1480,68 +1490,111 @@ mod tests {
         assert_eq!(lives, (vec!["start", "end", "start", "end"], 2));
     }
 
-    /// A recording's wire is its events less each life's seed, a seed past its
+    /// A recording's wire is its events less every registration, those past its
     /// first life included.
     #[test]
-    fn the_wire_is_every_event_but_each_lifes_seed() {
+    fn the_wire_is_every_event_but_the_registrations() {
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let recording = [tool_line(), wire(&exit), tool_line()];
         let drive = || Drive::transcript(SOURCE, TRANSCRIPT).unwrap();
-        let seeded = drive().seeded().lines(&recording);
-        assert_eq!(seeded.seeds.len(), 2, "{:?}", seeded.events);
-        let wire: Vec<AgentEvent> = seeded.into_wire().collect();
+        let registered = drive().registering().lines(&recording);
+        assert_eq!(
+            registered.registration_events.len(),
+            2,
+            "{:?}",
+            registered.events
+        );
+        let wire: Vec<AgentEvent> = registered.into_wire().collect();
         assert_eq!(wire, drive().lines(&recording).events);
     }
 
-    /// A new life's read that lacks the head's cwd reads the transcript's start
-    /// back for it, as the watcher reads the file's head.
+    /// A read that registers sends the folder it ends in alone, as the watcher's
+    /// does (`a_read_that_registers_sends_no_folder_it_left`).
     #[test]
-    fn a_new_lifes_seed_reads_back_the_transcripts_head() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
-        let at = default_now();
-        let head = serde_json::json!({"type": "session", "cwd": "/repo/head"});
-        let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
+    fn a_registering_read_sends_no_folder_it_left() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let drive = Drive::transcript("copilot", session).unwrap().registering();
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/old"}});
         let mut fold = Fold::default();
-        fold.feed(&drive, [wire(&head), tool_line(), wire(&exit)], at);
-        let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
-        fold.tick(resumed);
-        let fed = fold.driven().events.len();
-        fold.feed(&drive, [tool_line()], resumed);
+        let read = [
+            line("session.start", start),
+            changed("/work/mid"),
+            changed("/"),
+        ];
+        fold.feed(&drive, read, default_now());
         let d = fold.finish();
-        assert!(
-            matches!(&d.events[fed], AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/repo/head")),
-            "the second life's seed: {:?}",
-            d.events[fed]
-        );
-    }
-
-    /// One feed holding a life, its own end and a life after it registers the
-    /// second life again before its events, as the watcher's read does.
-    #[test]
-    fn a_life_after_its_own_end_registers_again_within_one_feed() {
-        let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
-        let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
-        let mut fold = Fold::default();
-        let feed = [tool_line(), wire(&exit), tool_line()];
-        fold.feed(&drive, feed, default_now());
-        let d = fold.finish();
-        let lifecycle: Vec<&str> = (d.events.iter())
+        let moves: Vec<_> = (d.events.iter())
             .filter_map(|e| match e {
-                AgentEvent::SessionStart { .. } => Some("start"),
-                AgentEvent::SessionEnd { .. } => Some("end"),
-                AgentEvent::ToolUseStart { .. } => Some("tool"),
+                AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
                 _ => None,
             })
             .collect();
-        let want = vec!["start", "tool", "end", "start", "tool"];
-        assert_eq!((lifecycle, d.seeds.len()), (want, 2));
+        assert_eq!(moves, [Path::new("/")], "{:?}", d.events);
+        let labels: Vec<_> = d.scene.agents.values().map(|s| &*s.label).collect();
+        assert_eq!(labels, ["cp"]);
+    }
+
+    /// A move the wire made counts as the wire's, though the registration sends
+    /// it.
+    #[test]
+    fn a_registrations_folder_is_the_wires_only_where_its_read_moved() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let start = serde_json::json!({"sessionId": "0b1e", "context": {"cwd": STAND_IN_CWD}});
+        let start = line("session.start", start);
+        let moved = line(
+            "session.context_changed",
+            serde_json::json!({"cwd": "/work"}),
+        );
+        for (read, sent, wired) in [(vec![start.clone()], 1, 0), (vec![start, moved], 1, 1)] {
+            let drive = Drive::transcript("copilot", session).unwrap().registering();
+            let mut fold = Fold::default();
+            fold.feed(&drive, read, default_now());
+            let d = fold.finish();
+            let moves = |events: &[AgentEvent]| {
+                let is = |e: &&AgentEvent| matches!(e, AgentEvent::Cwd { .. });
+                events.iter().filter(is).count()
+            };
+            assert_eq!(moves(&d.events), sent, "{:?}", d.events);
+            let wire: Vec<AgentEvent> = d.into_wire().collect();
+            assert_eq!(moves(&wire), wired, "{wire:?}");
+        }
+    }
+
+    /// As the watcher's registration does.
+    #[test]
+    fn a_registrations_folder_replaces_the_one_a_hook_named() {
+        let path = "/h/.claude/projects/-repo/0b1e.jsonl";
+        let hook = serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "session_id": "0b1e",
+            "transcript_path": path,
+            "cwd": "/repo/sub",
+            "_pixtuoid_source": "claude-code",
+        });
+        let line = serde_json::json!({
+            "type": "user",
+            "cwd": "/repo",
+            "message": {"role": "user", "content": "hi"},
+        });
+        let mut fold = Fold::default();
+        fold.feed(&Drive::hooks(), [wire(&hook)], default_now());
+        let transcript = Drive::transcript("claude-code", path)
+            .unwrap()
+            .registering();
+        fold.feed(&transcript, [wire(&line)], default_now());
+        let slots = fold.finish().scene.agents;
+        let desks: Vec<_> = (slots.values()).map(|s| (&*s.cwd, &*s.label)).collect();
+        assert_eq!(desks, [(Path::new("/repo"), "cc·repo")]);
     }
 
     /// Under Windows' path-key normalization, which rewrites `TRANSCRIPT`'s
-    /// case, the seed still registers the slot the tool line drives: both key
+    /// case, the first sight still registers the slot the tool line drives: both key
     /// on ONE normalized string.
     #[test]
-    fn the_seed_and_the_decoder_share_the_normalized_key() {
+    fn the_first_sight_and_the_decoder_share_the_normalized_key() {
         let key = crate::id::normalize_key_inner(true, TRANSCRIPT);
         assert_ne!(
             key, TRANSCRIPT,
@@ -1549,7 +1602,7 @@ mod tests {
         );
         let d = Drive::keyed(SOURCE, &key)
             .unwrap()
-            .seeded()
+            .registering()
             .lines([tool_line()]);
         assert_eq!(d.registered(), 1);
         assert_eq!(d.reached(), vec![Reach::Running]);
@@ -1684,16 +1737,16 @@ mod tests {
         let child = recorded_transcript("subagent-stop-hook-fg-hermetic", true);
         let lines = WireLine::read_recorded(&child).expect("recorded");
         let drive = Drive::transcript(CC, COMPOSED_CHILD).expect("a transcript");
-        drive.seeded().lines(&lines);
+        drive.registering().lines(&lines);
     }
 
-    /// An empty read registers its seeded transcript, so one no capture owns
+    /// An empty read registers its drive's transcript, so one no capture owns
     /// fails too, as a recorded line keyed there does.
     #[test]
     #[should_panic(expected = "a read of a transcript no capture owns")]
     fn an_empty_read_of_a_transcript_outside_every_capture_fails() {
         let drive = Drive::transcript(CC, COMPOSED_CHILD).expect("a transcript");
-        drive.seeded().lines(std::iter::empty::<WireLine>());
+        drive.registering().lines(std::iter::empty::<WireLine>());
     }
 
     /// One recording's lines keyed on another's transcript would read that
@@ -1705,7 +1758,7 @@ mod tests {
         let lines = WireLine::read_recorded(&child).expect("recorded");
         let other = recorded_transcript("subagent-stop-hook-fg-hermetic", true);
         let drive = Drive::transcript_at(CC, &other).expect("a transcript");
-        drive.seeded().lines(&lines);
+        drive.registering().lines(&lines);
     }
 
     /// An empty read folded after another recording's hooks holds its own
@@ -1722,7 +1775,7 @@ mod tests {
         let root = recorded_transcript("subagent-stop-hook-fg-hermetic", false);
         let drive = Drive::transcript_at(CC, &root).expect("a transcript");
         fold.feed(
-            &drive.seeded(),
+            &drive.registering(),
             std::iter::empty::<WireLine>(),
             default_now(),
         );
@@ -1748,7 +1801,7 @@ mod tests {
         let drive = Drive::transcript_at(CC, &child).expect("a transcript");
         let mut fold = Fold::default();
         fold.feed(
-            &drive.seeded(),
+            &drive.registering(),
             std::iter::empty::<WireLine>(),
             default_now(),
         );
@@ -1764,10 +1817,10 @@ mod tests {
         let lines = WireLine::read_recorded(&child).expect("recorded");
         let drive = Drive::transcript_at(CC, &child).expect("a transcript");
         let hooks = recorded_hooks("subagent-hermetic");
-        let _ = drive.seeded().merges(&hooks, &lines);
+        let _ = drive.registering().merges(&hooks, &lines);
     }
 
-    /// A seeded drive keyed on `dir`'s `p/subagents/agent-a1.jsonl`, a link to
+    /// A registering drive keyed on `dir`'s `p/subagents/agent-a1.jsonl`, a link to
     /// a recorded child's transcript, fed that child's lines, with its meta file
     /// a link to `meta`.
     #[cfg(unix)]
@@ -1780,7 +1833,7 @@ mod tests {
         let linked = meta_file_of(CC, &key).expect("a subagent's");
         std::os::unix::fs::symlink(meta, &linked).expect("link the meta file");
         let drive = Drive::transcript_at(CC, &key).expect("a transcript");
-        drive.seeded().lines(&lines);
+        drive.registering().lines(&lines);
     }
 
     /// A meta file is read as any recorded file is: one linked to a file
@@ -1807,18 +1860,20 @@ mod tests {
         feed_linked_child(d.path(), &meta_file_of(CC, &other).expect("its meta file"));
     }
 
-    /// An unseeded drive reads no meta file, though a seeded drive's claim
+    /// A drive that isn't registering reads no meta file, though another's claim
     /// shares its id: its key is held to no capture, so its meta file may be
     /// composed.
     #[test]
-    fn an_unseeded_drive_reads_no_meta_file() {
+    fn a_bare_drive_reads_no_meta_file() {
         let child = recorded_transcript("subagent-hermetic", true);
         let meta = meta_file_of(CC, &child).expect("its meta file");
         // Keyed on a recorded file whose own meta file is absent, so its claim
         // stays unread.
-        let seeded = Drive::transcript_at(CC, &meta).expect("a key").seeded();
+        let registering = Drive::transcript_at(CC, &meta)
+            .expect("a key")
+            .registering();
         let mut fold = Fold::default();
-        fold.feed(&seeded, std::iter::empty::<WireLine>(), default_now());
+        fold.feed(&registering, std::iter::empty::<WireLine>(), default_now());
         let d = tempfile::tempdir().expect("tempdir");
         let stem = meta.file_stem().expect("a stem").to_string_lossy();
         let key = d.path().join("p/subagents").join(format!("{stem}.jsonl"));
@@ -1827,8 +1882,8 @@ mod tests {
         let dispatch = r#"{"requestShape":"foreground","toolUseId":"toolu_composed"}"#;
         std::fs::write(&composed, dispatch).expect("write");
         let fed = fold.driven().events.len();
-        let unseeded = Drive::transcript_at(CC, &key).expect("a key");
-        fold.feed(&unseeded, std::iter::empty::<WireLine>(), default_now());
+        let bare = Drive::transcript_at(CC, &key).expect("a key");
+        fold.feed(&bare, std::iter::empty::<WireLine>(), default_now());
         assert_eq!(
             fold.driven().events[fed..],
             [],
@@ -1941,7 +1996,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_payload_registers_itself_with_no_seed() {
+    fn a_hook_payload_makes_its_slot_with_no_registration() {
         let payload = serde_json::json!({
             "_pixtuoid_source": "claude-code",
             "hook_event_name": "SessionStart",
@@ -1985,32 +2040,36 @@ mod tests {
     }
 
     #[test]
-    fn wire_events_excludes_the_seed_so_garbage_scores_zero() {
+    fn wire_events_excludes_the_registration_so_garbage_scores_zero() {
         let garbage = ["not json at all", r#"{"totally":"unrelated"}"#];
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
-            .seeded()
+            .registering()
             .lines(garbage.map(wire));
         assert_eq!(
             d.registered(),
             1,
-            "the seed registers a slot even for garbage — that is WHY the census \
+            "the registration makes a slot even for garbage — that is WHY the census \
              cannot count it"
         );
         assert_eq!(d.wire_events(), 0, "no wire event came out of garbage");
-        assert_eq!(d.events.len(), 1, "the one event is the seed itself");
+        assert_eq!(
+            d.events.len(),
+            1,
+            "the one event is the registration itself"
+        );
 
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
-            .seeded()
+            .registering()
             .lines([tool_line()]);
-        assert_eq!(d.seeds.len(), 1);
+        assert_eq!(d.registration_events.len(), 1);
         assert_eq!(d.wire_events(), d.events.len() - 1);
 
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
             .lines([tool_line()]);
-        assert_eq!(d.seeds.len(), 0);
+        assert_eq!(d.registration_events.len(), 0);
         assert_eq!(d.wire_events(), d.events.len());
     }
 
@@ -2039,7 +2098,7 @@ mod tests {
         }));
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
-            .seeded()
+            .registering()
             .lines([start, end]);
         assert!(
             d.reached().contains(&Reach::Running),

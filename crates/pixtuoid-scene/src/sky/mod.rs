@@ -37,8 +37,8 @@ pub enum Weather {
 impl Weather {
     /// All variants, in canonical order. The site's gallery manifest
     /// (site/src/weather.json) mirrors it; `weather_gallery_manifest_matches_the_weather_enum`
-    /// fails on any add/rename here until the manifest (+ gen-media art) follows.
-    pub(crate) const ALL: [Weather; 8] = [
+    /// fails on any add/rename here until the manifest follows.
+    pub const ALL: [Weather; 8] = [
         Weather::Clear,
         Weather::Rain,
         Weather::Storm,
@@ -50,7 +50,7 @@ impl Weather {
     ];
 
     /// Lowercase CLI name (`Weather::Rain` → `"rain"`).
-    pub(crate) const fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Weather::Clear => "clear",
             Weather::Rain => "rain",
@@ -70,12 +70,6 @@ impl Weather {
             Weather::Rain | Weather::Storm | Weather::Windy | Weather::Snow
         )
     }
-
-    /// Parse a CLI name (case-insensitive) back to a variant.
-    pub(crate) fn from_name(s: &str) -> Option<Weather> {
-        let s = s.trim().to_ascii_lowercase();
-        Weather::ALL.into_iter().find(|w| w.name() == s)
-    }
 }
 
 /// Which weather a frame shows: an input of every frame, so two offices
@@ -91,21 +85,6 @@ pub enum WeatherPolicy {
 }
 
 impl WeatherPolicy {
-    /// The policy a CLI or page names: a [`Weather`]'s name, case-insensitive,
-    /// or `None` for the clock.
-    ///
-    /// # Errors
-    ///
-    /// If `name` is `Some` but no [`Weather`]'s name; the `Err` carries them all.
-    pub fn from_name(name: Option<&str>) -> Result<Self, Vec<&'static str>> {
-        match name {
-            None => Ok(Self::Clock),
-            Some(s) => Weather::from_name(s)
-                .map(Self::Forced)
-                .ok_or_else(weather_names),
-        }
-    }
-
     /// The weather at `now` under this policy.
     fn weather_at(self, now: SystemTime) -> WeatherMix {
         match self {
@@ -226,7 +205,7 @@ const SHIFTING: Stages = Stages {
 
 /// The weather a frame shows: one weather, or, mid-transition, the next
 /// slot's coming in over it, each [`Element`] eased across its own [`Stage`]
-/// by [`Easing::Smoothstep`](crate::anim::Easing::Smoothstep).
+/// by [`smoothstep`](crate::anim::smoothstep).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeatherMix {
     from: Weather,
@@ -277,7 +256,7 @@ impl WeatherMix {
         } else {
             (start, end)
         };
-        crate::anim::Easing::Smoothstep.apply((self.progress - start) / (end - start))
+        crate::anim::smoothstep((self.progress - start) / (end - start))
     }
 
     /// Each weather the frame shows in `element`, with its share; the shares
@@ -387,18 +366,19 @@ pub(crate) struct Transmission {
 }
 
 pub(crate) fn transmission(w: Weather) -> Transmission {
-    // Storm < Rain in BOTH transmission channels (denser cloud), and
-    // Overcast/Rain/Storm share one near-zero disc (below `MIN_DISC_VIS`) so a
-    // thicker cloud never shows MORE of the disc than a thinner one.
+    /// The disc through a closed deck, below `MIN_DISC_VIS`: one value, so a
+    /// thicker cloud never shows MORE of the disc than a thinner one.
+    const DECKED_DISC: f32 = 0.05;
+    // Storm's cloud is denser than Rain's, so less of its light comes through.
     let (direct, diffuse, disc) = match w {
         Weather::Clear => (1.00, 0.55, 1.00),
         Weather::Windy => (0.90, 0.55, 0.95),
         Weather::Snow => (0.25, 0.70, 0.30),
         Weather::Smog => (0.30, 0.45, 0.45),
         Weather::Fog => (0.05, 0.75, 0.10),
-        Weather::Overcast => (0.00, 0.50, 0.05),
-        Weather::Rain => (0.00, 0.40, 0.05),
-        Weather::Storm => (0.00, 0.28, 0.05),
+        Weather::Overcast => (0.00, 0.50, DECKED_DISC),
+        Weather::Rain => (0.00, 0.40, DECKED_DISC),
+        Weather::Storm => (0.00, 0.28, DECKED_DISC),
     };
     debug_assert!(
         [direct, diffuse, disc]
@@ -472,11 +452,6 @@ const NEW_MOON_EPOCH_UNIX_DAYS: f32 = 18_227.123;
 /// consumer can't drift from a second hardcoded copy.
 pub fn hour_is_day(h: f32) -> bool {
     (SUN_RISE_H..SUN_SET_H).contains(&h)
-}
-
-/// The weather names [`WeatherPolicy::from_name`] accepts, canonical order.
-pub(crate) fn weather_names() -> Vec<&'static str> {
-    Weather::ALL.iter().map(|w| w.name()).collect()
 }
 
 /// What a wall clock reads at `now`, local time.

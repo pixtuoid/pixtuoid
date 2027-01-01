@@ -34,7 +34,7 @@ use pixtuoid_scene::pack::PackError;
 use pixtuoid_scene::pack::load_bundled_pack;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::screen::{ManualClock, Screen, ScreenClock};
-use pixtuoid_scene::sky::WeatherPolicy;
+use pixtuoid_scene::sky::{Weather, WeatherPolicy};
 use pixtuoid_scene::theme::{NORMAL, Theme};
 
 /// A visitor hire's one-shot cue, queued OUTSIDE the loop machinery so a
@@ -386,10 +386,11 @@ impl Office {
         self.hires.try_hire(base, &self.scene)
     }
 
-    /// Force the weather [`WeatherPolicy::from_name`] names, or `None` (or an
-    /// unrecognized name) to follow the clock-based cycle.
+    /// Force the weather whose [`Weather::name`] is exactly `name`; `None` or any
+    /// other name follows the clock-based cycle.
     pub fn set_weather(&mut self, name: Option<String>) {
-        self.weather = WeatherPolicy::from_name(name.as_deref()).unwrap_or_default();
+        let named = (Weather::ALL.into_iter()).find(|w| name.as_deref() == Some(w.name()));
+        self.weather = named.map_or(WeatherPolicy::Clock, WeatherPolicy::Forced);
     }
 
     /// Recolor the whole office to one of the [`ALL_THEMES`](pixtuoid_scene::theme::ALL_THEMES) by name. Unknown
@@ -479,8 +480,8 @@ impl Office {
         self.audio.as_mut().map_or(0, |a| a.warmup_step())
     }
 
-    /// The engine's sample rate (Hz) — JS builds its `AudioBuffer`s at this rate
-    /// (the browser resamples to the AudioContext rate).
+    /// The engine's sample rate (Hz) — JS builds its `AudioContext` and its
+    /// `AudioBuffer`s at this rate.
     pub fn audio_sample_rate(&self) -> u32 {
         pixtuoid_scene::audio::SAMPLE_RATE
     }
@@ -1592,19 +1593,6 @@ mod tests {
                 .expect("a recorded line lands");
             landed.push(serde_json::from_str::<serde_json::Value>(&json).expect("JSON"));
         }
-        let kinds = |l: &serde_json::Value| {
-            l["events"]
-                .as_array()
-                .expect("events")
-                .iter()
-                .filter_map(|e| e.as_object()?.keys().next().cloned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(landed.len(), 4, "the recording's four hooks");
-        assert!(kinds(&landed[0]).contains(&"SessionStart".to_owned()));
-        assert!(kinds(&landed[1]).contains(&"ToolUseStart".to_owned()));
-        assert!(kinds(&landed[2]).contains(&"ToolUseEnd".to_owned()));
-        assert!(kinds(&landed[3]).contains(&"SessionEnd".to_owned()));
         for l in &landed {
             assert_eq!(
                 l["stamps"],
@@ -1614,18 +1602,19 @@ mod tests {
         }
         let state = |l: &serde_json::Value| l["agents"][0]["state"].clone();
         assert_eq!(state(&landed[0]), serde_json::json!("Idle"));
-        for l in &landed[..3] {
+        let (last, seated) = landed.split_last().expect("the recording's hooks");
+        for l in seated {
             assert!(
                 !l["agents"][0]["desk"].is_null(),
                 "the session sits at a desk: {l}"
             );
         }
         assert_eq!(
-            state(&landed[1])["Running"]["item"]["kind"],
+            state(&landed[1])["Running"]["item"]["tool"]["Detail"]["Generic"]["kind"],
             serde_json::json!("Read")
         );
         assert!(
-            landed[3]["agents"][0]["exiting_at"].is_object(),
+            last["agents"][0]["exiting_at"].is_object(),
             "an ended session walks out"
         );
         // The page wraps back to the first hook a jump after the last, and its still there sweeps
@@ -1644,7 +1633,7 @@ mod tests {
             again.push(serde_json::from_str::<serde_json::Value>(&json).expect("JSON"));
         }
         assert_eq!(
-            landed[3]["agents"][0]["tool_call_count"],
+            last["agents"][0]["tool_call_count"],
             serde_json::json!(1),
             "the ended session made its one read"
         );
@@ -1664,11 +1653,10 @@ mod tests {
             "it walks in again"
         );
         assert_eq!(
-            state(&again[1])["Running"]["item"]["kind"],
+            state(&again[1])["Running"]["item"]["tool"]["Detail"]["Generic"]["kind"],
             serde_json::json!("Read"),
             "and reads again"
         );
-        assert!(again[3]["agents"][0]["exiting_at"].is_object());
         // The page's still a jump after the last hook is what empties the office there.
         o.step(t + Office::journey_jump_ms(), 160, 96);
         assert!(

@@ -20,7 +20,7 @@ tests/
 │   ├── decode.rs        cross-CLI decoder unit tests; decode/fixtures/{hooks,jsonl}/ are
 │   │                    hand-built decoder inputs, not captures (`harness::captures` skips it)
 │   ├── conformance.rs   per-source SessionStart→tool snapshot harness (insta), a
-│   │                    `harness::Drive` shell; also pins first-sight seed ↔ decoder keying
+│   │                    `harness::Drive` shell; also pins first sight ↔ decoder keying
 │   ├── manager.rs       SourceManager spawn
 │   ├── merge.rs         a run's hook and transcript lines in every arrival order (`harness::merge`),
 │   │                    and each unkeyed fact a capture decodes from one transport alone
@@ -29,25 +29,24 @@ tests/
 │   │                    snapshots/, hermetic/ (its aimock scripts and seeds), screens/
 │   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
-│   │                    (delegating runs, two sprites), copilot (refusal endings, a failed
-│   │                    child's own end), omp (bridge rounds whose hook keys go through
-│   │                    `normalize_path_key`, which differs per OS, #951), kimi (a turn
-│   │                    end registers its session)
-│   ├── delegation.rs    the name-keyed family (a tool literally called `task`, or `subagent`
-│   │                    for dsh and opencode): copilot, omp, dsh, opencode — one rule, one table
+│   │                    (delegating runs, two sprites), kimi (the same, and a turn end
+│   │                    registers its session), copilot (refusal endings, a child's own
+│   │                    end, failed or in the background), omp (a re-asked or nested
+│   │                    approval, a task's child outliving its dispatch, a rewritten
+│   │                    session's re-read, and bridge rounds whose hook keys go through
+│   │                    `normalize_path_key`, which differs per OS, #951)
+│   ├── delegation.rs    a recorded delegation's child, for copilot, omp, dsh and opencode
 │   └── hermetic/aimock/ the scripted model's npm lock, shared by every profile
 ├── reducer/main.rs      state-machine behavior; shared builders + apply-DSL in main.rs
 │                        (lifecycle · activity · tasks · liveness · display ·
 │                        child_ledger · today · snapshot.rs, the full-scene insta golden #279)
 ├── watcher/main.rs      JsonlWatcher behavior; the poll-seam harness in main.rs
 │                        (tailing · first_sight · liveness · reregister · attach ·
-│                        wait, the waits shared with native_watch.rs ·
+│                        native.rs: tests that need the native watch backend ·
 │                        sources.rs: every transcript-bearing source binds and spawns,
 │                        keep a test for each (#828), plus a fixture through the Reducer ·
 │                        today.rs: the day's count per source through the real
 │                        `Source::run`, which `harness::Drive`, with no tailer, can't see)
-├── native_watch.rs      tests needing the native watch backend: their own process, so
-│                        `watcher`'s process-wide `fast_watch()` polling can't reach them
 ├── transport/main.rs    relay (both) · #[cfg(unix)] socket / #[cfg(windows)] pipe
 └── socket_path_parity.rs · supported_sources_manifest.rs · pinned_by_claims.rs ·
     lang_gates.rs · shim_stamp_parity.rs · pair_link_site.rs · published_package.rs
@@ -64,8 +63,9 @@ feature): every `tests/sources/` shell over captured bytes,
 - supplies wire bytes (`harness::WireLine`, `WireBody`), reordered or cut,
   never decoded events, over time through a `harness::Fold`, and asserts;
 - does not re-roll decode→reduce;
-- never re-derives the first-sight seed's `AgentId`, which comes from the
-  source's `DESCRIPTOR`: a driver keyed off anything else registers nothing.
+- never re-derives the first sight's `AgentId`, which comes from the
+  source's `DESCRIPTOR`: a driver keyed off anything else registers a slot
+  its lines never drive.
 
 ## Adding a new agent CLI — the test steps
 
@@ -80,14 +80,14 @@ which holds every other step.
      `claude`).
    - `conformance.rs` auto-discovers the dir, and `cargo insta review` accepts
      the snapshot.
-   - A transcript-bearing fixture is driven with the first-sight seed, so a
+   - A transcript-bearing fixture is driven `registering()`, so a
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
-   - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`
-     row in place before recording (CONTRIBUTING step 5 says why), or, for
-     a transcript of no events, its `harness::EVENTLESS_TRANSCRIPTS` row,
-     and one with hooks too a scenario recording both streams, which only
-     CONTRIBUTING step 8's install target can record.
+   - A source with both a transcript and hooks needs a scenario recording
+     both streams, which only CONTRIBUTING step 8's install target can
+     record, and its `harness::reads::WRITE_STAMPS` row in place before
+     recording (step 5 says why), or, for a transcript of no events, its
+     `harness::EVENTLESS_TRANSCRIPTS` row.
 2. **Only for unique behavior** (subagent hooks, custom lifecycle): a
    `tests/sources/<module>.rs`, registered in `sources/main.rs`. A plain CLI
    (antigravity) needs none.

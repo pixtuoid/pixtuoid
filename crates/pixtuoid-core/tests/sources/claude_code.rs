@@ -1,6 +1,6 @@
-//! Claude Code subagent lifecycle (parallels the sibling `codex` module), its
-//! wire the hermetic tier's recordings, `claude_code/fixtures/subagent*-hermetic/`
-//! and `workflow-hermetic/`: each child ends on its CLI's record of its run.
+//! Claude Code's unique behavior over the hermetic tier's recordings: its
+//! subagents, each ending on its CLI's record of its run, its token meter and its
+//! model switch.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -151,7 +151,7 @@ fn child_drive() -> Drive {
     let [child] = &children[..] else {
         panic!("one child's transcript: {children:?}");
     };
-    drive(child).seeded()
+    drive(child).registering()
 }
 
 /// The agent a transcript keys.
@@ -168,7 +168,7 @@ fn children_exiting(files: &[&std::path::Path]) -> Vec<Option<bool>> {
     let mut fold = Fold::default();
     for t in files {
         let body = WireBody::read_recorded(t).expect("a committed recording");
-        fold.feed_body(&drive(t).seeded(), &body, t0());
+        fold.feed_body(&drive(t).registering(), &body, t0());
     }
     let d = fold.finish();
     d.assert_clean("claude-code transcripts");
@@ -210,9 +210,9 @@ fn a_background_child_leaves_on_its_notice() {
 #[test]
 fn a_busy_parents_child_leaves_on_the_notice_it_takes_mid_turn() {
     let r = recorded("subagent-busy-parent-hermetic");
-    let root = std::fs::read_to_string(&r.root).expect("a committed recording");
     assert!(
-        root.lines().any(|l| l.contains("\"queued_command\"")),
+        (super::captures::fixture_lines(&r.root).iter())
+            .any(|l| l.as_str().contains("\"queued_command\"")),
         "the notice rides an attachment here"
     );
     let mut transcripts: Vec<&std::path::Path> = r.children.iter().map(PathBuf::as_path).collect();
@@ -239,8 +239,9 @@ fn a_foreground_child_leaves_with_the_call_that_ran_it() {
     assert!(left == [Some(true)], "{left:?}");
 }
 
-/// Esc while a foreground child streams fires no hook that names it; the
-/// root's transcript ends the call that ran it, which ends the child.
+/// Esc while a foreground child streams fires no hook that names it. The turn's
+/// `Interrupt` ends the call that ran it, and so the child; without that hook,
+/// as here, the root's transcript does.
 #[test]
 fn an_interrupted_foreground_child_leaves_with_the_call_that_ran_it() {
     let r = recorded("subagent-interrupt-hermetic");
@@ -314,7 +315,7 @@ fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     fold.feed(&hooks, recorded_lines(&["SubagentStart"]), t0());
     let root = recorded("subagent-hermetic").root;
     let body = WireBody::read_recorded(&root).expect("a committed recording");
-    fold.feed_body(&drive(&root).seeded(), &body, t0());
+    fold.feed_body(&drive(&root).registering(), &body, t0());
     let d = fold.finish();
     d.assert_clean("claude-code JSONL-registered subagent");
     assert!(
@@ -469,7 +470,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
 
     let driven = Drive::transcript_at(SRC, &transcript)
         .expect("a transcript source")
-        .seeded()
+        .registering()
         .lines(&lines);
     driven.assert_clean("claude-code tool run");
     let meter: u64 = driven.scene.agents.values().map(|a| a.tokens_used).sum();

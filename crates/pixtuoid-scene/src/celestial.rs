@@ -60,7 +60,7 @@ const HORIZON_FRAC: f32 = 0.55;
 const ARC_RISE_FRAC: f32 = 0.80;
 /// Below this visibility (cloud transmission, the moon's nightfall and the
 /// horizon fade combined), the disc is not drawn at all.
-pub(crate) const MIN_DISC_VIS: f32 = 0.08;
+const MIN_DISC_VIS: f32 = 0.08;
 
 /// The column a body `along` its arc stands at over the windows' columns `bays`,
 /// 0 their west end .. 1 their east.
@@ -511,21 +511,22 @@ mod tests {
     #[test]
     fn a_suns_disc_fades_monotonically_toward_the_horizon() {
         use crate::sky::Weather;
+        let (rise, set) = (SUN_RISE_H as u32, SUN_SET_H as u32);
         let vis = |h, m: u64| {
             let t = crate::localclock::on_day(0, h) + std::time::Duration::from_secs(m * 60);
             let s = crate::sky::Sky::at_with(t, Weather::Clear);
             Disc::of(&s, 0..96, 40).map_or(0.0, |d| d.vis)
         };
-        assert_eq!(vis(5, 0), 0.0);
-        assert_eq!(vis(20, 0), 0.0);
-        let rising = vis(5, 10);
+        assert_eq!(vis(rise, 0), 0.0);
+        assert_eq!(vis(set, 0), 0.0);
+        let rising = vis(rise, 10);
         assert!(
             rising > 0.0 && rising < 1.0,
             "ten minutes after sunrise the disc is partly faded: {rising}"
         );
-        let morning: Vec<f32> = (0..=180).map(|m| vis(5, m)).collect();
+        let morning: Vec<f32> = (0..=180).map(|m| vis(rise, m)).collect();
         assert!(morning.is_sorted(), "{morning:?}");
-        let evening: Vec<f32> = (0..=180).map(|m| vis(17, m)).collect();
+        let evening: Vec<f32> = (0..=180).map(|m| vis(set - 3, m)).collect();
         assert!(evening.iter().rev().is_sorted(), "{evening:?}");
     }
 

@@ -1,4 +1,4 @@
-//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.5`.
+//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.6`.
 
 use super::event_field;
 use crate::harness::hermetic::{
@@ -6,7 +6,7 @@ use crate::harness::hermetic::{
 };
 
 /// Its TUI, the one surface that fires a session's lifecycle: `exec --hooks`
-/// fires `tool_call_before` and `shell_env` alone (`docs/HOOKS.md:39-52`).
+/// fires `tool_call_before` and `shell_env` alone (`docs/HOOKS.md:47-60`).
 const TUI: tui::Tui = tui::Tui {
     args: &[],
     composer: tui::Composer {
@@ -17,15 +17,18 @@ const TUI: tui::Tui = tui::Tui {
         },
     },
     gates: &[tui::Gate {
-        // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2223-2229`).
+        // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2180-2186`).
         shows: "✕ Deny",
-        // `n` denies (`crates/tui/src/tui/approval/view.rs:602-608`); the band's `[d]`
-        // beside it toggles details (`:550-553`).
+        // `n` denies; the band's `[d]` beside it toggles details
+        // (`crates/tui/src/tui/approval/view.rs:671-677`, `:607-610`).
         keys: &[tui::Key::Text("n")],
-        dwell: std::time::Duration::ZERO,
+        // `ENTER_ARMING_DELAY`, which `n` is ignored for once the band is the top
+        // view (`:39`, `:592-603`, `:772-776`).
+        dwell: std::time::Duration::from_millis(750),
     }],
-    cancel: &[],
-    // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:244`,
+    // `crates/tui/src/tui/composer_ui.rs:18-48`.
+    cancel: &[tui::Key::Esc],
+    // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:252`,
     // `crates/tui/src/commands/groups/core/exit.rs:7-12`).
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
@@ -52,30 +55,25 @@ pub(crate) const PROFILE: Profile = Profile {
     plugin_types: &[],
     invocation: &["codewhale"],
     second_turn: None,
-    // `docs/CONFIGURATION.md:1101`, `:1663`.
+    // `docs/CONFIGURATION.md:1194`, `:1794`.
     env: &[
         ("CODEWHALE_NO_UPDATE_CHECK", "1"),
         ("CODEWHALE_TELEMETRY", "0"),
-        // The step meter (`CHANGELOG.md:24`) follows each tool result with a
-        // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
-        // and aimock reads a result only after a request's last user message
-        // (`@copilotkit/aimock` `dist/router.js:58-65`, `:272-281` at 1.49.2),
-        // so no script line could wait on one.
-        ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
-    // Windows reads both under the home (`crates/runtime/src/config/paths.rs:156-188`).
+    // `docs/CONFIGURATION.md:4502-4508`. On Windows both sit under `env.ProgramData`
+    // (`crates/paths/src/lib.rs:225-229`), which the sandbox leaves unset.
     system_config: PerOs {
         unix: &[
-            HostConfig::Path("/etc/deepseek/managed_config.toml"),
-            HostConfig::Path("/etc/deepseek/requirements.toml"),
+            HostConfig::Path("/etc/codewhale/managed_config.toml"),
+            HostConfig::Path("/etc/codewhale/requirements.toml"),
         ],
         windows: &[],
     },
-    // Instructions stop at the git root (`crates/engine/src/project_context.rs:1487-1553`),
+    // Instructions stop at the git root (`crates/engine/src/project_context.rs:1491-1557`),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    // A loopback endpoint needs no key (`docs/CONFIGURATION.md:615-616`, `:742-748`).
+    // A loopback endpoint needs no key (`docs/CONFIGURATION.md:707-708`, `:835-841`).
     config: &[ConfigFile {
         home: "HOME",
         path: ".codewhale/config.toml",
@@ -87,8 +85,8 @@ base_url = "http://127.0.0.1:{port}/v1"
 model = "hermetic"
 
 # The TUI opens on a trust dialog for a workspace no entry trusts
-# (`crates/tui/src/tui/app.rs:327-343`), matched on its canonical path
-# (`crates/runtime/src/config.rs:8081-8100`).
+# (`crates/tui/src/tui/app.rs:316-332`), matched on its canonical path
+# (`crates/runtime/src/config.rs:8181-8200`).
 [projects.'{workspace}']
 trust_level = "trusted"
 "#,
@@ -117,6 +115,7 @@ trust_level = "trusted"
                 "message_submit",
                 "tool_call_before",
                 "waiting_for_user",
+                "session_busy",
                 "tool_call_after",
                 "session_idle",
                 "session_end",
@@ -124,10 +123,28 @@ trust_level = "trusted"
             turn: Turn::PROFILE,
         },
         // Not a `Subagent`: a child's own tools fire no hook
-        // (`docs/HOOKS.md:32`), so no run shows one on the child.
+        // (`docs/HOOKS.md:40`), so no run shows one on the child.
         Scenario {
             name: "child-error",
             shape: Shape::ChildError,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[
+                "session_start",
+                "message_submit",
+                "tool_call_before",
+                "tool_call_after",
+                "subagent_spawn",
+                "subagent_complete",
+                "session_idle",
+                "session_end",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // Esc while the parent waits on its child: no `tool_call_after` ends
+        // that wait (`crates/tui/src/tui/ui.rs:1279-1294`).
+        Scenario {
+            name: "child-cancel",
+            shape: Shape::ChildCancel,
             surface: Surface::Tui { row: &TUI },
             expects: &[
                 "session_start",

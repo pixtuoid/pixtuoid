@@ -9,6 +9,7 @@ import {
 } from '../../config/blog.mjs';
 import { floorById } from '../../config/floors.mjs';
 import { REPO_BLOB } from '../../config/github.mjs';
+import { MOTION_LIMIT_S } from './motion';
 
 // Runs against the PRODUCTION build (see playwright.config.ts).
 
@@ -82,10 +83,6 @@ test("a post ends on a link to the site's install floor", async ({ page }) => {
     ).toHaveAttribute('href', `/#${floorById('install').id}`);
   }
 });
-
-// WCAG 2.2's SC 2.2.2 asks for a way to stop motion that "starts automatically" and "lasts more
-// than five seconds" (https://www.w3.org/TR/WCAG22/#pause-stop-hide): these start in view and end sooner.
-const MOTION_LIMIT_S = 5;
 
 test('a moving figure plays once the reader reaches it, and ends by itself', async ({ page }) => {
   let moving = 0;

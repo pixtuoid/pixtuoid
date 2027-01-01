@@ -1,6 +1,7 @@
 ---
 import { floorById, floorName } from '../../config/floors.mjs';
 import { REPO } from '../../config/github.mjs';
+import { DIM_BARE_TEXT } from '../consts';
 import sources from '../sources.json';
 
 const floor = floorById('lobby');
@@ -22,7 +23,7 @@ const nameRules = badges
       bottom-left title card deliberately sits UNDER them, not over. */}
   <canvas id="dust" class="dust" aria-hidden="true"></canvas>
   <div class="container hero__frame">
-    <div class="hero__copy" data-lit="fade" data-lit-max="0.74">
+    <div class="hero__copy" data-lit="fade" data-lit-max={DIM_BARE_TEXT}>
       <p class="eyebrow">{floor.fl} · {floorName(floor)} — open&nbsp;source</p>
       <h1 class="statement">
         Your agents<br /> <span class="hl">live here</span
@@ -92,12 +93,6 @@ const nameRules = badges
   }
   .hero__copy {
     max-width: 900px;
-  }
-  .hero__copy .statement .hl {
-    background: var(--grad);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
   }
   .hero__cta {
     display: flex;
@@ -277,8 +272,6 @@ const nameRules = badges
   }
   .hero__copy .lead {
     animation-delay: 0.26s;
-    /* overrides the shared .lead's --fg-muted, hero-scoped: every other section's
-       .lead sits over a deeper dimmer cap than this hero's and stays --fg-muted. */
     color: var(--office-ink);
   }
   .hero__copy .hero__chips {
@@ -374,31 +367,25 @@ const nameRules = badges
         resize();
       });
     });
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(
-        function (es) {
-          es.forEach(function (e) {
-            visible = e.isIntersecting;
-            if (visible) start();
-            else stop();
-          });
-        },
-        { threshold: 0 }
-      ).observe(c);
-    } else {
-      visible = true;
-      start();
-    }
+    new IntersectionObserver(
+      function (es) {
+        es.forEach(function (e) {
+          visible = e.isIntersecting;
+          if (visible) start();
+          else stop();
+        });
+      },
+      { threshold: 0 }
+    ).observe(c);
     // CSS @media can't gate a canvas rAF — respond to OS reduce-motion live
-    if (mq.addEventListener)
-      mq.addEventListener('change', function () {
-        if (mq.matches) stop();
-        else start();
-      });
+    mq.addEventListener('change', function () {
+      if (mq.matches) stop();
+      else start();
+    });
     // the office pause switch governs page motion (WCAG 2.2.2,
     // https://www.w3.org/TR/WCAG22/#pause-stop-hide) — hold the dust too
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       if (userPaused) stop();
       else start();
     });

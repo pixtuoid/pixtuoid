@@ -1,11 +1,48 @@
 min_version = "2026.10.11"
 
+[bootstrap.packages]
+# rustc links with its `cc` (https://doc.rust-lang.org/book/ch01-01-installation.html).
+"apt:build-essential" = "latest"
+# Node's Linux binaries load it (https://github.com/nodejs/node/blob/v26.15.1/BUILDING.md).
+"apt:libatomic1" = "latest"
+# cargo-public-api has no arm64 Linux binary, upstream
+# (https://github.com/cargo-public-api/cargo-public-api/blob/v0.52.0/.github/workflows/Release-cargo-public-api.yml)
+# or in cargo-quickinstall
+# (https://github.com/cargo-bins/cargo-quickinstall/releases/tag/cargo-public-api-0.52.0),
+# so there it builds `curl`'s openssl-sys from source
+# (https://github.com/cargo-public-api/cargo-public-api/blob/v0.52.0/Cargo.lock).
+"apt:libssl-dev" = "latest"
+# alsa-sys's build script panics without these two
+# (https://github.com/diwic/alsa-sys/blob/v0.4.0/build.rs#L7-L14).
+"apt:pkg-config" = "latest"
+"apt:libasound2-dev" = "latest"
+# The GPU tests' adapter on a host with no GPU driver, as
+# .github/actions/setup-gpu gives CI.
+"apt:mesa-vulkan-drivers" = "latest"
+# `just hermetic`: reasonix refuses to run bash on Linux without it
+# (https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/GUIDE.md#permissions--sandbox).
+"apt:bubblewrap" = "latest"
+
+[bootstrap.hooks]
+# The first phase, before any package or tool install, so a failed one can't
+# skip these (https://github.com/jdx/mise/blob/v2026.10.11/docs/bootstrap.md#how-it-runs).
+pre-packages = [
+  # A fresh clone runs no hook, which leaves CI the only gate.
+  "git config core.hooksPath .githooks",
+  # `component add` alone needs the toolchain there: rustup deprecates
+  # installing it on demand (https://github.com/rust-lang/rustup/issues/4836).
+  "rustup toolchain install --no-self-update",
+  # The editor's and agents' LSP. A rust-toolchain.toml component would install
+  # in every CI job too (https://rust-lang.github.io/rustup/overrides.html#components).
+  "rustup component add rust-analyzer",
+]
+
 [tools]
 just = "latest"
 shfmt = "latest"
 shellcheck = "latest"
-yq = "latest"
 jq = "latest"
+yq = "latest"
 gitleaks = "latest"
 lychee = "latest"
 uv = "latest"
@@ -14,8 +51,10 @@ ruff = "latest"
 # `node-version-file`. A major, not `latest`: setup-node's `latest` is
 # nodejs.org's newest entry
 # (https://github.com/actions/setup-node/blob/v7.1.0/src/distributions/official_builds/official_builds.ts#L175-L181),
-# prereleases included (https://nodejs.org/dist/index.json).
+# prereleases included (https://nodejs.org/dist/index.json). raycast.yml tests the
+# extension on it, so it is never ahead of Raycast's Node (its npm-policy test).
 node = "26"
+npm = "12.2.1"
 cargo-binstall = "latest"
 cargo-deny = "latest"
 cargo-insta = "latest"
@@ -23,6 +62,8 @@ cargo-insta = "latest"
 "aqua:taiki-e/cargo-llvm-cov" = "latest"
 "github:taiki-e/cargo-hack" = "latest"
 "github:bnjbvr/cargo-machete" = "latest"
+# The version `just crate-licenses` checks by sha256.
+"github:EmbarkStudios/cargo-about" = "0.9.3"
 "cargo:cargo-semver-checks" = "latest"
 # v27.1.0 ships no aarch64-apple-darwin asset, so `github:` fails on Apple
 # silicon (https://github.com/sourcefrog/cargo-mutants/releases/tag/v27.1.0).
@@ -34,8 +75,9 @@ cargo-insta = "latest"
 # The version the api/ goldens are reproducible against, tool-exact: another one
 # rewrites them all.
 "cargo:cargo-public-api" = "0.52.0"
-# The version gen-wasm's sha256 check covers.
-"aqua:WebAssembly/binaryen" = "133"
+"aqua:WebAssembly/binaryen" = "latest"
+# The one the justfile's HAWK_RUST is for.
+"github:astral-sh/hawk" = "0.1.18"
 # gen-media's encoders. The backend is named: past conda, ffmpeg's registry entry
 # falls back to an archived source build
 # (https://github.com/jdx/mise/blob/v2026.12.4/registry/ffmpeg.toml), and

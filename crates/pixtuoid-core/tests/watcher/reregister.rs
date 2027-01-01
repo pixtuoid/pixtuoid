@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -12,7 +13,7 @@ use pixtuoid_core::source::codex::CodexSource;
 use crate::today::spawn_source;
 use crate::{
     Watched, a_first_sight_ends, append, collect_until, fast_watch, recorded, split_before_last,
-    stage, start_id, text, write_lines,
+    stage, start_id, write_lines,
 };
 
 #[tokio::test]
@@ -161,7 +162,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
     use std::collections::HashSet;
 
     use pixtuoid_core::SceneState;
-    use pixtuoid_core::harness::{Drive, WireLine, sweep_through};
+    use pixtuoid_core::harness::{Drive, sweep_through};
     use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT};
 
     const DESKS: usize = 8;
@@ -197,7 +198,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
             .count();
         for (forget, forgotten) in forgets {
             let case = format!("{source}, {forget}");
-            let (root, path) = stage(&transcript, &dir, &text(&head));
+            let (root, path) = stage(&transcript, &dir, &WireLine::file_text(&head));
             let (tx, rx) = mpsc::channel(64);
             let handle = spawn_source(source, root.path().to_path_buf(), tx);
             let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
@@ -219,20 +220,68 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
                     _ => None,
                 })
             };
-            let label = named(&first_sight).expect("first sight names it");
+            let label = fold.scene.agents[&id].label.text();
             forgotten(&mut fold);
             assert!(fold.scene.agents.is_empty(), "{case}: not forgotten");
 
-            append(&path, &text(&tail));
+            append(&path, &WireLine::file_text(&tail));
             let again = fold.until(&case, is_call).await;
             handle.abort();
             let slot = fold.scene.agents.get(&id);
             assert_eq!(
                 slot.map(|s| (s.tool_call_count as usize, s.label.text())),
-                Some((calls, label.as_str().into())),
+                Some((calls, label)),
                 "{case}: {again:?}"
             );
             assert_eq!(named(&again), None, "{case}: a re-registration renames");
         }
     }
+}
+
+/// omp's session picker renames a session no process runs by appending to its
+/// file, past its end (as the 19.9.0 linux-x64 binary wrote it, its ids and
+/// stamps aside): the name brings no one back, and the next turn does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rename_of_an_ended_omp_session_registers_nothing() {
+    let (transcript, dir) = recorded("omp", "tool-run-hermetic");
+    let lines = WireLine::read_recorded(&transcript).expect("recorded");
+    let (root, path) = stage(&transcript, &dir, &WireLine::file_text(&lines));
+    let (tx, mut rx) = mpsc::channel(64);
+    let handle = spawn_source("omp", root.path().to_path_buf(), tx);
+    // Its rename is read by a walk of its own, past the boot scan that parks the
+    // ended file.
+    let marker = root.path().join("2026-12-31T00-00-00-000Z_marker.jsonl");
+    append(
+        &marker,
+        "{\"type\":\"session\",\"id\":\"marker\",\"cwd\":\"/r\"}\n",
+    );
+    let boot = collect_until(&mut rx, "the marker", |e| start_id(e).is_some()).await;
+    let marked = boot.iter().find_map(|(_, e)| start_id(e));
+    append(
+        &marker,
+        "{\"type\":\"message\",\"message\":{\"role\":\"user\"}}\n{\"type\":\"title_change\",\"title\":\"marker\"}\n",
+    );
+    let is_rename = |e: &AgentEvent| matches!(e, AgentEvent::Rename { .. });
+    collect_until(&mut rx, "the marker's walk", is_rename).await;
+
+    let stamps = r#""id":"50cb7c56","parentId":"f7bc6a0b","timestamp":"2026-12-31T00:52:38.525Z""#;
+    append(
+        &path,
+        &format!("{{\"type\":\"title_change\",{stamps},\"title\":\"zed\",\"source\":\"user\"}}\n"),
+    );
+    let named = collect_until(&mut rx, "its new name", is_rename).await;
+    let started = |events: &[(Transport, AgentEvent)]| {
+        (events.iter().filter_map(|(_, e)| start_id(e))).find(|id| Some(*id) != marked)
+    };
+    assert_eq!(started(&named), None, "{named:?}");
+
+    append(
+        &path,
+        &format!(
+            "{{\"type\":\"message\",{stamps},\"message\":{{\"role\":\"user\",\"content\":[]}}}}\n"
+        ),
+    );
+    let resumed = collect_until(&mut rx, "its next turn", |e| start_id(e).is_some()).await;
+    assert!(started(&resumed).is_some(), "{resumed:?}");
+    handle.abort();
 }

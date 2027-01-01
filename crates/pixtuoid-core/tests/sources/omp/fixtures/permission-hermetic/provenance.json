@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "omp",
-  "version": "omp/19.8.14",
-  "captured": "2026-12-26",
+  "version": "omp/19.9.1",
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 68
+    "blanked": 69
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/omp/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/customType": [
         "committed-head",
@@ -26,14 +24,12 @@
         "user"
       ],
       "/type": [
-        "custom",
-        "message",
         "model_change"
       ]
     }
   },
   "sentinel_reads": {
-    "2026-12-26T15-04-10-435Z_01a2b2e1-77c3-77cf-9b07-80cac239fdd5.jsonl": [
+    "2027-01-01T18-28-05-803Z_01a2d282-522b-7522-8828-4b9d67ac5835.jsonl": [
       "1:/title",
       "4:/message/usage/cacheWrite",
       "6:/data/approved",

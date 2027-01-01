@@ -1,4 +1,4 @@
-use super::label_prefix_for;
+use crate::source::decoder::label_prefix_for;
 use crate::source::registry;
 
 #[test]
@@ -11,32 +11,6 @@ fn every_registered_source_has_two_char_label_prefix() {
             "source {src:?} has no 2-char label prefix (got {prefix:?}) — fix its module's `DESCRIPTOR`"
         );
     }
-}
-
-/// Only a derivation fallback (ordinal ghost / bare prefix) may be upgraded by
-/// a later back-fill; a cwd- or Rename-derived label is real information.
-#[test]
-fn rename_classification_and_upgradability_cover_each_provenance() {
-    use super::classify_rename;
-    use crate::state::{LabelProvenance, SlotLabel};
-    for (label, source, expect) in [
-        ("cx", "codex", LabelProvenance::PrefixFallback),
-        ("cc·repo", "claude-code", LabelProvenance::Renamed),
-        ("code-explorer", "claude-code", LabelProvenance::Renamed),
-        ("cc#3", "claude-code", LabelProvenance::Renamed),
-        ("", "claude-code", LabelProvenance::Renamed),
-    ] {
-        assert_eq!(
-            classify_rename(label, source).provenance(),
-            expect,
-            "{label:?} under source {source:?} must classify as {expect:?}"
-        );
-    }
-    assert!(SlotLabel::ordinal_ghost("cc#3").is_upgradable());
-    assert!(SlotLabel::ordinal_ghost("#1").is_upgradable());
-    assert!(SlotLabel::prefix_fallback("cx").is_upgradable());
-    assert!(!SlotLabel::cwd_derived("cc·repo").is_upgradable());
-    assert!(!SlotLabel::renamed("code-explorer").is_upgradable());
 }
 
 /// Every timing test derives its offsets FROM these constants, so mutating a
@@ -70,8 +44,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         exits_can_go_unseen: false,
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
-        child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
+        child_end_inference: crate::source::registry::ChildEndInference::None,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -118,9 +91,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "bash: ls".into(),
-            }),
+            detail: Some("bash: ls".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -138,15 +109,14 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
 fn generic_tool_displaying_delegating_keeps_the_running_window() {
     use super::{STALE_TOOL_TIMEOUT, stale_threshold_with_caps};
     use crate::source::registry::SourceCaps;
-    use crate::source::{AgentEvent, ToolDetail, Transport};
+    use crate::source::{AgentEvent, Transport};
     use crate::{AgentId, Reducer, SceneState};
     use std::time::SystemTime;
     let caps = SourceCaps {
         exits_can_go_unseen: false,
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
-        child_end_inference: crate::source::registry::ChildEndInference::TaskDrain,
-        child_hooks_unnamed: false,
+        child_end_inference: crate::source::registry::ChildEndInference::None,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
@@ -170,9 +140,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "Delegating".into(),
-            }),
+            detail: Some("Delegating".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -813,21 +781,20 @@ fn a_transcript_first_sight_resurrects_only_what_a_transcript_ended() {
 }
 
 #[test]
-fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
+fn a_resurrect_drops_its_requests_but_keeps_proof_of_life() {
     use crate::AgentId;
-    use crate::source::{AgentEvent, ToolDetail, Transport};
+    use crate::source::{AgentEvent, Transport};
     use crate::state::SceneState;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
-    // A source whose Task drain arms b1.
-    let id = AgentId::from_parts("copilot", "/p/res-maps.jsonl");
+    let id = AgentId::from_parts("reasonix", "root");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let session_start = |sid: &str| AgentEvent::SessionStart {
         agent_id: id,
-        source: "copilot".into(),
+        source: "reasonix".into(),
         session_id: sid.into(),
         cwd: PathBuf::from("/repo"),
         parent_id: None,
@@ -835,43 +802,11 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
     r.apply(&mut scene, session_start("s"), t0, Transport::Hook);
     r.apply(
         &mut scene,
-        AgentEvent::ToolUseStart {
-            agent_id: id,
-            tool_use_id: Some("t-gate".into()),
-            detail: Some(ToolDetail::from("Bash")),
-            copy_id: None,
-        },
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
         AgentEvent::user_action_request(
             id,
             Some("perm".into()),
             crate::source::RequestKeys::default(),
         ),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    // A dispatch that fully drains arms the b1 cascade.
-    r.apply(
-        &mut scene,
-        AgentEvent::ToolUseStart {
-            agent_id: id,
-            tool_use_id: Some("task-1".into()),
-            detail: Some(ToolDetail::from("Agent")),
-            copy_id: None,
-        },
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::ToolUseEnd {
-            agent_id: id,
-            tool_use_id: Some("task-1".into()),
-        },
         t0 + Duration::from_secs(3),
         Transport::Hook,
     );
@@ -881,32 +816,26 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
         t0 + Duration::from_secs(3),
         Transport::Hook,
     );
-    assert!(
-        r.corr.calls.newest_in_flight(&id).is_some(),
-        "a call in flight"
-    );
     assert!(r.corr.action_requests.contains(&id), "request populated");
-    assert!(r.pending_b1_cascades.contains_key(&id), "cascade armed");
     assert!(
         r.corr.recent_proof_of_life.contains_key(&id),
         "vouch recorded"
     );
 
-    // The resurrect must land inside the walkout window AND before the armed
-    // cascade's grace elapses.
+    // The resurrect must land inside the walkout window.
     r.apply(
         &mut scene,
         AgentEvent::SessionEnd {
             agent_id: id,
             as_child: false,
         },
-        t0 + Duration::from_secs(4),
+        t0 + Duration::from_millis(3_500),
         Transport::Hook,
     );
     r.apply(
         &mut scene,
         session_start("s2"),
-        t0 + Duration::from_millis(4_500),
+        t0 + Duration::from_secs(4),
         Transport::Hook,
     );
 
@@ -918,106 +847,12 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
         "resurrected"
     );
     assert!(
-        r.corr.calls.newest_in_flight(&id).is_none(),
-        "resurrect must end the dead life's calls"
-    );
-    assert!(
         !r.corr.action_requests.contains(&id),
         "resurrect must evict the dead life's action request"
     );
     assert!(
-        !r.pending_b1_cascades.contains_key(&id),
-        "resurrect must disarm the dead life's pending b1 cascade"
-    );
-    assert!(
         r.corr.recent_proof_of_life.contains_key(&id),
         "the vouch must SURVIVE resurrection — the process is alive"
-    );
-}
-
-/// Past the GATE's `CHILD_END_GATE_TTL` the entry is deliberately RETAINED:
-/// a parentless revival re-links through its `parent_id` across an unbounded
-/// turn gap, so the link rides the longer relink budget. (Pruning at the gate's
-/// TTL is what made a multi-turn child idle >90s come back an orphan.)
-#[test]
-fn child_lifecycle_is_stamped_on_sweep_and_pruned_by_gc() {
-    use crate::AgentId;
-    use crate::source::{AgentEvent, Transport};
-    use crate::state::SceneState;
-    use crate::state::correlation::ChildEnd;
-    use std::path::PathBuf;
-    use std::time::{Duration, SystemTime};
-
-    let mut r = super::Reducer::new();
-    let mut scene = SceneState::uniform(4);
-    let parent = AgentId::from_parts("codex", "lifecycle-parent");
-    let child = AgentId::from_parts("codex", "lifecycle-child");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let session_start = |agent_id, sid: &str, parent_id| AgentEvent::SessionStart {
-        agent_id,
-        source: "codex".into(),
-        session_id: sid.into(),
-        cwd: PathBuf::from("/repo"),
-        parent_id,
-    };
-    r.apply(
-        &mut scene,
-        session_start(parent, "lifecycle-parent", None),
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        session_start(child, "lifecycle-child", Some(parent)),
-        t0,
-        Transport::Hook,
-    );
-    assert!(
-        !r.corr.lifecycles.contains_key(&parent),
-        "a root registration records no lifecycle"
-    );
-    let entry = r.corr.lifecycles.get(&child).expect("child link recorded");
-    assert_eq!(entry.parent_id, Some(parent));
-    assert!(entry.child_end.is_none(), "alive — no gc clock yet");
-
-    // Neither end below is `as_child`, so only sweep_exited can stamp the clock.
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionEnd {
-            agent_id: parent,
-            as_child: false,
-        },
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    let swept = t0 + Duration::from_secs(1) + super::EXIT_GRACE_WINDOW + Duration::from_secs(1);
-    r.tick(&mut scene, swept);
-    assert!(!scene.agents.contains_key(&child), "child swept");
-    assert!(
-        r.corr
-            .lifecycles
-            .get(&child)
-            .is_some_and(|e| matches!(e.child_end, Some(ChildEnd::Inferred(_)))),
-        "sweep_exited must stamp an inferred end for a child whose end wasn't as_child"
-    );
-
-    r.tick(
-        &mut scene,
-        swept + super::CHILD_END_GATE_TTL + Duration::from_secs(1),
-    );
-    assert_eq!(
-        r.corr.lifecycles.get(&child).and_then(|e| e.parent_id),
-        Some(parent),
-        "the parent link must outlive the end GATE it does not share a purpose with"
-    );
-
-    r.tick(
-        &mut scene,
-        swept + super::CHILD_END_RELINK_TTL + Duration::from_secs(1),
-    );
-    assert!(
-        !r.corr.lifecycles.contains_key(&child),
-        "gc must prune an ended entry past CHILD_END_RELINK_TTL"
     );
 }
 
@@ -1061,6 +896,30 @@ fn a_parent_link_records_the_child_lifecycle() {
     let entry = r.corr.lifecycles.get(&child).expect("child link recorded");
     assert_eq!(entry.parent_id, Some(parent));
     assert!(entry.child_end.is_none(), "alive — no gc clock yet");
+}
+
+/// Only a tick walks the records of ended lives: on each event, the walk would
+/// cost the replay of a long session its events times its subagents.
+#[test]
+fn an_event_leaves_an_expired_record_to_the_tick() {
+    use crate::AgentId;
+    use crate::source::{AgentEvent, Transport};
+    use crate::state::SceneState;
+    use std::time::SystemTime;
+
+    let mut r = super::Reducer::new();
+    let mut scene = SceneState::uniform(4);
+    let t0 = SystemTime::UNIX_EPOCH;
+    let end = |session: &str| AgentEvent::SessionEnd {
+        agent_id: AgentId::from_parts("claude-code", session),
+        as_child: false,
+    };
+    r.apply(&mut scene, end("old"), t0, Transport::Hook);
+    let expired = t0 + super::STRAGGLER_TTL;
+    r.apply(&mut scene, end("new"), expired, Transport::Hook);
+    assert_eq!(r.corr.lifecycles.len(), 2);
+    r.tick(&mut scene, expired);
+    assert_eq!(r.corr.lifecycles.len(), 1);
 }
 
 /// A synthetic stream of one iteration a second through the REAL reducer: a
@@ -1151,9 +1010,7 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             AgentEvent::ToolUseStart {
                 agent_id: a,
                 tool_use_id: Some("gate1".into()),
-                detail: Some(ToolDetail::Generic {
-                    display: "Bash".into(),
-                }),
+                detail: Some("Bash".into()),
                 copy_id: None,
             },
             now,
@@ -1256,6 +1113,13 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 Transport::Jsonl,
             ),
             (
+                AgentEvent::Reply {
+                    agent_id: c,
+                    reply_id: "r1".into(),
+                },
+                Transport::Jsonl,
+            ),
+            (
                 AgentEvent::TurnEnd {
                     agent_id: c,
                     turn: Some(turn),
@@ -1315,9 +1179,9 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
     }
 }
 
-/// A transcript tool or backlog line registers no slot: a Task it starts keeps
-/// no record, and a backlog marker it carries is kept by id, which the tick
-/// reaps while no slot holds it.
+/// A transcript tool or backlog line registers no slot: a Task it starts and a
+/// reply it names keep nothing, and a backlog marker it carries is kept by id,
+/// which the tick reaps while no slot holds it.
 #[test]
 fn the_tick_reaps_what_an_id_no_slot_holds_left() {
     use crate::AgentId;
@@ -1336,6 +1200,11 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
         copy_id: None,
     };
     r.apply(&mut scene, task, t0, Transport::Jsonl);
+    let reply = AgentEvent::Reply {
+        agent_id: id,
+        reply_id: "r1".into(),
+    };
+    r.apply(&mut scene, reply, t0, Transport::Jsonl);
     let backlog = AgentEvent::Backlog {
         agent_id: id,
         replaying: false,
@@ -1343,6 +1212,7 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
     r.apply(&mut scene, backlog, t0, Transport::Jsonl);
     assert!(!scene.agents.contains_key(&id), "premise: no slot");
     assert!(r.corr.calls.len() == 0, "a Task with no slot keeps nothing");
+    assert!(r.corr.met_replies.len() == 0, "nor does a reply");
     assert!(r.corr.caught_up.contains(&id), "premise: a marker kept");
 
     r.tick(&mut scene, t0);
@@ -1582,7 +1452,6 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         re_registers_each_turn: true,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: true,
         asking_calls_run_alone: false,
     };

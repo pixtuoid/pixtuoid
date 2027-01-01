@@ -1,18 +1,16 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.353 (Claude Code)",
-  "captured": "2026-12-19",
+  "version": "2.1.358 (Claude Code)",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 367
+    "blanked": 372
   },
   "seed": "tests/sources/claude_code/hermetic/subagent-interrupt",
-  "aimock": "1.50.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/subagent-interrupt.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/message/content/*/type": [
         "text"
@@ -36,7 +34,7 @@
     }
   },
   "sentinel_reads": {
-    "6626f3c1-2202-44b3-9817-a35e6160416b.jsonl": [
+    "5570d4f3-948f-4c6f-ab85-df284bbf5cf5.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }

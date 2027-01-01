@@ -84,7 +84,7 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
     };
     let rows = build_rows_from(vec![
         present(true),          // present + connected → Connected
-        present(false),         // present + unbound → Disconnected
+        present(false),         // present + not connected → Disconnected
         absent(true),           // CLI absent → NoCli even if it is still connected
         no_target(true, true),  // no install target, present + connected → Connected
         no_target(true, false), // → Disconnected
@@ -285,10 +285,7 @@ fn build_rows_honors_the_connected_set() {
                 std::fs::create_dir(home.path().join("session-state")).unwrap();
             }
             for r in build_rows(&set, "") {
-                let on = matches!(
-                    r.state,
-                    ConnState::Connected | ConnState::NoCli { connected: true }
-                );
+                let on = r.state.is_connected();
                 assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
                 if r.source_id == "copilot" {
                     assert_eq!(r.state, state);

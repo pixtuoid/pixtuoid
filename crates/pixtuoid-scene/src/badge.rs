@@ -5,34 +5,11 @@
 use crate::sprite::Rgb;
 use pixtuoid_core::AgentSlot;
 use pixtuoid_core::source::registry::descriptor_for;
-use pixtuoid_core::state::ActivityState;
 
+use crate::footer::{FooterTone, RungKind};
 use crate::layout::DESK_W;
 use crate::nameplate::Nameplate;
 use crate::theme::Theme;
-
-/// Activity-derived label tone — backend-agnostic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum BadgeTone {
-    Running,
-    RequiresAction,
-    Idle,
-    Exiting,
-}
-
-impl BadgeTone {
-    /// This tone's theme color role — the SINGLE authority every label painter
-    /// shares. The `hovered` near-white highlight is deliberately NOT a
-    /// `BadgeTone`; it stays a per-painter surface choice.
-    fn rgb(self, theme: &Theme) -> Rgb {
-        match self {
-            BadgeTone::Exiting => theme.ui.label_exiting,
-            BadgeTone::Running => theme.ui.label_running,
-            BadgeTone::RequiresAction => theme.ui.label_requires_action,
-            BadgeTone::Idle => theme.ui.label_idle,
-        }
-    }
-}
 
 /// The colours of a badge's two parts, the one decision every painter reads:
 /// the name in the activity tone, which every theme holds at text contrast,
@@ -66,15 +43,20 @@ pub const BADGE_CELLS: u16 = DESK_W + BADGE_OVERHANG;
 const BADGE_OVERHANG: u16 = 4;
 
 /// `agent`'s [`BadgeInk`]. Its marker reads the agent's source, never its
-/// label, which a cwd-less agent wears as a bare prefix and a rename as its
-/// own name.
+/// label, which a rename replaces with its own name.
 pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
-    let name = tone_of(agent).rgb(theme);
+    let name = FooterTone::Rung(RungKind::of(agent)).rgb(theme);
     let hue = descriptor_for(&agent.source).and_then(|d| theme.source.by_prefix(d.label_prefix));
     BadgeInk {
         marker: hue.unwrap_or(name),
         name,
     }
+}
+
+/// The letters a tag names `source` by, after its [`BADGE_MARKER`]: `??` for
+/// one the registry has no row for.
+pub fn source_letters(source: &str) -> &'static str {
+    descriptor_for(source).map_or("??", |d| d.label_prefix)
 }
 
 /// The cells of a badge its marker leaves the name.
@@ -86,19 +68,7 @@ pub(crate) fn name_cells() -> u16 {
 /// `name` as a badge shows it, with no marker: [fit](Nameplate::fit) to its
 /// [`name_cells`].
 pub(crate) fn badge_text(name: &Nameplate) -> String {
-    name.fit(name_cells()).into_owned()
-}
-
-/// `agent`'s badge tone: exiting over whatever it last did.
-pub(crate) fn tone_of(agent: &AgentSlot) -> BadgeTone {
-    if agent.exiting_at.is_some() {
-        return BadgeTone::Exiting;
-    }
-    match &agent.state {
-        ActivityState::Running { .. } => BadgeTone::Running,
-        ActivityState::RequiresAction { .. } => BadgeTone::RequiresAction,
-        ActivityState::Idle => BadgeTone::Idle,
-    }
+    name.fit(name_cells())
 }
 
 /// The plate a badge drawn in pixels sits on, so its text keeps one contrast
@@ -110,11 +80,12 @@ pub(crate) fn badge_plate_colour(theme: &Theme) -> Rgb {
 
 #[cfg(test)]
 mod tests {
-    use super::{BadgeTone, badge_ink, badge_text, tone_of};
+    use super::{badge_ink, badge_text, source_letters};
+    use crate::footer::RungKind;
     use crate::nameplate::{Namesakes, Suffix};
     use pixtuoid_core::AgentId;
     use pixtuoid_core::state::{
-        ActivityState, AgentSlot, FloorDesk, SceneState, ToolKind, ToolUse,
+        ActivityState, AgentSlot, CalledTool, FloorDesk, SceneState, ToolUse,
     };
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -163,14 +134,12 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit".into()),
             }),
         }
     }
 
-    /// `agent` in each [`BadgeTone`]: running, requiring action, idle, then
-    /// exiting.
+    /// `agent` in each of [`RungKind::ALL`].
     fn in_every_tone(agent: &AgentSlot) -> [AgentSlot; 4] {
         let with = |state| AgentSlot {
             state,
@@ -201,13 +170,28 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_running_agent_reads_its_bare_label_in_the_running_tone() {
+    fn a_lone_agent_reads_its_bare_label() {
         let a = slot("cc", "sess-abcd", 0, running());
         assert_eq!(shown(std::slice::from_ref(&a), &a), "cc");
-        assert_eq!(tone_of(&a), BadgeTone::Running);
     }
 
-    /// Core labels a codex agent with no cwd by its bare prefix.
+    /// Exiting whatever it last did.
+    #[test]
+    fn a_badges_name_wears_its_agents_state() {
+        let theme = &crate::theme::NORMAL;
+        let agents = in_every_tone(&slot("cc", "sess-abcd", 0, running()));
+        assert_eq!(
+            agents.map(|agent| badge_ink(&agent, theme).name),
+            [
+                theme.ui.label_running,
+                theme.ui.label_requires_action,
+                theme.ui.label_idle,
+                theme.ui.label_exiting,
+            ]
+        );
+    }
+
+    /// Core labels an agent with no cwd by its bare prefix.
     #[test]
     fn a_cwd_less_agents_marker_takes_its_sources_hue() {
         let theme = &crate::theme::NORMAL;
@@ -229,7 +213,19 @@ mod tests {
     fn an_unregistered_sources_marker_takes_its_tone() {
         let theme = &crate::theme::NORMAL;
         let ink = badge_ink(&of("unregistered", "cc\u{b7}repo", running()), theme);
-        assert_eq!(ink.marker, BadgeTone::Running.rgb(theme));
+        assert_eq!(ink.marker, theme.ui.label_running);
+    }
+
+    /// Two cells each, the width a panel's columns leave a tag's letters.
+    #[test]
+    fn every_source_has_two_letters_an_unregistered_one_included() {
+        let registered = pixtuoid_core::source::registry::REGISTRY
+            .iter()
+            .map(|d| (d.name, d.label_prefix));
+        for (source, letters) in registered.chain([("unregistered", "??")]) {
+            assert_eq!(source_letters(source), letters, "{source}");
+            assert_eq!(crate::display::text::cells(letters), 2, "{source}");
+        }
     }
 
     /// A namesake's badge, as every painter builds it, is its whole nameplate
@@ -287,34 +283,15 @@ mod tests {
     /// The snapshot casts share each team's label, so every team badge is suffixed.
     #[test]
     fn every_demo_teams_suffixed_badge_fits() {
-        use pixtuoid_core::source::claude_code::{SOURCE_NAME, cc_derive_label};
+        use pixtuoid_core::{source::claude_code::SOURCE_NAME, state::SlotLabel};
         for repo in &crate::DEMO_REPOS[..crate::DEMO_TEAMS] {
             let cwd = PathBuf::from("/demo").join(repo);
-            let label = cc_derive_label(std::path::Path::new(""), SOURCE_NAME, &cwd);
+            let label = SlotLabel::from_cwd_or_prefix(SOURCE_NAME, &cwd);
             let a = slot(&label, "session-aaaa", 0, running());
             let b = slot(&label, "session-bbbb", 1, running());
             let want = format!("{label}{}", Suffix::of(a.agent_id).tail());
             assert_eq!(shown(&[a.clone(), b], &a), want, "{repo}");
         }
-    }
-
-    #[test]
-    fn tone_maps_state_and_exiting_overrides_running() {
-        let requires_action = slot(
-            "wa",
-            "sess-w",
-            0,
-            ActivityState::RequiresAction {
-                reason: Some(Arc::from("perm")),
-            },
-        );
-        let idle = slot("id", "sess-i", 1, ActivityState::Idle);
-        let mut exiting = slot("ex", "sess-e", 2, running());
-        exiting.exiting_at = Some(now());
-
-        assert_eq!(tone_of(&requires_action), BadgeTone::RequiresAction);
-        assert_eq!(tone_of(&idle), BadgeTone::Idle);
-        assert_eq!(tone_of(&exiting), BadgeTone::Exiting);
     }
 
     #[test]
@@ -385,7 +362,8 @@ mod tests {
             for agent in &agents {
                 let ink = badge_ink(agent, theme);
                 let (name, marker, plate) = (ink.name.srgb(), ink.marker.srgb(), plate.srgb());
-                let at = format!("{} {:?} {}", theme.name, tone_of(agent), agent.source);
+                let state = RungKind::of(agent);
+                let at = format!("{} {state:?} {}", theme.name, agent.source);
                 assert!(
                     name.has_min_contrast_text(plate),
                     "{at}: name {:.2}:1",

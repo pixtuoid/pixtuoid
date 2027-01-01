@@ -1,11 +1,12 @@
-//! Focus-jump: click a sprite → its session comes forward. `resolve_target` (slot
-//! cache → per-source probe) gives a link to the session, which opens, or a pid:
-//! `ancestor_walk` (pid → the first *focusable* ancestor, i.e. the terminal GUI
-//! app) → per-OS `activate`, app-level only by design — no tab/pane precision.
+//! Focus-jump: click a sprite → its session comes forward. `resolve_target`
+//! (per-source probe → slot's stamp) gives a link to the session, which opens, or
+//! a pid: `ancestor_walk` (pid → the first *focusable* ancestor, i.e. the terminal
+//! GUI app) → per-OS `activate`, app-level only by design — no tab/pane precision.
 //!
-//! ONE failure rule (user-directed, no fallbacks): any miss — no target, walk
+//! ONE failure rule (user-directed, no fallbacks): any failure — no target, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor, a link
-//! nothing opens — is a SILENT no-op with a `tracing` breadcrumb.
+//! nothing opens — is a SILENT no-op with a `tracing` breadcrumb. A walk can also
+//! find another terminal ([`KNOWN_MISSES`]).
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
@@ -111,46 +112,45 @@ impl FocusPaths {
     }
 }
 
-/// What a click on `slot` goes to. Precedence: the slot's cached pid (hook-family
-/// sources) → the transcript-family point queries (CC registry / Codex fd probe)
-/// → None. Two click-time recycle guards on the cached path: an EXITING slot
-/// refuses outright (its process is going or gone), and a cached start marker
-/// must match the kernel's CURRENT marker for that pid — a mismatch means the
-/// pid was recycled after an abrupt death (a missing read means gone on unix;
-/// a Windows marker outlives the process while a handle is open,
+/// What a click on `slot` goes to: what the source's point query
+/// ([`registry::FocusProbe`]) finds holding the session, else the process that
+/// stamped it last (hook-family sources). An EXITING slot refuses outright (its
+/// process is going or gone). A stamp's start marker must match the kernel's
+/// CURRENT marker for that pid. A mismatch means the pid is gone, or was recycled
+/// after an abrupt death (a missing read means gone on unix; a Windows marker
+/// outlives the process while a handle is open,
 /// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
-/// A cache stamped WITHOUT a marker skips the check — an unguarded pid.
+/// A stamp WITHOUT a marker skips the check — an unguarded pid.
 pub(crate) fn resolve_target(
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
 ) -> Option<FocusTarget> {
     if slot.exiting_at.is_some() {
-        tracing::debug!(agent = ?&*slot.label, "focus: refused — agent is exiting");
+        tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: refused — agent is exiting");
         return None;
     }
-    if let Some(cached) = slot.pid {
-        if let Some(stamped) = cached.started
-            && table.start_time(cached.pid) != Some(stamped)
-        {
-            tracing::debug!(
-                agent = ?&*slot.label,
-                pid = cached.pid,
-                "focus: refused — cached pid gone or recycled (start marker mismatch)"
-            );
-            return None;
-        }
-        return Some(FocusTarget::Process(cached.pid));
+    // Ahead of the stamp: an omp that opens a session another omp is writing stamps
+    // it last and holds a fork of it. Deliberately NO FocusChannel read: omp's
+    // channel is its stamp, and a gate on it severed omp's probe.
+    let probe = registry::descriptor_for(&slot.source).and_then(|d| d.focus_probe());
+    let holder = probe.and_then(|probe| {
+        let mut paths = paths.of(&slot.source).iter();
+        paths.find_map(|path| (probe.target_for_session)(path, &slot.session_id))
+    });
+    if holder.is_some() {
+        return holder;
     }
-    // Deliberately NO FocusChannel read: a channel gate ahead of the probe
-    // severed omp's the day it became PluginStamp (its stamp-less shapes —
-    // `--no-extensions`, a session predating the bridge install — resolve only
-    // here).
-    let probe = registry::descriptor_for(&slot.source)?.focus_probe()?;
-    paths
-        .of(&slot.source)
-        .iter()
-        .find_map(|path| (probe.target_for_session)(path, &slot.session_id))
+    let stamp = slot.pid?;
+    if (stamp.started).is_some_and(|started| table.start_time(stamp.pid) != Some(started)) {
+        tracing::debug!(
+            agent_id = ?slot.agent_id, label = ?&*slot.label,
+            pid = stamp.pid,
+            "focus: stamped pid gone or recycled (start marker mismatch)"
+        );
+        return None;
+    }
+    Some(FocusTarget::Process(stamp.pid))
 }
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves, then opens
@@ -184,16 +184,16 @@ pub(crate) fn focus_agent(
         Some(FocusTarget::Process(pid)) => pid,
         Some(FocusTarget::Link(link)) => return open(&link),
         None => {
-            tracing::debug!(agent = ?&*slot.label, "focus: nothing to go to");
+            tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: nothing to go to");
             return;
         }
     };
     let Some(app_pid) = ancestor_walk(table, pid) else {
-        tracing::debug!(agent = ?&*slot.label, pid, "focus: no focusable ancestor");
+        tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, pid, "focus: no focusable ancestor");
         return;
     };
     if !activate(app_pid) {
-        tracing::debug!(agent = ?&*slot.label, app_pid, "focus: activation declined");
+        tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, app_pid, "focus: activation declined");
     }
 }
 
@@ -388,9 +388,20 @@ mod tests {
             resolve_target(&slot("grok", "unknown", None), &paths, &table),
             None
         );
+        let stamp = Some(pid_id(4242, None));
+        assert_eq!(
+            resolve_target(&slot("grok", "focus-grok", stamp), &paths, &table),
+            Some(FocusTarget::Process(me as i32)),
+            "the process that stamped it last need not hold it"
+        );
+        assert_eq!(
+            resolve_target(&slot("grok", "unknown", stamp), &paths, &table),
+            Some(FocusTarget::Process(4242)),
+            "the stamp serves a session no process holds"
+        );
     }
 
-    /// No probe paths: the probe is never reached, so no source resolves a target.
+    /// No probe paths: every probe finds nothing, which leaves the stamp.
     fn no_paths() -> FocusPaths {
         FocusPaths(Vec::new())
     }
@@ -401,16 +412,6 @@ mod tests {
             focusable: vec![],
             started: HashMap::new(),
         }
-    }
-
-    #[test]
-    fn resolve_target_prefers_the_slot_cache() {
-        // Markerless cache (no marker was readable): the identity check is skipped.
-        let s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
-        assert_eq!(
-            resolve_target(&s, &no_paths(), &empty_table()),
-            Some(FocusTarget::Process(4242))
-        );
     }
 
     #[test]
@@ -446,6 +447,36 @@ mod tests {
         let mut s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
         s.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
         assert_eq!(resolve_target(&s, &no_paths(), &empty_table()), None);
+    }
+
+    /// Two agents can wear one label, so each miss names its agent's id too.
+    #[test]
+    fn each_miss_names_its_agent_id() {
+        let live = slot("kimi", "ses_a", Some(pid_id(4242, None)));
+        let mut exiting = slot("kimi", "ses_b", Some(pid_id(4242, None)));
+        exiting.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
+        let recycled = slot("kimi", "ses_c", Some(pid_id(4242, Some(7))));
+        let pidless = slot("kimi", "ses_d", None);
+        let walked = MockTable {
+            focusable: vec![4242],
+            ..empty_table()
+        };
+        let mut scene = SceneState::uniform(4);
+        for (miss, slot, table) in [
+            ("agent is exiting", &exiting, empty_table()),
+            ("start marker mismatch", &recycled, empty_table()),
+            ("nothing to go to", &pidless, empty_table()),
+            ("no focusable ancestor", &live, empty_table()),
+            ("activation declined", &live, walked),
+        ] {
+            scene.agents.insert(slot.agent_id, slot.clone());
+            let logged = crate::test_capture::capture(|| {
+                focus_agent(&scene, slot, &no_paths(), &table, no_link, |_| false);
+            });
+            let named = format!("agent_id={:?}", slot.agent_id);
+            let line = logged.lines().find(|line| line.contains(miss));
+            assert!(line.is_some_and(|l| l.contains(&named)), "{miss}: {logged}");
+        }
     }
 
     #[test]

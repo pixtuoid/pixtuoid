@@ -13,7 +13,7 @@ use pixtuoid_core::source::jsonl::{LivenessProbe, ProbeSnapshot};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::vouch_snapshot_with_pids;
 use crate::{
-    backdate, codex_meta_line, codex_watcher, codex_work_line, collect_until, start_id,
+    backdate, codex_meta_line, codex_watcher, codex_work_line, collect_until, is_call, start_id,
     vouch_snapshot, write_lines,
 };
 
@@ -451,7 +451,7 @@ async fn probe_failure_changes_nothing() {
     collect_until(
         &mut rx,
         "a fresh append must still walk normally while the probe is failing",
-        |e| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == expected),
+        |e| is_call(e, &expected),
     )
     .await;
     handle.abort();

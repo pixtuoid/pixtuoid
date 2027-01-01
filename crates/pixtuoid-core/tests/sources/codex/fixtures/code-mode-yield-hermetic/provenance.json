@@ -2,22 +2,19 @@
   "origin": "recorded",
   "cli": "codex",
   "version": "codex-cli 0.180.0",
-  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 109
+    "blanked": 120
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/code-mode-yield.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -29,10 +26,10 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T06-11-50-01a2bcfe-481e-7a81-acd8-83ec8c0514a2.jsonl": [
+    "rollout-2026-12-28T08-32-09-01a2bd7e-be47-7113-a9bd-2e71e1014ff5.jsonl": [
       "10:/payload/info/last_token_usage/cached_input_tokens",
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "9:/payload/info/last_token_usage/cached_input_tokens"
+      "11:/payload/info/last_token_usage/cached_input_tokens",
+      "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

@@ -1,6 +1,11 @@
 ---
-import { asset, DIM_RESTING } from '../consts';
+import { asset, DIM_BARE_TEXT } from '../consts';
 
+interface Props {
+  poster: string;
+}
+
+const { poster } = Astro.props;
 const officeDriverUrl = asset('office-driver.js');
 ---
 
@@ -8,13 +13,7 @@ const officeDriverUrl = asset('office-driver.js');
      FALLBACK layer — reduced-motion / no-JS / no-wasm / fetch-failure all
      simply stay on it. */}
 <div class="backdrop" aria-hidden="true">
-  <img
-    class="backdrop__poster px"
-    src={asset('demos/hero-wide.png')}
-    alt=""
-    decoding="async"
-    fetchpriority="high"
-  />
+  <img class="backdrop__poster px" src={poster} alt="" decoding="async" fetchpriority="high" />
   <canvas id="office-live" class="backdrop__live px"></canvas>
   {/* Crisp DOM text laid OVER the pixel office: the canvas buffer is upscaled
        with image-rendering:pixelated, so baked AA text would nearest-neighbor
@@ -23,10 +22,10 @@ const officeDriverUrl = asset('office-driver.js');
        resolution via the object-fit:cover mapping. */}
   <div id="office-overlay" class="backdrop__overlay" aria-hidden="true"></div>
 </div>
-{/* --dim-rest single-sources the resting opacity with consts DIM_RESTING — a
+{/* --dim-rest single-sources the resting opacity with consts DIM_BARE_TEXT — a
      JS↔CSS value that can't share a literal, so it rides an inline custom
      property both #dimmer rules read. */}
-<div id="dimmer" aria-hidden="true" style={`--dim-rest:${DIM_RESTING}`}></div>
+<div id="dimmer" aria-hidden="true" style={`--dim-rest:${DIM_BARE_TEXT}`}></div>
 <button
   id="office-pause"
   class="office-ctl"
@@ -199,7 +198,7 @@ const officeDriverUrl = asset('office-driver.js');
       opacity: var(--dim-rest) !important;
     }
   }
-  /* On paper nothing scrolls a faded block back in. The dimmer isn't pinned there: beside a section it is darker than at rest. */
+  /* On paper nothing scrolls a faded block back in. The dimmer isn't pinned there: beside a section below the hero it is darker than at rest. */
   @media print, (prefers-reduced-motion: reduce) {
     [data-lit='fade'] {
       opacity: 1 !important;
@@ -266,11 +265,6 @@ const officeDriverUrl = asset('office-driver.js');
   .office-ctl:focus-visible,
   .office-ctl[aria-pressed='true'] {
     opacity: 1;
-  }
-  .office-ctl:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-    border-radius: 0;
   }
   .office-ctl:active {
     transform: translate(1px, 1px);
@@ -844,7 +838,7 @@ const officeDriverUrl = asset('office-driver.js');
           audioUploadBuffers(take); // createBuffer here — the usual failure point
           audioReady = true;
           audioBooting = false;
-          window.__pixAudioReadyAt = performance.now(); // e2e: click→sound latency
+          window.__pixAudioReadyAt = performance.now(); // e2e: when the sound's buffers were ready
         } catch (e) {
           audioDisable();
         }
@@ -908,23 +902,14 @@ const officeDriverUrl = asset('office-driver.js');
     // BEFORE <footer>, so a parse-time querySelector sees no footer yet.
     function wireFooterHeight() {
       const footerEl = document.querySelector('.footer');
-      if (!footerEl) return;
       const root = document.documentElement;
       const syncFooterHeight = function () {
         root.style.setProperty('--footer-h', footerEl.offsetHeight + 'px');
       };
       syncFooterHeight();
-      if ('ResizeObserver' in window) {
-        new ResizeObserver(syncFooterHeight).observe(footerEl);
-      } else {
-        window.addEventListener('resize', syncFooterHeight);
-      }
+      new ResizeObserver(syncFooterHeight).observe(footerEl);
     }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', wireFooterHeight, { once: true });
-    } else {
-      wireFooterHeight();
-    }
+    document.addEventListener('DOMContentLoaded', wireFooterHeight);
 
     document.addEventListener('pix:install-copy', function () {
       if (!window.__pixHire) return;
@@ -1020,34 +1005,32 @@ const officeDriverUrl = asset('office-driver.js');
       }
       syncAudioCtx();
     });
-    if (mq.addEventListener) {
-      mq.addEventListener('change', function () {
-        if (mq.matches) {
-          stop();
-          stopBgTicks(); // hidden-tab playback must not re-animate a poster-still office
-          // Reduced motion IS the poster-still design: reset the pause flag, or the statusline feed / hero dust stay stuck paused after a later un-reduce.
-          paused = false;
-          pauseBtn.setAttribute('aria-pressed', 'false');
-          document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: false } }));
-          wrap.classList.remove('is-live');
-          overlayEl.classList.remove('is-on');
-          live = false;
-          // …and rewind the reveal with it, or the surviving progress leaves rt >= 1 and the office SNAPS back in on un-reduce.
-          reveal = freshReveal();
-          document.dispatchEvent(new CustomEvent('pix:onair', { detail: { live: false } }));
-          // Reduced motion stops the rAF loop, so the sound loops would drone unfed behind the poster — suspend, keeping the
-          // flag on so the office going live again resumes it. Re-arm the ♩, or showAudioBtn's once-guard keeps it hidden through the fresh boot.
-          syncAudioCtx();
-          audioBtn.hidden = true;
-          audioBtnShown = false;
-        } else if (hasWasm) {
-          cover();
-          boot();
-          start();
-        }
-        syncPauseBtn();
-      });
-    }
+    mq.addEventListener('change', function () {
+      if (mq.matches) {
+        stop();
+        stopBgTicks(); // hidden-tab playback must not re-animate a poster-still office
+        // Reduced motion IS the poster-still design: reset the pause flag, or the statusline feed / hero dust stay stuck paused after a later un-reduce.
+        paused = false;
+        pauseBtn.setAttribute('aria-pressed', 'false');
+        document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: false } }));
+        wrap.classList.remove('is-live');
+        overlayEl.classList.remove('is-on');
+        live = false;
+        // …and rewind the reveal with it, or the surviving progress leaves rt >= 1 and the office SNAPS back in on un-reduce.
+        reveal = freshReveal();
+        document.dispatchEvent(new CustomEvent('pix:onair', { detail: { live: false } }));
+        // Reduced motion stops the rAF loop, so the sound loops would drone unfed behind the poster — suspend, keeping the
+        // flag on so the office going live again resumes it. Re-arm the ♩, or showAudioBtn's once-guard keeps it hidden through the fresh boot.
+        syncAudioCtx();
+        audioBtn.hidden = true;
+        audioBtnShown = false;
+      } else if (hasWasm) {
+        cover();
+        boot();
+        start();
+      }
+      syncPauseBtn();
+    });
   })();
 </script>
 
@@ -1141,9 +1124,7 @@ const officeDriverUrl = asset('office-driver.js');
     window.addEventListener('load', measure);
     // A Showcase channel tune swaps stages of different heights, which resize and load alone miss. Call measure()
     // DIRECTLY, with no rAF deferral — deferring by a frame is exactly what lets the stale-block glitch reach the screen.
-    if ('ResizeObserver' in window) {
-      new ResizeObserver(measure).observe(document.body);
-    }
+    new ResizeObserver(measure).observe(document.body);
 
     function wire() {
       if (mq.matches) return; // reduced motion: CSS holds the static level
@@ -1151,20 +1132,14 @@ const officeDriverUrl = asset('office-driver.js');
       raf = requestAnimationFrame(frame);
     }
     // DEFERRED: this is:inline script renders BEFORE <main>, so a parse-time querySelectorAll sees zero [data-lit] blocks.
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', wire, { once: true });
-    } else {
-      wire();
-    }
-    if (mq.addEventListener) {
-      mq.addEventListener('change', function () {
-        if (mq.matches && raf) {
-          cancelAnimationFrame(raf);
-          raf = 0;
-        } else if (!mq.matches && !raf) {
-          raf = requestAnimationFrame(frame);
-        }
-      });
-    }
+    document.addEventListener('DOMContentLoaded', wire);
+    mq.addEventListener('change', function () {
+      if (mq.matches && raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else if (!mq.matches && !raf) {
+        raf = requestAnimationFrame(frame);
+      }
+    });
   })();
 </script>

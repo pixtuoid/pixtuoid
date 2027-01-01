@@ -142,7 +142,7 @@ mod imp {
 
 /// Nothing to follow off macOS: inotify reports each write as it is made
 /// ([`IN_MODIFY`](https://man7.org/linux/man-pages/man7/inotify.7.html)), and on Windows
-/// the watcher looks at each claimed transcript itself, every `HELD_OPEN_INTERVAL`.
+/// the watcher looks at each seen transcript itself, every `HELD_OPEN_INTERVAL`.
 #[cfg(not(target_os = "macos"))]
 pub(crate) enum Follower {}
 

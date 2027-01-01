@@ -1,8 +1,8 @@
 //! What the last frame shows a pointer over an area of the office, and what a
-//! press on it does, for every painter: [`SceneHit`], the figure it names
+//! click on it does, for every painter: [`SceneHit`], the figure it names
 //! ([`HoverTarget`], [`PetHover`]), and [`SceneHit::action`], the one answer to
-//! what a press does. A tooltip and a press both resolve an area through the
-//! same hits, so a press acts on exactly what the tooltip names.
+//! what a click does. A tooltip and a click both resolve an area through the
+//! same hits, so a click acts on exactly what the tooltip names.
 
 use pixtuoid_core::AgentId;
 
@@ -53,7 +53,7 @@ pub enum SceneHit<'a> {
     Furniture(&'static str),
 }
 
-/// What a press does: what the painter carries out.
+/// What a click does: what the painter carries out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitAction {
     /// Focus the agent: a desktop painter brings its session forward.
@@ -65,10 +65,10 @@ pub enum HitAction {
 }
 
 impl SceneHit<'_> {
-    /// What a press on it does, `petting` its floor's
+    /// What a click on it does, `petting` its floor's
     /// ([`crate::floor::OfficeSession::showing_pets`]); `None` where it does
     /// nothing — a fixture, a mascot, a pet mid-petting — and a painter treats
-    /// the press as on the bare office.
+    /// the click as on the bare office.
     pub fn action(self, petting: Option<&PetState>) -> Option<HitAction> {
         match self {
             Self::Figure(&HoverTarget::Agent(id)) => Some(HitAction::Focus(id)),
@@ -154,11 +154,11 @@ mod tests {
         );
     }
 
-    /// A press focuses an agent, pets a pet unless a petting plays, and opens
+    /// A click focuses an agent, pets a pet unless a petting plays, and opens
     /// the star's and the coffee machine's pages; a fixture or a mascot does
     /// nothing.
     #[test]
-    fn a_press_does_what_its_hit_names() {
+    fn a_click_does_what_its_hit_names() {
         let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         let id = AgentId::from_parts("claude-code", "s");
         let pet = HoverTarget::Pet(PetHover {

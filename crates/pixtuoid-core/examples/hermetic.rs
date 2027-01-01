@@ -2,9 +2,10 @@
 //! install through its lifecycle (`<source> lifecycle`), and a daemon's live
 //! tier beside it, with a headless pixtuoid on the same run, and judge the result.
 //! Profiles, scripts and the judgement: `pixtuoid_core::harness::hermetic`.
+//! A `scripts/install.sh` or `scripts/install.ps1` cite with no release of its own is jcode's at `v1.12.0`.
 //!
 //! `--cli pinned` (the default) installs each CLI at its registry
-//! `verified_version`, the merge queue's end-to-end gate; `--cli latest` installs
+//! `verified_version`, a release's end-to-end gate; `--cli latest` installs
 //! its package's latest release, the nightly drift run; `--cli <release>`
 //! installs that release, a bump's planned one. `--record` writes a source's
 //! fixtures, and off the pin moves its pin up to the release recorded.
@@ -33,10 +34,8 @@ mod run {
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::time::Duration;
 
-    use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::dropped::Unjudged;
-    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
@@ -47,7 +46,7 @@ mod run {
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
-        remove_dir_or_notice, warmed_shim_dir,
+        remove_dir_or_notice, warm_shim,
     };
     use pixtuoid_core::harness::plan::{
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Word,
@@ -56,8 +55,8 @@ mod run {
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
-        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
-        wait_until,
+        capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
+        version_answer, wait_until,
     };
     use semver::Version;
 
@@ -84,7 +83,6 @@ mod run {
         "https_proxy",
         "no_proxy",
         "NODE_EXTRA_CA_CERTS",
-        "SSL_CERT_FILE",
         "UV_SYSTEM_CERTS",
     ];
     /// npm's and uv's homes, whose caches are `~/.npm` and `~/.cache/uv`, or
@@ -269,7 +267,8 @@ mod run {
             Ok(a) => a,
             Err(e) => {
                 eprintln!(
-                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]"
+                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--shard <n> | <source> [<scenario>]]\n       \
+                     hermetic --record [[--cli latest|<release>] <source>]"
                 );
                 std::process::exit(2);
             }
@@ -279,17 +278,15 @@ mod run {
             std::process::exit(2);
         }
         let tier = tier_dir()?;
-        // Every invocation of this build shares the tier's runs, shim and installs.
+        // Every invocation of this build shares the tier's runs and installs.
         std::fs::create_dir_all(&tier)?;
         let _tier = hold_lock(&tier.join(TIER_LOCK))?;
         let runs = tier.join("runs");
         remove_dir_if_present(&runs)?;
         std::fs::create_dir_all(&runs)?;
         let built = Built::find()?;
-        let shim_dir = tier.join("bin");
-        warmed_shim_dir(&shim_dir, &built.shim)?;
+        warm_shim(&built.shim)?;
         let ctx = Ctx {
-            shim_dir,
             record: args.record,
             built,
             aimock: Aimock::install(&tier)?,
@@ -310,10 +307,9 @@ mod run {
             &not_run(&args, cfg!(windows)),
         );
         std::fs::write(runs.join(REPORT), &report)?;
-        std::fs::write(runs.join(bump::MOVED), serde_json::to_string(&moved)?)?;
         std::fs::write(
-            runs.join(issues::VERDICTS),
-            serde_json::to_string(&verdicts(args.shard.map(|(n, _)| n), &entries))?,
+            runs.join(night::VERDICTS),
+            serde_json::to_string(&verdicts(&entries, moved))?,
         )?;
         println!("\n{report}");
         Ok(entries.iter().all(|e| e.verdict.passed()))
@@ -434,10 +430,11 @@ mod run {
         let passed = entries.iter().all(|e| e.verdict.passed());
         let mut moved = None;
         if let (Ok(installed), true) = (&installed, passed) {
-            match pin::every_run_reported(installed, &banners) {
+            let reported = pin::every_run_reported(installed, &banners);
+            let step = args.record.then_some(|| record(ctx, p, runs));
+            match recorded(p.source, reported, step) {
                 Ok(()) => {
                     if args.record {
-                        record(ctx, p, runs)?;
                         if let Some(text) = repinned {
                             std::fs::write(pin::descriptor_path(p.source), text)?;
                         }
@@ -452,13 +449,7 @@ mod run {
                         });
                     }
                 }
-                Err(why) if args.record => entries.push(Entry::new(
-                    p.source,
-                    format!("{} (recording)", p.source),
-                    None,
-                    Verdict::new(vec![(Label::Fail, why)]),
-                )),
-                Err(_) => {}
+                Err(failed) => entries.extend(failed),
             }
         }
         Ok((entries, moved))
@@ -525,7 +516,7 @@ mod run {
         let banner = cli_version(&sandbox, p, &cli.launch)?;
         let status = sandbox
             .command("bash")
-            .arg(bump::repo_root().join(live.script))
+            .arg(repo_root().join(live.script))
             .args(extra.iter().map(u16::to_string))
             .env(LIVE_PIXTUOID_ENV, &ctx.built.pixtuoid)
             .current_dir(sandbox.dir.path())
@@ -581,28 +572,6 @@ mod run {
             .collect()
     }
 
-    /// The runs among `(key, why)` that reached the new-type check and could
-    /// not judge it here: each with no baseline named, those recorded on
-    /// another OS counted.
-    fn not_judged<'a>(runs: impl Iterator<Item = (&'a str, Option<&'a Unjudged>)>) -> String {
-        let (mut missing, mut elsewhere) = (Vec::new(), BTreeMap::<&str, usize>::new());
-        for (key, why) in runs {
-            match why {
-                Some(Unjudged::NoBaseline) => missing.push(key),
-                Some(Unjudged::RecordedOn(os)) => *elsewhere.entry(os.as_str()).or_default() += 1,
-                None => {}
-            }
-        }
-        let mut parts = Vec::new();
-        if !missing.is_empty() {
-            parts.push(format!("{} (no baseline)", missing.join(" ")));
-        }
-        for (os, n) in elsewhere {
-            parts.push(format!("{n} recorded on {os}"));
-        }
-        parts.join("; ")
-    }
-
     /// Each of `p`'s runs a leg on `windows` never makes, and why.
     fn not_run_of(p: &Profile, windows: bool) -> Vec<String> {
         let scenarios = p.scenarios.iter().filter_map(|s| {
@@ -635,6 +604,26 @@ mod run {
             }
         }
         Ok(())
+    }
+
+    /// Whether `source`'s passing runs may move its pin, `record`ing them first
+    /// when that was asked for. The `Err` holds the entry that fails the run, and
+    /// nothing when no recording was asked for.
+    fn recorded(
+        source: &'static str,
+        reported: Result<(), String>,
+        record: Option<impl FnOnce() -> std::io::Result<()>>,
+    ) -> Result<(), Option<Entry>> {
+        let Some(record) = record else {
+            return reported.map_err(|_| None);
+        };
+        reported
+            .and_then(|()| record().map_err(|e| e.to_string()))
+            .map_err(|why| {
+                let key = format!("{source} (recording)");
+                let verdict = Verdict::new(vec![(Label::Fail, why)]);
+                Some(Entry::new(source, key, None, verdict))
+            })
     }
 
     /// Whether a leg on `windows` may move `p` on its `judged` runs: once they
@@ -702,12 +691,9 @@ mod run {
         }
     }
 
-    /// `entries` as [`issues::VERDICTS`] holds them, from the leg running
-    /// [`SHARDS`]' `shard`th.
-    fn verdicts(shard: Option<usize>, entries: &[Entry]) -> Verdicts {
+    /// `entries` and `moved` as [`night::VERDICTS`] holds them.
+    fn verdicts(entries: &[Entry], moved: Vec<Moved>) -> Verdicts {
         Verdicts {
-            os: std::env::consts::OS.to_owned(),
-            shard,
             runs: entries
                 .iter()
                 .map(|e| RunVerdict {
@@ -718,6 +704,7 @@ mod run {
                     findings: e.verdict.findings().to_vec(),
                 })
                 .collect(),
+            moved,
         }
     }
 
@@ -748,16 +735,18 @@ mod run {
         }
     }
 
-    /// The host's own tools a CLI runs, which the runner image supplies unpinned.
-    const HOST_TOOLS: PerOs<&[&str]> = PerOs {
-        unix: &["git"],
-        windows: &["git", "pwsh"],
+    /// The host's own tools a CLI runs, unpinned.
+    const HOST_TOOLS: &[&str] = if cfg!(windows) {
+        &["git", "pwsh"]
+    } else if cfg!(target_os = "linux") {
+        &["git", "bwrap"]
+    } else {
+        &["git"]
     };
 
     /// Each of [`HOST_TOOLS`]' `--version`, or that it has none.
     fn host_tool_versions() -> Vec<String> {
         HOST_TOOLS
-            .here()
             .iter()
             .map(|t| {
                 tool(t)
@@ -806,14 +795,6 @@ mod run {
         }
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
-        }
-        let unjudged = not_judged(
-            entries
-                .iter()
-                .map(|e| (e.key.as_str(), e.verdict.unjudged())),
-        );
-        if !unjudged.is_empty() {
-            out += &format!("\nNew types not judged: {unjudged}");
         }
         out + "\n"
     }
@@ -921,8 +902,15 @@ mod run {
         c
     }
 
-    /// How many times curl retries a transient failure.
+    /// How many times curl retries a failed transfer.
     const CURL_RETRIES: &str = "3";
+
+    /// How long a transfer may bring less than a byte a second, `--speed-time`'s
+    /// default floor, before curl aborts it as a timeout, which `--retry` counts
+    /// as transient; with no such limit, one that stops moving never ends
+    /// (<https://curl.se/docs/manpage.html#--speed-time>,
+    /// <https://curl.se/docs/manpage.html#--retry>).
+    const CURL_STALL: Duration = Duration::from_secs(30);
 
     /// Which part of a response curl fetches, and its flags: [`curl_get`]
     /// reads any, and [`curl_download`] saves a `Body`.
@@ -930,7 +918,7 @@ mod run {
         /// The headers, redirects unfollowed: a redirect's `location` is the answer.
         Headers,
         /// Whether the file answers at the end of its redirects, as jcode's
-        /// installer probes an asset (`scripts/install.sh:250` at v1.1.2).
+        /// installer probes an asset (`scripts/install.sh:250`).
         Probe,
         Body,
     }
@@ -938,9 +926,9 @@ mod run {
     impl Curl {
         const fn flags(&self) -> &'static str {
             match self {
-                Self::Headers => "-fsSI",
-                Self::Probe => "-fsSIL",
-                Self::Body => "-fsSL",
+                Self::Headers => "-sSI",
+                Self::Probe => "-sSIL",
+                Self::Body => "-sSL",
             }
         }
     }
@@ -950,8 +938,8 @@ mod run {
     /// (<https://curl.se/docs/manpage.html#--write-out>).
     const RESPONSE_CODE: &str = "%{response_code}";
 
-    /// The lowest HTTP status `--fail` takes as an error
-    /// (<https://curl.se/docs/manpage.html#--fail>).
+    /// The lowest status of an HTTP error
+    /// (<https://www.rfc-editor.org/rfc/rfc9110.html#section-15>).
     const HTTP_ERROR: u16 = 400;
 
     /// What [`RESPONSE_CODE`] reads when no response arrived: the code "is zero
@@ -959,7 +947,7 @@ mod run {
     /// (<https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html>).
     const NO_RESPONSE: u16 = 0;
 
-    /// `url`'s headers or body; a failure names curl's own reason.
+    /// `url`'s headers or body.
     fn curl_get(url: &str, part: Curl) -> std::io::Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
         let answer = dir.path().join("answer");
@@ -976,20 +964,29 @@ mod run {
     /// file, and none it wrote to stdout
     /// (<https://curl.se/docs/manpage.html#--retry>).
     fn curl(url: &str, part: Curl, to: &Path) -> std::io::Result<()> {
-        let out = tool(CURL)
-            .arg(part.flags())
-            .arg("-o")
-            .arg(to)
-            .args(["--retry", CURL_RETRIES, "--write-out", RESPONSE_CODE, url])
+        let out = curl_command(url, part, to, CURL_STALL)
             .output()
             .map_err(|e| std::io::Error::other(format!("curl {url}: {e}")))?;
         curl_answer(url, out.status, &out.stdout, &out.stderr)
     }
 
+    /// [`curl`]'s command, giving up an attempt once it stalls for `stall`.
+    fn curl_command(url: &str, part: Curl, to: &Path, stall: Duration) -> Command {
+        let mut c = tool(CURL);
+        c.arg(part.flags()).arg("-o").arg(to);
+        c.arg("--speed-time").arg(stall.as_secs().to_string());
+        // `--retry` alone gives up on a dropped connection, and curl 8.14 then
+        // exits 0 over the cut-off body
+        // (<https://github.com/curl/curl/blob/curl-8_14_1/src/tool_operate.c>'s
+        // `retrycheck`). No `--fail`, which would make a 404 an error to retry.
+        c.args(["--retry", CURL_RETRIES, "--retry-all-errors"]);
+        c.args(["--write-out", RESPONSE_CODE, url]);
+        c
+    }
+
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
-    /// failed, if it did: an HTTP error or no response is a failure though
-    /// curl exited 0, as curl 8.14 does under `--retry`
-    /// (<https://github.com/curl/curl/issues/17554>).
+    /// failed, if it did: curl's own failure, an HTTP error, which it exits 0
+    /// over without `--fail`, or no response code.
     fn curl_answer(
         url: &str,
         status: ExitStatus,
@@ -1321,15 +1318,15 @@ mod run {
         };
         let listed = String::from_utf8_lossy(&listed);
         match fallback {
-            // `scripts/install.sh:244-256` at v1.1.2.
+            // `scripts/install.sh:244-256`.
             Fallback::Newest => digest::lists(&listed, asset) && fetch(asset, Curl::Probe).is_ok(),
-            // `scripts/install.ps1:149-160` at v1.1.2.
+            // `scripts/install.ps1:149-160`.
             Fallback::First => names_artifact(&listed, asset),
         }
     }
 
     /// What install.ps1's sums check takes after an artifact's name
-    /// (`scripts/install.ps1:155` at v1.1.2).
+    /// (`scripts/install.ps1:155`).
     const PS1_EXTENSION: &str = r"\.(zip|tar\.gz|exe)\b";
 
     /// Whether `sums` names `asset`'s artifact, `asset` short of the
@@ -1346,11 +1343,11 @@ mod run {
     /// As many releases as a page of GitHub's listing holds
     /// (<https://docs.github.com/en/rest/releases/releases#list-releases--parameters>), as both of
     /// jcode's installers read a page (`scripts/install.sh:393`,
-    /// `scripts/install.ps1:173` at v1.1.2).
+    /// `scripts/install.ps1:173`).
     const RELEASES_PER_PAGE: usize = 100;
 
     /// The most pages of releases both of jcode's installers read
-    /// (`scripts/install.sh:391`, `scripts/install.ps1:171` at v1.1.2).
+    /// (`scripts/install.sh:391`, `scripts/install.ps1:171`).
     const RELEASE_PAGES: usize = 5;
 
     fn releases_page(repo: &str, page: u32) -> Result<Vec<ListedRelease>, String> {
@@ -1362,7 +1359,7 @@ mod run {
     }
 
     /// What both of jcode's installers read of a listed release
-    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184` at v1.1.2).
+    /// (`scripts/install.sh:394-398`, `scripts/install.ps1:181-184`).
     #[derive(serde::Deserialize)]
     struct ListedRelease {
         tag_name: String,
@@ -1397,13 +1394,13 @@ mod run {
             let page = page?;
             let mut stable: Vec<Version> = page.iter().filter_map(ListedRelease::stable).collect();
             let reads_on = match fallback {
-                // `scripts/install.sh:398-399` at v1.1.2.
+                // `scripts/install.sh:398-399`.
                 Fallback::Newest if stable.is_empty() => break,
                 Fallback::Newest => {
                     stable.sort_unstable_by(|a, b| b.cmp(a));
                     true
                 }
-                // `scripts/install.ps1:198` at v1.1.2.
+                // `scripts/install.ps1:198`.
                 Fallback::First => page.len() == RELEASES_PER_PAGE,
             };
             if let Some(v) = stable.into_iter().find(|v| v != marked && carries(v)) {
@@ -1455,17 +1452,17 @@ mod run {
     }
 
     /// Installs a download's binary at `to`: a tarball's `member`, else the
-    /// download itself.
+    /// download itself. The tarball's other files land beside it: jcode's x86_64
+    /// Linux `member` only execs one, which its installer copies too
+    /// (`scripts/install.sh:516-521`).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {
+                let dir = to.with_file_name("");
                 let mut untar = tool(TAR);
-                untar
-                    .args(["-xOzf"])
-                    .arg(payload)
-                    .arg(member)
-                    .stdout(std::fs::File::create(to)?);
+                untar.arg("-xzf").arg(payload).arg("-C").arg(&dir);
                 succeed(untar)?;
+                std::fs::rename(dir.join(member), to)?;
             }
             None => std::fs::rename(payload, to)?,
         }
@@ -1571,7 +1568,7 @@ mod run {
                     succeed(clone)?;
                     // A workspace's members, a Python of uv's own at the tag's pin and
                     // no operator's uv config, as hermes's installer syncs
-                    // (`pm/environment.py:406-409`, `scripts/install.sh:21` at v0.22.2);
+                    // (`pm/environment.py:655-656`, `scripts/install.sh:21` at v1.1.2);
                     // `UV_NO_CONFIG` is `--no-config`
                     // (https://docs.astral.sh/uv/reference/environment/#uv_no_config),
                     // which disables `.python-version` discovery too
@@ -1827,12 +1824,11 @@ mod run {
         fn new(
             dir: SandboxDir,
             p: &Profile,
-            shim_dir: &Path,
             cli_bin: &Path,
             ports: Ports,
             workspace: &Path,
         ) -> std::io::Result<Self> {
-            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), &[shim_dir, cli_bin])?;
+            let mut env = SandboxEnv::new(dir.path(), p.home_vars(), Some(cli_bin))?;
             let expand = |t: &str| expanded(t, ports);
             // Every child gets the profile's env, `connect`'s spawned CLI included;
             // the CLI under test also gets it in the plan's `cli_env` (`Sandbox::cli_env`).
@@ -1905,8 +1901,6 @@ mod run {
         built: Built,
         /// Whether its runs record, and so run in the one canonical workspace.
         record: bool,
-        /// The directory holding the tier's one shim, on every sandbox's PATH.
-        shim_dir: PathBuf,
         aimock: Aimock,
     }
 
@@ -1951,7 +1945,6 @@ mod run {
         let sandbox = Sandbox::new(
             SandboxDir::of_run(ctx.record, &capture_root()?)?,
             p,
-            &ctx.shim_dir,
             &cli.bin,
             ports,
             &workspace,
@@ -2024,8 +2017,13 @@ mod run {
             let health = match step {
                 Step::Disconnect => None,
                 Step::Connect => match pixtuoid(&["sources", "--json"])? {
-                    (Some(r), _) if r["connected"] == true => field(&Some(r), "health"),
-                    (Some(_), _) => Some("sources --json shows it disconnected".into()),
+                    (Some(r), _) if r["connected"] != true => {
+                        Some("sources --json shows it disconnected".into())
+                    }
+                    (Some(r), _) if r["cli_present"] != true => {
+                        Some("sources --json doesn't find its CLI".into())
+                    }
+                    (Some(r), _) => field(&Some(r), "health"),
                     (None, e) => Some(format!("sources --json has no row for it: {e}")),
                 },
             };
@@ -2041,6 +2039,16 @@ mod run {
             serde_json::to_string_pretty(&records)?,
         )?;
         turn(ctx, p, scenario, run, dir)
+    }
+
+    /// The last line of a recorder's `log` that isn't blank. The CLI it runs
+    /// writes there too, any bytes it likes.
+    fn last_line(log: &[u8]) -> String {
+        String::from_utf8_lossy(log)
+            .lines()
+            .rfind(|l| !l.trim().is_empty())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// `scenario`'s turn in `run`'s sandbox, connected or not: the scripted
@@ -2072,7 +2080,7 @@ mod run {
                 // Codex's subagent tools are namespaced Responses tools
                 // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
+                // (https://github.com/CopilotKit/aimock/blob/v1.62.0/CHANGELOG.md?plain=1#L585).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)
@@ -2142,12 +2150,7 @@ mod run {
         let capture: CaptureRecord = match std::fs::read_to_string(dir.join(CAPTURE_RECORD)) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(_) => {
-                let log = std::fs::read_to_string(dir.join(RECORDER_LOG)).unwrap_or_default();
-                let last = log
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or_default();
+                let last = last_line(&std::fs::read(dir.join(RECORDER_LOG)).unwrap_or_default());
                 return Err(std::io::Error::other(format!(
                     "the recorder exited {recorder} with no {CAPTURE_RECORD}: {last}"
                 )));
@@ -2375,8 +2378,8 @@ mod run {
 
     /// The requests aimock answered and those no script line matched, every
     /// GET aside: a GET is a model catalog's, which no script answers (hermes
-    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:745` at
-    /// v0.22.2).
+    /// probes LM Studio's `/api/v1/models`, `agent/model_metadata.py:758` at
+    /// v1.1.2).
     fn model_requests(journal: &[serde_json::Value]) -> (usize, usize) {
         let requests: Vec<_> = journal.iter().filter(|e| e["method"] != "GET").collect();
         let unmatched = requests
@@ -2619,6 +2622,33 @@ mod run {
         }
 
         #[test]
+        fn a_recording_that_fails_fails_the_run() {
+            let refused = || Err(std::io::Error::other("personal data"));
+            let Err(Some(entry)) = recorded("codex", Ok(()), Some(refused)) else {
+                panic!("a refused recording leaves no entry");
+            };
+            assert_eq!(entry.key, "codex (recording)");
+            assert_eq!(
+                entry.verdict.findings(),
+                [(Label::Fail, "personal data".to_string())]
+            );
+            assert!(recorded("codex", Ok(()), Some(|| Ok(()))).is_ok());
+        }
+
+        #[test]
+        fn a_run_at_another_version_is_never_recorded() {
+            let other = || Err("another version".to_string());
+            let step = || -> std::io::Result<()> { panic!("recorded") };
+            assert!(matches!(
+                recorded("codex", other(), Some(step)),
+                Err(Some(_))
+            ));
+            let unasked = None::<fn() -> std::io::Result<()>>;
+            assert!(matches!(recorded("codex", other(), unasked), Err(None)));
+            assert!(recorded("codex", Ok(()), unasked).is_ok());
+        }
+
+        #[test]
         fn a_live_tier_s_exit_reads_pass_or_fail() {
             let Some(live) = &hermetic::profile("openclaw").expect("openclaw").live else {
                 panic!("openclaw runs live");
@@ -2660,6 +2690,7 @@ mod run {
                     "background-subagent",
                     "subagent-stop-hook",
                     "permission",
+                    "subagent-permission",
                     "model-error",
                     "ask-user",
                     "two-turn"
@@ -2673,52 +2704,18 @@ mod run {
                      opencode/dismiss (its TUI was never run under ConPTY) \
                      opencode/cancel (its TUI was never run under ConPTY) \
                      grok/permission (its TUI paints nothing under ConPTY) \
+                     grok/subagent-permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
+                     copilot/move (its TUI was never run under ConPTY) \
                      copilot/esc-refusal (its TUI was never run under ConPTY) \
+                     copilot/approve (its TUI was never run under ConPTY) \
+                     copilot/cancel (its TUI was never run under ConPTY) \
                      copilot/ask (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"
                 ),
                 "{r}"
             );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("Not run"));
-            let macos = Unjudged::RecordedOn("macos".into());
-            assert_eq!(
-                not_judged(
-                    [
-                        ("copilot/tool-run", Some(&Unjudged::NoBaseline)),
-                        ("codex/tool-run", Some(&macos)),
-                        ("grok/tool-run", Some(&macos)),
-                        ("kimi/tool-run", None),
-                    ]
-                    .into_iter()
-                ),
-                "copilot/tool-run (no baseline); 2 recorded on macos"
-            );
-            let unjudged = |source, scenario: &str, why| {
-                Entry::new(
-                    source,
-                    format!("{source}/{scenario}"),
-                    None,
-                    Verdict::new(Vec::new()).unjudged_because(why),
-                )
-            };
-            let r = report(
-                &Versions::Pinned,
-                None,
-                &[],
-                &[
-                    unjudged("copilot", "tool-run", Unjudged::NoBaseline),
-                    unjudged("codex", "tool-run", Unjudged::RecordedOn("macos".into())),
-                ],
-                &[],
-            );
-            assert!(
-                r.ends_with(
-                    "\nNew types not judged: copilot/tool-run (no baseline); 1 recorded on macos\n"
-                ),
-                "{r}"
-            );
-            assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("not judged"));
             let judged = |n| vec![PathBuf::new(); n];
             let leg = |windows| judged(names(windows).len());
             assert!(judges_leg(grok, &leg(true), true), "grok moves on Windows");
@@ -2734,11 +2731,13 @@ mod run {
                 Some("1.0.0".into()),
                 Verdict::new(vec![(Label::Blocked, "npm view failed".into())]),
             );
+            let moved = vec![Moved {
+                source: "kimi".into(),
+                version: "2.0.0".into(),
+            }];
             assert_eq!(
-                verdicts(Some(2), &[blocked]),
+                verdicts(&[blocked], moved.clone()),
                 Verdicts {
-                    os: std::env::consts::OS.into(),
-                    shard: Some(2),
                     runs: vec![RunVerdict {
                         source: "opencode".into(),
                         key: "opencode/tool-run".into(),
@@ -2746,6 +2745,7 @@ mod run {
                         label: Label::Blocked,
                         findings: vec![(Label::Blocked, "npm view failed".into())],
                     }],
+                    moved,
                 }
             );
         }
@@ -3211,7 +3211,6 @@ mod run {
             let sandbox = Sandbox::new(
                 SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                 p,
-                Path::new("/nowhere/shims"),
                 Path::new("/nowhere/bin"),
                 TEST_PORTS,
                 Path::new("/nowhere/ws"),
@@ -3355,7 +3354,6 @@ mod run {
             let sandbox = Sandbox::new(
                 SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                 &PROFILES[0],
-                Path::new("/nowhere/shims"),
                 Path::new("/nowhere/bin"),
                 TEST_PORTS,
                 Path::new("/nowhere/ws"),
@@ -3404,7 +3402,6 @@ mod run {
                 let sandbox = Sandbox::new(
                     SandboxDir::of_run(false, Path::new("/nowhere")).expect("own dir"),
                     p,
-                    Path::new("/nowhere/shims"),
                     Path::new("/nowhere/bin"),
                     TEST_PORTS,
                     Path::new("/nowhere/ws"),
@@ -3456,8 +3453,8 @@ mod run {
                 let path = sandbox.var_os("PATH").expect("PATH");
                 assert_eq!(
                     std::env::split_paths(path).next(),
-                    Some(PathBuf::from("/nowhere/shims")),
-                    "{}: the tier's shim comes first",
+                    Some(PathBuf::from("/nowhere/bin")),
+                    "{}: the CLI's own bin comes first",
                     p.source
                 );
             }
@@ -3892,6 +3889,79 @@ mod run {
             // Windows one is the exit code itself.
             let exit_1 = if cfg!(unix) { 1 << 8 } else { 1 };
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))
+        }
+
+        const BODY: &str = "whole";
+
+        /// An HTTP response promising [`BODY`] and sending `sent` of it.
+        fn response(status: &str, sent: &str) -> String {
+            let len = BODY.len();
+            format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\n\r\n{sent}")
+        }
+
+        /// A server's URL, and word of each request as it comes: the first gets
+        /// `first`, its connection then `held` open or closed, and the second
+        /// all of [`BODY`].
+        fn serve(first: String, held: bool) -> (String, std::sync::mpsc::Receiver<()>) {
+            let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let url = format!("http://{}/", server.local_addr().expect("bound"));
+            let (asked, requests) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut open = Vec::new();
+                for reply in [first, response("200 OK", BODY)] {
+                    let (mut client, _) = server.accept().expect("a request");
+                    assert_ne!(client.read(&mut [0; 1024]).expect("its head"), 0);
+                    // Before the reply: curl can exit once it has it, and a test
+                    // counts the requests then.
+                    asked.send(()).expect("the test holds the receiver");
+                    client.write_all(reply.as_bytes()).expect("reply");
+                    if held {
+                        open.push(client);
+                    }
+                }
+            });
+            (url, requests)
+        }
+
+        /// [`curl_command`] for `url`'s body, written to `answer` in `dir`, with
+        /// no proxy and no config of the developer's.
+        fn curl_alone(url: &str, dir: &Path) -> Command {
+            std::fs::write(dir.join(".curlrc"), "").expect("no config");
+            let to = dir.join("answer");
+            let mut c = curl_command(url, Curl::Body, &to, Duration::from_secs(1));
+            c.env_remove("no_proxy")
+                .env("NO_PROXY", "*")
+                .env("CURL_HOME", dir);
+            c
+        }
+
+        #[test]
+        fn a_transfer_that_stalls_or_drops_is_retried() {
+            for held in [true, false] {
+                let (url, _requests) = serve(response("200 OK", ""), held);
+                let dir = tempfile::tempdir().expect("tempdir");
+                let out = curl_alone(&url, dir.path()).output().expect("curl runs");
+                assert!(out.status.success(), "held: {held}");
+                let got = std::fs::read_to_string(dir.path().join("answer")).expect("the body");
+                assert_eq!(got, BODY, "held: {held}");
+            }
+        }
+
+        #[test]
+        fn a_file_that_is_not_there_is_asked_for_once() {
+            let (url, requests) = serve(response("404 Not Found", BODY), false);
+            let dir = tempfile::tempdir().expect("tempdir");
+            let out = curl_alone(&url, dir.path()).output().expect("curl runs");
+            let why =
+                curl_answer(&url, out.status, &out.stdout, &out.stderr).expect_err("an HTTP error");
+            assert!(why.to_string().contains("HTTP 404"), "{why}");
+            assert_eq!(requests.try_iter().count(), 1);
+        }
+
+        #[test]
+        fn a_recorder_logs_last_line_survives_bytes_that_are_not_utf8() {
+            assert_eq!(last_line(b"\xff\nwhy it failed\n\n"), "why it failed");
+            assert_eq!(last_line(b""), "");
         }
 
         #[test]
@@ -4372,7 +4442,7 @@ mod run {
         // GNU tar reads an archive path's `C:` as a remote host.
         #[cfg(unix)]
         #[test]
-        fn release_payload_installs_raw_binaries_and_only_the_named_archive_member() {
+        fn release_payload_installs_a_raw_binary_or_a_whole_tarball() {
             let dir = tempfile::tempdir().expect("sandbox");
             let payload = dir.path().join("payload");
             let program = dir.path().join("installed");
@@ -4380,22 +4450,24 @@ mod run {
             install_payload(&payload, None, &program).unwrap();
             assert_eq!(std::fs::read(&program).unwrap(), b"raw executable");
 
-            let member = "cli-macos-aarch64";
-            std::fs::write(dir.path().join(member), b"archived executable").unwrap();
-            std::fs::write(dir.path().join("unrelated"), b"must not be unpacked").unwrap();
+            let (member, beside) = ("cli-linux-x86_64", "cli-linux-x86_64.bin");
+            std::fs::write(dir.path().join(member), b"archived launcher").unwrap();
+            std::fs::write(dir.path().join(beside), b"what it execs").unwrap();
             let mut pack = tool(TAR);
             pack.arg("-czf")
                 .arg(&payload)
                 .arg("-C")
                 .arg(dir.path())
-                .args([member, "unrelated"]);
+                .args([member, beside]);
             succeed(pack).unwrap();
             std::fs::remove_file(dir.path().join(member)).unwrap();
-            std::fs::remove_file(dir.path().join("unrelated")).unwrap();
+            std::fs::remove_file(dir.path().join(beside)).unwrap();
             install_payload(&payload, Some(member), &program).unwrap();
-            assert_eq!(std::fs::read(&program).unwrap(), b"archived executable");
-            assert!(!dir.path().join(member).exists());
-            assert!(!dir.path().join("unrelated").exists());
+            assert_eq!(std::fs::read(&program).unwrap(), b"archived launcher");
+            assert_eq!(
+                std::fs::read(dir.path().join(beside)).unwrap(),
+                b"what it execs"
+            );
             assert!(install_payload(&payload, Some("absent"), &program).is_err());
         }
 

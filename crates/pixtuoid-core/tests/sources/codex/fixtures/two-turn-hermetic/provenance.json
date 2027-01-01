@@ -2,22 +2,19 @@
   "origin": "recorded",
   "cli": "codex",
   "version": "codex-cli 0.180.0",
-  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 176
+    "blanked": 200
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/two-turn.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -29,11 +26,11 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T06-09-28-01a2bcfc-1aa5-78a1-8074-04339f1b35f2.jsonl": [
-      "13:/payload/info/last_token_usage/cached_input_tokens",
-      "14:/payload/info/last_token_usage/cached_input_tokens",
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "7:/payload/info/last_token_usage/cached_input_tokens"
+    "rollout-2026-12-28T08-29-32-01a2bd7c-5652-7830-99d9-260bb1e330b3.jsonl": [
+      "15:/payload/info/last_token_usage/cached_input_tokens",
+      "16:/payload/info/last_token_usage/cached_input_tokens",
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

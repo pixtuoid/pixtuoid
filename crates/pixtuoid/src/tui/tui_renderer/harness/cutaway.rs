@@ -289,17 +289,14 @@ fn the_onboarding_dims_the_cutaway_and_sends_its_tiles() {
     let bright = lum(&r);
     let bright_cells = r.frame_buffer().clone();
     wire.take();
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                ..OnboardingFrame::default()
-            },
-            ..RenderFrames::default()
+    r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            ..OnboardingFrame::default()
         },
-        t0(),
-    );
+        ..RenderFrames::default()
+    });
     r.render(&scene, t0()).expect("render");
     let dim = lum(&r);
     assert!(dim < bright * 0.6, "dim={dim} vs bright={bright}");
@@ -893,13 +890,10 @@ fn a_slide_the_office_cannot_lay_out_lands_at_once() {
 #[test]
 fn a_modal_over_the_image_shows_its_text() {
     let (mut r, _wire) = kitty(120, 40);
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&office(), t0()).expect("render");
     assert!(frame_text(r.frame_buffer()).contains("? Keyboard"));
 }
@@ -912,13 +906,10 @@ fn a_modal_shadow_leaves_kitty_placeholders_naming_their_images() {
     let scene = office();
     r.render(&scene, t0()).expect("render");
     let bare = r.frame_buffer().clone();
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&scene, t0()).expect("render");
     let modal = r.frame_buffer();
     assert!(frame_text(modal).contains("? Keyboard"));
@@ -1109,7 +1100,7 @@ fn text_gone_under_a_pause_goes_back_to_the_image() {
             help_open,
             ..Default::default()
         };
-        r.set_frames(frames, t0());
+        r.set_frames(frames);
         r.render(&scene, t0()).expect("render");
     }
     let stale = &overlay_text(&r) - &sixel_cells(&wire.take());
@@ -1371,13 +1362,10 @@ fn each_strike_phase_holds_the_floor_in_the_cells_a_full_modal_leaves() {
         let (mut r, wire, screen) = on_screen(cols, rows, ImageProtocol::Sixel);
         r.set_weather(strike.weather);
         r.set_motion(pixtuoid_scene::anim::Motion::Full);
-        r.set_frames(
-            RenderFrames {
-                help_open: true,
-                ..Default::default()
-            },
-            t0(),
-        );
+        r.set_frames(RenderFrames {
+            help_open: true,
+            ..Default::default()
+        });
         let scene = office();
         let now = strike.start - lead(frame) + offset;
         render_at(&mut r, &screen, &scene, now);
@@ -1619,14 +1607,14 @@ fn the_cells_a_modal_held_go_back_to_the_image_when_it_closes() {
         help_open: true,
         ..Default::default()
     };
-    r.set_frames(frames, t0());
+    r.set_frames(frames);
     render_at(&mut r, &screen, &scene, t0() + cadence);
     let held = text_cells(r.frame_buffer());
     let open = sixel_cells(&wire.take());
     assert!(!open.is_empty(), "the modal's tiles are sent");
     assert!(open.is_disjoint(&held), "never over its text");
 
-    r.set_frames(RenderFrames::default(), t0());
+    r.set_frames(RenderFrames::default());
     render_at(&mut r, &screen, &scene, t0() + cadence * 2);
     let lost = &overlay_text(&r) - &sixel_cells(&wire.take());
     assert!(lost.is_empty(), "left to the modal's text: {lost:?}");
@@ -1654,13 +1642,10 @@ fn no_image_is_drawn_over_text() {
     let cadence = ImageProtocol::Sixel.cadence();
     render_at(&mut r, &screen, &scene, t0());
     wire.take();
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.redraw().expect("redraw");
     // The backend keeps a cell's last text under an image ratatui skips, so
     // a frame's text is the modal's, as the cleared screen first got it, and
@@ -1842,16 +1827,13 @@ fn w_follows_the_look_the_frame_drew() {
     };
     // The help the frame draws: its text, read off the composed cells.
     let help = |r: &mut TuiRenderer<Window>, at| {
-        r.set_frames(
-            RenderFrames {
-                help_open: true,
-                ..Default::default()
-            },
-            t0(),
-        );
+        r.set_frames(RenderFrames {
+            help_open: true,
+            ..Default::default()
+        });
         r.render(&scene, at).expect("render");
         let text = frame_text(r.frame_buffer());
-        r.set_frames(RenderFrames::default(), t0());
+        r.set_frames(RenderFrames::default());
         text
     };
     r.render(&scene, t0()).expect("render");

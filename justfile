@@ -9,8 +9,8 @@
 #   gen      — regenerate + check committed artifacts
 #   release  — what release.yml builds: the cross builds, the notices they
 #              ship, the version read; plus the Node gates (npm-check)
-#   meta     — tooling setup, the local gate (preflight), the fixture
-#              gates, and the gates' selftests
+#   meta     — the local gate (preflight), the fixture gates, and the gates'
+#              selftests
 
 # One dialect on every platform: bash, strict. Git Bash is preinstalled on GHA
 # windows runners, so every recipe stays single-sourced cross-platform
@@ -30,15 +30,18 @@ _cargo_home := env('CARGO_HOME', '')
 
 # mise.toml's tools, ahead of ~/.cargo/bin (cargo resolves subcommands in PATH
 # order, and stale copies sit there). Directories, not shims: a shim errors
-# outside the repo, and the hermetic sandbox runs CLIs in temp dirs.
-_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --paths')
+# outside the repo, and the hermetic sandbox runs CLIs in temp dirs. `--yes`
+# trusts mise.toml for a `just` that is no mise shim, in a fresh clone (#1863):
+# a recipe runs its code already, as `mise exec` does, which trusts it unasked
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#implicit-trust).
+_mise_paths := shell('command -v mise >/dev/null || exit 0; MISE_OFFLINE=1 mise env --yes --paths')
 export PATH := (if _mise_paths == '' { '' } else { replace_regex(_mise_paths, '\r?\n', PATH_VAR_SEP) + PATH_VAR_SEP }) + (if _cargo_home == '' { home_directory() / '.cargo' } else { _cargo_home }) / 'bin' + PATH_VAR_SEP + env('PATH')
 
 # ── variables ─────────────────────────────────────────────────────
 # just evaluates these globally regardless of position; kept at the top so the
 # file's config lives in one place.
 
-# The published API surface: the ONLY two crates whose public API is a contract
+# The published API surface: the ONLY crates whose public API is a contract
 # (the binary lib target is not). Single-sourced here so both gates over it —
 # api-surface / api-surface-check — can't drift; a newly-published crate is
 # added in ONE place. release-plz semver-checks every crate with a library, so
@@ -71,12 +74,9 @@ API_NIGHTLY := "nightly-2026-10-22"
 # api-surface leak check reads: it moves with API_NIGHTLY.
 API_JSON_FORMAT := "61"
 
-# The cargo-hawk `hawk` runs, and the exact rustc it links (its
-# rust-toolchain.toml): hawk refuses any other, so a bump moves both, and the
-# installer's hash with them.
-HAWK_VERSION := "0.1.18"
+# The exact rustc that mise.toml's cargo-hawk links (its rust-toolchain.toml):
+# hawk refuses any other, so a bump moves both.
 HAWK_RUST := "1.100.0"
-HAWK_INSTALLER_SHA256 := "90a1876f18ded618e96210c9a3097019af37bf5c229ade6cae3f9b9fd1fb6cc3"
 
 # The non-linux triples `doc-check` renders, one per OS release.yml ships.
 # rustdoc links nothing, so a triple's std is all it needs while no dependency on
@@ -106,9 +106,9 @@ default:
 
 # ── rust ──────────────────────────────────────────────────────────
 
-# just gives its formatter no cross-version guarantee, and `setup-tools` installs
-# the newest just, so a release that reformats fails this until `just --fmt`'s
-# output lands.
+# just gives its formatter no cross-version guarantee, and `mise bootstrap`
+# installs the newest just, so a release that reformats fails this until
+# `just --fmt`'s output lands.
 [doc('Format check of the Rust and this justfile — fast, gates pre-commit')]
 [group('rust')]
 fmt-check:
@@ -139,8 +139,8 @@ shfmt-fix:
 shellcheck:
     shellcheck -x {{ SHELL_SOURCES }}
 
-# action_behavior_test.sh runs the workflows' own shell against stubs, which no
-# static contract can do.
+# action_behavior_test.sh runs what no static contract can: the workflows' own
+# shell against stubs, this justfile in a fresh checkout, and api-leaks.jq.
 [doc('Check the CI contracts actionlint and zizmor cannot see')]
 [group('rust')]
 ci-observability:
@@ -554,23 +554,11 @@ _nightly:
 
 # The web crates' `pub` surface is the wasm exports the site's JS calls,
 # outside the workspace: hawk's `--exclude-crate` case.
-[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the full tier gates on it); forwards args, e.g. --fix")]
+[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the merge tier gates on it); forwards args, e.g. --fix")]
 [group('rust')]
 hawk *args: _hawk-toolchain
-    #!/usr/bin/env bash
-    set -euo pipefail
-    bin="$PWD/target/cargo-hawk-{{ HAWK_VERSION }}"
-    if [ ! -x "$bin/cargo-hawk" ]; then
-        installer="$(mktemp)"
-        trap 'rm -f "$installer"' EXIT
-        curl --proto '=https' --tlsv1.2 -fsSL -o "$installer" \
-            "https://github.com/astral-sh/hawk/releases/download/{{ HAWK_VERSION }}/cargo-hawk-installer.sh"
-        # The installer pins each archive's hash; this pins the installer.
-        echo "{{ HAWK_INSTALLER_SHA256 }}  $installer" | shasum -a 256 -c - >/dev/null
-        CARGO_HAWK_UNMANAGED_INSTALL="$bin" sh "$installer" >&2
-    fi
     # The `-A`: AGENTS.md's Visibility rule stops at `pub(crate)`, never private.
-    PATH="$bin:$PATH" cargo +{{ HAWK_RUST }} hawk check --target-dir target/hawk \
+    cargo +{{ HAWK_RUST }} hawk check --target-dir target/hawk \
         $(printf -- '--exclude-crate %s ' {{ replace(WASM_CRATES, "-", "_") }}) -D warnings -A hawk::unnecessary_restricted_visibility "$@"
 
 [private]
@@ -602,19 +590,25 @@ _toolchain-covers version name:
     awk -v pin="$pin" -v have="{{ version }}" 'BEGIN { split(pin, p, "."); split(have, h, "."); n = have ~ /-nightly/; exit !(p[1] + 0 < h[1] + 0 || (p[1] + 0 == h[1] + 0 && (n ? p[2] + 0 < h[2] + 0 : p[2] + 0 <= h[2] + 0))) }' \
         || { echo "error: rust-toolchain.toml pins $pin, a newer Rust minor than {{ name }}'s rustc {{ version }} covers: move {{ name }} with it" >&2; exit 1; }
 
-# Doc-rendering gate. Two things `cargo build`/`clippy`/`nextest` can't see:
-# (1) build every item's docs, private ones included, with EVERY rustdoc
-# warning as an error — rustdoc resolves links only on the items it renders, so
-# a public-only build lets a private item's links rot unseen, while
-# `private_intra_doc_links` still fires on a public doc naming a private item
-# (the link docs.rs would render broken). The broken/private intra-doc-link
-# classes are already `deny` in `[workspace.lints.rustdoc]`; `-D warnings` adds
-# bare URLs, invalid HTML, redundant links, and any future rustdoc lint. "Every
-# item" spans every unit rustdoc renders: the `pixtuoid` bin, the examples, and
-# each `DOC_TARGETS` triple, whose `cfg` arms the host pass compiles out
-# (`cfg(target_os = "linux")` arms render only in CI); (2) RUN the doctests —
-# nextest does not.
-[doc('Doc gate: cargo doc (private items, bin, examples, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
+# Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error.
+# A dead link still goes unseen on:
+# - an item that itself carries `#[doc(hidden)]`, with all it holds, unless it is
+#   a module, a field or a variant; and a `use` of an item that carries it
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L88-L180)
+# - an `impl` whose type, trait or trait argument is hidden, by itself or by its
+#   module, as in pixtuoid-core's `harness`
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/stripper.rs#L238-L260)
+# By default rustdoc documents only what is publicly reachable
+# (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
+# so a private item's dead link would go unseen; a public doc's link to a
+# private item still fails here
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html#private_intra_doc_links).
+# The passes span the `pixtuoid` bin, the examples, pixtuoid-core's `harness`,
+# which no default feature turns on, and each `DOC_TARGETS` triple, whose `cfg`
+# arms the host pass compiles out (`cfg(target_os = "linux")` arms render only in
+# CI); (2) the doctests, which nextest doesn't run (https://nexte.st/docs/running/).
+[doc('Doc gate: cargo doc (private items, bin, examples, core harness, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
 [group('rust')]
 doc-check: (_targets DOC_TARGETS)
     #!/usr/bin/env bash
@@ -632,13 +626,14 @@ doc-check: (_targets DOC_TARGETS)
         doc --workspace ${target:+--target "$target" --no-default-features --features pixtuoid/audio}
     done
     doc --workspace --examples
+    doc -p pixtuoid-core --features harness
     cargo test --doc --workspace
 
 [private]
 _targets +targets:
     rustup target add {{ targets }}
 
-[doc('Coverage — ci-tests.yml runs it on every tier, the full one uploading it (needs llvm-cov + nextest)')]
+[doc('Coverage — ci-tests.yml runs it on every tier and uploads it from the merge tier up (needs llvm-cov + nextest)')]
 [group('rust')]
 coverage *args:
     TZ={{ TEST_TZ }} cargo llvm-cov nextest --workspace --codecov --output-path codecov.json --profile ci "$@"
@@ -746,7 +741,7 @@ hermetic-build:
 hermetic *args: hermetic-build
     cargo run --release -q -p pixtuoid-core --example hermetic -- "$@"
 
-# The nightly's bump leg: snapshots rewritten for the re-recorded fixtures.
+# The nightly's bump job: snapshots rewritten for the re-recorded fixtures.
 [doc('Re-record a source at a release, moving its pin, and write the bump as a patch')]
 [group('rust')]
 hermetic-bump source release out: (hermetic "--cli" release "--record" source)
@@ -771,15 +766,16 @@ site-setup:
     npm --prefix site ci
     npx --prefix site playwright install chromium chromium-headless-shell
 
-# The site's config asserts each demo the manifests name exists, and they are
+# A page that names an absent demo throws (site/src/demos.ts), and the demos are
 # gitignored; a look change re-renders with `just gen-media --only site`.
-[doc('Render site/public/demos when absent or its manifests changed')]
+[doc('Render site/public/demos when absent, or when scripts/gen-media.py, scripts/media.json or a session it names changed')]
 [group('site')]
 site-demos:
     #!/usr/bin/env bash
-    set -eu
+    set -euo pipefail
     stamp=target/site-demos.inputs
-    want=$(cat scripts/media.json scripts/gen-media.py site/src/themes.json site/src/weather.json | shasum | cut -d' ' -f1)
+    sessions=$(jq -r '.[].session // empty' scripts/media.json)
+    want=$(cat scripts/media.json scripts/gen-media.py $sessions | shasum | cut -d' ' -f1)
     # The rendered listing rides in the stamp, so a lost or half-written demo
     # re-renders instead of passing on the inputs alone.
     have() { find site/public/demos -type f -exec cksum {} + 2>/dev/null | sort | shasum | cut -d' ' -f1; }
@@ -923,7 +919,7 @@ gen-media *args:
 gen-icons:
     {{ UV_DEV }} python3 scripts/gen-pix-icons.py
 
-# The output is gitignored; CI builds it through .github/actions/gen-wasm.
+# The output is gitignored; CI builds it.
 [doc("Build the site's wasm crates + JS glue into site/public/wasm/")]
 [group('site')]
 gen-wasm: (_targets "wasm32-unknown-unknown")
@@ -1018,20 +1014,54 @@ workspace-version:
 [doc('Cross-compile a release for ONE target triple (release.yml build matrix)')]
 [group('release')]
 build-target target:
-    cargo build --release --target "$1"
+    cargo build --release -p pixtuoid -p pixtuoid-hook --target "$1"
 
-# Globbed, not listed, so a font embedded later ships its notice too: a font's
-# notice is any .txt under the `fonts/` beside it.
-[doc("Copy LICENSE + every embedded font's notice (licenses/) into a release archive's DIR")]
+[doc("Copy LICENSE, the licenses of the fonts and Rust std inside the binary, and `crate-licenses`' file into a release archive's DIR")]
 [group('release')]
-stage-notices dir:
+stage-notices dir crates:
     #!/usr/bin/env bash
     set -euo pipefail
     cp LICENSE "$1/"
-    find crates/*/fonts -name '*.txt' | while IFS= read -r notice; do
-        dest="$1/licenses/${notice#crates/}"
-        mkdir -p "$(dirname "$dest")"
-        cp "$notice" "$dest"
+    scripts/lib/stage-font-notices.sh "$1/licenses"
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$1/licenses/rust-std.html"
+    cp "$2" "$1/licenses/crates.txt"
+
+[doc("Write the licenses of the crates inside any release target's binary to FILE; compiles nothing")]
+[group('release')]
+crate-licenses file:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # release.yml runs it, and a GitHub release that isn't immutable can change under
+    # its version
+    # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+    if [[ "$(uname -sm)" == "Linux x86_64" ]]; then
+        echo "e902609296601f873c08ca912acea0c37b375128ea3940eb307a76080afb8211  $(command -v cargo-about)" | sha256sum -c -
+    fi
+    targets=$(yq -e '.jobs.build.strategy.matrix.include[] | "--target=" + .target' .github/workflows/release.yml)
+    config=$(mktemp)
+    trap 'rm -f "$config"' EXIT
+    yq ea -p toml -o toml '
+        (select(fi == 1) | .licenses | {"accepted": .allow})
+        * select(fi == 0)
+        * (select(fi == 1) | .licenses.exceptions
+            | map({"key": .crate, "value": {"accepted": .allow}}) | from_entries)
+    ' about.toml deny.toml >"$config"
+    cargo fetch --locked
+    # `pixtuoid`'s crates alone: `pixtuoid-hook` ships too, and takes none of its own.
+    # `--frozen`, so that no license text comes from the network
+    # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/README.md#--offline).
+    cargo-about generate --frozen --fail --manifest-path crates/pixtuoid/Cargo.toml \
+        --config "$config" $targets -o "$1" about.hbs
+
+    # `--fail` lets a file cargo-about doesn't recognize pass, and the license's
+    # blank form then stands in for that file's copyright line
+    # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L146).
+    awk '/^====/ { crates = "" } /^- / { crates = crates $2 "-" $3 "\n" }
+        /<year>/ { printf "%s", crates }' "$1" | while IFS= read -r crate; do
+        if compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$crate/LICEN*" >&2; then
+            echo "$crate packs that file, but its text isn't used: add it to about.toml" >&2
+            exit 1
+        fi
     done
 
 # The npm packages' tests, their only run before a tag-push, the check on each
@@ -1060,25 +1090,6 @@ preflight mode="":
     full) just lint && just clippy && just hack && just test ;;
     *) echo "usage: just preflight [full]" >&2; exit 2 ;;
     esac
-
-[doc('Install the dev tools the checks + recipes need (idempotent)')]
-[group('meta')]
-setup-tools:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Activate the local pre-push gate (dormant by default in a fresh clone, so CI
-    # would otherwise be the only gate), first so a failed install below cannot
-    # skip it. CI runs every gate itself, so a skipped local hook still meets
-    # them at merge.
-    git config core.hooksPath .githooks
-    # The rust-analyzer component powers the editor / AI-agent LSP (go-to-def,
-    # find-references — the tool the "change all N keying sites in lockstep"
-    # invariants depend on). rust-toolchain.toml pins only rustfmt+clippy, so
-    # without this the `~/.cargo/bin/rust-analyzer` rustup shim errors with
-    # "Unknown binary" and the LSP silently degrades to grep. Idempotent, and
-    # ahead of the install for the hook path's reason.
-    rustup component add rust-analyzer
-    mise install
 
 # The pixel comparator is the primitive under `gen-check` and
 # `gen-media-check`; an always-green comparator reports success for any render

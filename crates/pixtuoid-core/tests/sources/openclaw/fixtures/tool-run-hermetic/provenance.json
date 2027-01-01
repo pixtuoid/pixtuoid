@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "openclaw",
-  "version": "OpenClaw 2026.12.20 (23b5b23)",
-  "captured": "2026-12-25",
+  "version": "OpenClaw 2026.12.27 (b93f6a2)",
   "command": "just hermetic --record openclaw",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 0
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/openclaw/hermetic/tool-run.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

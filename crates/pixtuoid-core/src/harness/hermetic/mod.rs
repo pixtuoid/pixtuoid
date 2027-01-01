@@ -21,6 +21,7 @@ pub mod digest;
 pub mod dropped;
 pub mod issues;
 mod literals;
+pub mod night;
 pub mod pin;
 mod profiles;
 pub mod tui;
@@ -167,14 +168,14 @@ pub enum Latest {
 
 /// The release jcode's installers fall back to when GitHub's marked latest
 /// lacks their platform's asset: the first other stable `v<semver>` release
-/// that carries it.
+/// that carries it. Cites are jcode's at `v1.12.0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fallback {
-    /// `scripts/install.sh:381-421` at v1.1.2: each page newest first, a
+    /// `scripts/install.sh:381-421`: each page newest first, a
     /// release carrying the asset and its line in the sums file, until a page
     /// holds no stable release.
     Newest,
-    /// `scripts/install.ps1:162-201` at v1.1.2: each page in listing order, a
+    /// `scripts/install.ps1:162-201`: each page in listing order, a
     /// release whose sums file names the asset's artifact, while a page is
     /// full.
     First,
@@ -201,12 +202,20 @@ pub(crate) enum Shape {
     /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
-    /// A turn whose tool call waits on an approval: the slot waits on it, then
-    /// the gated call ends, or its turn where the call never started.
+    /// A turn whose tool call waits on an approval or an answer: the slot waits
+    /// on it, then the gated call ends, or its turn where no event carries a
+    /// call id or, in the CLI's own transcript, the turn ended before the answer
+    /// came (an Esc's refusal).
     Permission,
+    /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the
+    /// child waits, and nobody beside it.
+    ChildPermission,
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
+    /// A [`Shape::Subagent`] turn whose child dispatches a child of its own,
+    /// which registers under that child and runs a tool.
+    NestedSubagent,
     /// A turn that launches a run whose one agent a script starts, not a dispatch
     /// call (Claude Code's Workflow): the agent registers as the session's child
     /// and reads, and both end.
@@ -243,7 +252,9 @@ impl Shape {
                 Self::ModelError => true,
                 Self::ToolRun
                 | Self::Permission
+                | Self::ChildPermission
                 | Self::Subagent
+                | Self::NestedSubagent
                 | Self::Fleet
                 | Self::ChildError
                 | Self::Succession
@@ -261,7 +272,9 @@ impl Shape {
         match self {
             Self::ToolRun
             | Self::Permission
+            | Self::ChildPermission
             | Self::Subagent
+            | Self::NestedSubagent
             | Self::Fleet
             | Self::ModelError
             | Self::ChildError
@@ -275,23 +288,37 @@ impl Shape {
     pub(crate) const fn shown(self) -> &'static str {
         match self {
             // An item, not a bare open turn: the live pipeline delivered its start.
-            Self::ToolRun | Self::Subagent | Self::Fleet | Self::ChildError | Self::ChildCancel => {
-                "running("
-            }
-            Self::Permission => "requires_action",
+            Self::ToolRun
+            | Self::Subagent
+            | Self::NestedSubagent
+            | Self::Fleet
+            | Self::ChildError
+            | Self::ChildCancel => "running(",
+            Self::Permission | Self::ChildPermission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
+    }
+
+    /// Whether its turn waits on the user.
+    pub(crate) const fn gates(self) -> bool {
+        matches!(self.answer(), tui::Answer::Gate { .. })
     }
 
     /// How a TUI run answers its turn.
     pub(crate) const fn answer(self) -> tui::Answer {
         match self {
-            Self::Permission => tui::Answer::Gate {
+            Self::Permission | Self::ChildPermission => tui::Answer::Gate {
                 shown: self.shown(),
             },
-            Self::Cancel | Self::ChildCancel => tui::Answer::Cancel,
+            Self::Cancel => tui::Answer::Cancel { shown: None },
+            // Its child streams from its start, which can come before the call
+            // the parent waits on it in (`codewhale/fixtures/child-cancel-hermetic`).
+            Self::ChildCancel => tui::Answer::Cancel {
+                shown: Some("running(Delegating)"),
+            },
             Self::ToolRun
             | Self::Subagent
+            | Self::NestedSubagent
             | Self::Fleet
             | Self::ModelError
             | Self::ChildError
@@ -616,7 +643,8 @@ pub struct StepRecord {
     /// Its row's `message`, else its stderr.
     pub message: Option<String>,
     /// After a connect, what `sources --json` finds wrong with the install:
-    /// its `health`, or no connected row; `None` for a sound one.
+    /// its `health`, or no row with it connected and its CLI present; `None` for
+    /// a sound one.
     pub health: Option<String>,
 }
 
@@ -663,7 +691,7 @@ pub fn profile(source: &str) -> Option<&'static Profile> {
 }
 
 /// The matrix's `os` axis, as `hermetic.yml` names it.
-pub(crate) const OSES: &[&str] = &["macos", "windows"];
+pub(crate) const OSES: &[&str] = &["macos", "linux", "windows"];
 
 /// The sources each of an OS's `hermetic.yml` legs runs, as `--shard <n>`
 /// selects the `n`th: whole sources, split for about equal run time.
@@ -690,7 +718,7 @@ pub const SHARDS: &[&[&str]] = &[
 
 /// One leg of `hermetic.yml`'s matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Leg {
+pub struct Leg {
     pub(crate) os: &'static str,
     /// Counting from 1, as `--shard` does.
     pub(crate) shard: usize,
@@ -703,11 +731,17 @@ impl std::fmt::Display for Leg {
 }
 
 impl Leg {
-    /// The matrix's leg on `os` and `shard`, as a job name or an issue's marker
-    /// spells them.
+    /// The matrix's leg on `os` and `shard`, as its job's name spells them.
     pub(crate) fn named(os: &str, shard: &str) -> Option<Self> {
         let shard: usize = shard.parse().ok()?;
         legs().find(|leg| leg.os == os && leg.shard == shard)
+    }
+
+    /// The matrix's leg `<os>-<shard>` names, as `hermetic.yml`'s uploads and an
+    /// issue's marker spell it.
+    pub(crate) fn from_slug(slug: &str) -> Option<Self> {
+        let (os, shard) = slug.rsplit_once('-')?;
+        Self::named(os, shard)
     }
 }
 
@@ -843,6 +877,17 @@ impl Scenario {
     }
 }
 
+/// The text of the workflow `.github/workflows/<name>`.
+#[cfg(test)]
+fn workflow(name: &str) -> String {
+    std::fs::read_to_string(
+        crate::harness::repo_root()
+            .join(".github/workflows")
+            .join(name),
+    )
+    .expect(name)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -850,50 +895,32 @@ mod tests {
 
     use super::*;
     use crate::harness::provenance::Provenance;
+    use crate::harness::repo_root;
 
     #[test]
-    fn hermetic_yml_reads_the_verdicts_and_names_the_upload_of_every_leg() {
-        let yml = std::fs::read_to_string(bump::repo_root().join(".github/workflows/hermetic.yml"))
-            .expect("hermetic.yml");
-        assert!(
-            yml.contains(&format!("runs/{}", issues::VERDICTS)),
-            "the file the tier writes"
+    fn hermetic_yml_reads_the_verdicts_as_the_tier_writes_them() {
+        let yml = workflow("hermetic.yml");
+        assert_eq!(
+            yml.matches(&format!("runs/{}", night::VERDICTS)).count(),
+            3,
+            "the file the tier writes, where `new` reads it and the upload copies it"
         );
         let new = serde_json::to_value(verify::Label::New).expect("a label");
-        let verdicts = serde_json::to_value(issues::Verdicts {
-            os: "macos".into(),
-            shard: Some(1),
-            runs: vec![issues::RunVerdict {
+        let verdicts = serde_json::to_value(night::Verdicts {
+            runs: vec![night::RunVerdict {
                 source: "codex".into(),
                 key: "codex/tool-run".into(),
                 version: None,
                 label: verify::Label::New,
                 findings: Vec::new(),
             }],
+            moved: Vec::new(),
         })
         .expect("verdicts");
         assert_eq!(verdicts["runs"][0]["label"], new);
         assert!(
             yml.contains(&format!(".runs | any(.label == {new})")),
             "a run that passed with a New finding uploads only as its verdicts read"
-        );
-        for leg in legs() {
-            assert_eq!(
-                yml.matches(&format!("{}:", issues::runs_url_output(leg)))
-                    .count(),
-                2,
-                "{leg}'s uploaded runs, as the job's output and the workflow's"
-            );
-        }
-    }
-
-    #[cfg(any(target_os = "macos", windows))]
-    #[test]
-    fn the_matrix_names_this_os_as_its_legs_report_it() {
-        let os = std::env::consts::OS;
-        assert!(
-            OSES.contains(&os),
-            "a leg reports {os:?}, which no leg of {OSES:?} is"
         );
     }
 
@@ -964,8 +991,7 @@ mod tests {
             let Some(live) = &p.live else {
                 continue;
             };
-            let script = std::fs::read_to_string(super::bump::repo_root().join(live.script))
-                .expect("script");
+            let script = std::fs::read_to_string(repo_root().join(live.script)).expect("script");
             assert!(
                 script.contains(&format!("${{{LIVE_PIXTUOID_ENV}:-")),
                 "{}: the script ignores the build under test",
@@ -1054,11 +1080,15 @@ mod tests {
         assert_eq!(picked(&scenarios[4..], true), Some("headless"));
     }
 
+    fn cancels(s: &Scenario) -> bool {
+        matches!(s.shape.answer(), tui::Answer::Cancel { .. })
+    }
+
     #[test]
     fn a_cancel_runs_on_a_tui_whose_row_names_its_cancel_keys() {
         // A headless run has no way to cancel its turn.
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let Surface::Tui { row } = s.surface else {
                     panic!("{}/{} runs headless", p.source, s.name);
                 };
@@ -1078,7 +1108,7 @@ mod tests {
         let reply = stream_reply();
         assert!(reply.starts_with(&format!("{STREAM_CUE}\n")));
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1094,7 +1124,7 @@ mod tests {
                 };
                 // Any other key may pace or cut the stream (aimock's
                 // `dist/sse-writer.js:21-53`, `dist/interruption.js:2-35` at
-                // 1.49.2).
+                // 1.62.0).
                 for key in stream.as_object().expect("a reply").keys() {
                     assert!(
                         ["match", "response", "latency", "chunkSize"].contains(&key.as_str()),
@@ -1113,7 +1143,7 @@ mod tests {
 
     /// The least time aimock holds `fixture`'s `reply`: it delays its first
     /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
-    /// by `latency` (`dist/sse-writer.js:21-53` at 1.49.2; no
+    /// by `latency` (`dist/sse-writer.js:21-53` at 1.62.0; no
     /// script sets `tps`), and a reply streams at least one frame per content
     /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {
@@ -1265,7 +1295,7 @@ mod tests {
     }
 
     /// Lexical, on both arms, so a Unix host catches a misspelled Windows row:
-    /// a misspelled placeholder or hive is checked as a place that never exists.
+    /// one is checked as a place that never exists.
     #[test]
     fn config_outside_the_sandbox_is_spelled_as_its_reader_expands_it() {
         use crate::harness::host::KnownFolder;
@@ -1298,7 +1328,11 @@ mod tests {
                             p.source
                         );
                     }
-                    HostConfig::Registry { .. } => {}
+                    HostConfig::Registry { sub, .. } => assert!(
+                        !sub.starts_with('\\') && !sub.contains(['{', '}', '/']),
+                        "{}: {sub}",
+                        p.source
+                    ),
                 }
             }
             for name in p.ancestor_config {
@@ -1380,20 +1414,26 @@ mod tests {
                     .iter()
                     .any(|f| f["match"]["toolResultContains"] == Placeholder::Note.as_str());
                 if p.result_unseen {
-                    assert!(!waits, "{}: a wait on a result aimock never sees", p.source);
+                    assert!(
+                        !waits,
+                        "{}/{}: a wait on a result aimock never sees",
+                        p.source, s.name
+                    );
                 } else if s.name == "tool-run" {
                     // Only the note-reading scenario has a note to wait on.
                     assert!(
                         waits,
-                        "{}: no reply waits for {}",
+                        "{}/{}: no reply waits for {}",
                         p.source,
+                        s.name,
                         Placeholder::Note.as_str()
                     );
                 }
                 assert!(
                     !replies.iter().any(|f| f["match"]["hasToolResult"] == true),
-                    "{}: a reply takes any tool result",
-                    p.source
+                    "{}/{}: a reply takes any tool result",
+                    p.source,
+                    s.name
                 );
             }
         }
@@ -1403,7 +1443,7 @@ mod tests {
     fn a_permission_script_calls_no_tool_after_its_gated_call() {
         // A retried tool raises a dialog its row does not list, which the driver never answers.
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| s.shape == Shape::Permission) {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1411,8 +1451,9 @@ mod tests {
                 for reply in script["fixtures"].as_array().expect("fixtures") {
                     assert!(
                         !(waits_on_a_result(&reply["match"]) && calls_a_tool(reply)),
-                        "{}: a reply to the gated call calls a tool again",
-                        p.source
+                        "{}/{}: a reply to the gated call calls a tool again",
+                        p.source,
+                        s.name
                     );
                 }
             }
@@ -1421,7 +1462,7 @@ mod tests {
 
     /// Every tool call aimock serves for a scripted reply
     /// (`resolveServedBlockOutcome`, `servedToolCalls`, `@copilotkit/aimock`
-    /// `dist/helpers.js:1167-1172`, `:1258-1296` at 1.49.2).
+    /// `dist/helpers.js:1237-1242`, `:1328-1366` at 1.62.0).
     fn served_calls(reply: &Value) -> Vec<&Value> {
         let response = &reply["response"];
         let blocks = |kind: &str| response[kind].as_array().filter(|b| !b.is_empty());
@@ -1443,7 +1484,7 @@ mod tests {
 
     /// Whether a scripted reply's match waits on a tool result: aimock reads one
     /// for `toolCallId` and `toolResultContains` (`@copilotkit/aimock`
-    /// `dist/router.js:272-281` at 1.49.2) and for `hasToolResult` (`:310-312`).
+    /// `dist/router.js:279-288` at 1.62.0) and for `hasToolResult` (`:315-317`).
     fn waits_on_a_result(m: &Value) -> bool {
         m["toolCallId"].is_string()
             || m["toolResultContains"].is_string()
@@ -1563,27 +1604,37 @@ mod tests {
         // The recorder's `note_survived` is only evidence of a refusal if the
         // refused call would have removed the note, and an approval's is the
         // note in the gated call's result, which no refused call returns. A
-        // question's gate calls nothing that could, so those rows are held to
-        // the note alone.
-        const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss"];
+        // question's gate, or a plan's, holds no such call, so those rows are held
+        // to the note alone.
+        const GATES_WITHOUT_NOTE_CALL: &[(&str, &str)] = &[
+            ("antigravity", "ask-question"),
+            ("codex", "ask"),
+            ("copilot", "ask"),
+            ("grok", "ask-user"),
+            ("hermes", "ask"),
+            ("kimi", "ask"),
+            ("omp", "ask"),
+            ("omp", "plan-review"),
+            ("opencode", "ask"),
+            ("opencode", "dismiss"),
+        ];
+        let mut without = Vec::new();
         for p in PROFILES {
-            for s in p
-                .scenarios
-                .iter()
-                .filter(|s| s.shape == Shape::Permission && !QUESTIONS.contains(&s.name))
-            {
+            for s in p.scenarios.iter().filter(|s| s.shape.gates()) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
                 .expect("json");
-                assert!(
-                    script_deletes_the_note(&script) || script_waits_on_the_note(&script),
-                    "{}/{}: no scripted tool call deletes the note, and no reply waits on it",
-                    p.source,
-                    s.name
-                );
+                if !script_deletes_the_note(&script) && !script_waits_on_the_note(&script) {
+                    without.push((p.source, s.name));
+                }
             }
         }
+        without.sort_unstable();
+        assert_eq!(
+            without, GATES_WITHOUT_NOTE_CALL,
+            "the gates where no scripted tool call deletes the note and no reply waits on it"
+        );
     }
 
     #[test]
@@ -1677,12 +1728,12 @@ mod tests {
 
     /// A scripted tool call answers any later request its match accepts too: a
     /// later user message (a child's delivered result, a second prompt, a hook's
-    /// continuation) or tool result (`@copilotkit/aimock` `dist/router.js:58-65`,
-    /// `:276-281`, `:310-312` at 1.49.2). A dispatch that so took a delivery
+    /// continuation) or tool result (`@copilotkit/aimock` `dist/router.js:60-67`,
+    /// `:283-288`, `:315-317` at 1.62.0). A dispatch that so took a delivery
     /// dispatched until the budget killed the run, Blocked, where an unscripted
     /// delivery is Script at once (opencode 2.3.0, #2331; 2.4.0, #1934;
     /// codewhale 0.10.4, #2413). `sequenceIndex: 0` serves a fixture once
-    /// (`dist/router.js:320-325`, counted as it is served, `dist/journal.js:311-319`),
+    /// (`dist/router.js:332-337`, counted as it is served, `dist/journal.js:346-354`),
     /// and the tier starts an aimock for each run (`turn` in `examples/hermetic.rs`),
     /// so each call answers its own request alone.
     #[test]
@@ -1725,7 +1776,10 @@ mod tests {
                 let errors: Vec<&str> = replies
                     .iter()
                     .filter(|f| {
-                        f["match"]["userMessage"].is_string()
+                        // A script tells the child by its task or by its system prompt.
+                        ["userMessage", "systemMessage"]
+                            .iter()
+                            .any(|k| f["match"][k].is_string())
                             && f["response"]["status"]
                                 .as_u64()
                                 .is_some_and(|status| status >= 400)
@@ -1734,11 +1788,12 @@ mod tests {
                     .collect();
                 assert!(
                     !errors.is_empty(),
-                    "{}: the child's request never errs",
-                    p.source
+                    "{}/{}: the child's request never errs",
+                    p.source,
+                    s.name
                 );
                 // codewhale hands its parent a child's failure in a user-role
-                // message (`crates/tui/src/runtime_handoff.rs:3-4`, `:556-567` at v0.10.2).
+                // message (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_handoff.rs#L3-L4, `#L1041-L1053`).
                 let waits = |f: &Value| {
                     ["toolResultContains", "userMessage"].iter().any(|k| {
                         f["match"][k]
@@ -1748,13 +1803,15 @@ mod tests {
                 };
                 assert!(
                     replies.iter().any(waits),
-                    "{}: no reply waits for the child's error",
-                    p.source
+                    "{}/{}: no reply waits for the child's error",
+                    p.source,
+                    s.name
                 );
                 assert!(
                     !replies.iter().any(|f| f["match"]["hasToolResult"] == true),
-                    "{}: a reply takes any tool result",
-                    p.source
+                    "{}/{}: a reply takes any tool result",
+                    p.source,
+                    s.name
                 );
             }
         }
@@ -1763,17 +1820,13 @@ mod tests {
     /// Every event a committed capture in `dir` of `source` decodes to.
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
-        for file in crate::harness::jsonl_files_under(dir) {
-            let body =
-                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
-            let driven = if crate::harness::reads::is_hook_payloads(&file) {
-                crate::harness::Drive::hooks().body(&body)
-            } else if let Some(drive) = crate::harness::Drive::transcript_at(source, &file) {
-                drive.seeded().body(&body)
-            } else {
+        for file in crate::harness::capture_files_under(source, dir) {
+            let Some(drive) = crate::harness::Drive::for_file(source, &file) else {
                 continue;
             };
-            events.extend(driven.events);
+            let body =
+                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
+            events.extend(drive.registering().body(&body).events);
         }
         events
     }

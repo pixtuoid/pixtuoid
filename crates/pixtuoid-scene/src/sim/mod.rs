@@ -19,7 +19,6 @@ use pixtuoid_core::state::{ActivityState, DaemonLiveness, DaemonState, FloorLoca
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
 use crate::anim::{Beat, Timing};
-use crate::badge::{BadgeTone, tone_of};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
     CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
@@ -27,6 +26,7 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
+use crate::footer::{RungKind, activity};
 use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
 use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
@@ -560,7 +560,8 @@ fn pet_placement(
         None => {
             let all_idle = agents
                 .iter()
-                .all(|a| matches!(a.state, ActivityState::Idle));
+                .filter_map(activity)
+                .all(|doing| matches!(doing, ActivityState::Idle));
             let anim = if petted.is_none()
                 && (all_idle || (kind.sleeps_near_idle() && naps_here(layout, agents, at)))
             {
@@ -1136,9 +1137,9 @@ pub(crate) fn resolve_characters(
             fitted
         };
         let cap = cap_for(p, agent, pack);
-        // Off the badge's own tone and anchor, so in every pose the two agree on
+        // Off the badge's own state and anchor, so in every pose the two agree on
         // who waits and hold their places together.
-        let mark = (tone_of(agent) == BadgeTone::RequiresAction).then(|| {
+        let mark = (RungKind::of(agent) == RungKind::RequiresAction).then(|| {
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())
         });
@@ -1185,8 +1186,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 }
 
 /// The outfit-determining seed for `agent`. Extracted so
-/// `FrameCache::note_outfit_seed` watches the mid-lifetime cwd backfill through
-/// the EXACT unknown-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
+/// `FrameCache::note_outfit_seed` watches a mid-lifetime change of cwd through
+/// the EXACT nameless-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
 /// uses; a second copy would drift.
 ///
 /// The wire's basename because it is all of a cwd that reaches a device, which
@@ -1194,8 +1195,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 /// `normalize_path_key`, whose fold is the host's: Windows only.
 pub(crate) fn outfit_seed_for(agent: &AgentSlot) -> u64 {
     match cwd_basename(&agent.cwd) {
-        Some(name) if !agent.unknown_cwd => basename_outfit_seed(&name.to_lowercase()),
-        _ => agent.agent_id.raw(),
+        Some(name) => basename_outfit_seed(&name.to_lowercase()),
+        None => agent.agent_id.raw(),
     }
 }
 
@@ -1232,15 +1233,15 @@ mod tests {
             "/work/\u{7}",
             long.as_str(),
         ] {
-            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd, false);
+            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd);
             assert_eq!(outfit_seed_for(&agent), seed_on_a_device(&agent), "{cwd}");
         }
     }
 
     #[test]
     fn a_cwd_basename_decides_its_outfit_wherever_it_is_checked_out() {
-        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app", false);
-        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP", false);
+        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app");
+        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP");
         assert_eq!(outfit_seed_for(&one), outfit_seed_for(&two));
     }
 

@@ -68,6 +68,18 @@ const TUI_ASK: tui::Tui = tui::Tui {
     ..TUI
 };
 
+/// [`TUI`] dismissing the review its turn's plan opens: Esc cancels it
+/// (`packages/coding-agent/src/ui/overlays/panels/plan-review-model.ts:850` at
+/// `v19.8.14`).
+const TUI_PLAN: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Approve and execute",
+        keys: &[tui::Key::Esc],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 /// The model both turns run, `models.yml`'s one.
 const MODEL: &str = "{provider}/gpt-4.1";
 
@@ -160,14 +172,14 @@ startup:
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         Scenario {
             name: "permission",
             shape: Shape::Permission,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // A TUI session's first prompt asks the model for a carded title, and
@@ -185,7 +197,7 @@ startup:
             name: "approve",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_APPROVE },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // bash hands a Codex-style `apply_patch` to the edit tool under its
@@ -198,7 +210,7 @@ startup:
             name: "re-ask",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_RE_ASK },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn {
                 seed: Some("re-ask"),
                 ..Turn::PROFILE
@@ -211,7 +223,7 @@ startup:
             name: "nested-approve",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_NESTED },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // omp's question is a tool the model calls, which only a UI answers
@@ -220,14 +232,34 @@ startup:
             name: "ask",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI_ASK },
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
+        },
+        // The seed's `plan.defaultOnStartup` opens the session in plan mode, whose
+        // turn ends by `propose`, a command its `bash` runs
+        // (`packages/coding-agent/src/prompts/system/plan-mode-active.md:7` at
+        // `v19.8.14`).
+        Scenario {
+            name: "plan-review",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_PLAN },
+            expects: &[
+                "session_start",
+                "agent_start",
+                "plan_review_requested",
+                "plan_review_resolved",
+                "session_shutdown",
+            ],
+            turn: Turn {
+                seed: Some("plan-review"),
+                ..Turn::PROFILE
+            },
         },
         Scenario {
             name: "resume",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn {
                 second: Some(Second::Prompt("Say done.")),
                 ..Turn::PROFILE
@@ -246,7 +278,7 @@ startup:
             name: "subagent",
             shape: Shape::Subagent,
             surface: Surface::Headless,
-            expects: &["session_start", "session_shutdown"],
+            expects: &["session_start", "agent_start", "session_shutdown"],
             turn: Turn::PROFILE,
         },
         // `/new` is a TUI builtin, which `-p` never runs
@@ -263,6 +295,19 @@ startup:
                 ..Turn::PROFILE
             },
         },
+        // `/move`, a TUI builtin too (`src/slash-commands/builtin-lifecycle.ts:895-923`
+        // at `v19.9.0`). Its seed is the folder the session moves to.
+        Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["session_start", "agent_start", "session_shutdown"],
+            turn: Turn {
+                second: Some(Second::Prompt("/move moved")),
+                seed: Some("move"),
+                ..Turn::PROFILE
+            },
+        },
     ],
     script_vars: &[],
     not_yet: &["session_branch"],
@@ -276,3 +321,18 @@ startup:
     server_stop: None,
     turn_exits: &[],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omps_model_is_the_one_its_models_yml_declares() {
+        let (_, id) = MODEL.split_once('/').expect("provider/model");
+        let file = (PROFILE.config.iter())
+            .find(|c| c.path == "models.yml")
+            .expect("a models.yml");
+        let row = format!("- id: {id}\n");
+        assert!(file.template.contains(&row), "no {row:?}");
+    }
+}

@@ -71,10 +71,16 @@ test("one event omp lacks leaves the others registered", async (t) => {
 test("each event reaches the shim as its own type, with only the allowlist", { skip: !POSIX }, async (t) => {
   const { argvFile, module, outFile } = await render(t, SOURCE);
   const handlers = load(module);
-  const secret = { messages: ["SECRET_MESSAGE"], arguments: { command: "SECRET_ARGUMENT" }, result: "SECRET_RESULT" };
+  const secret = {
+    messages: ["SECRET_MESSAGE"],
+    arguments: { command: "SECRET_ARGUMENT" },
+    result: "SECRET_RESULT",
+    title: "SECRET_TITLE",
+    planContent: "SECRET_PLAN",
+  };
   for (const name of Object.keys(handlers)) {
     await handlers[name](
-      { ...secret, type: name, previousSessionFile: "/h/.omp/p.jsonl", toolCallId: "c1", toolName: "bash", reason: "why", approved: true },
+      { ...secret, type: name, previousSessionFile: "/h/.omp/p.jsonl", reviewId: "r1", toolCallId: "c1", toolName: "bash", reason: "why", approved: true },
       ctx,
     );
   }
@@ -84,8 +90,19 @@ test("each event reaches the shim as its own type, with only the allowlist", { s
     Object.keys(handlers),
   );
   const at = { sessionFile: "/h/.omp/s.jsonl", sessionId: "u", cwd: "/r", _pid: process.pid };
-  for (const p of payloads) assert.deepEqual(p, { type: p.type, ...at, previousSessionFile: "/h/.omp/p.jsonl" });
+  for (const p of payloads) {
+    assert.deepEqual(p, { type: p.type, ...at, previousSessionFile: "/h/.omp/p.jsonl", reviewId: "r1" });
+  }
   await assertShimContract(SOURCE, argvFile, payloads);
+});
+
+test("a reload's shutdown is not the session's end", { skip: !POSIX }, async (t) => {
+  const { module, outFile } = await render(t, SOURCE);
+  const { session_shutdown } = load(module);
+  await session_shutdown({ type: "session_shutdown", reason: "reload" }, ctx);
+  assert.ok(!existsSync(outFile));
+  await session_shutdown({ type: "session_shutdown", reason: "shutdown" }, ctx);
+  assert.equal((await recorded(outFile)).length, 1);
 });
 
 test("a broken session manager or shim never rejects into omp", async (t) => {

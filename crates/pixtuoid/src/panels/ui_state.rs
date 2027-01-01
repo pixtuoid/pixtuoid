@@ -9,7 +9,7 @@
 use std::time::{Instant, SystemTime};
 
 use pixtuoid_core::source::manager::SourceDeath;
-use pixtuoid_core::state::SceneState;
+use pixtuoid_core::state::{SceneState, SlotLabel};
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::theme;
 
@@ -60,33 +60,36 @@ pub struct VersionPopupFrame {
 }
 
 impl RenderFrames {
-    /// Its panels as `paint_overlays` draws them,
-    /// the version popup at `popup_scale` ([`popup_whole`] for a painter with
-    /// no animation of its own) and `host_keys` after the help's shared rows.
+    /// Every panel closed: a still's.
+    pub(crate) fn closed() -> &'static Self {
+        static CLOSED: std::sync::LazyLock<RenderFrames> =
+            std::sync::LazyLock::new(RenderFrames::default);
+        &CLOSED
+    }
+
+    /// Its panels as `paint_overlays` draws them, `host_keys` after the help's
+    /// shared rows.
     /// The one place a frame's panels become an
     /// [`OverlayFrame`](super::OverlayFrame).
-    pub fn overlays(
+    pub(crate) fn overlays(
         &self,
-        popup_scale: f32,
         host_keys: &'static [super::widgets::Shortcut],
     ) -> super::OverlayFrame<'_> {
         super::OverlayFrame {
             appearance: self.appearance,
             dashboard: &self.dashboard,
             connection: &self.connection,
-            popup_scale,
             version_popup: &self.version_popup,
             help_open: self.help_open,
             host_keys,
             onboarding: &self.onboarding,
         }
     }
-}
 
-/// The version popup's scale for a painter that draws it whole, with no
-/// animation of its own.
-pub fn popup_whole(open: bool) -> f32 {
-    if open { 1.0 } else { 0.0 }
+    /// Whether a panel is open, and so takes the keys.
+    pub(crate) fn any_open(&self) -> bool {
+        self.overlays(&[]).any_open()
+    }
 }
 
 /// The per-surface UI state. Fields stay `pub(crate)` where the loop's I/O arms
@@ -327,12 +330,18 @@ impl UiState {
         self.unsaved[outcome.setting] = !outcome.written;
     }
 
-    pub(crate) fn toggle_dashboard(&mut self, scene: &SceneState) {
+    pub(crate) fn toggle_dashboard(&mut self) {
         self.dashboard.open = !self.dashboard.open;
-        if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
-        }
+    }
+
+    /// The list's rows, its selection put on one of them: a fold or an exit can
+    /// take its row away, and the keys of one frame all read the list before
+    /// the next frame does.
+    fn dashboard_rows(&mut self, scene: &SceneState) -> Vec<dashboard::DashboardRow> {
+        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        self.dashboard.selected =
+            dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
+        rows
     }
 
     pub(crate) fn close_dashboard(&mut self) {
@@ -340,45 +349,39 @@ impl UiState {
     }
 
     pub(crate) fn dashboard_move(&mut self, scene: &SceneState, delta: i32) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         self.dashboard.selected = dashboard::move_selection(&rows, self.dashboard.selected, delta);
     }
 
-    /// `←/h`: on a child, collapse its parent and move the cursor up to the
-    /// (now collapsed) root so it stays visible; on a root, collapse it.
+    /// `←/h`: collapse the root the selection is under, or is.
     pub(crate) fn dashboard_fold_left(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && let Some(row) = rows.iter().find(|r| r.agent_id == sel)
+            && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
+            && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
+            && root.can_fold()
         {
-            let root = row.parent_id.unwrap_or(sel);
-            self.dashboard.folds.fold_all([root]);
-            self.dashboard.selected = Some(root);
+            self.dashboard.folds.fold_all([root.agent_id]);
         }
     }
 
-    /// `→/l`: only roots are collapsible; expand the selected one.
+    /// `→/l`: expand the selected root.
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
-            && rows
-                .iter()
-                .any(|r| r.agent_id == sel && r.parent_id.is_none())
+            && rows.iter().any(|r| r.agent_id == sel && r.can_fold())
         {
             self.dashboard.folds.unfold_all([sel]);
         }
     }
 
     /// [`keys::DASHBOARD_FOLD_ALL`](super::keys::DASHBOARD_FOLD_ALL): fold-all / unfold-all toggle
-    /// across every root.
+    /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-        let roots: Vec<_> = rows
-            .iter()
-            .filter(|r| r.parent_id.is_none())
-            .map(|r| r.agent_id)
-            .collect();
-        let any_expanded = rows.iter().any(|r| r.parent_id.is_none() && !r.collapsed);
+        let mut roots = self.dashboard_rows(scene);
+        roots.retain(dashboard::DashboardRow::can_fold);
+        let any_expanded = roots.iter().any(|r| !r.collapsed);
+        let roots = roots.iter().map(|r| r.agent_id);
         if any_expanded {
             self.dashboard.folds.fold_all(roots);
         } else {
@@ -389,10 +392,9 @@ impl UiState {
     /// `Enter`: close and return the selected agent's floor (if resolvable)
     /// for the loop to navigate to.
     pub(crate) fn dashboard_jump(&mut self, scene: &SceneState) -> Option<usize> {
-        let floor = self.dashboard.selected.and_then(|sel| {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            dashboard::resolve_floor(&rows, sel)
-        });
+        let rows = self.dashboard_rows(scene);
+        let selected = self.dashboard.selected;
+        let floor = selected.and_then(|sel| dashboard::resolve_floor(&rows, sel));
         self.dashboard.open = false;
         floor
     }
@@ -401,7 +403,8 @@ impl UiState {
     /// row's agent, for the focus-jump. The panel STAYS open — focusing a
     /// session is a glance-and-return action, unlike Enter's floor navigation
     /// which closes to show it.
-    pub(crate) fn dashboard_focus(&self) -> Option<pixtuoid_core::AgentId> {
+    pub(crate) fn dashboard_focus(&mut self, scene: &SceneState) -> Option<pixtuoid_core::AgentId> {
+        self.dashboard_rows(scene);
         self.dashboard.selected
     }
 
@@ -466,6 +469,19 @@ impl UiState {
             || self.connection.open
     }
 
+    /// Show every row of an onboarding card still typing them out; whether it
+    /// was. Until it has, the card names neither the CLIs a confirm connects
+    /// nor the key that confirms.
+    pub(crate) fn show_onboarding_rows(&mut self) -> bool {
+        let shown = super::widgets::rows_shown_after(self.onboarding_ui.rows.len());
+        let typing = |opened: &Instant| opened.elapsed() < shown;
+        let Some(opened) = self.onboarding_opened_at.filter(typing) else {
+            return false;
+        };
+        self.onboarding_opened_at = Some(Instant::now().checked_sub(shown).unwrap_or(opened));
+        true
+    }
+
     /// Confirm/skip both end the overlay the same way: card gone, close fade
     /// armed from the open ramp's current dim.
     pub(crate) fn close_onboarding(&mut self) {
@@ -495,10 +511,8 @@ impl UiState {
             .collect();
         let warning = footer_warning(deaths, &unsaved, no_output, &self.drift.prefixes());
 
-        // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
+            let rows = self.dashboard_rows(scene);
             self.dashboard.scroll = dashboard::clamp_scroll(
                 &rows,
                 self.dashboard.selected,
@@ -517,12 +531,8 @@ impl UiState {
 
         // The HOOK facet (`connection.rows`) is cached — rebuilt on open and
         // after actions, NOT per frame, because it does FS reads. Only the LIVE
-        // facet + socket line recompute here.
+        // facet recomputes here.
         let connection_frame = if self.connection.open {
-            // NOT "(listening)": a second pixtuoid instance subscribes to the
-            // lock-holding owner, so THIS process may own no socket at all.
-            // Don't assert what we haven't checked.
-            let socket_line = format!("socket  {}", self.socket_path.display());
             ConnectionFrame {
                 open: true,
                 rows: connection::live_view(
@@ -535,7 +545,7 @@ impl UiState {
                 selected: self.connection.selected,
                 confirm: self.connection.confirm,
                 result: self.connection.last_result.clone(),
-                socket_line,
+                socket_path: self.socket_path.clone(),
             }
         } else {
             ConnectionFrame::default()
@@ -634,11 +644,11 @@ pub fn footer_warning(
     }
     let prefixes = drifted
         .iter()
-        .map(|p| format!("{p}·"))
+        .map(|p| format!("{p}{}", SlotLabel::SEP))
         .collect::<Vec<_>>()
         .join(" ");
-    // No leading `⚠`: the footer painter (`footer.rs` `" ⚠ {warn} "`) owns the
-    // glyph, so embedding one here double-prints it (`⚠ ⚠ decode drift`).
+    // No leading `⚠`: `build_footer` writes `Icon::Warning` before it, so
+    // embedding one here double-prints it (`⚠ ⚠ decode drift`).
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 
@@ -773,8 +783,7 @@ mod tests {
         assert_eq!(ui.modal().appearance, None);
         assert_eq!(ui.saved.theme, 2);
 
-        let scene = SceneState::new([4, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(ui.modal().dashboard_open);
         ui.close_dashboard();
         assert!(!ui.modal().dashboard_open);
@@ -827,10 +836,9 @@ mod tests {
     #[test]
     fn the_dashboard_moves_while_open() {
         let mut ui = ui();
-        let scene = SceneState::new([0; 10]);
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(ui.overlay_moves(), "open");
-        ui.toggle_dashboard(&scene);
+        ui.toggle_dashboard();
         assert!(!ui.overlay_moves(), "closed");
     }
 
@@ -983,12 +991,12 @@ mod tests {
     #[test]
     fn a_press_on_the_link_opens_this_releases_page() {
         let mut ui = ui();
+        ui.open_version_popup();
         let screen = (120, 44);
         let bounds = ratatui::layout::Rect::new(0, 0, screen.0, screen.1);
-        let link = crate::panels::widgets::version_popup_url_rect(bounds, 1.0).expect("a link");
+        let link = crate::panels::widgets::version_popup_url_rect(bounds).expect("a link");
         let pressed = crate::panels::modal_mouse(
             &mut ui,
-            1.0,
             Some((link.x, link.y)),
             || Some(screen),
             crate::panels::noted::open,
