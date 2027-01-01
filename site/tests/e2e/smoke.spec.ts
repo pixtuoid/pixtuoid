@@ -2797,17 +2797,22 @@ test('with site data blocked, the theme follows the system', async ({ page }) =>
 test('a theme picked on a page holds when the back/forward cache restores it, over its ?theme= and with storage full', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    Storage.prototype.setItem = () => {
-      throw new DOMException('storage is full', 'QuotaExceededError');
-    };
-  });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('./config/?theme=dracula');
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (value === 'day') throw new DOMException('storage is full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+  const html = page.locator('html');
   await page.locator('#theme-toggle').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
+  await expect(html).toHaveAttribute('data-theme', 'day');
   await restore(page);
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
+  await expect(html).toHaveAttribute('data-theme', 'day');
+  await page.locator('#theme-toggle').click();
+  await expect(html).toHaveAttribute('data-theme', 'night');
 });
 
 test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
