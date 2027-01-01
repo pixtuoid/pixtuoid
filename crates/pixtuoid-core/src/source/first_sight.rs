@@ -98,7 +98,8 @@ pub(crate) struct SessionRead {
     /// Whether a line of it shows the session at work: a sidecar line alone does
     /// not.
     pub(crate) shows_activity: bool,
-    /// Whether it may send again what was sent before.
+    /// Whether it replays what the transcript already held, rather than what it
+    /// gained since the last read ([`AgentEvent::Backlog`]'s `replaying`).
     pub(crate) replays: bool,
 }
 

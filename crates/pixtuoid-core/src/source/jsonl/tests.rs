@@ -1400,8 +1400,9 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
 
 /// However its reads cut a transcript past its session's last end, the session gets
 /// the desk that one read of it all gives: every recorded transcript up to the last
-/// line that shows its session at work, cut after that end and each line since, the
-/// part before first met at work or idle past the window.
+/// line that shows its session at work, cut after that end, or its first line if it
+/// names none, and after each line since, the part before first met at work or idle
+/// past the window.
 #[tokio::test]
 async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
     use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};

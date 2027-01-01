@@ -94,8 +94,9 @@ pub(crate) fn lines(span: &[u8]) -> impl Iterator<Item = Result<&str, Utf8Error>
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) const MAX_LINE_BYTES: u64 = 32 << 20;
 
-/// Gives `each` the [`lines`] of `span`'s [`whole`] ones, holding one at a time,
-/// and returns how many bytes they take.
+/// Gives `each` the [`lines`] of `span`, holding one at a time, a line longer than
+/// [`MAX_LINE_BYTES`] in pieces of that length. Returns how many bytes it read
+/// through: all but an unterminated end shorter than that.
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_whole(
     mut span: impl BufRead,
