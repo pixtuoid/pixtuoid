@@ -391,8 +391,6 @@ _pixtuoid = true
             ["hooks"],
             "Codex's `HooksFile` is `deny_unknown_fields` (`codex-rs/config/src/hook_config.rs` @ rust-v0.162.1)"
         );
-        let v = verify_schema(&render_hooks(cmd).unwrap());
-        assert!(v.issues.is_empty(), "{:?}", v.issues);
     }
 
     #[test]

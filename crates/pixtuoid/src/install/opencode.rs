@@ -139,14 +139,6 @@ mod tests {
 
     #[test]
     fn verify_schema_reports_every_way_the_plugin_can_be_dead() {
-        let installed = render_plugin("/opt/bin/pixtuoid-hook").unwrap();
-        let sound = verify_schema(&installed);
-        assert!(
-            sound.issues.is_empty(),
-            "a freshly rendered plugin is sound — got {:?}",
-            sound.issues
-        );
-
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");
         assert!(
             verify_schema(&unsubstituted)

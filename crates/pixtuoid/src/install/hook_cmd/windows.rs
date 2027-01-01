@@ -94,7 +94,6 @@ fn reads_literally(c: char) -> bool {
 pub(crate) fn windows_program(command: &str) -> String {
     let mut quoted = false;
     command
-        .trim_ascii_start()
         .chars()
         .take_while(|c| {
             quoted ^= *c == '"';

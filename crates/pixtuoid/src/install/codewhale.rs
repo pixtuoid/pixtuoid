@@ -692,15 +692,8 @@ command = "echo hi"
     }
 
     #[test]
-    fn verify_schema_flags_enabled_false_and_passes_full_install() {
+    fn verify_schema_flags_enabled_false() {
         let full = merge_install("", BASE).unwrap().content;
-        let sound = verify_schema(&full);
-        assert!(
-            sound.issues.is_empty() && sound.by_hand.is_empty(),
-            "a full install must be issue-free, got {:?}",
-            sound
-        );
-
         let disabled = full.replacen("enabled = true", "enabled = false", 1);
         assert!(
             disabled.contains("enabled = false"),

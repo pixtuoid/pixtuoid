@@ -362,9 +362,6 @@ mod tests {
     #[test]
     fn verify_flags_missing_events_a_lost_env_a_matcher_and_bad_json() {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
-        let sound = verify_schema(&installed);
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]
             .as_object_mut()

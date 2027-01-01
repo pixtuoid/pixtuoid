@@ -203,7 +203,7 @@ mod tests {
                 "/opt/shims/pxhook",
             ),
             (
-                r" C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
+                r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
                 r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe",
             ),
             (

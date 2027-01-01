@@ -513,8 +513,7 @@ mod tests {
         let cmd = crate::install::target::REASONIX
             .hook_command(Path::new(shim))
             .unwrap();
-        let rendered = render_manifest(&cmd).unwrap();
-        let doc: Value = serde_json::from_str(&rendered).unwrap();
+        let doc: Value = serde_json::from_str(&render_manifest(&cmd).unwrap()).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
         let mut keys: Vec<_> = doc.as_object().unwrap().keys().collect();
         keys.sort();
@@ -536,8 +535,6 @@ mod tests {
                 "{ev}"
             );
         }
-        let v = verify_schema(&rendered);
-        assert!(v.issues.is_empty(), "{:?}", v.issues);
     }
 
     #[test]

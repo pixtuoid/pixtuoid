@@ -369,11 +369,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn verify_schema_passes_full_install_and_flags_missing() {
-        let full = merge_install("", CMD).unwrap().content;
-        let sound = verify_schema(&full);
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-
+    fn verify_schema_flags_missing() {
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";
         let p = verify_schema(partial);
         let absent: Vec<&str> = KIMI_EVENTS

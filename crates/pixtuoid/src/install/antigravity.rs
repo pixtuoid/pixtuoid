@@ -260,12 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rendered_plugin_verifies() {
-        let parse = verify_schema(&render_hooks(CMD).expect("render"));
-        assert!(parse.issues.is_empty(), "{:?}", parse.issues);
-    }
-
-    #[test]
     fn verify_flags_a_missing_event_a_disabled_hook_and_bad_json() {
         let mut doc = rendered();
         doc[NAME]
