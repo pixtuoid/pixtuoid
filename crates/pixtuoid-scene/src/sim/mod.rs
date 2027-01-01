@@ -21,8 +21,8 @@ use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 use crate::anim::{Beat, Timing};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
-    CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
-    mascot_elevator, mascot_enter_delay, mascot_seed, naps_here,
+    CreatureKey, CreatureWalk, Ground, Roam, Stance, gateway_mascot_def, mascot_elevator,
+    mascot_enter_delay, mascot_seed, naps_here,
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
@@ -183,11 +183,10 @@ pub(crate) struct MascotPlacement {
     pub(crate) frame_idx: usize,
     /// Which gateway instance it is.
     pub(crate) key: DaemonInstanceKey,
-    /// Its gateway's backend fails every turn ([`GatewayCard::degraded`]), so
-    /// it greys.
+    /// Its gateway is [`DaemonState::Degraded`], so it greys.
     pub(crate) degraded: bool,
     /// Its gateway is in the roster; one walking out past that has no
-    /// [`GatewayCard`], so it hovers as nothing.
+    /// [`GatewayCard`](crate::creatures::GatewayCard), so it hovers as nothing.
     pub(crate) on_roster: bool,
     /// What rides on it this tick: a bubble per turn in flight.
     pub(crate) effects: Vec<Effect>,
@@ -580,6 +579,12 @@ fn pet_placement(
     let size = pack_frame_size(pack, anim_name, frame_idx);
     let pos = inside_insets(layout, Pivot::Center, at, size);
     let heads_west = walk.heads_west();
+    let Point { x, y } = crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
+    let east_end = size.w.saturating_sub(effects::look::SLEEP_Z_1X.width());
+    let z_foot = Point {
+        x: x + if heads_west { 0 } else { east_end },
+        y,
+    };
     Some(PetPlacement {
         kind,
         pos,
@@ -589,7 +594,7 @@ fn pet_placement(
         frame_idx,
         effects: pet_effects(
             kind,
-            (pos, size, heads_west),
+            (pos, z_foot),
             anim_name,
             petted.map(|p| if hearts_rise { p.elapsed_ms(now) } else { 0 }),
             beat,
@@ -601,30 +606,20 @@ fn pet_placement(
 /// Staggers the pet's sleep z off every sleeper's at its desk.
 const PET_SLEEP_Z_SEED: u64 = 0xCAFE;
 
-/// What rides on a `kind` pet centred at `pos`, its `anim_name` frame `size`
-/// big: hearts while it is being petted, `petted_ms` in, else a z over its head
-/// while it sleeps.
+/// What rides on a `kind` pet at `pos` drawn as `anim_name`: hearts while it
+/// is being petted, `petted_ms` in, else a z off `z_foot` while it sleeps.
 pub(crate) fn pet_effects(
     kind: PetKind,
-    (pos, size, heads_west): (Point, Size, bool),
+    (pos, z_foot): (Point, Point),
     anim_name: Piece,
     petted_ms: Option<u64>,
     beat: Beat,
 ) -> Vec<Effect> {
     match petted_ms {
         Some(ms) => effects::pet_hearts(pos, ms).collect(),
-        None if anim_name == kind.sleep_anim() => {
-            let Point { x, y } =
-                crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
-            let east_end = size.w.saturating_sub(effects::look::SLEEP_Z_1X.width());
-            let at = Point {
-                x: x + if heads_west { 0 } else { east_end },
-                y,
-            };
-            effects::sleep_z(at, PET_SLEEP_Z_SEED, beat)
-                .into_iter()
-                .collect()
-        }
+        None if anim_name == kind.sleep_anim() => effects::sleep_z(z_foot, PET_SLEEP_Z_SEED, beat)
+            .into_iter()
+            .collect(),
         None => Vec::new(),
     }
 }
@@ -633,7 +628,7 @@ pub(crate) fn pet_effects(
 struct DrawnMascot {
     key: DaemonInstanceKey,
     stance: Stance,
-    /// [`GatewayCard::degraded`]; false once its gateway left the roster.
+    /// [`MascotPlacement::degraded`]; false once its gateway left the roster.
     degraded: bool,
     /// [`MascotPlacement::on_roster`].
     on_roster: bool,
@@ -698,7 +693,7 @@ fn mascot_placements(
         }
         if let Some(stance) = walk.step(roam, ground, timing) {
             drawn.push(DrawnMascot {
-                degraded: GatewayCard::of(scene, &key).is_some_and(|card| card.degraded),
+                degraded: state == DaemonState::Degraded,
                 on_roster: true,
                 key,
                 stance,

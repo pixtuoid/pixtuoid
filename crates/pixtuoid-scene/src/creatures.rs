@@ -514,11 +514,8 @@ pub struct GatewayCard {
     /// concurrent lobsters names the one under the cursor. `None` when its
     /// source runs a single instance, whose id means nothing to the user.
     pub instance: Option<String>,
-    /// An agent turn is in flight. Keyed on the turn state, NOT the session count
-    /// — a single-user gateway holds one persistent session even at rest.
-    pub running: bool,
-    /// Gateway up but its model backend is failing every turn.
-    pub degraded: bool,
+    /// Its [`display_state`](pixtuoid_core::state::DaemonPresence::display_state).
+    pub state: DaemonState,
 }
 
 impl GatewayCard {
@@ -528,7 +525,6 @@ impl GatewayCard {
         gateway_mascot_def(key.source())?;
         let name = pixtuoid_core::source::display_name(key.source())?;
         let presence = scene.daemon(key.source(), key.instance())?;
-        let state = presence.display_state();
         // Per SOURCE: two gateways of ONE daemon need their ports, while two
         // daemon sources already read apart by name and sprite.
         let siblings = scene
@@ -538,8 +534,7 @@ impl GatewayCard {
         Some(Self {
             name,
             instance: (siblings > 1).then(|| key.instance().as_str().to_string()),
-            running: state == DaemonState::Running,
-            degraded: state == DaemonState::Degraded,
+            state: presence.display_state(),
         })
     }
 }
@@ -1864,10 +1859,10 @@ mod tests {
         assert_eq!(checked, 64, "the derived window must visit 8x8 sizes");
     }
 
-    /// A gateway's one `DaemonState` lights exactly its own flag on its card, and
-    /// its mascot is grey while the backend fails, bubbling while a turn runs.
+    /// A gateway's hover says the state it is in, and its mascot is grey while the
+    /// backend fails, bubbling while a turn runs.
     #[test]
-    fn a_gateways_state_reaches_its_card_and_its_mascot() {
+    fn a_gateways_state_reaches_its_hover_and_its_mascot() {
         let key = openclaw_key("18789");
         let in_flight = || {
             std::collections::HashMap::from([(
@@ -1876,11 +1871,11 @@ mod tests {
             )])
         };
         let failing = DaemonLiveness::Up { degraded: true };
-        for (liveness, in_flight_turns, running, degraded) in [
-            (DaemonLiveness::UP, Default::default(), false, false),
-            (DaemonLiveness::UP, in_flight(), true, false),
-            (failing, in_flight(), false, true),
-            (DaemonLiveness::Down, in_flight(), false, false),
+        for (liveness, in_flight_turns, says) in [
+            (DaemonLiveness::UP, Default::default(), "idle"),
+            (DaemonLiveness::UP, in_flight(), "running"),
+            (failing, in_flight(), "model error"),
+            (DaemonLiveness::Down, in_flight(), "down"),
         ] {
             let bubbles = !in_flight_turns.is_empty();
             let mut scene = SceneState::uniform(16);
@@ -1898,9 +1893,8 @@ mod tests {
             );
             let card = GatewayCard::of(&scene, &key).expect("a gateway with a mascot");
             assert_eq!(
-                (card.running, card.degraded),
-                (running, degraded),
-                "{liveness:?}"
+                crate::tooltip::mascot_text(&card),
+                format!(" OpenClaw gateway \u{b7} {says} ")
             );
             // Long up, it rests in the room; one never seen alive was never in it.
             let mascots: Vec<(bool, bool)> = Office::new(160, 120)
@@ -1909,7 +1903,8 @@ mod tests {
                 .iter()
                 .map(|m| (m.degraded, !m.effects.is_empty()))
                 .collect();
-            let drawn = (liveness != DaemonLiveness::Down).then_some((degraded, bubbles));
+            let drawn =
+                (liveness != DaemonLiveness::Down).then_some((liveness == failing, bubbles));
             assert_eq!(mascots, Vec::from_iter(drawn), "{liveness:?}");
         }
     }

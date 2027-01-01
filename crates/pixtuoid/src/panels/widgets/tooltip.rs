@@ -198,6 +198,7 @@ pub(crate) fn paint_tooltip(
 mod tests {
     use super::super::tests::{idle, slot_with};
     use super::{Dim, TooltipAt, paint_tooltip};
+    use pixtuoid_core::state::DaemonState;
     use pixtuoid_scene::display::GatewayCard;
     use pixtuoid_scene::tooltip::{Tooltip, mascot_text as mascot_tooltip_text};
 
@@ -295,12 +296,11 @@ mod tests {
     }
 
     /// A lone `OpenClaw` mascot; only the tooltip-bearing fields vary.
-    fn mascot(instance: Option<&str>, running: bool, degraded: bool) -> GatewayCard {
+    fn mascot(instance: Option<&str>, state: DaemonState) -> GatewayCard {
         GatewayCard {
             name: "OpenClaw",
             instance: instance.map(str::to_string),
-            running,
-            degraded,
+            state,
         }
     }
 
@@ -336,7 +336,6 @@ mod tests {
     /// L1, the star flush to its right, the mood on L2 and the context on L3.
     #[test]
     fn the_board_runs_land_on_the_signs_interior() {
-        use pixtuoid_core::state::DaemonState;
         let board = office_board();
         let counts = pixtuoid_scene::tally::StateCounts {
             running: 2,
@@ -397,7 +396,6 @@ mod tests {
     /// falls on, and every sign is set; on a cutaway's, no two signs meet.
     #[test]
     fn world_text_paints_where_line_at_puts_it() {
-        use pixtuoid_core::state::DaemonState;
         use pixtuoid_scene::layout::Point;
         let model = pixtuoid_scene::neon_sign::build_board(
             pixtuoid_scene::tally::StateCounts {
@@ -902,7 +900,7 @@ mod tests {
         term.draw(|f| {
             paint_mascot_tooltip(
                 f,
-                &mascot(None, true, false),
+                &mascot(None, DaemonState::Running),
                 TooltipAt {
                     mx: 10,
                     my: 3,
@@ -919,32 +917,7 @@ mod tests {
         );
         assert!(
             running.contains("running"),
-            "running=true should render the 'running' verb, got: {running:?}"
-        );
-
-        let mut term2 = Terminal::new(TestBackend::new(60, 8)).unwrap();
-        term2
-            .draw(|f| {
-                paint_mascot_tooltip(
-                    f,
-                    &mascot(None, true, true),
-                    TooltipAt {
-                        mx: 10,
-                        my: 3,
-                        scene_rect: f.area(),
-                    },
-                    &theme::NORMAL,
-                )
-            })
-            .unwrap();
-        let degraded = buffer_text(&term2);
-        assert!(
-            degraded.contains("model error"),
-            "degraded should render 'model error', got: {degraded:?}"
-        );
-        assert!(
-            !degraded.contains("running"),
-            "degraded must override running → no 'running' verb, got: {degraded:?}"
+            "a running gateway should render the 'running' verb, got: {running:?}"
         );
     }
 
@@ -1164,43 +1137,19 @@ mod tests {
     }
 
     #[test]
-    fn mascot_tooltip_verb_keys_on_turn_state() {
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, false)),
-            " OpenClaw gateway · idle "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, false)),
-            " OpenClaw gateway · running "
-        );
-    }
-
-    #[test]
     fn mascot_tooltip_names_the_instance_only_when_there_is_a_sibling() {
         assert_eq!(
-            mascot_tooltip_text(&mascot(Some("19789"), true, false)),
+            mascot_tooltip_text(&mascot(Some("19789"), DaemonState::Running)),
             " OpenClaw:19789 gateway · running "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(Some("18789"), false, true)),
+            mascot_tooltip_text(&mascot(Some("18789"), DaemonState::Degraded)),
             " OpenClaw:18789 gateway · model error "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, false)),
+            mascot_tooltip_text(&mascot(None, DaemonState::Idle)),
             " OpenClaw gateway · idle ",
             "a single gateway's tooltip stays byte-identical"
-        );
-    }
-
-    #[test]
-    fn mascot_tooltip_degraded_overrides_running_and_idle() {
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, true)),
-            " OpenClaw gateway · model error "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, true)),
-            " OpenClaw gateway · model error "
         );
     }
 
