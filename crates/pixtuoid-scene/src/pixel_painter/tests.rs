@@ -5337,8 +5337,6 @@ fn through_a_sleepers_z(
     }
 }
 
-/// In the cutaway a terminal's own cells, which carry the badge there, leave a
-/// sleeper's z whole however far it has risen.
 #[test]
 fn a_terminal_s_badge_cells_leave_the_cutaway_s_z_whole() {
     use crate::display::cells::{CellMap, CellPx};
@@ -5385,7 +5383,6 @@ fn a_terminal_s_badge_cells_leave_the_cutaway_s_z_whole() {
     );
 }
 
-/// The same on the classic's half-blocks.
 #[test]
 fn a_terminal_s_badge_cells_leave_the_classic_s_z_whole() {
     use crate::display::cells::CellMap;

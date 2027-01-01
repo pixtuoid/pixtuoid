@@ -575,8 +575,6 @@ mod tests {
         );
     }
 
-    /// An agent lifted off the spot it stands on comes in front of the one beside
-    /// it, and neither badge moves: the canvas repaints where they overlap.
     #[test]
     fn two_badges_that_swap_paint_order_are_repainted() {
         let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 0);

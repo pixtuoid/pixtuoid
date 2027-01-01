@@ -3960,8 +3960,7 @@ fn the_neon_glow_takes_its_tubes_hue() {
     }
 }
 
-/// Nothing in the sign outshines its tube, so a starved sign is dark whole
-/// and a stutter's flash lights it whole.
+/// So a starved sign goes dark whole, and a stutter's flash lights it whole.
 #[test]
 fn no_part_of_the_sign_outshines_its_tube() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");

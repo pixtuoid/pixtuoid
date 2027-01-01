@@ -1280,8 +1280,7 @@ mod tests {
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
     }
 
-    /// A sleeping pet's z rises clear of its art, over the half its head is on:
-    /// its sleep is drawn with the head at the west end.
+    /// Every pet's sleep is drawn with the head at the west end.
     #[test]
     fn a_sleeping_pets_z_rises_over_its_head() {
         use crate::effects::look::{Inks, plot_effect};
@@ -1859,8 +1858,6 @@ mod tests {
         assert_eq!(checked, 64, "the derived window must visit 8x8 sizes");
     }
 
-    /// A gateway's hover says the state it is in, and its mascot is grey while the
-    /// backend fails, bubbling while a turn runs.
     #[test]
     fn a_gateways_state_reaches_its_hover_and_its_mascot() {
         let key = openclaw_key("18789");

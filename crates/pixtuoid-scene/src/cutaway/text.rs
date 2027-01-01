@@ -100,7 +100,6 @@ fn drawn_chars(cluster: &str) -> Vec<char> {
     }
 }
 
-/// The cells `c` takes alone.
 fn own_cells(c: char) -> u16 {
     cells(c.encode_utf8(&mut [0; 4]))
 }

@@ -242,8 +242,6 @@ mod tests {
         );
     }
 
-    /// Held wherever its seed puts it in the loop, a sleeper would keep a
-    /// moment that shows no z for as long as the office rests.
     #[test]
     fn at_rest_every_sleeper_shows_its_z() {
         let rest = crate::anim::Motion::Still.beat(std::time::SystemTime::UNIX_EPOCH);

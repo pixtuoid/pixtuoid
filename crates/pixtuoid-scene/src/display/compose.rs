@@ -1367,7 +1367,11 @@ fn push_characters(
                 EffectKind::SleepZ => {
                     r.effect.at = crate::sim::anchors::sleep_z_foot(anchor, layout);
                 }
-                _ => {}
+                EffectKind::WalkingDust
+                | EffectKind::PetHeart
+                | EffectKind::SteamPuff
+                | EffectKind::MascotBubble
+                | EffectKind::SubagentCap(_) => {}
             }
         }
         // Dust lies on the ground under its walker; the rest ride over them.
