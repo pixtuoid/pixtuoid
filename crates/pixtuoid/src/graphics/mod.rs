@@ -756,7 +756,7 @@ impl ClassicReason {
                 LookMode::Named(LookKind::Cutaway)
             ),
             Self::InsideScreen => format!(
-                "inside GNU screen, which shows the graphics query in its status line and \
+                "inside GNU screen, which shows the capability query in its status line and \
                  answers no protocol — `--look {}` asks anyway",
                 LookMode::Named(LookKind::Cutaway)
             ),
@@ -808,12 +808,12 @@ impl ClassicReason {
                 if max_density > Density::ONE && raw_scale_for_cell(cell) > 1 =>
             {
                 format!(
-                    "terminal reports a {}x{} cell — too small for the pack's {max_density}x art",
+                    "this terminal's cell is {}x{} — too small for the pack's {max_density}x art",
                     cell.w, cell.h
                 )
             }
             Self::CellTooSmall { cell, .. } => format!(
-                "terminal reports a {}x{} cell — too small to subdivide",
+                "this terminal's cell is {}x{} — too small to subdivide",
                 cell.w, cell.h
             ),
         }
@@ -885,7 +885,7 @@ impl Plan {
         }
     }
 
-    /// The plan as `doctor`'s `graphics:` line: for a cutaway, everything a
+    /// The plan as `doctor`'s `graphics:` line: for a cutaway, what a
     /// tester reports back from a terminal, and why `run`'s own plan over
     /// that cutaway (`run`) starts in the classic; for classic, why.
     pub(crate) fn diagnostic_row(self, run: Option<Plan>) -> String {
@@ -1941,7 +1941,7 @@ mod tests {
     }
 
     /// A reason keeps its variant only by printing its own row, a remedy the
-    /// user can act on: each is pinned whole, reached through [`resolve`], and
+    /// user can act on: each is pinned whole, reached through [`detect`], and
     /// no two may match. The exhaustive `match` fails to compile on a new reason
     /// until it gets a row here.
     #[test]
@@ -1960,7 +1960,7 @@ mod tests {
                 look(LookMode::Auto),
                 capable(CELL_8X16),
                 BUNDLED,
-                "inside GNU screen, which shows the graphics query in its status line and \
+                "inside GNU screen, which shows the capability query in its status line and \
                  answers no protocol — `--look cutaway` asks anyway",
             ),
             (
@@ -2056,14 +2056,14 @@ mod tests {
                 look(LookMode::Auto),
                 capable(cell(2, 4)),
                 BUNDLED,
-                "terminal reports a 2x4 cell — too small for the pack's 4x art",
+                "this terminal's cell is 2x4 — too small for the pack's 4x art",
             ),
             (
                 LOCAL,
                 look(LookMode::Auto),
                 capable(cell(1, 2)),
                 BUNDLED,
-                "terminal reports a 1x2 cell — too small to subdivide",
+                "this terminal's cell is 1x2 — too small to subdivide",
             ),
         ];
         let n = cases.len();

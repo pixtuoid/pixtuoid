@@ -4,8 +4,8 @@ name: release-plz
 # release-plz refreshes an open release PR on every main push, and a PR that
 # carries non-bot commits is closed and re-opened fresh, so a bump a human
 # raised on it would be orphaned by the next dependabot merge, and every
-# refresh re-runs the full CI matrix. `release` runs only on a push to main
-# that merges a release PR, once that commit's ci-gate passes.
+# refresh re-runs the PR's CI. `release` runs only on a push to main that merges
+# a release PR, once that commit's full tier passes.
 #
 # RENAMING THIS FILE BREAKS PUBLISHING: each crate's crates.io Trusted Publisher
 # record is keyed on the workflow filename, so the OIDC claim stops matching
@@ -92,7 +92,7 @@ jobs:
             echo "::warning::$1"
           }
           live="$RUNNER_TEMP/homebrew-core-pixtuoid.rb"
-          if ! curl -fsSL --retry 3 -o "$live" \
+          if ! curl -fsSL --speed-time 30 --retry 3 --retry-all-errors -o "$live" \
             https://raw.githubusercontent.com/Homebrew/homebrew-core/HEAD/Formula/p/pixtuoid.rb; then
             report "could not fetch homebrew-core's formula; compare it with $COMMITTED by hand" ""
             exit 0
@@ -187,7 +187,9 @@ jobs:
     if: needs.release-merge.outputs.release == 'true'
     permissions:
       checks: read
-    uses: ./.github/workflows/wait-ci-gate.yml
+    uses: ./.github/workflows/wait-gate.yml
+    with:
+      check: full-gate
 
   release:
     name: publish and tag a merged release PR
@@ -252,6 +254,6 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
             echo "v$version is tagged"
           else
-            echo "::error::main@${GITHUB_SHA::7} is at v$version but no tag v$version exists, so release.yml has not run for it. release-plz tags only a merged release-plz-* branch (release-plz.toml release_always). If release-merge refused a stale release PR at an earlier push, revert that merge and never tag it. Otherwise re-running this workflow is the fix that keeps the changelog: a hand-pushed tag (git tag v$version $GITHUB_SHA && git push origin v$version) still builds and publishes, but its GitHub release has no body, because the changelog lives in the draft release-plz would have created"
+            echo "::error::main@${GITHUB_SHA::7} is at v$version but no tag v$version exists, so release.yml has not run for it. release-plz tags only a merged release-plz-* branch (release-plz.toml release_always). If release-merge refused a stale release PR at an earlier push, revert that merge and never tag it. Otherwise re-running this workflow is the fix that keeps the changelog: a hand-pushed tag (git tag v$version $GITHUB_SHA && git push origin v$version) publishes only once full-gate passes at its commit (where that commit's run skipped it, dispatch ci.yml on the tag, then re-run release.yml), and its GitHub release has no body, because the changelog lives in the draft release-plz would have created"
             exit 1
           fi

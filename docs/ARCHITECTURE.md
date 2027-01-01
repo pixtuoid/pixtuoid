@@ -26,6 +26,12 @@ its desk.
 
 ## The whole pipeline
 
+The data flows one way, as in [Redux](https://redux.js.org/tutorials/essentials/part-1-overview-concepts):
+one task folds the agents' events and the gateways' status into one state, which
+the terminal and the desktop window only read. They send back two things: how
+many desks each floor has room for, and which agents and gateways their Sources
+panel connects.
+
 ```mermaid
 flowchart TB
   accTitle: How a coding session becomes a sprite
@@ -62,8 +68,7 @@ flowchart TB
   takes the socket when that owner exits.
 - **Time.** `Reducer::tick` sweeps stale slots on the driver's
   `SWEEP_TICK_INTERVAL_SECS` tick, and `SceneSink::publish` sends each changed
-  scene as a fresh `Arc<SceneState>` on a `watch` channel, which the renderer
-  borrows without a lock.
+  scene as a fresh `Arc<SceneState>` on a `watch` channel.
 - **A gateway.** A daemon creates no agent slot and writes no transcript: the
   `HookRouter` decodes its payloads with the source's own `presence_decoder`
   and pushes `PresenceMsg { key: DaemonInstanceKey, delta }` onto a sibling
@@ -118,20 +123,15 @@ transcript and no desk, shown as one wandering mascot per running instance.
 
 ## Seams & invariants
 
-Load-bearing — see `AGENTS.md` and the nested guides before changing:
+Before changing a seam, read
+[AGENTS.md's invariants](../AGENTS.md#architecture-invariants-load-bearing) and
+the nested guides. Two more hold in `pixtuoid-core`:
 
-- The **`Source` trait** is the only seam for a transcript-bearing agent CLI;
-  per-source format knowledge lives in that source's own decoders. Hook-only
-  CLIs are the documented exception: registry rows with `transcript: None`, a
-  custom hook decoder, and an install target.
 - **Cross-source facts live in ONE registry row** (its module's `DESCRIPTOR`):
   prefix, decoders, hook decoding, capability flags. The reducer derives
   lifecycle policy from the flags — it never matches CLI names.
-- **Events flow through one tagged channel**; producers tag their own events.
 - **Subagent supervision is a scope tree**: exit cascades down, liveness
   flows up, permission-blocked subagents are exempt from the stale sweep.
-- **The walkable mask is the ground footprint only** — sprites may be
-  visually larger than the tile their base occupies.
 
 ## Where to go next
 

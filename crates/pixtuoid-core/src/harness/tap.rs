@@ -92,6 +92,9 @@ struct Serving {
 }
 
 impl Tap {
+    /// The longest [`Self::settle`] waits.
+    pub const LONGEST_SETTLE: Duration = SETTLE.saturating_mul(MAX_ROUNDS);
+
     /// Listen at `at` on a runtime of its own, keeping each payload and teeing
     /// it to `tee`; returns once the endpoint takes connections.
     ///
@@ -164,7 +167,7 @@ impl Tap {
     }
 
     /// Wait until no payload has arrived for `QUIET_ROUNDS` × `SETTLE`, at most
-    /// `MAX_ROUNDS` × `SETTLE` in all.
+    /// [`Self::LONGEST_SETTLE`] in all.
     pub fn settle(&self) {
         let (mut prev, mut quiet, mut round) = (usize::MAX, 0, 0);
         while quiet < QUIET_ROUNDS && round < MAX_ROUNDS {

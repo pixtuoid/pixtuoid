@@ -1,7 +1,7 @@
 //! The `winit` window for `pixtuoid floating`.
 //!
-//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless,
-//! always-on-top window + its GPU surface, renders the latest `watch`ed scene's
+//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless
+//! window + its GPU surface, renders the latest `watch`ed scene's
 //! cutaway at the pack's densest art, composes it with the chrome, and presents it
 //! upscaled a whole number of times ([`super::geometry::window_geometry`]).
 //!
@@ -78,7 +78,7 @@ pub(crate) struct FloatingApp {
     /// The buffer size the floor capacities were last published for — capacity only
     /// changes with the window size, so re-publish only on a size change (not every frame).
     last_caps_size: Option<(u16, u16)>,
-    /// Latest cursor position (physical px) — for the corner resize hit-test on click.
+    /// The pointer's last position, in physical px.
     cursor: PhysicalPosition<f64>,
     /// Whether the pointer is over the window, where a hover shows its tooltip.
     cursor_in: bool,
@@ -424,7 +424,6 @@ impl FloatingApp {
         if win_w == 0 || win_h == 0 {
             return; // a 0-area window: nothing to draw
         }
-        // Cloned out: a held `watch::Ref` read-locks the channel, stalling the sender.
         let Some((scene, floor_caps)) = self
             .live
             .as_ref()
@@ -487,7 +486,7 @@ impl FloatingApp {
                 super::overlays::footer_budget(win_w as usize, chrome_cell(at)),
                 audio_audible,
                 volume_flash,
-                frames.warning.as_deref(),
+                &frames,
             ),
             tooltip: self
                 .renderer
@@ -499,12 +498,7 @@ impl FloatingApp {
                     pixtuoid_scene::tooltip::for_hit(hit, &scene, now, pets)
                 })
                 .map(|tip| (tip, (cursor.0 as i32, cursor.1 as i32))),
-            panels: super::overlays::panels_grid(
-                &frames,
-                super::overlays::panel_cells((win_w, win_h), chrome_cell(at)),
-                now,
-                self.theme,
-            ),
+            panels: super::overlays::panels_grid(&frames, ((win_w, win_h), at), now, self.theme),
         };
         self.overlays.update(next, at, (self.theme, &*self.pack));
         let comp = super::compose::composition(

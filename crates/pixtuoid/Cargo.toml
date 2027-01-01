@@ -25,9 +25,19 @@ exclude                = [
 [lints]
 workspace = true
 
+# No benchmark lives in the library or the binary, and linking a test program of
+# each beside the benches' takes more memory than codspeed.yml's runner has:
+# `cargo codspeed build` passes `--benches`
+# (https://github.com/CodSpeedHQ/codspeed-rust/blob/v6.0.0/crates/cargo-codspeed/src/build.rs#L264),
+# which builds one for every target whose `bench` is on
+# (https://doc.rust-lang.org/cargo/commands/cargo-bench.html#target-selection).
+[lib]
+bench = false
+
 [[bin]]
-name = "pixtuoid"
-path = "src/main.rs"
+name  = "pixtuoid"
+path  = "src/main.rs"
+bench = false
 
 [dependencies]
 pixtuoid-core  = { path = "../pixtuoid-core", version = "0.24.0" }
@@ -96,7 +106,7 @@ qrcode       = { version = "0.15", default-features = false, features = ["std"],
 # The name a served line gives this machine, each OS's own friendly one.
 whoami       = { version = "2.1", default-features = false, features = ["std"], optional = true }
 # The `pixtuoid floating` desktop window (binary-only — pixtuoid-core stays
-# window-free): winit is the frameless always-on-top window + main-thread event
+# window-free): winit is the frameless window + main-thread event
 # loop, wgpu draws each frame's layers into it (`floating/gpu.rs`).
 #
 # This is winit's own default set with ONE substitution, so dropping
@@ -175,7 +185,7 @@ x11rb = "0.13"
 # `serve`'s DNS-SD announcement through Avahi (serve/announce/avahi.rs), on the
 # caller's tokio runtime with no thread of its own.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-zbus = { version = "6.2", default-features = false, features = ["tokio", "proxy"], optional = true }
+zbus = { version = "6.10", default-features = false, features = ["tokio", "proxy"], optional = true }
 # `gles` draws the floating window where no Vulkan driver is installed. Windows
 # has a software adapter for that behind `dx12`
 # (https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp),

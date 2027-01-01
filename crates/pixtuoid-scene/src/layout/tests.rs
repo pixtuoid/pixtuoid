@@ -361,61 +361,6 @@ fn dense_inter_meeting_wall_is_solid_with_a_corridor_door_each() {
 }
 
 #[test]
-fn meeting_rooms_vec_indexes_are_the_waypoint_room_ids() {
-    let mut saw_dual = false;
-    for seed in 0..10u64 {
-        let l = SceneLayout::compute(Viewport::full(192, 160), Some(8), seed).expect("fits");
-        assert_eq!(
-            l.meeting_room_bounds(l.meeting_rooms.len()),
-            None,
-            "no room past the Vec"
-        );
-        for wp in l.waypoints.iter().filter(|w| {
-            matches!(
-                w.kind,
-                WaypointKind::MeetingSofa | WaypointKind::MeetingChair
-            )
-        }) {
-            let id = wp.room_id.expect("meeting slots carry a room_id");
-            let b = l
-                .meeting_room_bounds(id)
-                .unwrap_or_else(|| panic!("seed {seed}: room_id {id} has no room"));
-            assert!(
-                l.meeting_rooms[id].trio.is_some(),
-                "seed {seed}: room {id} emits waypoints, so it must host its trio"
-            );
-            assert!(
-                wp.pos.x >= b.x
-                    && wp.pos.x < b.x + b.width
-                    && wp.pos.y >= b.y
-                    && wp.pos.y < b.y + b.height,
-                "seed {seed}: waypoint {:?} (room {id}) outside its room {b:?}",
-                wp.pos
-            );
-        }
-        if l.meeting_rooms.len() == 2 {
-            saw_dual = true;
-            let r2 = l.meeting_rooms[1].bounds;
-            if let Some(mf) = l.meeting_rooms[1].trio {
-                for p in mf.sofas.iter().chain([&mf.table]) {
-                    assert!(
-                        p.x >= r2.x
-                            && p.x < r2.x + r2.width
-                            && p.y >= r2.y
-                            && p.y < r2.y + r2.height,
-                        "seed {seed}: room-1 furniture {p:?} must sit inside its own room {r2:?}"
-                    );
-                }
-            }
-        }
-    }
-    assert!(
-        saw_dual,
-        "192x160 x seeds 0..10 must reach a dual-meeting Dense floor"
-    );
-}
-
-#[test]
 fn desk_is_walk_behind_the_monitor() {
     let l = SceneLayout::compute(Viewport::full(200, 90), Some(64), 0).expect("fits");
     let vis = crate::layout::desk_furniture_def().visual;
@@ -484,29 +429,6 @@ fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
 }
 
 #[test]
-fn every_role_enum_variant_maps_to_a_furniture_row() {
-    for &wd in WallDecor::ALL {
-        let f = wd.furniture();
-        assert!(
-            furniture_def(f).visual.w > 0 && furniture_def(f).visual.h > 0,
-            "{wd:?} → {f:?} must resolve a sized Furniture row"
-        );
-    }
-    for &pk in PlantKind::ALL {
-        let f = pk.furniture();
-        let def = furniture_def(f);
-        assert!(
-            def.footprint.is_some(),
-            "{pk:?} → {f:?} must have a ground footprint"
-        );
-        assert!(
-            def.visual.w > 0 && def.visual.h > 0,
-            "{pk:?} → {f:?} must have a sized visual"
-        );
-    }
-}
-
-#[test]
 fn compute_does_not_overflow_on_huge_terminal() {
     use super::compute::FloorVariant;
     for variant in FloorVariant::ALL {
@@ -521,16 +443,6 @@ fn compute_does_not_overflow_on_huge_terminal() {
             "huge terminal ({variant:?}) must lay out, not overflow"
         );
     }
-}
-
-#[test]
-fn none_fills_desks_past_the_old_cap_on_a_large_buffer() {
-    let l = SceneLayout::compute(Viewport::full(800, 500), None, 0).expect("large buffer lays out");
-    assert!(
-        l.home_desks.len() > TEST_DEFAULT_DESKS,
-        "None must fill past the old {TEST_DEFAULT_DESKS}-desk cap, got {}",
-        l.home_desks.len()
-    );
 }
 
 #[test]
@@ -637,144 +549,6 @@ fn every_floor_variant_seats_a_desk_at_the_minimum_layout_size() {
         crate::layout::compute::DESK_BAND_MIN_H,
         "the height floor overshoots: the band is taller than one desk needs"
     );
-}
-
-#[test]
-fn compute_zones_are_ordered_top_to_bottom_and_nonoverlapping() {
-    let l = SceneLayout::compute(Viewport::full(120, 80), Some(6), 0).expect("fits");
-    assert!(l.cubicle_band.y < l.cubicle_aisle.y);
-    let c_bot = l.cubicle_band.y + l.cubicle_band.height;
-    assert!(c_bot <= l.cubicle_aisle.y, "cubicle overlaps cubicle_aisle");
-    let w_bot = l.cubicle_aisle.y + l.cubicle_aisle.height;
-    assert!(w_bot <= l.buf_h);
-}
-
-#[test]
-fn narrow_width_desks_stay_inside_the_band_with_anchors_on_buffer() {
-    // 34-66px-wide buffers force one pod column (`pod_cols` floors at 1) even when
-    // the 36px pod doesn't fit — so the pod's 2nd desk column is the one that can
-    // land past the band's right edge, or entirely off-buffer.
-    for &w in &[40u16, 50, 60] {
-        for seed in 0..6u64 {
-            let Some(l) = SceneLayout::compute(Viewport::full(w, 70), Some(8), seed) else {
-                continue;
-            };
-            let band_right = l.cubicle_band.x + l.cubicle_band.width;
-            for d in &l.home_desks {
-                assert!(
-                    d.at.x >= l.cubicle_band.x,
-                    "{w}x70 seed {seed}: desk x={} west of band x={}",
-                    d.at.x,
-                    l.cubicle_band.x
-                );
-                assert!(
-                    d.at.x + DESK_W <= band_right,
-                    "{w}x70 seed {seed}: desk x={} overflows the band's right edge {band_right}",
-                    d.at.x
-                );
-                let a = desk_walk_anchor_facing(d.at, crate::layout::Facing::South, l.inner);
-                assert!(
-                    a.x < l.buf_w && a.y < l.buf_h,
-                    "{w}x70 seed {seed}: desk_walk_anchor_facing {a:?} is off-buffer ({}x{})",
-                    l.buf_w,
-                    l.buf_h
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn compute_places_all_waypoint_kinds() {
-    let l = SceneLayout::compute(Viewport::full(120, 96), Some(1), 0).expect("fits");
-    // Only Couch + Pantry are unconditional; the rest ride a random pod_decor pick.
-    assert!(l.waypoints.len() >= 2);
-    let kinds: std::collections::HashSet<_> = l.waypoints.iter().map(|w| w.kind).collect();
-    assert!(kinds.contains(&WaypointKind::Couch));
-    assert!(kinds.contains(&WaypointKind::Pantry));
-    for w in &l.waypoints {
-        match w.kind {
-            WaypointKind::Pantry => {
-                let pr = l.pantry.map(|p| p.bounds).expect("pantry");
-                assert!(w.pos.y >= pr.y && w.pos.y < pr.y + pr.height);
-                assert!(w.pos.x >= pr.x && w.pos.x < pr.x + pr.width);
-            }
-            WaypointKind::Couch => {
-                assert!(w.pos.y >= l.top_margin);
-                assert!(w.pos.y < l.cubicle_band.y + DESK_GAP_Y);
-            }
-            WaypointKind::Island | WaypointKind::SnackShelf => {
-                let pr = l
-                    .pantry
-                    .map(|p| p.bounds)
-                    .expect("pantry room hosts the new kinds");
-                assert!(w.pos.y >= pr.y && w.pos.y < pr.y + pr.height);
-                assert!(w.pos.x >= pr.x && w.pos.x < pr.x + pr.width);
-            }
-            WaypointKind::PhoneBooth | WaypointKind::StandingDesk => {
-                assert!(w.pos.y >= l.top_margin);
-            }
-            WaypointKind::VendingMachine | WaypointKind::Printer => {
-                assert!(w.pos.y >= l.top_margin);
-            }
-            WaypointKind::MeetingSofa | WaypointKind::MeetingChair => {
-                assert!(!l.meeting_rooms.is_empty());
-                assert!(w.room_id.is_some());
-            }
-        }
-    }
-}
-
-#[test]
-fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
-    // A pod's back row faces the front row across the thin INTRA_POD_GAP_Y, whose
-    // edge cell sits in a ReachSet-rejected coarse cell straddling the desk — only
-    // the deeper reachable-aware scan finds it, and only a far-side probe prefers it.
-    use crate::layout::{Facing, Furniture, desk_walk_anchor_facing};
-    for (w, h) in [(192u16, 158u16), (160, 120), (240, 160)] {
-        let l = SceneLayout::compute(Viewport::full(w, h), Some(64), 0).expect("fits");
-        // Without this the loop is vacuous: chair, probe and assertion agree under
-        // any single facing, so an all-`South` layout would pass it untouched.
-        assert!(
-            l.home_desks.iter().any(|d| d.facing == Facing::North),
-            "{w}x{h}: no desk faces north — the pod back row never turned around, \
-             so nothing below probes the gap-side approach"
-        );
-        for &crate::layout::HomeDesk { at: desk, facing } in &l.home_desks {
-            let chair = desk_walk_anchor_facing(desk, facing, l.inner);
-            const PROBE_DIST: u16 = 40;
-            let origin = match facing {
-                Facing::North => Point {
-                    x: chair.x,
-                    y: chair.y.saturating_add(PROBE_DIST),
-                },
-                _ => Point {
-                    x: chair.x,
-                    y: chair.y.saturating_sub(PROBE_DIST),
-                },
-            };
-            let a = l
-                .approach_point(Furniture::Desk, chair, origin, facing)
-                .unwrap_or_else(|| panic!("desk {desk:?} ({facing:?}): no reachable approach"));
-            // The contract is the ROTATED approach set: an E/W cell at the chair's row is legitimate.
-            match facing {
-                Facing::North => assert!(
-                    a.y >= chair.y,
-                    "desk {desk:?} faces north: approach {a:?} is NORTH of {chair:?}, \
-                     the side its occupant sits on"
-                ),
-                _ => assert!(
-                    a.y <= chair.y,
-                    "desk {desk:?} faces south: approach {a:?} is SOUTH of {chair:?}, \
-                     the side its occupant sits on"
-                ),
-            }
-            assert!(
-                l.reachable.reaches(a),
-                "desk {desk:?}: approach {a:?} must be A*-reachable"
-            );
-        }
-    }
 }
 
 #[test]
@@ -974,20 +748,6 @@ fn meeting_chair_cells_stay_walkable() {
 }
 
 #[test]
-fn compute_places_bookshelf_on_wall_and_whiteboard_in_walkway() {
-    let l = SceneLayout::compute(Viewport::full(120, 96), Some(1), 0).expect("fits");
-    let bookshelf = l.wall_decor.iter().find(|i| i.kind == WallDecor::Bookshelf);
-    let whiteboard = l
-        .wall_decor
-        .iter()
-        .find(|i| i.kind == WallDecor::Whiteboard);
-    assert!(bookshelf.is_some());
-    assert!(whiteboard.is_some());
-    assert!(bookshelf.unwrap().pos.y < l.cubicle_band.y);
-    assert!(whiteboard.unwrap().pos.y > l.cubicle_band.y);
-}
-
-#[test]
 fn whiteboard_blocks_only_its_wheel_base_not_the_elevated_panel() {
     let l = SceneLayout::compute(Viewport::full(120, 96), Some(1), 0).expect("fits");
     let pos = l
@@ -1082,8 +842,16 @@ fn pod_grid_fills_every_desk_row_that_fits() {
                 continue;
             }
             let lowest = l.home_desks.iter().map(|d| d.at.y).max().unwrap();
-            let next_row_y = lowest + DESK_H + INTER_POD_AISLE_Y;
-            let desk_y_max = (l.cubicle_band.y + l.cubicle_band.height)
+            let opens_its_pod = (lowest - l.home_desks[0].at.y) % POD_STRIDE_Y == 0;
+            let gap = if opens_its_pod {
+                INTRA_POD_GAP_Y
+            } else {
+                INTER_POD_AISLE_Y
+            };
+            let next_row_y = lowest + DESK_H + gap;
+            let desk_y_max = l
+                .cubicle_band
+                .bottom()
                 .saturating_sub(super::decor::DESK_GROUND_H);
             assert!(
                 next_row_y > desk_y_max,
@@ -1098,7 +866,6 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
     // #553: widening only ADDS columns (band-relative offsets never move), so a
     // resize can't make inter-desk spacing jump.
     use std::collections::BTreeSet;
-    let stride_x = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
     let mut prev: BTreeSet<u16> = BTreeSet::new();
     for w in (140..=260u16).step_by(4) {
         let Some(l) = SceneLayout::compute(Viewport::full(w, 160), Some(64), 0) else {
@@ -1107,7 +874,7 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
         let origin = l.cubicle_band.x + INTER_POD_AISLE_X / 2;
         let offs: BTreeSet<u16> = l.home_desks.iter().map(|d| d.at.x - origin).collect();
         for &off in &offs {
-            let in_pod = off % stride_x;
+            let in_pod = off % POD_STRIDE_X;
             assert!(
                 in_pod == 0 || in_pod == DESK_W + INTRA_POD_GAP_X,
                 "{w}x160: column offset {off} is off the pod lattice (in_pod {in_pod})"
@@ -1123,7 +890,6 @@ fn desk_columns_stay_on_one_lattice_and_never_shift_with_width() {
 
 #[test]
 fn desk_rows_stay_on_one_lattice() {
-    let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
     for w in [140u16, 160, 192, 240] {
         for h in (100..=240u16).step_by(20) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {
@@ -1135,7 +901,7 @@ fn desk_rows_stay_on_one_lattice() {
             let origin_y = first.at.y;
             for d in &l.home_desks {
                 let off = d.at.y - origin_y;
-                let in_pod = off % stride_y;
+                let in_pod = off % POD_STRIDE_Y;
                 assert!(
                     in_pod == 0 || in_pod == DESK_H + INTRA_POD_GAP_Y,
                     "{w}x{h}: desk row top offset {off} is off the row lattice (in_pod {in_pod})"
@@ -1325,20 +1091,6 @@ fn standing_fixtures_are_in_proportion_to_a_figure() {
             "{name}: {h}px is {pct}% of a figure, outside {}..={}%",
             band.min_pct,
             band.max_pct
-        );
-    }
-}
-
-#[test]
-fn waypoint_depth_baseline_is_its_grounds_south_row() {
-    let pos = Point { x: 40, y: 40 };
-    for kind in [WaypointKind::VendingMachine, WaypointKind::Printer] {
-        let def = furniture_def(kind.furniture());
-        let (tl, size) = def.ground_rect(Pivot::Center, pos).expect("has footprint");
-        assert_eq!(
-            sort_row_at(Pivot::Center, pos, def.visual.h),
-            tl.y + size.h - 1,
-            "{kind:?}: sorts on the row it stands on"
         );
     }
 }

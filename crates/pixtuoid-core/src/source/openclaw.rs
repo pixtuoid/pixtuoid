@@ -43,7 +43,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "OpenClaw",
     label_prefix: "ok",
-    verified_version: "2026.12.20",
+    verified_version: "2026.12.27",
     version_probe: Some(&["openclaw", "--version"]),
     home_env: None,
     kind: SourceKind::Daemon {
@@ -104,8 +104,8 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L615,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L214-L219),
-    // so a gateway already running when pixtuoid boots stays invisible until its
-    // next event.
+    // so a gateway already running when pixtuoid boots stays invisible until it
+    // next sends a session's or a turn's start, and a Copilot turn sends none.
     // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],

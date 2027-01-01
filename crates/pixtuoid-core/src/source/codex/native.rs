@@ -41,7 +41,7 @@ fn is_rollout_filename(path: &Path) -> bool {
 /// Source that watches the Codex session transcript directory.
 #[derive(Debug)]
 pub struct CodexSource {
-    /// The watched Codex `sessions` rollout root (`~/.codex/sessions`).
+    /// The watched Codex rollout root: `sessions` under [`codex_home`].
     pub sessions_root: PathBuf,
 }
 
@@ -71,8 +71,7 @@ impl Source for CodexSource {
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: None,
-    head_label: None,
-    derive_label: None,
+    path_label: None,
     cwd_derive: None,
 };
 

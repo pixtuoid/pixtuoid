@@ -6,14 +6,20 @@ fail() {
     exit 1
 }
 
+# The script of the one step the jq filter `$2` selects in the workflow or action
+# `$1`, behind the flags GitHub runs it under: `bash -e` with no `shell:`,
+# `bash -eo pipefail` with `shell: bash`
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+step_script() {
+    yq -o=json '.' "$1" | jq -e -r --arg name "${3:-}" "[$2]"'
+        | if length == 1 then .[0] else error("\(length) steps match") end
+        | ({"null": "set -e", "bash": "set -eo pipefail"}["\(.shell)"] // error("unknown shell: \(.shell)"))
+          + "\n" + (.run // error("the step runs nothing"))'
+}
 workflow_step_script() {
-    local yaml_file="$1"
-    local step_name="$2"
-    STEP_NAME="$step_name" yq -e -r '
-        [.jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .run]
-        | select(length == 1)
-        | .[0]
-    ' "$yaml_file" || fail "$yaml_file has no single step named \"$step_name\""
+    # shellcheck disable=SC2016  # jq variables, not shell ones
+    step_script "$1" '.jobs[].steps[]? | select(.name == $name)' "$2" ||
+        fail "$1 has no single step named \"$2\" to run"
 }
 
 test_dir="$(mktemp -d)"
@@ -22,13 +28,15 @@ trap 'rm -rf "$test_dir"' EXIT
 fake_bin="$test_dir/bin"
 mkdir -p "$fake_bin"
 
+ci_files=(.github/workflows/*.yml .github/actions/*/action.y*ml)
+
 # A `tools:` word that is no mise.toml key is dropped by MISE_ENABLE_TOOLS and
 # installs nothing, so the job runs whatever the runner has, or fails late. A computed value would escape that
 # check, and setup-tools writes it to GITHUB_ENV, so only setup-cargo-just's
 # own forwarding of its input may carry an expression.
 mise_keys="$(yq -p toml -o=json '.tools | keys | .[]' mise.toml | jq -r '.')" || fail "mise.toml has no [tools]"
 tools_words=""
-for f in .github/workflows/*.yml .github/actions/*/action.y*ml; do
+for f in "${ci_files[@]}"; do
     values="$(yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | test("/setup-(tools@|cargo-just$)")) | (.with.tools // empty)')" ||
         fail "cannot read the tools: values of $f"
     while IFS= read -r value; do
@@ -45,28 +53,45 @@ done
 [[ -n "$tools_words" ]] || fail "no setup-tools/setup-cargo-just caller passes tools"
 unknown_tools="$(comm -23 <(sort -u <<<"$tools_words") <(sort <<<"$mise_keys"))"
 [[ -z "$unknown_tools" ]] || fail "tools: words that are no mise.toml [tools] key: $unknown_tools"
-# The justfile reads `mise env` on every run, so a mise.toml that needs `mise
-# trust` (a `[tool_alias]` table does) breaks just in each fresh checkout.
-# A clean env: mise trusts every file under CI=true, and a caller's mise
-# config or state could trust it too.
-mise_untrusted() {
-    mkdir -p "$test_dir/$1/home" && cp "$2" "$test_dir/$1/mise.toml"
-    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_OFFLINE=1 mise env --paths >/dev/null 2>&1)
+# A package an apt-install caller names but mise.toml lacks leaves a clone short
+# of it. A computed list is skipped: site.yml's is Chromium's, for its e2e.
+ci_packages="$(
+    for f in "${ci_files[@]}"; do
+        yq -o=json '.' "$f" | jq -r '.. | objects | select((.uses // "") | endswith("/apt-install")) | .with.packages | select(contains("${{") | not) | splits(" +")' ||
+            exit 1
+    done
+)" || fail "cannot read CI's apt packages"
+[[ -n "$ci_packages" ]] || fail "no apt-install caller names a package"
+clone_packages="$(yq -p toml -o=json '.bootstrap.packages | keys | .[]' mise.toml | jq -r 'ltrimstr("apt:")')" || fail "mise.toml has no [bootstrap.packages]"
+unlisted_packages="$(comm -23 <(sort -u <<<"$ci_packages") <(sort <<<"$clone_packages"))"
+[[ -z "$unlisted_packages" ]] || fail "apt packages CI installs that mise.toml's [bootstrap.packages] lacks: $unlisted_packages"
+# mise.toml needs `mise trust`, and the justfile reads `mise env` on every run,
+# so without its `--yes` just fails in each fresh checkout. A clean env, since CI,
+# a caller's own mise state and the machine's config can each trust it too
+# (https://github.com/jdx/mise/blob/v2026.10.11/docs/security.md#configuration-trust).
+just_untrusted() {
+    mkdir -p "$test_dir/$1/home" "$test_dir/$1/etc" && cp mise.toml "$2" "$test_dir/$1/"
+    (cd "$test_dir/$1" && env -i PATH="$PATH" HOME="$test_dir/$1/home" MISE_SYSTEM_CONFIG_DIR="$test_dir/$1/etc" just --justfile "${2##*/}" --evaluate _mise_paths >/dev/null 2>&1)
 }
-mise_untrusted untrusted mise.toml ||
-    fail "mise.toml needs \`mise trust\`, so a fresh checkout's just fails"
-{ cat mise.toml && printf '\n[tool_alias]\nprobe = "aqua:jqlang/jq"\n'; } >"$test_dir/aliased.toml"
-! mise_untrusted aliased "$test_dir/aliased.toml" ||
-    fail "the untrusted-mise probe passes a [tool_alias] table, so it cannot fire"
+just_untrusted trusting justfile ||
+    fail "just fails in a fresh checkout, whose mise.toml nobody has trusted"
+sed 's/mise env --yes /mise env /' justfile >"$test_dir/asking.just"
+! just_untrusted asking "$test_dir/asking.just" ||
+    fail "the fresh-checkout probe passes a justfile without \`--yes\`, so it cannot fire"
 
-# ── wait-ci-gate.yml: both release paths wait for their own commit's ci-gate ──
-wait_workflow=.github/workflows/wait-ci-gate.yml
-wait_step="Wait for ci-gate on this commit"
+# A mistyped hook phase would leave each new clone's git hooks off, and a later
+# place, in the phase or out, would let a failed install skip them.
+yq -e -p toml '.bootstrap.hooks.pre-packages[0] == "git config core.hooksPath .githooks"' mise.toml >/dev/null 2>&1 ||
+    fail "\`mise bootstrap\` does not activate the git hooks before its installs"
+
+# ── wait-gate.yml: both release paths wait for a gate of their own commit ──
+wait_workflow=.github/workflows/wait-gate.yml
+wait_step="Wait for the gate on this commit"
 wait_script="$(workflow_step_script "$wait_workflow" "$wait_step")"
 wait_env() { STEP_NAME="$wait_step" yq -e -r ".jobs[].steps[] | select(.name == strenv(STEP_NAME)) | .env.$1" "$wait_workflow"; }
-wait_check="$(wait_env CHECK_NAME)" || fail "\"$wait_step\" has no CHECK_NAME"
-[[ "$wait_check" == "$(yq -e -r '.jobs.gate.name' .github/workflows/ci.yml)" ]] ||
-    fail "\"$wait_step\" waits for $wait_check, not ci.yml's gate"
+[[ "$(wait_env CHECK_NAME)" == "\${{ inputs.check }}" ]] || fail "\"$wait_step\" waits for another check than its caller names"
+[[ "$(yq -e -r '.jobs.gate.name + " " + .jobs.full-gate.name' .github/workflows/ci.yml)" == "ci-gate full-gate" ]] ||
+    fail "ci.yml names its gates otherwise than the release workflows wait for them"
 [[ "$(wait_env SHA)" == "\${{ github.sha }}" ]] || fail "\"$wait_step\" waits on another commit than its caller's"
 
 # Each call answers the next of FAKE_CHECK_PAGES, the last one repeating, and
@@ -105,7 +130,7 @@ no_runs='{"check_runs":[]}'
 assert_wait() {
     local expect="$1" label="$2" pages="$3"
     rm -f "$test_dir/check-calls" "$test_dir/check-calls.sleeps"
-    if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME="$wait_check" \
+    if PATH="$fake_bin:$PATH" CHECK_CALLS="$test_dir/check-calls" CHECK_NAME=full-gate \
         FAKE_CHECK_PAGES="$pages" GH_TOKEN=test-token POLL_SECONDS=0 REPOSITORY=owner/repo SHA=abc1234 \
         bash -c "$wait_script" >/dev/null 2>&1; then
         [[ "$expect" == pass ]] || fail "the release wait passed $label"
@@ -113,12 +138,12 @@ assert_wait() {
         [[ "$expect" == fail ]] || fail "the release wait failed $label"
     fi
 }
-assert_wait pass "a ci-gate that passes after running" \
+assert_wait pass "a gate that passes after running" \
     "$no_runs"$'\n'"$(check_page github-actions in_progress "")"$'\n'"$(check_page github-actions completed success)"
 assert_wait fail "an API failure" error
-assert_wait fail "a failed ci-gate" "$(check_page github-actions completed failure)"
-assert_wait fail "a cancelled ci-gate" "$(check_page github-actions completed cancelled)"
-assert_wait fail "a skipped ci-gate" "$(check_page github-actions completed skipped)"
+assert_wait fail "a failed gate" "$(check_page github-actions completed failure)"
+assert_wait fail "a cancelled gate" "$(check_page github-actions completed cancelled)"
+assert_wait fail "a skipped gate" "$(check_page github-actions completed skipped)"
 assert_wait fail "another app's passing check of that name" "$(check_page impostor completed success)"
 
 # ── release-plz.yml: only a merged release PR waits for CI and publishes ──
@@ -230,7 +255,7 @@ assert_brew "a formula homebrew-core changed" "${bumped/delivered a test event/a
 # action's own bound, and the install never runs under it or after a failed
 # download.
 apt_action=.github/actions/apt-install/action.yml
-apt_script="$(yq -e -r '.runs.steps[0].run' "$apt_action")" || fail "apt-install has no run step"
+apt_script="$(step_script "$apt_action" '.runs.steps[0]')" || fail "apt-install has no run step"
 apt_attempts="$(yq -e -r '.runs.steps[0].env.ATTEMPTS' "$apt_action")" || fail "apt-install sets no ATTEMPTS"
 apt_bound="$(yq -e -r '.runs.steps[0].env.ATTEMPT_TIMEOUT' "$apt_action")" || fail "apt-install sets no ATTEMPT_TIMEOUT"
 ((apt_attempts > 1)) || fail "apt-install allows $apt_attempts attempt(s), so nothing retries"
@@ -296,9 +321,12 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 [[ "$(apt_count '^apt-get .*install -y --no-install-recommends')" == 2 ]] ||
     fail "apt-install did not drop recommends from both the download and the install: $(<"$apt_dir/log")"
 
+# The tracked files stdin names.
+tracked_files() { comm -12 <(grep -oE '[[:alnum:]_./-]+' | sort -u) <(git ls-files | sort); }
+
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
-changed_script="$(yq -e -r '.runs.steps[0].run' .github/actions/path-changed/action.yml)" ||
+changed_script="$(step_script .github/actions/path-changed/action.yml '.runs.steps[0]')" ||
     fail "path-changed has no run step"
 repo="$test_dir/changed-repo"
 git init -q "$repo" && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -307,18 +335,30 @@ git -C "$repo" checkout -qb pr && echo b >"$repo/other" && git -C "$repo" rm -q 
 git -C "$repo" checkout -q - && git -C "$repo" merge -q --no-ff --no-edit pr
 changed() {
     : >"$test_dir/changed-output"
-    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -c "$changed_script") ||
+    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" NPM="${4:-false}" bash -c "$changed_script") ||
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
-[[ "$(changed "$repo" pull_request gone)" == true ]] || fail "path-changed missed a path the PR deletes"
-if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock no-such-file" bash -c "$changed_script") >/dev/null 2>&1; then
-    fail "path-changed judged a path that exists on neither side"
+if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock gone" NPM=false bash -c "$changed_script") >/dev/null 2>&1; then
+    fail "path-changed judged a path the PR deletes"
 fi
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
+# Read from setup-npm, so a new version file fails here until `npm` compares it.
+npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
+    fail "cannot read the files setup-npm reads Node's and npm's versions from"
+[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
+npm_sources+=$'\n'.github/actions/setup-npm/action.yml
+mkdir -p "$repo/.github/actions/setup-npm"
+for source in $npm_sources; do echo a >"$repo/$source"; done
+git -C "$repo" add . && git -C "$repo" commit -qm sources
+for source in $npm_sources; do
+    echo b >"$repo/$source" && git -C "$repo" commit -qam "$source"
+    [[ "$(changed "$repo" pull_request lock true)" == true ]] || fail "path-changed's \`npm\` missed $source"
+done
+[[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed compared setup-npm with \`npm\` false"
 git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -C "$test_dir/no-parent" add lock &&
     git -C "$test_dir/no-parent" -c user.email=t@t -c user.name=t commit -q -m only
 [[ "$(changed "$test_dir/no-parent" pull_request lock 2>"$test_dir/no-parent.err")" == true ]] ||
@@ -326,8 +366,8 @@ git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
 
-# ── hermetic-nightly.yml: the file job carries out the plan `hermetic::issues` made ──
-file_script="$(workflow_step_script .github/workflows/hermetic-nightly.yml "File the planned issues")"
+# ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
+file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"
 file_bin="$test_dir/file-bin"
 mkdir -p "$file_bin"
 cat >"$file_bin/gh" <<'STUB'
@@ -335,7 +375,7 @@ cat >"$file_bin/gh" <<'STUB'
 printf '%s\n' "$*" >>"$GH_LOG"
 [[ "$*" != "${FAKE_FAIL:-}" ]] || exit 1
 if [ "$1 $2" = "issue list" ]; then
-    printf '%s' '[{"number":5,"body":"<!-- hermetic-source: hermes -->\nx"},{"number":7,"body":"y\n  <!-- hermetic-leg: macos-1 -->  "},{"number":8,"body":"<!-- hermetic-source: codex -->"},{"number":1658,"body":"hermetic: a pin bump failed"}]'
+    printf '%s' '[{"number":5,"body":"<!-- hermetic-source: hermes -->\nx"},{"number":7,"body":"y\n  <!-- hermetic-leg: macos-1 -->  "},{"number":8,"body":"<!-- nightly-job: Site / e2e -->"},{"number":1658,"body":"hermetic: a pin bump failed"}]'
 fi
 while [ $# -gt 1 ]; do
     if [ "$1" = --body-file ]; then cat "$2" >>"$GH_BODIES"; fi
@@ -386,9 +426,9 @@ for refused in 'close issue 1658' 'reopen issue 99' 'open issue t'; do
 done
 [[ "$(<"$test_dir/gh.log")" == "$listed"$'\n'"issue comment 7 --body-file $test_dir/body.md" ]] ||
     fail "a refused action reached gh, or stopped the rest: $(<"$test_dir/gh.log")"
-# With no list of the hermetic issues, every number is refused, and an open still files.
+# With no list of the nightly's issues, every number is refused, and an open still files.
 if file_plan "$plan" "$listed"; then
-    fail "the file step passed without the hermetic issues listed"
+    fail "the file step passed without the nightly's issues listed"
 fi
 [[ "$(grep -c '^issue \(comment\|reopen\|close\)' "$test_dir/gh.log")" == 0 ]] ||
     fail "an unlisted number reached gh: $(<"$test_dir/gh.log")"
@@ -419,6 +459,42 @@ if file_plan '{"actions":[{"do":"open","title":"hermetic: hermes","body":"'"$ope
     fail "the file step passed a plan whose lost is no list"
 fi
 if grep -q '^issue create' "$test_dir/gh.log"; then fail "a rejected plan filed an issue: $(<"$test_dir/gh.log")"; fi
+
+# ── cache-cleanup.yml: of each rust cache family's generations on main, all but
+# the newest are deleted, and no other family's ──
+prune_script="$(workflow_step_script .github/workflows/cache-cleanup.yml "Delete superseded main-ref rust caches")"
+prune_bin="$test_dir/prune-bin"
+mkdir -p "$prune_bin"
+cat >"$prune_bin/gh" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "cache list" ]]; then
+    [[ " $* " == *" --ref refs/heads/main --key v1-rust- "* ]] || exit 1
+    printf '%s' "$FAKE_CACHES"
+else
+    echo "$*" >>"$GH_LOG"
+    [[ "$3" != 12 ]]
+fi
+STUB
+chmod +x "$prune_bin/gh"
+prune() { # the listing gh answers with: the step's status
+    : >"$test_dir/prune.log"
+    PATH="$prune_bin:$PATH" GH_LOG="$test_dir/prune.log" FAKE_CACHES="$1" bash -eo pipefail -c "$prune_script" >"$test_dir/prune.out" 2>&1
+}
+# The newest is listed first in one family and last in another, so listing order
+# isn't what keeps it. 20 and 21 differ from the 1x family in the env hash alone.
+caches='[
+{"id":10,"key":"v1-rust-test-Linux-x64-aaaa1111-00000001","createdAt":"2026-10-03T00:00:00Z"},
+{"id":11,"key":"v1-rust-test-Linux-x64-aaaa1111-00000002","createdAt":"2026-10-01T00:00:00Z"},
+{"id":12,"key":"v1-rust-test-Linux-x64-aaaa1111-00000003","createdAt":"2026-10-02T00:00:00Z"},
+{"id":20,"key":"v1-rust-test-Linux-x64-bbbb2222-00000001","createdAt":"2026-09-01T00:00:00Z"},
+{"id":21,"key":"v1-rust-test-Linux-x64-bbbb2222-00000002","createdAt":"2026-09-02T00:00:00Z"},
+{"id":30,"key":"v1-rust-lint-Linux-x64-aaaa1111-00000001","createdAt":"2026-08-01T00:00:00Z"}]'
+prune "$caches" || fail "the cache prune failed: $(<"$test_dir/prune.out")"
+[[ "$(sort "$test_dir/prune.log")" == $'cache delete 11\ncache delete 12\ncache delete 20' ]] ||
+    fail "the cache prune deleted other than each family's older generations: $(<"$test_dir/prune.log")"
+grep -qxF '::warning::cache 12 not deleted' "$test_dir/prune.out" ||
+    fail "the cache prune did not name the delete that failed: $(<"$test_dir/prune.out")"
+if prune 'not json'; then fail "the cache prune passed on a listing it could not read"; fi
 
 # ── justfile api-surface: the leak check names each reference to a stripped
 # item, in a signature or a `pub use`, its own crate's or a published sibling's

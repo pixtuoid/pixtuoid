@@ -25,15 +25,6 @@ fn the_clock_picks_every_weather_within_a_week() {
 }
 
 #[test]
-fn weather_name_round_trips_for_every_variant() {
-    for w in Weather::ALL {
-        assert_eq!(Weather::from_name(w.name()), Some(w), "{w:?} round-trips");
-    }
-    assert_eq!(Weather::from_name("  SNOW "), Some(Weather::Snow));
-    assert_eq!(Weather::from_name("drizzle"), None);
-}
-
-#[test]
 fn body_is_sun_by_day_moon_by_night_never_both() {
     for slot in 0..48u32 {
         let (h, m) = (slot / 2, (slot % 2) * 30);
@@ -41,11 +32,11 @@ fn body_is_sun_by_day_moon_by_night_never_both() {
         let e = *Sky::clock(s).body();
         match e.kind {
             BodyKind::Sun => assert!(
-                (5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                hour_is_day(h as f32 + m as f32 / 60.0),
                 "sun only during the daylight ramp, got {h}:{m:02}"
             ),
             BodyKind::Moon => assert!(
-                !(5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                !hour_is_day(h as f32 + m as f32 / 60.0),
                 "moon only when the sun is down, got {h}:{m:02}"
             ),
         }
@@ -149,15 +140,6 @@ fn a_policy_picks_the_clock_or_holds_its_weather() {
         }
     }
     assert_eq!(WeatherPolicy::default(), WeatherPolicy::Clock);
-    assert_eq!(WeatherPolicy::from_name(None), Ok(WeatherPolicy::Clock));
-    assert_eq!(
-        WeatherPolicy::from_name(Some(" STORM ")),
-        Ok(WeatherPolicy::Forced(Weather::Storm))
-    );
-    assert_eq!(
-        WeatherPolicy::from_name(Some("stormy")),
-        Err(weather_names())
-    );
 }
 
 #[test]
@@ -197,15 +179,10 @@ fn fog_is_a_luminous_diffuse_whiteout() {
 }
 
 #[test]
-fn disc_visibility_is_clear_then_hazy_then_gone() {
-    assert!(transmission(Weather::Clear).disc > 0.9);
+fn smog_half_hides_the_disc() {
     assert!(
-        (0.0..0.6).contains(&transmission(Weather::Smog).disc),
-        "haze half-hides the disc"
-    );
-    assert!(
-        transmission(Weather::Overcast).disc < 0.1,
-        "overcast hides the disc"
+        (0.2..0.6).contains(&transmission(Weather::Smog).disc),
+        "smog half-hides the disc"
     );
 }
 

@@ -15,18 +15,27 @@ this file first.
 
 ## Build & test
 
-You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
-[activated](https://mise.jdx.dev/getting-started.html#activate-mise): its
-`mise install` brings `just` and the other dev tools. On Linux you also need
-`pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
-and, with no GPU driver, Mesa's software Vulkan for the GPU
-tests (`apt install mesa-vulkan-drivers`).
+You need [`rustup`](https://rustup.rs) 1.28 or later and
+[`mise`](https://mise.jdx.dev),
+[activated](https://mise.jdx.dev/getting-started.html#activate-mise). Then, once
+per clone, and again when `rust-toolchain.toml`'s channel moves, as the new
+toolchain comes without rust-analyzer:
+
+```bash
+mise bootstrap   # `--yes` where nobody can answer its prompts
+```
+
+It activates the git hooks (`pre-commit` runs `just fmt-check`, `pre-push` runs
+`just preflight`), then installs rust-analyzer, the system packages on Debian
+and Ubuntu, and the dev tools, all as [`mise.toml`](../mise.toml) lists them. On
+another Linux, install those packages' equivalents yourself. On Windows, work in
+WSL2: neither `mise bootstrap` nor the pre-push hook passes on Windows itself.
 
 ```bash
 just              # list recipes
 just preflight    # the pre-push gate; `full` adds some of CI's other Rust recipes (`just --list` shows which)
 just fmt          # auto-format
-just test         # the suite, under cargo-nextest (`just setup-tools`)
+just test         # the suite, under cargo-nextest
 just test -p <crate> <filter>   # fast loop while iterating on one crate
 ```
 
@@ -34,14 +43,13 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-Run `just setup-tools` once per clone. It activates the git hooks (`pre-commit`
-runs `just fmt-check`, `pre-push` runs `just preflight`), then installs the dev
-tools, rust-analyzer included.
-
-`just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
-profiled CLI against a scripted model (aimock), then its install's lifecycle
-and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest.
+`just hermetic [source [scenario]]` runs each profiled CLI against a scripted
+model (aimock), then its install's lifecycle and a daemon's live tier, all with a
+headless pixtuoid. [The full tier](#the-ci-tiers) runs it at each
+`verified_version`; the nightly at each CLI's latest. `--record` skips the
+lifecycle and writes the scenarios' fixtures;
+[the runner's header](../crates/pixtuoid-core/examples/hermetic.rs) has every
+flag.
 
 ## Releasing
 
@@ -109,9 +117,11 @@ steps:
 ### What guards a release
 
 - **The crates.io upload waits for CI.** It runs in the `release` job on the
-  merge push, which first waits for that commit's own `ci-gate`: a failure or
-  a timeout publishes nothing, and re-running the workflow after a passing
-  `ci.yml` re-run resumes it. The wait is in the workflow because the queue
+  merge push, which first waits for that commit's own `full-gate`, the check
+  only a run of [the full tier](#the-ci-tiers) passes: a failure or a timeout
+  publishes nothing. Re-run `ci.yml`, or dispatch it on a ref at that commit
+  where its run skipped the full tier; once `full-gate` passes, re-running the
+  workflow resumes it. The wait is in the workflow because the queue
   can land other PRs while a release PR is open, so no merge-time check
   proves the tree it publishes.
 - **Credentials.** `release-plz.yml`'s `release-pr` and `release` jobs
@@ -131,8 +141,8 @@ features on macOS *and* Linux: the one configuration our release never builds.
 
 - [`pixtuoid.rb`](../.github/actions/packaging-build/pixtuoid.rb) is the
   formula we hold them to. packaging-build runs Homebrew's own
-  `brew install --build-from-source` and `brew test` of it in the full tier
-  (`main` and the merge queue), sandboxes included. A new system-library
+  `brew install --build-from-source` and `brew test` of it in the nightly and
+  before a release publishes, sandboxes included. A new system-library
   dependency, or a `test do` this tree breaks (see the "homebrew-core
   contract" comments), fails there and is fixed in that file.
 - A dispatch warns with the diff wherever homebrew-core's copy differs, and
@@ -254,15 +264,15 @@ A PR merges only when, at its final head:
 - and what no check can confirm holds:
   - every review of that head is posted and read;
   - every finding's thread is resolved by its [disposition](#dispositions);
-  - no confirmed blocking finding is open;
   - the must-run results are in the PR body.
 
 Two special cases:
 
 - Open a thread for a bot's finding posted only in its review body.
-- A refuted blocking finding needs no push. Resolve its thread with the
-  disposition and re-run the review (`gh run rerun <id> --failed`); its
-  verifier judges the refutation once.
+- A CI review finding answered without a push, by a refutation or a linked PR,
+  leaves that review's check red: resolve its thread with the disposition and
+  re-run the review (`gh run rerun <id> --failed`), whose verifier judges the
+  answer.
 
 #### Queueing
 
@@ -273,14 +283,36 @@ Two special cases:
   ([queue](https://docs.mergify.com/commands/queue/#pushing-while-the-command-waits)),
   so comment again after one.
 - A session or the owner queues a bot's PR only after reading what no review
-  sees: `media-regen.yml`'s images, and `hermetic-nightly.yml`'s whole diff,
+  sees: `media-regen.yml`'s images, and `nightly.yml`'s whole diff,
   fixtures included.
+
+#### The CI tiers
+
+Each tier adds to the ones above it. A check scoped to a PR's paths (Raycast's,
+the site's, or a `ci-lint.yml` step's) runs on no push to `main` and no
+dispatch, but for the site's in the full tier.
+
+| Tier | Runs | On |
+| --- | --- | --- |
+| Light | The jobs of `ci.yml`'s groups that no tier's `if:` holds back | Every push to a PR |
+| Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`ci.yml`'s `full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+
+- `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
+  files the issues `hermetic::issues` plans. A job no runner took files
+  none, but a leg is judged by the verdicts file an earlier attempt of its run
+  left, if there is one.
+- So a break only the full tier sees can reach `main`, and the site's deploy,
+  until a nightly's job runs and files it, or until a release's run where only a
+  CLI's pinned release shows it. That is why
+  [REVIEW.md's must-run](../REVIEW.md#must-run) asks some PRs for a
+  `just hermetic` run.
 
 #### How Mergify merges
 
 - It tests up to `batch_size` PRs together on a draft PR
-  (`mergify/merge-queue/…`) running the full tier, then merges the PRs
-  themselves.
+  (`mergify/merge-queue/…`) running [the merge tier](#the-ci-tiers), then
+  merges the PRs themselves.
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
   ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),
@@ -321,31 +353,35 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. | `REFUTED: … — <mechanism>` |
-| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: split it off into #N. | `RE-SCOPED → #N: …` |
-| FOLLOW-UP → #N | Real and reachable at the base, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted, with no mechanism added, on a ground that [the review's verifier](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) drops one on. | `REFUTED: … — <mechanism or cite>` |
+| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
+| FOLLOW-UP → #N | `pre-existing`, as [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) defines it, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
 
-- **Reachable first.** Before adding code for a finding, establish that its
-  case is reachable. When a test or sweep shows it isn't, that test is the
+- **Shown first.** Before a finding's fix adds a mechanism, establish that its
+  case is met, or that it is one of the exceptions
+  [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
+  names. When a test or sweep shows the case can't be met, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
-- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect inside
-  code this change already touches, pulling in no new must-run item. A breach
-  of a written rule there is fixed in place whatever it pulls in (AGENTS.md's
-  org rules: Refactor).
+- **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
+  pulls in no new must-run item. A defect in an item this change touches is
+  fixed in place whatever it pulls in, unless it is RE-SCOPED.
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
-  [the open-PR cap](../AGENTS.md#workflow) with the fix on its branch.
-- **A re-flag** of an already-dispositioned finding replies with the
-  original's disposition, linked.
+  [the open-PR cap](../AGENTS.md#workflow), with the fix at its head.
+- **A re-flag** by the CI review means that the answer didn't hold, so it gets a
+  new one. Another bot's gets the original's disposition, linked.
 - "Acknowledged" and "surfaced" are not states.
 - At the final merge head, sweep every finding for its disposition. Before
   re-litigating a bot's re-flag, check which commit it was raised against.
 
 ### Convergence contract
 
-A **fold** is the one commit that takes a review round's accepted findings.
+A **fold** is a commit that takes a review round's accepted findings that
+[Dispositions](#dispositions) doesn't send to another PR. One takes them all,
+but a `pre-existing` one fixed in place gets its own
+([the org rules](../AGENTS.md#org-rules)' Refactor).
 
 - **Churn budget**: split a diff whose added + modified lines exceed ~1500
   into stacked PRs before review.
@@ -354,7 +390,8 @@ A **fold** is the one commit that takes a review round's accepted findings.
 - **Deletion census**: before deleting N members of a class, land the full
   list and its criterion in the first commit or the PR body (#943).
 - **Fixes are never put off.**
-  - Each fold takes every accepted finding, whatever code it names.
+  - A round's folds take every accepted finding, whatever code it names, that
+    [Dispositions](#dispositions) doesn't send to another PR.
   - A defect this change introduced is FIXED in it, since a clean-up left for
     later rarely lands
     ([Google](https://google.github.io/eng-practices/review/reviewer/pushback.html#cleaning-it-up-later)).
@@ -363,9 +400,10 @@ A **fold** is the one commit that takes a review round's accepted findings.
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's.
-  - A blocking issue confirmed in a fold stops the loop: revert the fold and
-    re-land smaller, or re-scope.
+    scope), so a fold's findings are the fold's, but for one in the PR's title or
+    body, a `pre-existing` one and an earlier one that the head still has.
+  - A fold that breaks what worked stops the loop: revert it and re-land
+    smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
   user-visible string is a behavior change, a doc comment clap renders as
   `--help` included.
@@ -407,15 +445,19 @@ that fails without it.
      - **How does a hook get its payload?** When not on stdin, the shim needs
        an arm and `shim_stamp_parity.rs` a pin, and it forwards only what a
        decoder reads.
+     - **What ends a call the CLI was killed in?** Where neither an end of its
+       own nor a new turn does once the session is resumed, the transcript's
+       decoder names each reply (`AgentEvent::Reply`), which ends the calls its
+       transcript named before it.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
-   label deriver, and unit tests for mappings no fixture reaches. Format
-   knowledge lives here.
+   `PathLabel` where a path names its agent, and unit tests for mappings no
+   fixture reaches. Format knowledge lives here.
 3. **Implement the `Source` trait**: an async `run(self, tx)` that watches and
    decodes until the session universe ends.
    - **Hook-only CLI?** Skip the decoder, the trait and step 7. Put
-     `transcript: None` in the registry row and the format knowledge in a
-     `HookDecoding::ClaimsAll` decoder, and do step 8 instead.
+     `transcript: None` in the registry row and the format knowledge in its
+     `HookDecoding`, and do step 8 instead.
 4. **Add the module's `DESCRIPTOR`** to `source/registry.rs`'s `REGISTRY`.
    `just test` fails without it.
    - `display_name`, as upstream's README writes it.
@@ -424,8 +466,11 @@ that fails without it.
      a source its tool ids.
    - Truthful capability flags. Lifecycle policy derives from them, so don't
      edit the reducer.
-   - `asking_tools`: each tool that waits on a person, unless the decoder reads
-     an event of that wait's own.
+   - `tools`: what the CLI calls its own tools and their arguments, by its own
+     tool list. Its `asking` holds each tool that waits on a person, unless the
+     decoder reads an event of that wait's own, and its `dispatch` each tool whose
+     every call dispatches a subagent. The literal census holds both to a
+     recording, as it does a literal in the decoder.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:
@@ -434,10 +479,9 @@ that fails without it.
      which only step 8's install target can record, and a
      `harness::reads::WRITE_STAMPS` row for its write stamp, or, for a
      transcript of no events, a `harness::EVENTLESS_TRANSCRIPTS` row, by
-     `tests/sources/merge.rs`; with a transcript alone, the `WRITE_STAMPS`
-     row, by `tests/sources/captures.rs`, which dates a capture by its stamps.
-     Add that row before recording: the strip blanks a stamp no row names,
-     and `just restrip-fixtures` can't restore it;
+     `tests/sources/merge.rs`. Add the `WRITE_STAMPS` row before recording:
+     the strip blanks a stamp no row names, and `just restrip-fixtures` can't
+     restore it;
    - a `PROFILES` row, by `harness/hermetic/mod.rs`;
    - the name in the `sources --json` golden
      (`crates/pixtuoid/tests/snapshots/cli/sources.json`):
@@ -476,8 +520,8 @@ that fails without it.
 10. **Add the per-source badge hue**: a brand const in `pixtuoid-scene`'s
     `theme/mod.rs` with its `by_prefix` arm, and `badge_color` in the manifest
     row. A hue that can't stay legible in every theme is a `SourceColors` field
-    instead, set in each theme file. The legibility and site-bridge tests fail
-    until it exists.
+    instead, set in each theme file. The hue-separation and site-bridge tests
+    fail until it exists.
 11. **Add the roster literal in a second test binary**: a case row in
     `crates/pixtuoid/tests/wire_to_pixels.rs`'s `agent_cases()`. `just test`
     fails without it, but a scoped run misses it.

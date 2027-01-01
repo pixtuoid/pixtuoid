@@ -8,12 +8,13 @@ use toml::{Table, Value};
 use super::hook_cmd::{SOURCE_FLAG, shell_single_quote};
 use super::merge::{self, hook_path_str, install_toml_table, open_toml_table, toml_merge_outcome};
 use super::target::MergeOutcome;
-use super::verify::{SchemaParse, ShimRef, assemble};
+use super::verify::{SchemaParse, assemble};
 use pixtuoid_core::source::jcode::SOURCE_NAME;
 
 /// No `session_start`: each client connection fires one for a provisional
-/// session a resume throws away (`crates/jcode-app-core/src/agent.rs:648`,
-/// `:659` at v0.99.1), so a session registers on its first `turn_start`.
+/// session a resume throws away
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-app-core/src/agent.rs#L542-L553>),
+/// so a session registers on its first `turn_start`.
 pub(crate) const JCODE_EVENTS: &[&str] = &[
     "session_end",
     "turn_start",
@@ -37,12 +38,18 @@ fn home_unresolved() -> anyhow::Error {
 }
 
 const HOME_ENV: &str = "JCODE_HOME";
+const HOOKS_OFF_ENV: &str = "JCODE_HOOKS_DISABLED";
 
+/// A blank `JCODE_HOME` reads as unset, though Jcode takes it verbatim, relative to the
+/// folder it starts in
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L164-L167>):
+/// no install can name that folder.
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
-        // jcode-storage::jcode_dir reads it with `env::var`.
+        // `jcode_dir` reads it with `jcode_env::var`, which errs on non-Unicode like `env::var`.
         .filter(|home| home.to_str().is_some())
-        // jcode-storage::jcode_dir's `dirs::home_dir` (`src/lib.rs:163-170` @ v0.99.1).
+        // `jcode_dir`'s own fallback
+        // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-storage/src/lib.rs#L169-L170).
         .or_else(|| pixtuoid_core::platform::dirs_home_dir().map(|home| home.join(".jcode")))
 }
 
@@ -52,9 +59,9 @@ pub(crate) fn detect_installed() -> bool {
 
 // Jcode's jcode-terminal-launch::parse_hook_command is POSIX-like on every OS,
 // but executes directly: an env prefix would become the executable name
-// (https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
-// https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+// (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
+// https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     ensure!(
         resolved.is_absolute(),
         "Jcode requires an absolute hook binary path"
@@ -69,7 +76,7 @@ fn managed_path(command: &str) -> Option<PathBuf> {
     let path = PathBuf::from(path);
     // Round-trip equality excludes prefixes, suffixes and shell fragments without
     // narrowing explicit shim overrides to one basename.
-    (hook_command(&path, true).ok().as_deref() == Some(command)).then_some(path)
+    (hook_command(&path).ok().as_deref() == Some(command)).then_some(path)
 }
 
 /// Refuses an event whose value holds something other than commands: the merge
@@ -132,9 +139,10 @@ fn retarget(hooks: &mut toml_edit::Table, ours: Option<&str>) {
 
 /// [`retarget`] over an event's list. One an uninstall leaves holding a single
 /// command goes back to that command, the list's comment with it: Jcode reads the
-/// two alike and writes a list of one as its command (`HookCommands`,
-/// jcode-config-types `src/lib.rs:883-912` @ v0.99.1), so that is the form an
-/// install widened it from, and an owner's own list of one reads the same to Jcode.
+/// two alike and writes a list of one as its command
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-config-types/src/lib.rs#L835-L865>),
+/// so that is the form an install widened it from, and an owner's own list of one
+/// reads the same to Jcode.
 fn retarget_list(
     list: &mut toml_edit::Value,
     ours: Option<&str>,
@@ -190,13 +198,49 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
+/// The variable whose value Jcode reads in place of `event`'s config hook, an empty one
+/// turning it off
+/// (<https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config/env_overrides.rs#L535-L570>).
+fn override_env(event: &str) -> String {
+    format!("JCODE_HOOK_{}", event.to_ascii_uppercase())
+}
+
+/// What in this process's environment overrides our hooks: notes, since the Jcode that runs
+/// may have started from another.
+fn env_notes() -> Vec<String> {
+    let mut notes = Vec::new();
+    // Jcode asks only whether it is there
+    // (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L357-L359).
+    if std::env::var_os(HOOKS_OFF_ENV).is_some() {
+        notes.push(format!(
+            "this environment sets {HOOKS_OFF_ENV}, which turns every Jcode hook off: unset it"
+        ));
+    }
+    let overrides: Vec<String> = JCODE_EVENTS
+        .iter()
+        .map(|event| override_env(event))
+        .filter(|var| {
+            // Not `text_env`, which reads the empty value that turns a hook off as unset.
+            std::env::var_os(var).is_some()
+        })
+        .collect();
+    if !overrides.is_empty() {
+        notes.push(format!(
+            "this environment sets {}, each read in place of config.toml's hook for its event: \
+             unset each, and keep any command of your own in config.toml's `[hooks]`",
+            overrides.join(", ")
+        ));
+    }
+    notes
+}
+
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = toml::from_str::<Table>(content) else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
     let hooks = doc.get("hooks").and_then(Value::as_table);
     let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     for event in JCODE_EVENTS {
         let managed = match hooks.and_then(|hooks| hooks.get(*event)) {
             Some(Value::Array(commands)) => commands.as_slice(),
@@ -206,12 +250,15 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         .iter()
         .find_map(|command| command.as_str().and_then(managed_path));
         match managed {
-            Some(path) if shim == ShimRef::Unknown => shim = ShimRef::Absolute(path),
+            Some(path) if shim.is_none() => shim = Some(path),
             Some(_) => {}
             None => missing.push(*event),
         }
     }
-    assemble(&missing, shim, vec![])
+    SchemaParse {
+        notes: env_notes(),
+        ..assemble(&missing, shim, vec![])
+    }
 }
 
 #[cfg(test)]
@@ -221,17 +268,63 @@ mod tests {
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
         assert!(res.by_hand.is_empty(), "{:?}", res.by_hand);
     }
 
     fn command() -> String {
-        hook_command(
-            &std::env::temp_dir().join("a dir/O'Brien/pixtuoid-hook"),
-            true,
-        )
-        .unwrap()
+        hook_command(&std::env::temp_dir().join("a dir/O'Brien/pixtuoid-hook")).unwrap()
+    }
+
+    #[test]
+    fn verify_notes_each_environment_override_that_displaces_our_hook() {
+        let command = command();
+        let installed = merge_install("", &command).unwrap().content;
+        let sets = |vars: &[(&str, &str)]| {
+            let ambient = std::iter::once(HOOKS_OFF_ENV.to_owned())
+                .chain(JCODE_EVENTS.iter().map(|event| override_env(event)))
+                .map(|var| {
+                    let value = vars.iter().find(|(name, _)| *name == var);
+                    (var, value.map(|(_, value)| *value))
+                });
+            temp_env::with_vars(ambient.collect::<Vec<_>>(), || {
+                let parse = verify_schema(&installed);
+                assert!(parse.issues.is_empty() && parse.by_hand.is_empty());
+                parse.notes
+            })
+        };
+        let note = |vars: &str| {
+            vec![format!(
+                "this environment sets {vars}, each read in place of config.toml's hook for its \
+                 event: unset each, and keep any command of your own in config.toml's `[hooks]`"
+            )]
+        };
+
+        assert!(sets(&[]).is_empty());
+        for value in ["notify", "", &command] {
+            assert_eq!(
+                sets(&[("JCODE_HOOK_TURN_START", value)]),
+                note("JCODE_HOOK_TURN_START"),
+                "{value:?}"
+            );
+        }
+        assert_eq!(
+            sets(&[
+                ("JCODE_HOOK_POST_TOOL", "notify"),
+                ("JCODE_HOOK_SESSION_END", "")
+            ]),
+            note("JCODE_HOOK_SESSION_END, JCODE_HOOK_POST_TOOL")
+        );
+        for present in ["1", ""] {
+            assert_eq!(
+                sets(&[("JCODE_HOOKS_DISABLED", present)]),
+                [
+                    "this environment sets JCODE_HOOKS_DISABLED, which turns every Jcode hook off: \
+                  unset it"
+                ]
+            );
+        }
     }
 
     #[test]
@@ -435,11 +528,14 @@ mod tests {
             "PIXTUOID_SOURCE=jcode '/bin/pixtuoid-hook'".into(),
         ] {
             assert!(managed_path(&other).is_none(), "{other}");
-            let input = format!("[hooks]\nturn_start = {}\n", Value::String(other));
-            assert!(!merge_uninstall(&input).unwrap().changed);
+            let one = Value::String(other);
+            for hook in [one.clone(), Value::Array(vec![one])] {
+                let input = format!("[hooks]\nturn_start = {hook}\n");
+                assert!(!merge_uninstall(&input).unwrap().changed, "{input}");
+            }
         }
         assert!(!cmd.contains("PIXTUOID_SOURCE="));
-        assert!(hook_command(std::path::Path::new("relative"), false).is_err());
+        assert!(hook_command(std::path::Path::new("relative")).is_err());
     }
 
     #[cfg(unix)]
@@ -447,11 +543,10 @@ mod tests {
     fn jcode_quotes_apostrophes_and_ignores_non_unicode_home_override() {
         use std::os::unix::ffi::OsStrExt;
         assert_eq!(
-            hook_command(Path::new("/a'b c/pixtuoid-hook"), false).unwrap(),
+            hook_command(Path::new("/a'b c/pixtuoid-hook")).unwrap(),
             "'/a'\\''b c/pixtuoid-hook' --source jcode"
         );
         let invalid = std::ffi::OsStr::from_bytes(b"/invalid/\xff");
-        assert!(hook_command(Path::new(invalid), true).is_err());
         let home = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [
@@ -492,7 +587,7 @@ mod tests {
     #[test]
     fn jcode_windows_uses_posix_quoting_not_cmd_exe_rules() {
         assert_eq!(
-            hook_command(Path::new(r"C:\O'Brien\pixtuoid-hook.exe"), false).unwrap(),
+            hook_command(Path::new(r"C:\O'Brien\pixtuoid-hook.exe")).unwrap(),
             r"'C:\O'\''Brien\pixtuoid-hook.exe' --source jcode"
         );
     }
@@ -501,16 +596,12 @@ mod tests {
     fn jcode_updates_owned_paths_and_verifies_every_event() {
         let old = merge_install("", &command()).unwrap();
         let new_path = std::env::temp_dir().join("new hook");
-        let new = hook_command(&new_path, false).unwrap();
+        let new = hook_command(&new_path).unwrap();
         let updated = merge_install(&old.content, &new).unwrap();
         let doc: Value = toml::from_str(&updated.content).unwrap();
         for event in JCODE_EVENTS {
             assert_eq!(doc["hooks"][event].as_str(), Some(new.as_str()));
         }
-        assert_eq!(
-            verify_schema(&updated.content).shim,
-            crate::install::verify::ShimRef::Absolute(new_path)
-        );
         for event in JCODE_EVENTS {
             let mut doc: Table = toml::from_str(&updated.content).unwrap();
             doc["hooks"].as_table_mut().unwrap().remove(*event);

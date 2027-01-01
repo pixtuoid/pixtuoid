@@ -3,50 +3,73 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
-    parent_id: ~
-- SessionStart:
-    agent_id: 6844771791757003711
-    source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_bd8b0eb0
+    cwd: ~
+- SessionStart:
+    agent_id: 11028499046527892232
+    source: codewhale
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 11028499046527892232
+    source: codewhale
+    session_id: sess_bd8b0eb0
+    cwd: ~
+- Identity:
+    agent_id: 11028499046527892232
+    source: codewhale
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 11028499046527892232
+    by: Answered
+- Identity:
+    agent_id: 11028499046527892232
+    source: codewhale
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 6844771791757003711
-    tool_use_id: f0448ba5-41e4-40e1-984b-d19e9d9ba894
+    agent_id: 11028499046527892232
+    tool_use_id: 8655d7c3-540d-4e7f-9483-92abd320f692
     detail:
       Generic:
-        display: "bash: rm NOTE.txt"
+        tool: bash
+        target: rm NOTE.txt
+        kind: Shell
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 11028499046527892232
+    by: Answered
 - ToolUseEnd:
-    agent_id: 6844771791757003711
-    tool_use_id: f0448ba5-41e4-40e1-984b-d19e9d9ba894
+    agent_id: 11028499046527892232
+    tool_use_id: 8655d7c3-540d-4e7f-9483-92abd320f692
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     source: codewhale
-    session_id: sess_098c6e50
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: sess_bd8b0eb0
+    cwd: /tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
 - SessionEnd:
-    agent_id: 6844771791757003711
+    agent_id: 11028499046527892232
     as_child: false

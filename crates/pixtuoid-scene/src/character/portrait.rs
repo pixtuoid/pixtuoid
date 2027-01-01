@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn a_portrait_is_the_agents_standing_figure_in_the_office() {
         let art = crate::pack::test_office();
-        let agent = make_slot_cwd("/p/portrait.jsonl", "/work/atlas", false);
+        let agent = make_slot_cwd("/p/portrait.jsonl", "/work/atlas");
         let figure = office_figure(&art, &agent);
         let (portrait, _) = art.portrait(&agent);
         assert!(portrait.height() >= figure.height(), "the figure fits");
@@ -215,7 +215,7 @@ mod tests {
     fn a_subagents_portrait_wears_the_cap_the_office_draws() {
         let art = crate::pack::test_office();
         let lead = AgentId::from_transcript_path("/team/lead.jsonl");
-        let child = |n: u32| make_slot_cwd(&format!("/team/child-{n}.jsonl"), "/work/atlas", false);
+        let child = |n: u32| make_slot_cwd(&format!("/team/child-{n}.jsonl"), "/work/atlas");
         let first = (0..64)
             .map(child)
             .find(|c| cap_ink(c.agent_id) != cap_ink(lead))
@@ -265,7 +265,7 @@ mod tests {
                 break;
             }
             assert!(i < 10_000, "no agent wears {:?}", styles.difference(&worn));
-            let agent = make_slot_cwd(&format!("/p/style-{i}.jsonl"), "/work/atlas", false);
+            let agent = make_slot_cwd(&format!("/p/style-{i}.jsonl"), "/work/atlas");
             let key = character_key(POSE, &agent, &art, scale);
             let Some(style) = key.dress.and_then(|d| d.style) else {
                 continue;
@@ -316,7 +316,7 @@ mod tests {
             art.max_density_variant() > standing.density,
             "premise: the fixture's densest outruns its standing figure"
         );
-        let agent = make_slot_cwd("/p/dense.jsonl", "/work/atlas", false);
+        let agent = make_slot_cwd("/p/dense.jsonl", "/work/atlas");
         let figure = office_figure(&art, &agent);
         let (portrait, density) = art.portrait(&agent);
         assert_eq!(density, standing.density);

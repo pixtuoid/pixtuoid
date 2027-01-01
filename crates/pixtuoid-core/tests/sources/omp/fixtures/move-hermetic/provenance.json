@@ -1,0 +1,42 @@
+{
+  "origin": "recorded",
+  "cli": "omp",
+  "version": "omp/19.9.1",
+  "command": "just hermetic --record omp",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 123
+  },
+  "seed": "tests/sources/omp/hermetic/move",
+  "aimock": "1.62.0",
+  "script": "tests/sources/omp/hermetic/move.json",
+  "dropped": {
+    "at": {
+      "/customType": [
+        "committed-head",
+        "date-cwd-reminder",
+        "session_activation",
+        "tool_execution_start"
+      ],
+      "/message/content/*/type": [
+        "text"
+      ],
+      "/message/role": [
+        "user"
+      ],
+      "/type": [
+        "model_change"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "2027-01-01T18-30-26-292Z_01a2d284-76f4-76ef-977e-1f7d8982525c.jsonl": [
+      "10:/message/usage/cacheWrite",
+      "11:/usage/cacheWrite",
+      "4:/usage/cacheWrite",
+      "5:/usage/cacheWrite",
+      "6:/usage/cacheWrite",
+      "8:/message/usage/cacheWrite"
+    ]
+  }
+}

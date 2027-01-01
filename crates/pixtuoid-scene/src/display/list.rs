@@ -347,10 +347,9 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
 }
 
 /// The hasher every fingerprint of what a frame shows is taken with, seeded
-/// alike on every call so one frame built twice hashes alike
-/// (`one_frame_builds_one_list`). foldhash, not std's SipHash: a fingerprint
-/// only tells this frame's from the last frame's in one process, so HashDoS
-/// resistance buys it nothing
+/// alike on every call so one frame built twice hashes alike. foldhash, not
+/// std's SipHash: a fingerprint only tells this frame's from the last frame's
+/// in one process, so HashDoS resistance buys it nothing
 /// (<https://nnethercote.github.io/perf-book/hashing.html#alternative-hashers>). Its `fast`
 /// variant: a fingerprint is only ever compared whole, and `fast` is strong on
 /// its full 64 bits, where `quality` adds only per-bit avalanche

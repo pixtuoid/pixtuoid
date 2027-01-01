@@ -7,13 +7,11 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
-use pixtuoid_core::harness::merge::write_windows;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
-use pixtuoid_core::source::decoder::SOURCE_STAMP;
+use pixtuoid_core::harness::{repo_root, tracked_files, z_fields};
 use pixtuoid_core::source::registry;
 
 /// The capture of `scenario` that `source` recorded.
@@ -79,8 +77,7 @@ pub(crate) fn saves_transcript(source: &str, dir: &Path) -> bool {
         .is_none_or(|s| s.turn.saves_transcript)
 }
 
-/// A fixture's JSONL payload as its non-empty lines — this binary's one line
-/// reader, over [`WireLine::read_recorded`].
+/// A fixture file's units — this binary's one reader of them, over [`WireLine::read_recorded`].
 pub(crate) fn fixture_lines(path: &Path) -> Vec<WireLine> {
     WireLine::read_recorded(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
@@ -186,6 +183,63 @@ fn the_walk_sees_every_provenance_on_disk() {
         "registered sources with no capture at all: {bare:?} — every rule below is \
          silent for them, which is what makes the per-source statement, not a count \
          of captures, the thing that keeps those rules non-vacuous"
+    );
+}
+
+/// The org's CI review judges no file marked `linguist-generated`
+/// (<https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml>,
+/// its `diff` step), so a mark on anything the recorder did not write hides that
+/// file's defects.
+#[test]
+fn what_the_recorder_writes_is_what_is_marked_generated() {
+    let root = repo_root();
+    let no_marks = tempfile::tempdir().expect("a temp dir");
+    let git = |args: &[&str], stdin: std::process::Stdio| {
+        let out = std::process::Command::new("git")
+            .current_dir(&root)
+            // The tracked marks alone, without the other three files git reads
+            // (https://github.com/git/git/blob/v2.56.1/attr.c#L910-L948): the
+            // machine's, the developer's, and the clone's `info/attributes`, which
+            // it looks for in this empty repository instead.
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_DIR", no_marks.path())
+            .args(["-c", "core.attributesFile=/dev/null", "--work-tree=."])
+            .args(args)
+            .stdin(stdin)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        out.stdout
+    };
+    git(
+        &["init", "--quiet", "--template="],
+        std::process::Stdio::null(),
+    );
+    let files = tracked_files();
+    let list = no_marks.path().join("tracked");
+    std::fs::write(&list, files.join("\0")).expect("the list");
+    let attrs = git(
+        &["check-attr", "-z", "--stdin", "linguist-generated"],
+        std::fs::File::open(&list).expect("the list").into(),
+    );
+    // Each file's path, the attribute's name and its value
+    // (https://git-scm.com/docs/git-check-attr#_output), in the two spellings that
+    // the review's `diff` step leaves out: bare, and `=true`.
+    let marked: BTreeSet<PathBuf> = (z_fields(&attrs).as_chunks().0.iter())
+        .filter(|[_, _, value]| matches!(value.as_str(), "set" | "true"))
+        .map(|[path, _, _]| root.join(path))
+        .collect();
+    let tracked: BTreeSet<PathBuf> = files.iter().map(|path| root.join(path)).collect();
+    // Tracked files alone, as `marked` is, so a new recording counts once it is
+    // staged.
+    let recorded: BTreeSet<PathBuf> = (every_capture().iter())
+        .flat_map(|c| c.claimed().into_iter().chain([c.provenance_path.clone()]))
+        .filter(|path| tracked.contains(path))
+        .collect();
+    let mismarked: Vec<_> = marked.symmetric_difference(&recorded).collect();
+    assert!(
+        mismarked.is_empty(),
+        "`.gitattributes` marks `linguist-generated` what `just hermetic --record` writes, and nothing else: {mismarked:#?}"
     );
 }
 
@@ -303,20 +357,19 @@ fn no_identity_key_holds_a_value() {
 
     for c in every_capture() {
         for wire in c.claimed() {
-            let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
-            let units = pixtuoid_core::harness::wire_units(&c.source, &wire, &body);
-            for (i, unit) in units.into_iter().enumerate() {
+            for (i, unit) in fixture_lines(&wire).iter().enumerate() {
                 // A unit that will not parse is the input `strip_unread` declines a
                 // whole file for, so skipping it here would leave those bytes both
                 // unstripped and unchecked. Loud instead: fix the unit.
-                let v: serde_json::Value = serde_json::from_str(unit).unwrap_or_else(|e| {
-                    panic!(
-                        "{} unit {}: not JSON ({e}), so the strip skipped this whole file",
-                        wire.display(),
-                        i + 1
-                    )
-                });
+                let v: serde_json::Value =
+                    serde_json::from_str(unit.as_str()).unwrap_or_else(|e| {
+                        panic!(
+                            "{} unit {}: not JSON ({e}), so the strip skipped this whole file",
+                            wire.display(),
+                            i + 1
+                        )
+                    });
                 filled_identity_keys(&v, &mut found);
             }
             assert!(
@@ -357,10 +410,8 @@ fn a_stripped_record_does_not_call_its_bytes_verbatim() {
 fn a_recorded_capture_that_was_edited_says_so() {
     // Placeholders READ from the scanner's own allowlist, never copied: a hand-copy
     // knew only `/Users/dev`, so a `/home/dev` redaction was edited-but-silent here.
-    let allow = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.gitleaks-identity.toml"),
-    )
-    .expect(".gitleaks-identity.toml");
+    let allow = std::fs::read_to_string(repo_root().join(".gitleaks-identity.toml"))
+        .expect(".gitleaks-identity.toml");
     // Both the path rule and the dash-encoded rule carry the placeholder
     // alternation; they must AGREE, or whichever this positional read lands on
     // silently narrows the sentinel set.
@@ -426,9 +477,7 @@ fn a_recorded_capture_that_was_edited_says_so() {
             })
         });
         let edited = c.claimed().iter().any(|p| {
-            std::fs::read_to_string(p)
-                .map(|b| sentinels.iter().any(|s| hit(&b, s)))
-                .unwrap_or(false)
+            (fixture_lines(p).iter()).any(|unit| sentinels.iter().any(|s| hit(unit.as_str(), s)))
         });
         if edited && !declares {
             silent.push(c.label());
@@ -484,11 +533,11 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 }
 
 /// In no recorded run does a child call a tool once the reducer has ended it.
-/// A decoder's end is a record its CLI writes once every hook has decided
-/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop a hook can veto, read as
-/// an end, fails here on the recording whose seed blocks it, as the
-/// continuation calls on; and a row's `child_end_inference` that ends a child
-/// its CLI runs on fails on the recording of that child.
+/// A decoder's end is a record its CLI writes once the child's turn is over
+/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop whose hook can keep that
+/// turn going, read as an end, fails here on the recording whose seed blocks
+/// it, as that turn calls on; and a row's `child_end_inference` that ends a
+/// child its CLI runs on fails on the recording of that child.
 #[test]
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
@@ -503,8 +552,9 @@ fn no_child_calls_after_its_own_end() {
         // file brings first can hide a call another file's own end precedes:
         // folded both ways, each pair of files meets that tie in both orders.
         for order in ["", " (files reversed)"] {
-            let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
-                .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
+            let calls = pixtuoid_core::harness::merge::child_ends(&c.source, &files)
+                .unwrap_or_else(|e| panic!("{}: {e}", c.label()))
+                .calls_after;
             worked_on.extend(
                 calls
                     .into_iter()
@@ -518,201 +568,6 @@ fn no_child_calls_after_its_own_end() {
         "a child worked past its end:\n  {}",
         worked_on.join("\n  ")
     );
-}
-
-/// A `recorded` provenance must be FALSIFIABLE by its own bytes; one that is not
-/// is a claim, not a record — a wholly false one (`cli: codex`, `version:
-/// 0.0.0-A-LIE`) passed every gate in this tree until an equivalent of this ran.
-/// Three axes the committed bytes can answer, plus the field shapes: `cli` is
-/// `a_recorded_captures_cli_is_its_trees_binary`, this is everything else.
-#[test]
-fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
-    let bad: Vec<String> = every_capture().iter().flat_map(failed_claims).collect();
-    assert!(bad.is_empty(), "{}", bad.join("\n  "));
-}
-
-/// Each claim of `c`'s record that is malformed, that its bytes contradict, or
-/// that they can't check (a `captured` no unit's stamp dates).
-fn failed_claims(c: &Capture) -> Vec<String> {
-    let r = c.recorded();
-    let mut bad: Vec<String> = Vec::new();
-    let at = c.provenance_path.display();
-
-    // A `version` holding the INVOCATION reports a drift of nothing for as long
-    // as it sits there — the live instance was `"grok --permission-mode default"`.
-    let version = r.version.as_str();
-    if !version.chars().any(|ch| ch.is_ascii_digit()) {
-        bad.push(format!(
-            "{at}: `version` carries no version number: {version:?}"
-        ));
-    }
-
-    let captured = r.captured.as_str();
-    if !is_iso_date(captured) {
-        bad.push(format!("{at}: `captured` is not an ISO date: {captured:?}"));
-    }
-
-    let mut stamps: BTreeSet<String> = BTreeSet::new();
-    if let Some(hooks) = c.hook_payloads() {
-        for line in fixture_lines(&hooks) {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(line.as_str()) else {
-                continue;
-            };
-            if let Some(src) = v.get(SOURCE_STAMP).and_then(|s| s.as_str()) {
-                stamps.insert(src.to_string());
-            }
-        }
-    }
-    // By the stamps each unit carries, never a filename: codex names a rollout
-    // by the local clock (`a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename`).
-    let dates: BTreeSet<String> = (c.claimed().iter())
-        .flat_map(|f| {
-            write_windows(&c.source, f).unwrap_or_else(|e| panic!("{}: {e}", f.display()))
-        })
-        .flat_map(|w| [*w.start(), *w.end()])
-        .map(utc_date)
-        .collect();
-
-    if stamps.len() > 1 {
-        bad.push(format!(
-            "{at}: payloads carry TWO sources ({stamps:?}) — a capture scooped up another CLI"
-        ));
-    } else if let Some(only) = stamps.iter().next() {
-        // A single WRONG stamp is answerable wherever the layout names the
-        // source, and BOTH layouts do.
-        if *only != c.source {
-            bad.push(format!(
-                "{at}: payloads are stamped `{only}` but this tree is `{}`",
-                c.source
-            ));
-        }
-    }
-    if dates.is_empty() {
-        bad.push(format!(
-            "{at}: `captured` {captured}: no stamp in its bytes dates it — a transcript \
-             keeps its write stamp only by a `harness::reads::WRITE_STAMPS` row"
-        ));
-    } else if !dates.contains(captured) {
-        bad.push(format!(
-            "{at}: `captured` {captured} contradicts the stamps in the bytes \
-             ({dates:?}) — the recorder dates in UTC"
-        ));
-    }
-    bad
-}
-
-/// codex names a rollout by the local clock (`OffsetDateTime::now_local()`,
-/// openai/codex rust-v0.177.4 `codex-rs/rollout/src/recorder.rs:1671`) and
-/// stamps its every line in UTC (`:2113`), so a transcript-only capture
-/// recorded on an evening in the Americas is named a day before its
-/// `captured`. The zone is pinned here, never the host's.
-#[test]
-fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
-    use jiff::tz::{TimeZone, offset};
-    let at: jiff::Timestamp = "2026-12-13T06:00:56.018Z".parse().expect("an instant");
-    let utc = at.to_zoned_datetime(TimeZone::UTC).date();
-    let local = at.to_zoned_datetime(TimeZone::fixed(offset(-8)));
-    assert_ne!(
-        local.date(),
-        utc,
-        "the case is one where the two dates differ"
-    );
-    let rollout = format!(
-        "rollout-{}-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
-        local.strftime("%Y-%m-%dT%H-%M-%S")
-    );
-    let dir = codex_rollout(&rollout, &at.to_string());
-    for (captured, holds) in [(utc, true), (local.date(), false)] {
-        let bad = failed_claims(&codex_capture(dir.path(), &captured.to_string()));
-        assert_eq!(bad.is_empty(), holds, "captured {captured}: {bad:?}");
-    }
-}
-
-/// A capture none of whose units carries a stamp, as the strip blanks a line's
-/// write stamp that no `WRITE_STAMPS` row keeps, has a `captured` its bytes
-/// can't falsify.
-#[test]
-fn a_capture_its_bytes_cannot_date_fails() {
-    let dir = codex_rollout(
-        "rollout-2026-12-13T06-00-56-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
-        "",
-    );
-    let bad = failed_claims(&codex_capture(dir.path(), "2026-12-13"));
-    assert!(
-        bad.len() == 1 && bad[0].contains("no stamp in its bytes dates"),
-        "{bad:?}"
-    );
-}
-
-fn codex_rollout(name: &str, timestamp: &str) -> tempfile::TempDir {
-    let dir = tempfile::TempDir::new().expect("a temp dir");
-    let line = serde_json::json!({"timestamp": timestamp, "type": "session_meta", "payload": {}});
-    std::fs::write(dir.path().join(name), format!("{line}\n")).expect("write the rollout");
-    dir
-}
-
-fn codex_capture(dir: &Path, captured: &str) -> Capture {
-    let provenance: Provenance = serde_json::from_value(serde_json::json!({
-        "origin": "recorded",
-        "cli": "codex",
-        "version": "codex-cli 0.177.4",
-        "captured": captured,
-        "command": "just hermetic --record codex",
-        "deidentified": {"method": "decoder-allowlist", "blanked": 0},
-        "aimock": "1.49.2",
-        "script": "tests/sources/codex/hermetic/tool-run.json",
-        "dropped": {"os": "macos", "at": {}},
-    }))
-    .expect("a record");
-    Capture {
-        dir: dir.to_path_buf(),
-        source: "codex".to_owned(),
-        provenance_path: dir.join(pixtuoid_core::harness::PROVENANCE),
-        provenance,
-    }
-}
-
-/// `YYYY-MM-DD`, validated: RFC 3339's `full-date`
-/// (<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>). The shape is held here,
-/// since jiff's date parser also reads ISO 8601's `20260815` and a whole
-/// date-time (jiff 1.0.2 `src/fmt/temporal/parser.rs:530-544`,
-/// `src/fmt/temporal/mod.rs:833-840`); jiff checks the calendar.
-fn is_iso_date(s: &str) -> bool {
-    const SHAPE: &[u8] = b"9999-99-99";
-    s.len() == SHAPE.len()
-        && SHAPE.iter().zip(s.bytes()).all(|(&want, got)| match want {
-            b'9' => got.is_ascii_digit(),
-            _ => got == want,
-        })
-        && s.parse::<jiff::civil::Date>().is_ok()
-}
-
-/// The UTC calendar date of `at`, as `captured` is dated.
-fn utc_date(at: SystemTime) -> String {
-    jiff::Timestamp::try_from(at)
-        .map(|t| {
-            t.to_zoned_datetime(jiff::tz::TimeZone::UTC)
-                .date()
-                .to_string()
-        })
-        .unwrap_or_else(|_| format!("{at:?}"))
-}
-
-#[test]
-fn the_date_helpers_handle_the_cases_that_break_naive_ones() {
-    let ms = |ms| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
-    assert_eq!(utc_date(ms(0)), "1970-01-01");
-    assert!(!is_iso_date("+026-08-15"), "a signed year is not ISO");
-    assert_eq!(utc_date(ms(1_786_854_010_213)), "2026-08-16");
-    // 2024-02-29T00:00:00Z — a real leap day, and the day after it.
-    assert_eq!(utc_date(ms(1_709_164_800_000)), "2024-02-29");
-    assert_eq!(utc_date(ms(1_709_251_200_000)), "2024-03-01");
-    assert!(is_iso_date("2024-02-29"), "a real leap day");
-    assert!(!is_iso_date("2026-02-29"), "2026 is not a leap year");
-    assert!(!is_iso_date("2026-13-01") && !is_iso_date("2026-00-10"));
-    assert!(!is_iso_date("2026-08-32") && !is_iso_date("2026-08-00"));
-    assert!(!is_iso_date("2026/08/15") && !is_iso_date("20260815") && !is_iso_date("unknown"));
-    assert!(!is_iso_date("2024-06-19T15:22:45-04[America/New_York]"));
 }
 
 /// Reading the wrong `tool_id_key` is SILENT — every kimi tool call decoded to

@@ -11,7 +11,7 @@ on:
 
 concurrency:
   # Every main push gets its own group: in a shared one a newer push replaces
-  # the pending run, so that SHA never gets the ci-gate a release waits on.
+  # the pending run, so that SHA never gets the gate a release waits on.
   # `queue: max` cannot do it here: it rejects `cancel-in-progress: true`,
   # which PR runs need, and takes no expression.
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
@@ -30,13 +30,19 @@ jobs:
   builds:
     name: Builds & Packaging
     uses: ./.github/workflows/ci-builds.yml
-    with: &tier
+    with:
       # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
-      # pushes run the light tier and pass ci-gate on it; the full tier runs on
-      # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
+      # pushes run the light tier and pass ci-gate on it, and every merge-queue
+      # draft (docs/CONTRIBUTING.md#how-mergify-merges) and main push runs the
+      # merge tier too.
       # The queue's branches live in this repo; a fork's same-named branch must
-      # not buy itself the full tier's runners.
-      full: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
+      # not buy itself the merge tier's runners.
+      merge: &merge ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
+      # True for a dispatch, and for a release's commit, known by the title
+      # release-plz.toml's `pr_name` gives it. A release commit this misses skips
+      # `full-gate`, so wait-gate.yml refuses to publish it.
+      full: &full >-
+        ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore(release): v') }}
 
   tests:
     name: Test Suite & Coverage
@@ -44,12 +50,14 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/ci-tests.yml
-    with: *tier
+    with:
+      merge: *merge
 
   site:
     name: Site
     uses: ./.github/workflows/site.yml
-    with: *tier
+    with:
+      full: *full
 
   raycast:
     name: Raycast
@@ -57,14 +65,18 @@ jobs:
 
   hermetic:
     name: Hermetic
+    if: *full
     uses: ./.github/workflows/hermetic.yml
-    with: *tier
 
   gate:
     name: ci-gate
     if: ${{ always() }}
-    needs: [lint, builds, tests, site, raycast, hermetic]
-    runs-on: ubuntu-latest
+    needs: [lint, builds, tests, site, raycast]
+    # Seconds of work that can wait minutes for one of the org's hosted runners
+    # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners),
+    # so a repository variable can name a runner outside that limit. Every merge
+    # needs this job, so leaving a dead runner is a setting to delete, not a PR to merge.
+    runs-on: ${{ vars.SHORT_JOB_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # toJSON(needs) carries every group this job needs, so a group added to
@@ -73,3 +85,20 @@ jobs:
         with:
           results: ${{ toJSON(needs) }}
           label: "CI group failed"
+
+  # What a release waits for: `gate` and `hermetic`, whose skip outside the full
+  # tier would red `gate`. Skipped, so refused by wait-gate.yml, unless both passed.
+  full-gate:
+    name: full-gate
+    needs: [gate, hermetic]
+    # `!cancelled()` stands in for the `success()` an `if` implies
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions),
+    # which a job skipped earlier in the chain of `needs` fails
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds).
+    # Whether one skipped inside a call counts, as raycast's `check` is on every
+    # push and dispatch, is undocumented.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.hermetic.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "the full tier passed"

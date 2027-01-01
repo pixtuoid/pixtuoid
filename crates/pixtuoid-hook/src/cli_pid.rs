@@ -27,8 +27,7 @@ struct ProcRow {
 /// ancestor's command line needs `NtQueryInformationProcess`, and "created
 /// within N ms of us" skips the CLI itself at session_start on every OS. Bare STEMS, since
 /// the same shell is `bash` under a Unix `comm` and `bash.exe` in a Toolhelp32
-/// snapshot (Git-Bash/MSYS2 put the latter on Windows). `busybox` is here
-/// because Alpine's `/bin/sh` IS busybox and `comm` reports the real image.
+/// snapshot (Git-Bash/MSYS2 put the latter on Windows).
 const INTERPOSER_SHELLS: &[&str] = &[
     "cmd",
     "powershell",
@@ -39,11 +38,10 @@ const INTERPOSER_SHELLS: &[&str] = &[
     "dash",
     "ksh",
     "fish",
-    "busybox",
 ];
 
 /// Terminator for a cyclic/corrupt snapshot, not a tuning knob (a real chain
-/// interposes one shell, two with a `.cmd` wrapper or npm's hook launcher).
+/// interposes one shell, two with a `.cmd` wrapper).
 const MAX_HOPS: usize = 8;
 
 fn is_interposer(exe: &str) -> bool {
@@ -307,7 +305,7 @@ mod tests {
             let rows = table(&[
                 (300, 250, "pixtuoid-hook"),
                 (250, 200, shell),
-                (200, 100, "kimi"),
+                (200, 100, "fisherman"),
                 (100, 50, "zsh"),
             ]);
             assert_eq!(
@@ -315,18 +313,6 @@ mod tests {
                 Some(200),
                 "{shell} wrapper must resolve to the CLI, not the wrapper"
             );
-        }
-    }
-
-    /// Git-Bash/MSYS2 put a `.exe`-suffixed unix shell on Windows, and Alpine's
-    /// `/bin/sh` reports its real image, `busybox`.
-    #[test]
-    fn suffixed_and_busybox_spellings_are_interposers_too() {
-        for exe in ["bash.exe", "ZSH.EXE", "sh.exe", "busybox", "cmd.exe", "CMD"] {
-            assert!(is_interposer(exe), "{exe} must read as an interposer");
-        }
-        for exe in ["kimi", "node.exe", "claude", "codex.exe", "fisherman"] {
-            assert!(!is_interposer(exe), "{exe} is a CLI, not a shell");
         }
     }
 

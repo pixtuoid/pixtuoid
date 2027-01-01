@@ -898,4 +898,4 @@ pub fn render(
 
 mod classic;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

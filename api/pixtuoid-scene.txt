@@ -74,6 +74,7 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::badge::BadgeInk
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::badge::BadgeInk
 pub fn pixtuoid_scene::badge::badge_ink(&pixtuoid_core::state::AgentSlot, &pixtuoid_scene::theme::Theme) -> pixtuoid_scene::badge::BadgeInk
+pub fn pixtuoid_scene::badge::source_letters(&str) -> &'static str
 pub mod pixtuoid_scene::chitchat
 pub const pixtuoid_scene::chitchat::CHITCHAT_LINES: &[&str]
 pub mod pixtuoid_scene::demo
@@ -333,7 +334,7 @@ pub fn pixtuoid_scene::floor::OfficeSession::navigate(&mut self, usize, std::tim
 pub fn pixtuoid_scene::floor::OfficeSession::new(alloc::rcs::arc::Arc<pixtuoid_scene::pack::OfficeArt>) -> Self
 pub fn pixtuoid_scene::floor::OfficeSession::pet(&mut self, pixtuoid_scene::pet::PetKind, std::time::SystemTime) -> bool
 pub fn pixtuoid_scene::floor::OfficeSession::picture(&self) -> core::option::Option<pixtuoid_scene::look::Picture<'_>>
-pub fn pixtuoid_scene::floor::OfficeSession::render(&mut self, pixtuoid_scene::look::Look, pixtuoid_scene::look::RenderInputs<'_, pixtuoid_core::state::SceneState>, &[pixtuoid_scene::pet::Pet], pixtuoid_scene::sprite::Rgb) -> pixtuoid_scene::floor::Feed
+pub fn pixtuoid_scene::floor::OfficeSession::render(&mut self, pixtuoid_scene::look::Look, pixtuoid_scene::look::RenderInputs<'_, pixtuoid_core::state::SceneState>, &[pixtuoid_scene::pet::Pet]) -> pixtuoid_scene::floor::Feed
 pub fn pixtuoid_scene::floor::OfficeSession::showing_pets<'p>(&'p self, &'p [pixtuoid_scene::pet::Pet], std::time::SystemTime) -> pixtuoid_scene::floor::PetInputs<'p>
 pub fn pixtuoid_scene::floor::OfficeSession::until_next_paint(&self, std::time::SystemTime) -> core::option::Option<core::time::Duration>
 impl core::fmt::Debug for pixtuoid_scene::floor::OfficeSession
@@ -1648,8 +1649,8 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::nameplate::
 impl<'a> core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::nameplate::FloorNamesakes<'a>
 pub struct pixtuoid_scene::nameplate::Nameplate
 impl pixtuoid_scene::nameplate::Nameplate
-pub fn pixtuoid_scene::nameplate::Nameplate::fit(&self, u16) -> alloc::borrow::Cow<'_, str>
 pub fn pixtuoid_scene::nameplate::Nameplate::suffix(&self) -> core::option::Option<pixtuoid_scene::nameplate::Suffix>
+pub fn pixtuoid_scene::nameplate::Nameplate::truncate(&self, usize) -> alloc::string::String
 impl core::clone::Clone for pixtuoid_scene::nameplate::Nameplate
 pub fn pixtuoid_scene::nameplate::Nameplate::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::nameplate::Nameplate
@@ -2086,6 +2087,9 @@ pub pixtuoid_scene::sky::Weather::Smog
 pub pixtuoid_scene::sky::Weather::Snow
 pub pixtuoid_scene::sky::Weather::Storm
 pub pixtuoid_scene::sky::Weather::Windy
+impl pixtuoid_scene::sky::Weather
+pub const pixtuoid_scene::sky::Weather::ALL: [pixtuoid_scene::sky::Weather; 8]
+pub const fn pixtuoid_scene::sky::Weather::name(self) -> &'static str
 impl core::clone::Clone for pixtuoid_scene::sky::Weather
 pub fn pixtuoid_scene::sky::Weather::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::Weather
@@ -2107,8 +2111,6 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::sky::Weather
 pub enum pixtuoid_scene::sky::WeatherPolicy
 pub pixtuoid_scene::sky::WeatherPolicy::Clock
 pub pixtuoid_scene::sky::WeatherPolicy::Forced(pixtuoid_scene::sky::Weather)
-impl pixtuoid_scene::sky::WeatherPolicy
-pub fn pixtuoid_scene::sky::WeatherPolicy::from_name(core::option::Option<&str>) -> core::result::Result<Self, alloc::vec::Vec<&'static str>>
 impl core::clone::Clone for pixtuoid_scene::sky::WeatherPolicy
 pub fn pixtuoid_scene::sky::WeatherPolicy::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::WeatherPolicy
@@ -2362,7 +2364,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::theme::Theme
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::theme::Theme
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::theme::Theme
 pub struct pixtuoid_scene::theme::ToolGlowColors
-pub pixtuoid_scene::theme::ToolGlowColors::agent: pixtuoid_scene::sprite::Rgb
 impl pixtuoid_scene::theme::ToolGlowColors
 pub fn pixtuoid_scene::theme::ToolGlowColors::for_kind(&self, pixtuoid_core::state::ToolKind) -> pixtuoid_scene::sprite::Rgb
 impl core::clone::Clone for pixtuoid_scene::theme::ToolGlowColors

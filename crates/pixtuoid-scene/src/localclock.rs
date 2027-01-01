@@ -151,7 +151,7 @@ mod tests {
             (DAY_ZERO + jiff::Span::new().days(8), 2),
             "on_day counts days FORWARD from day 0"
         );
-        // Past the end of day 0's month: the form this replaced panicked here.
+        // Past the end of day 0's month.
         let t = local_time(on_day(45, 7));
         assert_eq!(
             (t.date(), t.hour()),

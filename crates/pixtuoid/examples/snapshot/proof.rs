@@ -8,9 +8,7 @@ use anyhow::{Context as _, Result, anyhow};
 use image::{Rgba, RgbaImage};
 use pixtuoid::dev::DrawCtx;
 use pixtuoid_core::source::AgentEvent;
-use pixtuoid_core::source::claude_code::{
-    SOURCE_NAME, cc_derive_label, cc_id_from_path, decode_cc_line,
-};
+use pixtuoid_core::source::claude_code::{SOURCE_NAME, cc_id_from_path, decode_cc_line};
 use pixtuoid_core::{AgentId, Reducer, SceneState, Transport};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -48,9 +46,9 @@ const ANNOTATION_MAX_HOLD_MS: u64 = 4200;
 const CODA_LINE_H: u32 = 18;
 const CODA_PAD: u32 = 10;
 // The "captured"/"happened in a terminal" framing (here + the panel title below)
-// is DELIBERATE: the timeline is authored — the statusline-ticker disjointness pin
-// REQUIRES authored strings — and the load-bearing half of the claim is engine
-// truth (the right pane replays through the real decode_cc_line → Reducer).
+// is DELIBERATE: the timeline is authored, and the load-bearing half of the claim
+// is engine truth (the right pane replays through the real decode_cc_line →
+// Reducer).
 const CODA_TEXT: &str = "the left pane happened in a terminal. the right pane is the same \
 event stream, drawn by the same engine -- nothing is mocked.";
 
@@ -220,19 +218,6 @@ fn capture_date_str(v: &serde_json::Value) -> Result<String> {
     Ok(pieces.date().to_string())
 }
 
-/// First human-meaningful arg of a tool_use input, for the panel line.
-fn tool_arg(input: Option<&serde_json::Value>) -> String {
-    let Some(obj) = input.and_then(|i| i.as_object()) else {
-        return String::new();
-    };
-    for key in ["file_path", "command", "pattern", "path"] {
-        if let Some(s) = obj.get(key).and_then(|v| v.as_str()) {
-            return s.to_string();
-        }
-    }
-    String::new()
-}
-
 pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
     let raw = fs::read_to_string(session)
         .with_context(|| format!("read proof session {}", session.display()))?;
@@ -284,13 +269,6 @@ pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
             parent_id: None,
         },
     ));
-    events.push((
-        800,
-        AgentEvent::Rename {
-            agent_id,
-            label: cc_derive_label(session, SOURCE_NAME, Path::new(&cwd)),
-        },
-    ));
 
     let mut tool_idx = 0usize;
     let mut last_ms = 800u64;
@@ -309,28 +287,28 @@ pub(crate) fn build_script(session: &Path) -> Result<ProofScript> {
                 annotation: None,
             });
         }
-        if ty == "assistant"
-            && let Some(blocks) = content.and_then(|c| c.as_array())
-        {
-            for b in blocks {
-                if b.get("type").and_then(|s| s.as_str()) == Some("tool_use") {
-                    let name = b.get("name").and_then(|s| s.as_str()).unwrap_or("?");
-                    let annotation = Some(match tool_idx {
-                        0 => "-- that's you",
-                        1 => "monitor flips",
-                        _ => "monitor flips again",
-                    });
-                    tool_idx += 1;
-                    lines.push(PanelLine {
-                        at_ms: rel,
-                        text: format!("[{name}] {}", tool_arg(b.get("input"))),
-                        prompt: false,
-                        annotation,
-                    });
-                }
-            }
-        }
         for ev in decode_cc_line(&path_str, SOURCE_NAME, v.clone()) {
+            if let AgentEvent::ToolUseStart {
+                detail: Some(detail),
+                ..
+            } = &ev
+            {
+                let annotation = Some(match tool_idx {
+                    0 => "-- that's you",
+                    1 => "monitor flips",
+                    _ => "monitor flips again",
+                });
+                tool_idx += 1;
+                lines.push(PanelLine {
+                    at_ms: rel,
+                    text: match detail.target() {
+                        Some(target) => format!("[{}] {target}", detail.tool()),
+                        None => format!("[{}]", detail.tool()),
+                    },
+                    prompt: false,
+                    annotation,
+                });
+            }
             events.push((rel, ev));
         }
     }
@@ -646,19 +624,23 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_core::harness::repo_root;
     use std::path::PathBuf;
 
+    /// The session the proof clip types, as `gen-media.py`'s manifest names it.
     fn session_path() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("examples/snapshot/proof-session/01000000-0000-7000-8000-0000000000f4.jsonl")
+        let manifest = fs::read_to_string(repo_root().join("scripts/media.json")).unwrap();
+        let jobs: Vec<serde_json::Value> = serde_json::from_str(&manifest).unwrap();
+        let job = jobs.iter().find(|job| job["kind"] == "proof");
+        let job = job.expect("media.json renders the proof clip");
+        repo_root().join(job["session"].as_str().unwrap())
     }
 
     #[test]
     fn build_script_pins_the_session_beats() {
         let s = build_script(&session_path()).unwrap();
-        assert_eq!(s.events.len(), 8);
+        assert_eq!(s.events.len(), 7);
         assert!(matches!(s.events[0].1, AgentEvent::SessionStart { .. }));
-        assert!(matches!(s.events[1].1, AgentEvent::Rename { .. }));
         let starts = s
             .events
             .iter()
@@ -677,6 +659,54 @@ mod tests {
         assert!(s.lines[6].text.contains("done"));
         assert_eq!(s.lines[2].at_ms, PREAMBLE_MS);
         assert_eq!(s.capture_date, "2026-06-30");
+    }
+
+    /// The panel and the statusline's ticker narrate agents in one viewport of the
+    /// amenities floor, so a phrase they share reads as one event told twice.
+    #[test]
+    fn the_panel_shares_no_phrase_with_the_statusline_ticker() {
+        // Read at run time: a published crate has no `site/` for `include_str!`.
+        let ticker = repo_root().join("site/src/components/Statusline.astro");
+        let ticker = fs::read_to_string(ticker).unwrap();
+        let fallback = ticker
+            .split_once("const FALLBACK = [")
+            .and_then(|(_, rest)| rest.split_once("];"))
+            .expect("Statusline.astro's FALLBACK array")
+            .0;
+        let phrases: Vec<&str> = fallback
+            .split("what: '")
+            .skip(1)
+            .filter_map(|rest| Some(rest.split_once('\'')?.0))
+            .collect();
+        assert_eq!(phrases.len(), fallback.matches("what:").count());
+        assert!(!phrases.is_empty());
+        for line in build_script(&session_path()).unwrap().lines {
+            // A row is a one-word lead and what it says; a call with no target is its
+            // lead alone.
+            let Some((_, said)) = line.text.split_once(' ') else {
+                continue;
+            };
+            for phrase in &phrases {
+                assert!(
+                    !said.contains(phrase) && !phrase.contains(said),
+                    "the panel says {said:?}, the ticker {phrase:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tool_row_shows_the_decoded_target() {
+        let script = build_script(&session_path()).unwrap();
+        let rows: Vec<&str> = script.lines[3..6].iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(
+            rows,
+            [
+                "[Read] ElevatorShaft.astro",
+                "[Edit] ElevatorShaft.astro",
+                "[Bash] just site-check"
+            ]
+        );
     }
 
     #[test]

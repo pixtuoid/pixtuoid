@@ -1,5 +1,5 @@
 //! Best-effort one-line delivery to the daemon. Contract on every path
-//! (invariant: never block CC): all failures return silently (caller exits 0)
+//! (invariant: never block the agent CLI): all failures return silently (caller exits 0)
 //! and the entire send is bounded by ~`WRITE_TIMEOUT` on both platforms.
 
 use std::time::Duration;

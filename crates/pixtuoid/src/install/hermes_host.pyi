@@ -1,5 +1,5 @@
-# The part of hermes's plugin API the plugin calls, as hermes-agent v0.22.5
-# declares it (hermes_cli/plugins.py:229, :605, :943): hermes publishes no
+# The part of hermes's plugin API the plugin calls, as hermes-agent v1.1.2
+# declares it (hermes_cli/plugins_context.py:73, :703, :1198): hermes publishes no
 # types, so the plugin's selftest and hermetic profile back this copy.
 from collections.abc import Callable
 

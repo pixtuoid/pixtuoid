@@ -52,7 +52,7 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (320, 180),
 ];
 
-/// Seeds swept per size. 0..12 reaches every `FloorVariant` through its
+/// Seeds swept per size: enough to reach every `FloorVariant` through its
 /// hash, pinned by `the_sweep_reaches_every_floor_variant`.
 pub(super) const SWEEP_SEEDS: std::ops::Range<u64> = 0..12;
 
@@ -240,6 +240,14 @@ impl Found {
         self
     }
 
+    /// These, found in an office inside `insets`.
+    fn inside(mut self, insets: Insets) -> Self {
+        for violation in self.violations.values_mut().flatten() {
+            *violation = named_inside(insets, violation);
+        }
+        self
+    }
+
     fn assert_none(self) {
         let broken: Vec<String> = self
             .violations
@@ -249,6 +257,12 @@ impl Found {
             .collect();
         assert!(broken.is_empty(), "{}", broken.join("\n\n"));
     }
+}
+
+/// `violation` with the `insets` of its office, which its size and seed alone
+/// don't name.
+fn named_inside(insets: Insets, violation: &str) -> String {
+    format!("inside {insets:?}: {violation}")
 }
 
 fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
@@ -279,22 +293,24 @@ fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
     found.kinds.extend(placed_kinds(&bare));
     let mut canvases = HashMap::from([(Viewport::full(w, h), bare)]);
     for insets in SWEEP_INSETS {
+        let mut inside = Found::default();
         let viewport = inset_viewport(w, h, insets);
         let l = swept_layout(viewport, seed);
         let Size { w, h } = viewport.size;
-        check_every_office(&mut found, w, h, seed, &l);
-        check_the_swept_seeds(&mut found, w, h, seed, &l);
-        check!(found, nothing_is_placed_under_an_inset(viewport, seed, &l));
+        check_every_office(&mut inside, w, h, seed, &l);
+        check_the_swept_seeds(&mut inside, w, h, seed, &l);
+        check!(inside, nothing_is_placed_under_an_inset(viewport, seed, &l));
         check!(
-            found,
+            inside,
             an_office_inside_insets_lays_out_the_canvas_floor(
                 viewport,
                 seed,
                 &l,
                 &mut canvases,
-                &mut found.floors_compared,
+                &mut inside.floors_compared,
             )
         );
+        found = found.absorb(inside.inside(insets));
     }
     found
 }
@@ -2450,7 +2466,9 @@ fn the_route_sweeps_hold_inside_insets() {
         v.extend(every_wander_destination_is_routable_from_its_desk(
             w, h, seed, &l,
         ));
-        v
+        v.iter()
+            .map(|violation| named_inside(viewport.insets, violation))
+            .collect()
     };
     assert_no_violations_across_cores("inset-route", &offices, check);
 }

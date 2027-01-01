@@ -1,15 +1,19 @@
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Transport;
+use pixtuoid_core::{AgentId, Reducer};
 
 use crate::{
-    TRAIL, collect_for, collect_until, copilot_start_line, copilot_tool_line, spawn_copilot,
-    starts_call,
+    TRAIL, Watched, a_replay_closes, append, cc_watcher, collect_for, collect_until,
+    copilot_start_line, copilot_tool_line, recorded, spawn_copilot, split_before_last, stage,
+    starts_call, today::spawn_source, write_lines,
 };
 
 #[tokio::test]
@@ -197,13 +201,13 @@ async fn watcher_skips_non_utf8_line_and_keeps_going() {
 #[cfg(unix)]
 #[tokio::test]
 async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
-    use std::os::unix::fs::PermissionsExt;
-
+    use crate::sealed::sealed;
     use crate::{codex_watcher, vouch_snapshot};
     let dir = TempDir::new().unwrap();
-    let sealed = dir.path().join("sealed");
-    std::fs::create_dir(&sealed).unwrap();
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A root reads it anyway, and then this proves nothing.
+    let Some(_sealed) = sealed(dir.path()) else {
+        return;
+    };
     let uuid = "01000000-0000-7000-8000-0000000000ad";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
     let watcher = codex_watcher(dir.path().to_path_buf())
@@ -218,6 +222,152 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
         passes == 2
     })
     .await;
-    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    handle.abort();
+}
+
+/// The slot follows its session's move, which can be all a read holds, and keeps the
+/// folder past the next read's repeated registration.
+#[tokio::test]
+async fn a_moved_copilot_session_goes_by_its_new_folder() {
+    let dir = TempDir::new().unwrap();
+    let session_dir = dir.path().join("ses-abc");
+    tokio::fs::create_dir_all(&session_dir).await.unwrap();
+    let transcript = session_dir.join("events.jsonl");
+    write_lines(
+        &transcript,
+        &[
+            copilot_start_line("ses-abc", "/work/old"),
+            copilot_tool_line("before", "bash"),
+        ],
+    )
+    .await;
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_copilot(dir.path().to_path_buf(), tx);
+    let mut live = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let goes_by = |fold: &Watched| {
+        let slots: Vec<_> = fold.scene.agents.values().collect();
+        let [slot] = slots[..] else {
+            panic!("{} slots", slots.len());
+        };
+        (slot.cwd.to_path_buf(), slot.label.to_string())
+    };
+    let old = (Path::new("/work/old").to_path_buf(), "cp·old".to_owned());
+    let new = (Path::new("/work/new").to_path_buf(), "cp·new".to_owned());
+
+    live.until("the first folder", starts_call("before")).await;
+    assert_eq!(goes_by(&live), old);
+
+    let moved = serde_json::json!({
+        "type": "session.context_changed",
+        "data": { "cwd": "/work/new" }
+    });
+    append(&transcript, &format!("{moved}\n"));
+    live.until("the move", |ev| matches!(ev, AgentEvent::Cwd { .. }))
+        .await;
+    assert_eq!(goes_by(&live), new, "the move");
+
+    append(
+        &transcript,
+        &format!("{}\n", copilot_tool_line("after", "bash")),
+    );
+    live.until("the read after it", starts_call("after")).await;
+    assert_eq!(goes_by(&live), new, "the read after it");
+    handle.abort();
+}
+
+/// Claude Code takes the transcript along to each new folder's project
+/// (<https://code.claude.com/docs/en/sessions>), so every move is a first sight
+/// that reads the session's first folder again.
+#[tokio::test]
+async fn a_claude_code_session_goes_by_the_last_folder_it_moved_to() {
+    let work = serde_json::json!({"type": "assistant", "cwd": "/work/a", "message": {"content": [
+        {"type": "tool_use", "id": "call", "name": "Bash", "input": {}}]}});
+    let moved = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});
+    let id = AgentId::from_parts("claude-code", "ses");
+    let goes_by = |fold: &Watched| {
+        let slot = &fold.scene.agents[&id];
+        (slot.cwd.to_path_buf(), slot.label.to_string())
+    };
+    let dir = TempDir::new().unwrap();
+    let watch = || {
+        let (tx, rx) = mpsc::channel(64);
+        let watcher = cc_watcher(dir.path().to_path_buf());
+        let handle = tokio::spawn(async move { watcher.run(tx).await });
+        (handle, Watched::new(rx, Reducer::new(), SystemTime::now()))
+    };
+
+    let mut lines = vec![work];
+    let mut path = dir.path().join("a").join("ses.jsonl");
+    tokio::fs::create_dir_all(path.parent().unwrap())
+        .await
+        .unwrap();
+    write_lines(&path, &lines).await;
+    let (handle, mut live) = watch();
+    live.until("the first folder", a_replay_closes()).await;
+    for to in ["b", "c"] {
+        lines.push(moved(&format!("/work/{to}")));
+        tokio::fs::remove_file(&path).await.unwrap();
+        path = dir.path().join(to).join("ses.jsonl");
+        tokio::fs::create_dir_all(path.parent().unwrap())
+            .await
+            .unwrap();
+        write_lines(&path, &lines).await;
+        let folder = Path::new("/work").join(to);
+        live.until(
+            "a move",
+            |e| matches!(e, AgentEvent::Cwd { cwd, .. } if *cwd == folder),
+        )
+        .await;
+        let want = (folder, format!("cc·{to}"));
+        assert_eq!(goes_by(&live), want);
+    }
+    handle.abort();
+
+    let (handle, mut resumed) = watch();
+    let start = AgentEvent::SessionStart {
+        agent_id: id,
+        source: "claude-code".into(),
+        session_id: "ses".into(),
+        cwd: PathBuf::from("/work/c"),
+        parent_id: None,
+    };
+    (resumed.reducer).apply(&mut resumed.scene, start, resumed.at, Transport::Hook);
+    resumed
+        .until("a hook-registered desk", a_replay_closes())
+        .await;
+    assert_eq!(goes_by(&resumed), goes_by(&live));
+    handle.abort();
+}
+
+/// The new path's first sight reads the folder left, as it can until omp has
+/// rewritten the header (`SESSION_MOVE` in `source/omp.rs`).
+#[tokio::test]
+async fn an_omp_session_goes_by_the_folder_its_move_names() {
+    let (transcript, dir) = recorded("omp", "move-hermetic");
+    let line_and_before = |is: fn(&AgentEvent) -> bool| {
+        let (before, mut line) = split_before_last("omp", &transcript, is);
+        line.truncate(1);
+        (WireLine::file_text(&line), WireLine::file_text(&before))
+    };
+    let is_call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    let (moves, head) = line_and_before(|e| matches!(e, AgentEvent::Cwd { .. }));
+    let (call, _) = line_and_before(is_call);
+    let (root, path) = stage(&transcript, &dir, &head.replace("/moved\"", "\""));
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_source("omp", root.path().to_path_buf(), tx);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let folders = |fold: &Watched| -> Vec<PathBuf> {
+        (fold
+            .scene
+            .agents
+            .values()
+            .map(|slot| slot.cwd.to_path_buf()))
+        .collect()
+    };
+    fold.until("the folder left", a_replay_closes()).await;
+    let left = folders(&fold);
+    append(&path, &format!("{moves}{call}"));
+    fold.until("its next call", is_call).await;
+    assert_eq!(folders(&fold), [left[0].join("moved")]);
     handle.abort();
 }

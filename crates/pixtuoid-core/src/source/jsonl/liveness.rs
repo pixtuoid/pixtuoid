@@ -11,7 +11,7 @@ use crate::source::exit_watch::ExitWatch;
 use crate::source::first_sight::Life;
 use crate::source::{AgentEvent, TaggedSender, Transport, fd_probe};
 
-use super::walk::{TAIL_BYTES, park_if_truncated_below_cursor, tail_life, walk_jsonl};
+use super::walk::{park_if_truncated_below_cursor, tail_life, walk_jsonl};
 use super::{SourceDecoders, WatchCtx};
 
 /// One healthy liveness-probe observation: which agent processes are verified
@@ -208,11 +208,12 @@ pub(super) async fn emit_proof_of_life(
 
 /// #223: the probe ladder's DERIVED liveness state. A session id the probe
 /// previously vouched for that DISAPPEARS from a healthy snapshot is a
-/// high-confidence exit — the registry entry was removed / the rollout fd
-/// closed, signals only the OWNING process can produce — so the watcher can emit
-/// the `SessionEnd` the CLI never writes instead of waiting out the reducer's
-/// stale sweep (`stale_threshold`). Confirmation needs the id missing from two healthy observations
-/// at least `min_span` apart; a probe FAILURE is never an observation.
+/// high-confidence exit — the registry entry was removed or hosts no session
+/// now / the rollout fd closed, signals only the OWNING process can produce — so
+/// the watcher can emit the `SessionEnd` the CLI never writes instead of waiting
+/// out the reducer's stale sweep (`stale_threshold`). Confirmation needs the id
+/// missing from two healthy observations at least `min_span` apart; a probe
+/// FAILURE is never an observation.
 ///
 /// A pure failure detector: [`fold`](ProbeLadder::fold) RETURNS the effects to
 /// apply rather than emitting them, so it is unit-testable with synthetic time
@@ -353,7 +354,7 @@ impl ProbeLadder {
 
 /// ONE exit path for every watcher-synthesized session end, shared by the
 /// negative-vouch and instant-exit arms so the two can't fork. Drain FIRST,
-/// then un-claim (which lets a LATER append re-register via `emit_registration`):
+/// then un-claim (which lets a LATER append re-register via `walk_jsonl`):
 /// an instant exit can beat a pre-death write's notify, and un-claiming with
 /// bytes pending re-enters that chunk as a first-sight — a ghost, every rung disarmed.
 pub(super) async fn emit_session_exit(id: &str, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
@@ -479,7 +480,7 @@ pub(super) async fn revouch_gated_files(decoders: SourceDecoders, ctx: &WatchCtx
         // ENDED one is refused here — resetting undoes the terminator gate — and
         // stays unseen, not `Sight::Ended`: an ended mark would keep a resume
         // whose first append shows no life from ever registering.
-        if tail_life(&path, TAIL_BYTES, ctx.source, decoders).await == Some(Life::Ended) {
+        if tail_life(&path, ctx.source, decoders).await == Some(Life::Ended) {
             continue;
         }
         ctx.cursors.lock().await.insert(path, 0);

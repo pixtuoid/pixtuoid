@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: "False on a PR outside the merge queue: `check` then runs only when `scope` finds the site runtime changed"
+        description: 'False runs `check` only where `scope` finds the site runtime changed'
         type: boolean
         required: true
 
@@ -30,15 +30,15 @@ jobs:
       - run: npm run knip
       - run: npm run test:unit
 
-  # A PR that changes the page, a doc it renders, its web crates or a demo
-  # input outside the Rust workspace runs `check` on the light tier too, so a
-  # page that fails it reds the PR before it queues rather than failing a batch.
+  # A PR that changes what `scope` compares runs `check` without the full tier, so
+  # a page that fails it reds the PR before it queues rather than the nightly.
   scope:
     name: site runtime in scope
-    runs-on: ubuntu-latest
+    # As ci.yml's `gate`: `check`, often the last job `gate` waits for, queues only
+    # once this ends.
+    runs-on: ${{ vars.SHORT_JOB_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
-      # path-changed reads a push as unchanged; the full tier runs `check` anyway.
       changed: ${{ inputs.full || steps.scope.outputs.changed == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,10 +76,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           shared-key: site
+          tools: just aqua:WebAssembly/binaryen
       - uses: ./.github/actions/gen-demos
       - run: npm run test:demos
-      # Built fresh, so a Rust change that breaks a wasm export the page calls fails before it deploys.
-      - uses: ./.github/actions/gen-wasm
+      # Built fresh, so a Rust change that breaks a wasm export the page calls
+      # fails here. For one outside `scope`'s paths that is the nightly, after
+      # pages.yml deployed it.
+      - run: just gen-wasm
       - run: npm run build
         env:
           GH_STARS_E2E: 1

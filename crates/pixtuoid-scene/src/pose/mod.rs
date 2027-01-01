@@ -19,7 +19,7 @@ use crate::walk::{
 
 pub(crate) use pure::Pose;
 #[cfg(test)]
-pub(crate) use pure::{ENTRY_ANIMATION_MS, WANDER_WALK_EST_MS};
+pub(crate) use pure::{ENTRY_ANIMATION_MS, WANDER_WALK_EST_MS, first_trips_to};
 pub(crate) use pure::{
     STALE_RESUME_GAP_BASE_MS, WANDER_DWELL_EST_MS, arriving, dwell_ms, stale_resume_gap_ms,
 };
@@ -135,18 +135,10 @@ const SNAP_BACK_MIN_DIST: u16 = 8;
 /// walks AROUND to sit behind the desk instead of straight through its front.
 /// The chair itself is blocked, so targeting it directly made A\* fall back to a
 /// straight `door→chair` line THROUGH the desk body.
-///
-/// Scans from the CHAIR, not the desk's top-left origin: the footprint is
-/// anchored top-left, so a corner scan is lopsided and can't clear the body to
-/// the EAST — the east side would read as walled-off. `None` only in a
-/// degenerate layout where every allowed side is walled off.
+/// `None` only in a degenerate layout where every allowed side is walled off.
 pub(crate) fn desk_approach_cell(desk: HomeDesk, layout: &SceneLayout) -> Option<Point> {
-    use crate::layout::{Furniture, desk_walk_anchor_facing};
-    // The desk's OWN facing, not a constant: `ApproachSides` is canonical (facing-South) and
-    // rotated by it, so a back-turned desk is approached from its south front, not walled off there.
-    let HomeDesk { at, facing } = desk;
-    let chair = desk_walk_anchor_facing(at, facing, layout.inner);
-    layout.approach_point(Furniture::Desk, chair, chair, facing)
+    let (kind, chair, facing) = desk.approached(layout.inner);
+    layout.approach_point(kind, chair, chair, facing)
 }
 
 /// The desk-side endpoint of a desk-bound walk leg, resolved the ONE unified way
@@ -184,11 +176,11 @@ enum ReEnter {
 /// load-bearing on its own: a retained arrived leg is replayed by the NEXT exit,
 /// vanishing the sprite on its first frame instead of walking out.
 fn take_cancelled_walkout(walk: &mut WalkState, now: SystemTime) -> Option<ReEnter> {
-    let OneShotLeg { started_at, leg } = walk.exit.take()?;
+    let exit = walk.exit.take()?;
     // Its way in now, so neither walk the walkout cut off resumes.
     walk.entry = None;
     walk.snap_back = None;
-    Some(if leg.arrived(crate::anim::elapsed_ms(now, started_at)) {
+    Some(if exit.arrived(now) {
         ReEnter::Door
     } else {
         walk.drawn_at.map_or(ReEnter::Door, ReEnter::Live)

@@ -36,12 +36,10 @@ jobs:
           # https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L73-L133),
           # so only generations compete inside a family; a toolchain bump
           # changes envhash, so it forks a new family and leaves the old one to
-          # expire. A key with a non-hex tail becomes its own one-element
-          # family and is never deleted — the failure direction is
-          # under-prune, never over-prune. Keep each family's newest entry.
-          # After a revert, or main builds saving out of order, that is not the
-          # live generation: the live one is deleted, and the next build
-          # restores the kept one and rebuilds what differs.
+          # expire. Keep each family's newest entry. After a revert, or main
+          # builds saving out of order, that is not the live generation: the live
+          # one is deleted, and the next build restores the kept one and rebuilds
+          # what differs.
           # An assignment takes its command substitution's status, a failed
           # pipeline's under pipefail
           # (https://www.gnu.org/software/bash/manual/html_node/Simple-Command-Expansion.html,
@@ -56,10 +54,9 @@ jobs:
                   | map(sort_by(.createdAt) | .[:-1][])
                   | .[].id'
           )
-          pruned=0
           for id in $ids; do
-            # LRU can evict between list and delete — a benign race.
-            gh cache delete "$id" || echo "::warning::cache $id already gone"
-            pruned=$((pruned + 1))
+            # Eviction can take one between list and delete
+            # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy),
+            # so one failure isn't the run's.
+            gh cache delete "$id" || echo "::warning::cache $id not deleted"
           done
-          echo "Pruned $pruned stale rust cache generation(s) on refs/heads/main." >> "$GITHUB_STEP_SUMMARY"

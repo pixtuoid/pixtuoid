@@ -2,15 +2,16 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::sweep_through;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::reducer::{
-    B1_CASCADE_GRACE, EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
+    EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
 };
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end,
-    start_at, tool_use_end, tool_use_start, user_action_request,
+    HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end, start_as_at, start_at,
+    tool_use_end, tool_use_start, user_action_request,
 };
 
 fn desk(floor: usize, index: usize) -> Option<FloorDesk> {
@@ -319,7 +320,7 @@ fn session_start_on_exiting_slot_resurrects_in_place() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert!(scene.agents.get(&id).unwrap().exiting_at.is_some());
 
@@ -364,7 +365,7 @@ fn resurrect_in_place_folds_the_running_span_into_running_ms() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     tool_use_start(&mut r, &mut scene, id, None, None, t0, Transport::Hook);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert_eq!(
@@ -419,7 +420,7 @@ fn session_start_on_exiting_subagent_does_not_resurrect() {
         &mut scene,
         AgentEvent::SessionStart {
             agent_id: child,
-            source: DRAIN_INFERRED.into(),
+            source: "claude-code".into(),
             session_id: "c".into(),
             cwd: PathBuf::from("/repo"),
             parent_id: Some(parent),
@@ -650,95 +651,16 @@ fn resurrect_in_place_ends_the_dead_lifes_tasks_so_the_fresh_session_is_not_dele
 }
 
 #[test]
-fn resurrect_in_place_cancels_stale_pending_b1_cascade() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_parts(DRAIN_INFERRED, "/p/resurr-b1.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: DRAIN_INFERRED.into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-old"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-old"),
-        t0 + Duration::from_secs(2),
-        Transport::Hook,
-    );
-    sess_end(
-        &mut r,
-        &mut scene,
-        parent,
-        false,
-        t0 + Duration::from_millis(2_200),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: DRAIN_INFERRED.into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0 + Duration::from_millis(2_400),
-        Transport::Hook,
-    );
-    let child = AgentId::from_parts(DRAIN_INFERRED, "/p/resurr-b1/subagents/agent-1.jsonl");
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: DRAIN_INFERRED.into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(2_600),
-        Transport::Jsonl,
-    );
-
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_secs(2) + B1_CASCADE_GRACE + Duration::from_millis(10),
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the dead life's armed b1 cascade must not fire into the resurrected session's fresh subagent"
-    );
-}
-
-#[test]
 fn duplicate_session_start_refreshes_liveness() {
     use pixtuoid_core::state::reducer::STALE_IDLE_TIMEOUT;
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, id, t0);
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
 
     let near = t0 + STALE_IDLE_TIMEOUT - Duration::from_secs(10);
+    sweep_through(&mut r, &mut scene, t0, near);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
@@ -751,8 +673,10 @@ fn duplicate_session_start_refreshes_liveness() {
         near,
         Transport::Hook,
     );
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        near,
         t0 + STALE_IDLE_TIMEOUT + Duration::from_secs(60),
     );
     assert!(
@@ -955,7 +879,7 @@ fn duplicate_session_start_with_real_cwd_heals_an_unknown_cwd_ghost() {
     );
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd);
-    assert_eq!(&*slot.label, "cx#1");
+    assert_eq!(&*slot.label, "cx");
 
     r.apply(
         &mut scene,
@@ -972,7 +896,10 @@ fn duplicate_session_start_with_real_cwd_heals_an_unknown_cwd_ghost() {
 
     let slot = scene.agents.get(&id).unwrap();
     assert_eq!(&*slot.cwd, std::path::Path::new("/Users/me/myrepo"));
-    assert!(!slot.unknown_cwd, "healed ghost leaves the 3-min reap");
+    assert!(
+        !slot.unknown_cwd,
+        "healed ghost leaves the unknown-cwd reap"
+    );
     assert_eq!(&*slot.label, "cx·myrepo");
 }
 
@@ -1001,6 +928,107 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
     let slot = scene.agents.get(&id).unwrap();
     assert_eq!(&*slot.cwd, std::path::Path::new("/Users/me/repo-a"));
     assert_eq!(&*slot.label, "cc·repo-a");
+}
+
+/// A desk its folder named goes by the new one, or by its CLI's bare prefix where
+/// that names nothing, and a rename stays, even one that spells the old folder's name.
+#[test]
+fn a_new_folder_renames_only_a_desk_its_folder_named() {
+    for (name, to, want) in [
+        (None, "/Users/me/repo-b", "cc·repo-b"),
+        (Some("cc·repo-a"), "/Users/me/repo-b", "cc·repo-a"),
+        (Some("fix login"), "/Users/me/repo-b", "fix login"),
+        (None, "/", "cc"),
+        (Some("fix login"), "/", "fix login"),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("claude-code", "sess");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let moved = AgentEvent::Cwd {
+            agent_id: id,
+            cwd: PathBuf::from(to),
+        };
+        r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
+        assert!(scene.agents.is_empty(), "a move registers nobody");
+
+        let start = AgentEvent::SessionStart {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "sess".into(),
+            cwd: PathBuf::from("/Users/me/repo-a"),
+            parent_id: None,
+        };
+        r.apply(&mut scene, start, t0, Transport::Hook);
+        if let Some(label) = name {
+            let rename = AgentEvent::Rename {
+                agent_id: id,
+                label: label.into(),
+            };
+            r.apply(&mut scene, rename, t0, Transport::Jsonl);
+        }
+        r.apply(&mut scene, moved, t0, Transport::Jsonl);
+        let slot = scene.agents.get(&id).unwrap();
+        assert_eq!(&*slot.cwd, std::path::Path::new(to));
+        assert_eq!(&*slot.label, want);
+        assert!(!slot.unknown_cwd, "a move arms no unknown-cwd reap");
+    }
+}
+
+/// `/` is a folder like any other, though it gives its desk no name.
+#[test]
+fn a_desk_in_the_root_folder_stays_there_when_a_start_or_a_hook_names_another() {
+    let id = AgentId::from_parts("codex", "cx-sess");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let start = |cwd: &str| AgentEvent::SessionStart {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: PathBuf::from(cwd),
+        parent_id: None,
+    };
+    let elsewhere = "/Users/me/repo";
+    let identity = AgentEvent::Identity {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: Some(PathBuf::from(elsewhere)),
+        pid: None,
+    };
+    for later in [start(elsewhere), identity] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        r.apply(&mut scene, start("/"), t0, Transport::Hook);
+        r.apply(&mut scene, later.clone(), t0, Transport::Hook);
+        let slot = &scene.agents[&id];
+        assert_eq!(&*slot.cwd, std::path::Path::new("/"), "{later:?}");
+        assert_eq!(&*slot.label, "cx", "{later:?}");
+    }
+}
+
+#[test]
+fn a_ghost_told_it_is_in_the_root_folder_leaves_the_unknown_cwd_reap() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("codex", "cx-sess");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let start = AgentEvent::SessionStart {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: PathBuf::new(),
+        parent_id: None,
+    };
+    r.apply(&mut scene, start, t0, Transport::Jsonl);
+    let cwd_event = AgentEvent::Cwd {
+        agent_id: id,
+        cwd: PathBuf::from("/"),
+    };
+    r.apply(&mut scene, cwd_event, t0, Transport::Jsonl);
+    let slot = &scene.agents[&id];
+    assert_eq!(&*slot.cwd, std::path::Path::new("/"));
+    assert!(!slot.unknown_cwd, "its folder is known");
+    assert_eq!(&*slot.label, "cx", "neither folder names it");
 }
 
 #[test]
@@ -1053,40 +1081,6 @@ fn backfill_does_not_clobber_a_renamed_label() {
     assert_eq!(&*slot.label, "code-explorer", "renamed label kept");
 }
 
-/// agy's transcript names no cwd, so its first sight renames to the bare
-/// prefix; the hook's workspace names the session whichever lands first.
-#[test]
-fn a_bare_prefix_rename_never_replaces_a_cwd_label() {
-    let id = AgentId::from_parts("antigravity", "conv");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let start = |cwd: &str| AgentEvent::SessionStart {
-        agent_id: id,
-        source: "antigravity".into(),
-        session_id: "conv".into(),
-        cwd: PathBuf::from(cwd),
-        parent_id: None,
-    };
-    let hook = vec![(start("/tmp/proj"), Transport::Hook)];
-    let sight = vec![
-        (start(""), Transport::Jsonl),
-        (
-            AgentEvent::Rename {
-                agent_id: id,
-                label: "ag".into(),
-            },
-            Transport::Jsonl,
-        ),
-    ];
-    for order in [[&hook, &sight], [&sight, &hook]] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        for (ev, from) in order.into_iter().flatten() {
-            r.apply(&mut scene, ev.clone(), t0, *from);
-        }
-        assert_eq!(&*scene.agents[&id].label, "ag·proj");
-    }
-}
-
 #[test]
 fn two_step_backfill_a_cwd_less_start_then_a_cwd_still_upgrades_the_label() {
     let mut scene = SceneState::uniform(4);
@@ -1119,7 +1113,7 @@ fn two_step_backfill_a_cwd_less_start_then_a_cwd_still_upgrades_the_label() {
         Transport::Hook,
     );
     let slot = scene.agents.get(&id).unwrap();
-    assert_eq!(&*slot.label, "cc#1", "no cwd yet — label unchanged");
+    assert_eq!(&*slot.label, "cc", "no cwd yet — label unchanged");
 
     r.apply(
         &mut scene,
@@ -1566,7 +1560,6 @@ fn a_live_slot_keeps_its_reading_ids_past_every_sweep() {
         Transport::Jsonl,
     );
     let later = t0 + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1);
-    proof_of_life(&mut r, &mut scene, id, later, Transport::Jsonl);
     r.tick(&mut scene, later);
     assert!(
         scene.agents[&id].exiting_at.is_none(),
@@ -1596,9 +1589,6 @@ fn a_live_slot_keeps_its_call_ids_past_every_sweep() {
         Transport::Jsonl,
     );
     let later = t0 + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1);
-    // A probe vouches for its process, or the running call's own stale sweep
-    // would end the slot first.
-    proof_of_life(&mut r, &mut scene, id, later, Transport::Jsonl);
     r.tick(&mut scene, later);
     assert!(
         scene.agents[&id].exiting_at.is_none(),
@@ -1689,6 +1679,40 @@ fn a_resurrect_keeps_its_models_owner() {
     assert_eq!(scene.agents[&id].model.as_deref(), Some("claude-fable-5"));
 }
 
+/// A resurrect keeps the replies met: one its last life met, read again, ends no
+/// call of the next.
+#[test]
+fn a_resurrect_keeps_the_replies_met() {
+    let (mut r, mut scene, id, t0) = usage_scene();
+    let reply = |reply_id: &str| AgentEvent::Reply {
+        agent_id: id,
+        reply_id: reply_id.into(),
+    };
+    r.apply(&mut scene, reply("one"), t0, Transport::Jsonl);
+    sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
+    let revived = t0 + EXIT_GRACE_WINDOW / 2;
+    start_at(&mut r, &mut scene, id, revived);
+    assert!(
+        scene.agents[&id].exiting_at.is_none(),
+        "precondition: resurrected in place"
+    );
+    r.apply(&mut scene, reply("two"), revived, Transport::Jsonl);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        id,
+        Some("t1"),
+        Some("Bash"),
+        revived,
+        Transport::Jsonl,
+    );
+    r.apply(&mut scene, reply("one"), revived, Transport::Jsonl);
+    assert!(matches!(
+        scene.agents[&id].state,
+        ActivityState::Running { .. }
+    ));
+}
+
 /// A call the dead life left open ended with it: its late gate raises no wait
 /// on the revived slot.
 #[test]
@@ -1774,7 +1798,7 @@ fn hook_identity_registers_unknown_id_with_real_identity() {
         .expect("hook Identity must register the slot");
     assert_eq!(
         &*slot.label, "cc·repo",
-        "the normal minted label, NOT a blank #N ordinal"
+        "the normal minted label, NOT the bare prefix"
     );
     assert_eq!(&*slot.source, "claude-code");
     assert_eq!(&*slot.session_id, "gated-sess");
@@ -1812,13 +1836,15 @@ fn hook_identity_without_cwd_registers_reap_exempt_blank_cwd() {
     );
 
     let slot = scene.agents.get(&id).expect("registered");
-    assert_eq!(&*slot.label, "cx#1", "no cwd → ordinal label");
+    assert_eq!(&*slot.label, "cx", "no cwd → bare prefix");
     assert_eq!(&*slot.source, "codex", "source still lands");
     assert_eq!(&*slot.session_id, "cx-sess", "session_id still lands");
     assert!(!slot.unknown_cwd, "process-proven — reap-exempt");
 
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        t0,
         t0 + STALE_UNKNOWN_CWD_TIMEOUT + Duration::from_secs(60),
     );
     assert!(
@@ -1826,7 +1852,7 @@ fn hook_identity_without_cwd_registers_reap_exempt_blank_cwd() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "must outlive the 3-min unknown-cwd reap"
+        "must outlive the unknown-cwd reap"
     );
 }
 
@@ -1880,8 +1906,10 @@ fn hook_identity_on_existing_unknown_cwd_slot_clears_ghost_reap() {
         "a hook Identity is proof of life — the ghost reap must disarm on the existing-slot branch too"
     );
 
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        t0 + Duration::from_secs(1),
         t0 + STALE_UNKNOWN_CWD_TIMEOUT + Duration::from_secs(60),
     );
     assert!(
@@ -1889,41 +1917,47 @@ fn hook_identity_on_existing_unknown_cwd_slot_clears_ghost_reap() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a process-proven-alive RequiresAction session must outlive the 3-min unknown-cwd reap"
+        "a process-proven-alive RequiresAction session must outlive the unknown-cwd reap"
     );
 }
 
+/// agy's transcript names no folder, so its first sight registers the desk
+/// without one, and a hook that isn't a start brings it.
 #[test]
-fn hook_identity_heals_a_missing_cwd_but_not_the_label() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let identity = |cwd: Option<&str>| AgentEvent::Identity {
-        agent_id: id,
-        source: "reasonix".into(),
-        session_id: "/Users/dev/proj".into(),
-        cwd: cwd.map(PathBuf::from),
-        pid: None,
-    };
+fn a_hook_identity_heals_a_missing_cwd_and_the_name_it_left_open() {
+    for (title, want) in [(None, "ag\u{b7}proj"), (Some("fix login"), "fix login")] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("antigravity", "c1");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let start = AgentEvent::SessionStart {
+            agent_id: id,
+            source: "antigravity".into(),
+            session_id: "c1".into(),
+            cwd: PathBuf::new(),
+            parent_id: None,
+        };
+        let rename = title.map(|label| AgentEvent::Rename {
+            agent_id: id,
+            label: label.into(),
+        });
+        for event in [Some(start), rename].into_iter().flatten() {
+            r.apply(&mut scene, event, t0, Transport::Jsonl);
+        }
+        let identity = AgentEvent::Identity {
+            agent_id: id,
+            source: "antigravity".into(),
+            session_id: "c1".into(),
+            cwd: Some(PathBuf::from("/work/proj")),
+            pid: None,
+        };
+        r.apply(&mut scene, identity, t0, Transport::Hook);
 
-    r.apply(&mut scene, identity(None), t0, Transport::Hook);
-    let fallback = scene.agents.get(&id).unwrap().label.text();
-    r.apply(
-        &mut scene,
-        identity(Some("/Users/dev/proj")),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-
-    let slot = scene.agents.get(&id).unwrap();
-    assert_eq!(&*slot.cwd, std::path::Path::new("/Users/dev/proj"));
-    assert!(!slot.unknown_cwd);
-    assert_eq!(
-        slot.label.text(),
-        fallback,
-        "Identity carries no label authority — upgrade stays on SessionStart"
-    );
+        let slot = scene.agents.get(&id).unwrap();
+        assert_eq!(&*slot.cwd, std::path::Path::new("/work/proj"));
+        assert!(!slot.unknown_cwd);
+        assert_eq!(&*slot.label, want);
+    }
 }
 
 #[test]

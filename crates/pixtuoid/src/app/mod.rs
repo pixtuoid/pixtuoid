@@ -30,7 +30,7 @@ pub fn run() -> Result<()> {
     let (log_level, cmd) = Cli::parse().cmd_or_default();
 
     // Only the terminal `run` TUI needs the terminal's color: `floating` paints
-    // real RGB through its GPU surface, and every other command is plain text.
+    // real RGB through its GPU surface, and every other command reads without it.
     let is_run_tui = matches!(
         &cmd,
         Cmd::Run {
@@ -182,11 +182,8 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
         }
         // homebrew-core contract: it exits 0 whatever it reports, and the
         // formula's `test do` reads its output only on that exit.
-        Cmd::Doctor { look, protocol } => {
-            let report = doctor::run(
-                &crate::run_log::LogLocation::from_env(),
-                crate::graphics::LookChoice::new(look, protocol),
-            )?;
+        Cmd::Doctor { look } => {
+            let report = doctor::run(&crate::run_log::LogLocation::from_env(), look)?;
             write!(crate::cli_stdout(), "{report}")?;
             None
         }
@@ -262,7 +259,7 @@ fn build_run_config(
         &cfg,
         cli_paint.theme.as_deref(),
         cli_max_desks,
-        cli_look.look,
+        cli_look,
         &mut cfg_warnings,
     )?;
     let connected = sources::connected(&cfg);
@@ -290,7 +287,7 @@ fn build_run_config(
         drift,
         first_run,
         audio: settings.audio,
-        look: crate::graphics::LookChoice::new(settings.look, cli_look.protocol),
+        look: settings.look,
         motion: settings.motion,
         floating: settings.floating,
     })

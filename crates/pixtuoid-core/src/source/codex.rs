@@ -13,16 +13,15 @@ use crate::source::decoder::DecodeResult as Result;
 use serde_json::{Map, Value};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, asked, every_path_a_session, generic_tool_display, hook_identity,
-    hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
+    HEAD_BYTES, HeadVerdict, Hook, Tools, asked, every_path_a_session, generic_tool_detail,
+    hook_identity, hook_tool_id_key, hook_tool_name, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
     ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -32,6 +31,24 @@ pub use native::CodexSource;
 
 /// The Codex source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codex";
+
+/// <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>, as its
+/// rollout names them, since none of its hooks starts a call.
+const TOOLS: Tools = Tools {
+    // Each awaits its answer
+    // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
+    // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
+    // rollout leaves out the event that says so
+    // (`codex-rs/rollout/src/policy.rs:227-228`), all at rust-v0.180.0.
+    asking: &["request_plugin_install", "request_user_input"],
+    // `multi_agent_v1`'s.
+    dispatch: &["spawn_agent"],
+    edit: &["apply_patch"],
+    read: &[],
+    search: &[],
+    shell: &[CODE_MODE_TOOL, "exec_command", "write_stdin"],
+    targets: &[],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
@@ -83,7 +100,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
             // its root or the short idle reap; all at rust-v0.172.0.
             child_end_inference: ChildEndInference::OwnTurnEnd,
-            child_hooks_unnamed: false,
             brackets_turns: true,
             // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
             // the lock its model response's direct calls share
@@ -105,12 +121,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // all at rust-v0.180.0.
             asking_calls_run_alone: true,
         },
-        // Each awaits its answer
-        // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
-        // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
-        // rollout leaves out the event that says so
-        // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
-        asking_tools: &["request_plugin_install", "request_user_input"],
+        tools: &TOOLS,
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]
@@ -140,9 +151,6 @@ fn is_uuid(s: &str) -> bool {
             _ => c.is_ascii_hexdigit(),
         })
 }
-
-/// The subagent dispatch tool, `multi_agent_v1`'s `spawn_agent`.
-pub(crate) const DISPATCH_TOOL: &str = "spawn_agent";
 
 /// The `session_meta` field naming a child rollout's parent.
 const PARENT_THREAD_ID: &str = "parent_thread_id";
@@ -308,11 +316,11 @@ fn turn_of(obj: &Map<String, Value>, event: &str) -> Option<TurnKey> {
 
 /// `payload.cwd`, on the head `session_meta` and each `turn_context`.
 pub(crate) fn extract_codex_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("payload")?.get("cwd")?.as_str().map(PathBuf::from)
+    non_empty(v.get("payload")?.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// A thread-spawned child's rollout names its parent on the head
-/// `session_meta` line, beside the cwd where the head scan stops
+/// `session_meta` line, beside the cwd
 /// (`codex-rs/protocol/src/protocol.rs:3262` at rust-v0.163.0); its flat path
 /// names none.
 pub(crate) fn extract_codex_parent(v: &Value) -> Option<String> {
@@ -332,7 +340,17 @@ const REVIEWER: &str = "guardian";
 /// it names the session it reviews as its parent, which delegated nothing to it.
 fn codex_head(head: &[u8]) -> HeadVerdict {
     let Some(first) = crate::source::admit::records(head).flatten().next() else {
-        return HeadVerdict::Undecided;
+        // A first line that fills the head is taken for a session's: it saves the
+        // tools an app-server client passed, however many
+        // (`codex-rs/core/src/session/session.rs:1264-1268`), and a reviewer starts
+        // with none (`codex-rs/core/src/thread_manager.rs:567`,
+        // `codex-rs/core/src/codex_delegate.rs:167`, all at rust-v0.180.0). Only a
+        // policy prompt as long, saved there too, would let one in.
+        return if head.len() < HEAD_BYTES {
+            HeadVerdict::Undecided
+        } else {
+            HeadVerdict::Admits
+        };
     };
     let source = &first["payload"]["source"];
     if source["subagent"]["other"] == REVIEWER {
@@ -351,6 +369,7 @@ pub(crate) const TURN_CONTEXT: &str = "turn_context";
 const EM_TURN_START: &[&str] = &["task_started"];
 const EM_TURN_END: &[&str] = &["task_complete", "turn_aborted"];
 const EM_TOKENS: &[&str] = &["token_count"];
+const EM_SETTINGS: &[&str] = &["thread_settings_applied"];
 
 const RI_TOOL_START: &[&str] = &["function_call", "custom_tool_call"];
 const RI_CALL_OUTPUT: &str = "function_call_output";
@@ -447,6 +466,24 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
                 vec![]
             }
         }
+        // Where Codex itself takes a thread's folder from
+        // (https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/state/src/extract.rs#L175-L184),
+        // the last one: a resume elsewhere writes one and no second
+        // `session_meta` (`core/src/session/mod.rs:2075-2093` and
+        // `rollout/src/recorder.rs:1043-1064` there), and a fork's own follows
+        // the lines it copied from its parent (`core/src/session/mod.rs:2140-2149`).
+        (EVENT_MSG, i) if EM_SETTINGS.contains(&i) => {
+            required(SOURCE_NAME, i, "thread_settings", |k| {
+                payload?.get(k)?.as_object()
+            })
+            .and_then(|settings| required(SOURCE_NAME, i, "cwd", |k| non_empty(settings, k)))
+            .map(|cwd| AgentEvent::Cwd {
+                agent_id,
+                cwd: cwd.into(),
+            })
+            .into_iter()
+            .collect()
+        }
         // `turn_context` opens every turn carrying the model and, on reasoning
         // turns only, the effort — both RAW verbatim, last-seen-wins, so a
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
@@ -491,7 +528,7 @@ fn codex_tool_start(
     payload: Option<&Map<String, Value>>,
 ) -> AgentEvent {
     let field = |k: &str| payload.and_then(|p| p.get(k)).and_then(Value::as_str);
-    let name = required(SOURCE_NAME, inner, "name", field).unwrap_or("tool");
+    let name = required(SOURCE_NAME, inner, "name", field).unwrap_or_default();
     let tool_use_id = required(SOURCE_NAME, inner, CALL_ID, |k| {
         payload.and_then(|p| non_empty(p, k))
     })
@@ -500,9 +537,10 @@ fn codex_tool_start(
         agent_id,
         tool_use_id,
         detail: Some(match name {
-            DISPATCH_TOOL => ToolDetail::Task,
-            CODE_MODE_TOOL => generic_tool_display(name, field("input").and_then(cell_tool)),
-            _ => make_tool_detail(SOURCE_NAME, name, None),
+            CODE_MODE_TOOL => {
+                generic_tool_detail(SOURCE_NAME, name, field("input").and_then(cell_tool))
+            }
+            _ => generic_tool_detail(SOURCE_NAME, name, None),
         }),
         copy_id: None,
     }
@@ -532,8 +570,10 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// sessions root and the plugin state it reads can never disagree.
 ///
 /// Not mirrored: upstream `canonicalize`s the ENV value (`#L43-L49`; the default
-/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s,
-/// and unobservable for the same reason.
+/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s.
+/// Unobservable for an absolute value, for the same reason; a relative one
+/// resolves against each process's own cwd, which `warn_if_relative_override`
+/// warns of.
 ///
 /// # Errors
 ///
@@ -542,7 +582,8 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// neither (`#L2`, `#L53-L58`).
 pub fn codex_home() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
     resolve_codex_home(
-        crate::platform::path_env(HOME_ENV),
+        crate::platform::path_env(HOME_ENV)
+            .map(|d| crate::platform::warn_if_relative_override(HOME_ENV, d)),
         crate::platform::dirs_home_dir(),
     )
 }
@@ -657,11 +698,12 @@ mod tests {
                 "payload": {"type": inner, "turn_id": "t1", "cwd": "/r",
                             "name": "bash", "call_id": "c1", "arguments": "{}",
                             "model": "gpt-5.6-sol", "effort": "xhigh",
-                            "info": {"last_token_usage": {"input_tokens": 1}}},
+                            "info": {"last_token_usage": {"input_tokens": 1}},
+                            "thread_settings": {"cwd": "/r"}},
             });
             !decode_codex_line("/p/rollout-2026-07-10-abc.jsonl", "codex", v).is_empty()
         };
-        for inner in [EM_TURN_START, EM_TURN_END, EM_TOKENS].concat() {
+        for inner in [EM_TURN_START, EM_TURN_END, EM_TOKENS, EM_SETTINGS].concat() {
             assert!(
                 drive(EVENT_MSG, inner),
                 "event_msg/{inner} must reach an arm"
@@ -959,19 +1001,19 @@ mod tests {
     #[test]
     fn a_spawn_agent_call_is_a_task_on_the_rollout_and_only_pending_on_the_hook() {
         const CALL: &str = "call_Fxnld0qmszdIwSfB";
-        let spawn = json!({"tool_name": DISPATCH_TOOL, "tool_use_id": CALL,
+        let spawn = json!({"tool_name": "spawn_agent", "tool_use_id": CALL,
                            "tool_input": {"message": "CHILD-TASK"}});
         for child in [false, true] {
             let evs = hook("PreToolUse", child, spawn.clone());
             assert!(
                 matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::ToolUsePending {
                     tool_use_id, tool_name, .. }]
-                    if tool_use_id == CALL && tool_name.as_deref() == Some(DISPATCH_TOOL)),
+                    if tool_use_id == CALL && tool_name.as_deref() == Some("spawn_agent")),
                 "child={child}: {evs:?}"
             );
         }
         let line = json!({"type": "response_item", "payload": {"type": "function_call",
-            "name": DISPATCH_TOOL, "namespace": "multi_agent_v1",
+            "name": "spawn_agent", "namespace": "multi_agent_v1",
             "arguments": "{\"message\":\"CHILD-TASK\"}", "call_id": CALL}});
         let evs = decode_codex_line("/p/rollout-2026-10-18T01-52-34-x.jsonl", "codex", line);
         assert!(
@@ -1603,18 +1645,15 @@ mod tests {
         ] {
             assert_eq!(cell_tool(input), want, "{input:?}");
         }
-        for (input, want) in [
-            ("text(await tools.apply_patch(p))", Some("apply_patch")),
-            ("text(1)", None),
-        ] {
-            let out = ev(json!({"type":"response_item","payload":{
-                "type":"custom_tool_call","call_id":"call_x","name":CODE_MODE_TOOL,"input":input}}));
-            assert!(
-                matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
-                    if *d == generic_tool_display(CODE_MODE_TOOL, want)),
-                "{input:?}: {out:?}"
-            );
-        }
+        let out = ev(
+            json!({"type":"response_item","payload":{"type":"custom_tool_call",
+            "call_id":"call_x","name":CODE_MODE_TOOL,"input":"text(1)"}}),
+        );
+        assert!(
+            matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
+                if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, None)),
+            "{out:?}"
+        );
     }
 
     #[test]
@@ -1720,6 +1759,12 @@ mod tests {
         }
         let torn = meta(json!("cli"));
         assert_eq!(filter(torn.trim_end().as_bytes()), HeadVerdict::Undecided);
+        for (len, verdict) in [
+            (HEAD_BYTES - 1, HeadVerdict::Undecided),
+            (HEAD_BYTES, HeadVerdict::Admits),
+        ] {
+            assert_eq!(filter(&vec![b'x'; len]), verdict, "{len}");
+        }
     }
 
     #[test]
@@ -1848,8 +1893,7 @@ mod tests {
     }
 
     #[test]
-    fn function_call_without_name_falls_back_to_tool_label() {
-        use crate::source::ToolDetail;
+    fn function_call_without_name_falls_back_to_a_question_mark() {
         let out = ev(json!({
             "type": "response_item",
             "payload": { "type": "function_call", "arguments": r#"{"cmd":"ls"}"# }
@@ -1857,10 +1901,9 @@ mod tests {
         match out.as_slice() {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert_eq!(display, "tool"),
+            ] => assert_eq!(d.display(), "?"),
             other => panic!("expected one Generic-detail ToolUseStart, got {other:?}"),
         }
     }

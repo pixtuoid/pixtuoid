@@ -48,8 +48,8 @@ import { REPO } from '../../config/github.mjs';
 
 <style>
   .footer {
-    /* compression (§4, scroll-budget pin): same tightened rhythm as the
-       shared `section` rule, same reasoning (global.css). */
+    /* Tight, as the shared `section` padding is, to keep the page within
+       floors.spec.ts's scroll budget. */
     margin-top: clamp(1.5rem, 5vw, 3rem);
     padding-block: 1.4rem;
   }

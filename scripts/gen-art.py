@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Author the bundled pack's generated sprite art: the cutaway profile's `@Nx`
-pieces (N = `S`), and the 1x pieces drawn from the same layout: the classic
-profile's desks, the cutaway's base-density back-view sofa, and the city's
-building bases.
+pieces (N = `S`), and the 1x pieces it owns.
 
 Draws in PALETTE-KEY space, so the output is .sprite text and the recolor keys
 (H/B/S/P and their [ramps] shades) survive per-agent recoloring. The .sprite
@@ -16,9 +14,8 @@ drawn here (a write deletes those).
 
 It resolves no colour itself: the engine owns the palette and its ramps, so look
 at the result through the real renderer: `cargo run --release --example
-cutaway_snapshot -- <out.png>` for the `@Nx` art (`--scale 1` for the base-density
-sofa), `cargo run --release --example snapshot -- --crop-furniture desk <out.png>`
-for the 1x desk.
+cutaway_snapshot -- <out.png>` for the `@Nx` art, `cargo run --release --example
+snapshot -- --crop-furniture desk <out.png>` for the 1x desk.
 """
 
 import argparse
@@ -184,7 +181,7 @@ DESK_GLASS_Y0, DESK_CHIN_Y = 2, 4
 DESK_ARRANGEMENT = {"bulb": 1, "cup": 2, "tower": 11}
 # The desks seen from the sitter's side, the same desk turned round: their
 # arrangement mirrors the one above, their props stand mirrored, and each prop's
-# mark is its bottom-RIGHT cell (`pack::desk_props_mirrored`).
+# mark is its bottom-RIGHT cell (`pack::Desk::mirrors_props`).
 DESK_PROPS_MIRRORED = {"desk_north"}
 
 

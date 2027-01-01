@@ -1,5 +1,5 @@
-//! `pixtuoid floating` — the frameless, always-on-top desktop window that renders the
-//! live office (every agent across every connected CLI) without opening the TUI.
+//! `pixtuoid floating` — the frameless desktop window that renders the live office
+//! (every agent across every connected CLI) without opening the TUI.
 //!
 //! A binary-only front-end on the shared engine: it boots the SAME
 //! `runtime::pipeline::spawn_pipeline` spine the TUI uses — from
@@ -13,7 +13,7 @@
 mod cadence;
 pub(crate) mod compose;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 pub(crate) mod geometry;
 mod gpu;
 mod input;
@@ -154,7 +154,7 @@ pub(crate) struct PipelineBoot {
 
 /// The pipeline handles, available only once [`PipelineBoot::spawn`] has run.
 pub(crate) struct LivePipeline {
-    pub(crate) scene_rx: tokio::sync::watch::Receiver<std::sync::Arc<pixtuoid_core::SceneState>>,
+    pub(crate) scene_rx: crate::runtime::SceneRx,
     pub(crate) floor_caps: tokio::sync::watch::Sender<[usize; pixtuoid_core::state::MAX_FLOORS]>,
     /// The sources that died, for the Sources panel and the footer.
     pub(crate) deaths_rx:

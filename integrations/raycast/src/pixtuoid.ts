@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import type { SourceStatus } from "./contract";
 import type { OutcomeRow } from "./contract-outcome";
 import { rowsOf } from "./conforms";
+import type { Change } from "./offer";
 import { LaunchFailedError, launchUntilReady } from "./launch";
 import { findOnShellPath, isExecutable, onPath } from "./path";
 // Pinned against the binary by `cli_packaging`'s `the_floating_launch_contract_holds`.
@@ -21,10 +22,8 @@ const pExecFile = promisify(execFile);
 /** A row of `pixtuoid sources --json`. */
 export type { SourceStatus };
 
-/** A row of `pixtuoid connect|disconnect <id> --json`: `outcome` ∈
- *  `"connected" | "disconnected" | "failed"`, with the human detail on failure in
- *  the optional `message`. (`"no_op"` comes only from `pixtuoid sources set`,
- *  which this extension never calls.) */
+/** A row of `pixtuoid connect|disconnect <id> --json`. Its `outcome` is never
+ *  `"no_op"`: only `pixtuoid sources set` returns that. */
 export type { OutcomeRow };
 
 /** The UI distinguishes this (offer the preference / install docs) from a
@@ -82,13 +81,12 @@ export async function getSources(): Promise<SourceStatus[]> {
   return rowsOf<SourceStatus>(out, sourceStatusSchema, "sources --json");
 }
 
-export async function toggleSource(id: string, connected: boolean): Promise<OutcomeRow> {
-  const cmd = connected ? "disconnect" : "connect";
-  const out = await runPixtuoid([cmd, id, "--json"]);
-  const row = rowsOf<OutcomeRow>(out, outcomeRowSchema, `${cmd} --json`)[0];
+export async function changeSource(id: string, change: Change): Promise<OutcomeRow> {
+  const out = await runPixtuoid([change, id, "--json"]);
+  const row = rowsOf<OutcomeRow>(out, outcomeRowSchema, `${change} --json`)[0];
   // An empty array means the change was NOT applied — never a silent success.
   if (!row) {
-    throw new Error(`pixtuoid ${cmd} ${id} returned no outcome`);
+    throw new Error(`pixtuoid ${change} ${id} returned no outcome`);
   }
   return row;
 }

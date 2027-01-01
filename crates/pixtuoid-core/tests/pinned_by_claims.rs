@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const CRATES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+use pixtuoid_core::harness::repo_root;
 
 fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -89,7 +89,7 @@ fn claims_in(text: &str) -> Vec<String> {
 #[test]
 fn every_pinned_by_claim_names_a_function_that_exists() {
     let mut files = Vec::new();
-    rust_sources(Path::new(CRATES_DIR), &mut files);
+    rust_sources(&repo_root().join("crates"), &mut files);
     assert!(
         files.len() > 100,
         "expected the whole tree, got {}",

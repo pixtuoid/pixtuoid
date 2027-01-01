@@ -28,7 +28,9 @@ const AIMOCK_V1: &str = "http://127.0.0.1:{port}/v1";
 const SECOND_TURN: &str = "Second turn: read NOTE.txt again.";
 
 fn hook_event_name(v: &Value) -> Option<Cow<'_, str>> {
-    v.get("hook_event_name")?.as_str().map(Cow::Borrowed)
+    v.get(crate::source::decoder::HOOK_EVENT_NAME)?
+        .as_str()
+        .map(Cow::Borrowed)
 }
 
 fn type_field(v: &Value) -> Option<Cow<'_, str>> {

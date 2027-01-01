@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "codewhale",
-  "version": "codewhale 0.10.5 (fbfb04730783)",
-  "captured": "2026-12-13",
+  "version": "codewhale 0.10.6 (6b528cec9b3e)",
   "command": "just hermetic --record codewhale",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 2
   },
-  "aimock": "1.49.0",
+  "aimock": "1.61.0",
   "script": "tests/sources/codewhale/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

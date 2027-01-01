@@ -209,9 +209,9 @@ frame_ms = 600
 frames   = ["standing@4x.sprite"]
 frame_ms = 600
 
-# All three person walks share this stride (base-grid pixels per cycle). Seen front
-# or back a foot never shows its travel, so it sets only the cadence: about one
-# cycle a second at a wander's pace.
+# All three person walks share this stride (crates/pixtuoid-scene/AGENTS.md,
+# "Walks"). Seen front or back a foot never shows its travel, so it sets only the
+# cadence: about one cycle a second at a wander's pace.
 [animations.walking]
 frames   = ["walking_0.sprite", "walking_1.sprite", "walking_2.sprite", "walking_3.sprite", "walking_4.sprite", "walking_5.sprite", "walking_6.sprite", "walking_7.sprite"]
 frame_ms = 220

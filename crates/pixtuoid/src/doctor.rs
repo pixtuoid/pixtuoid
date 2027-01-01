@@ -11,12 +11,12 @@
 mod delivery;
 
 use pixtuoid_core::source::{drift, registry};
+use pixtuoid_core::state::SlotLabel;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct LogScanResult {
     pub unknown_event: u64,
     pub missing_field: u64,
-    pub unknown_dispatch: u64,
     pub shape_drift: u64,
     /// Sanitized, deduped, capped distinctive values — safe to print.
     pub samples: Vec<String>,
@@ -27,7 +27,7 @@ pub(crate) struct LogScanResult {
 
 impl LogScanResult {
     pub(crate) fn total(&self) -> u64 {
-        self.unknown_event + self.missing_field + self.unknown_dispatch + self.shape_drift
+        self.unknown_event + self.missing_field + self.shape_drift
     }
 }
 
@@ -126,14 +126,10 @@ pub(crate) fn scan_log_for_source(log: &str, source: &str) -> LogScanResult {
                 push_sample(&mut r.samples, field_value(p.fields, "name"));
             }
             drift::DriftKind::MissingField => r.missing_field += 1,
-            drift::DriftKind::UnknownDispatch => {
-                r.unknown_dispatch += 1;
-                push_sample(&mut r.samples, field_value(p.fields, "tool"));
-            }
             drift::DriftKind::ShapeDrift => r.shape_drift += 1,
         }
         if let Some(ts) = line.split_whitespace().next() {
-            r.last_ts = Some(sanitize(ts));
+            r.last_ts = r.last_ts.max(Some(sanitize(ts)));
         }
     }
     r
@@ -270,10 +266,8 @@ impl SourceDiagnostics {
     }
 }
 
-/// The install check runs whenever the source's target has managed hooks
-/// installed, NOT gated on the connected flag — the report must surface a stale
-/// broken install even on a disconnected source. `config` overrides the primary's path
-/// (`None` in prod) so an install-broken verdict is exercisable hermetically.
+/// `config` overrides the primary's path (`None` in prod) so an install-broken verdict
+/// is exercisable hermetically.
 pub(crate) fn diagnose(
     source: &str,
     log: &str,
@@ -297,7 +291,6 @@ pub(crate) struct DoctorSourceRow {
     /// [`cli_present`](crate::sources::cli_present).
     pub cli_present: bool,
     pub has_target: bool,
-    pub hooks_installed: bool,
     pub installed_version: InstalledVersion,
     /// The SAME [`SourceDiagnostics`] the Sources panel + boot preflight read,
     /// embedded whole so `is_broken`/`drift` stay the ONE authority.
@@ -327,7 +320,7 @@ fn version_cmp(installed: &semver::Version, verified: &str) -> Option<std::cmp::
 }
 
 /// A broken install outranks drift (✗ vs !); the two quiet
-/// states (– no install target, ○ not connected) are dimmed, not alarmed.
+/// states (– no install target, ○ disconnected or no CLI) are dimmed, not alarmed.
 fn verdict_glyph(row: &DoctorSourceRow, ink: &Ink) -> String {
     if row.diag.is_broken() {
         ink.bad("✗")
@@ -335,7 +328,7 @@ fn verdict_glyph(row: &DoctorSourceRow, ink: &Ink) -> String {
         ink.warn("!")
     } else if !row.has_target {
         ink.dim("–")
-    } else if !row.hooks_installed {
+    } else if row.state() != crate::sources::ConnState::Connected {
         ink.dim("○")
     } else {
         ink.ok("✓")
@@ -349,9 +342,6 @@ fn drift_detail(s: &LogScanResult) -> String {
     }
     if s.missing_field > 0 {
         parts.push(format!("{} missing-field", s.missing_field));
-    }
-    if s.unknown_dispatch > 0 {
-        parts.push(format!("{} unknown-dispatch", s.unknown_dispatch));
     }
     if s.shape_drift > 0 {
         parts.push(format!("{} shape-drift", s.shape_drift));
@@ -375,7 +365,9 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!("{:<12}", row.state().word());
+    /// The longest [`ConnState::word`](crate::sources::ConnState::word).
+    const STATE_W: usize = crate::sources::ConnState::Disconnected.word().len();
+    let conn = format!("{:<STATE_W$}", row.state().word());
     let conn = if row.state() == crate::sources::ConnState::Connected {
         conn
     } else {
@@ -390,10 +382,9 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
     let mut out = format!(
-        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {}",
+        "{DETAIL_INDENT}{} {} {} {}",
         verdict_glyph(row, ink),
-        row.desc.label_prefix,
-        row.desc.name,
+        name_column(row.desc),
         conn,
         version
     );
@@ -402,8 +393,8 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
     }
     // Each HARD issue, `issues` and `by_hand`, is stripped where it is minted (a
     // target's `verify_schema`, or `install::verify_target`), so it prints as is;
-    // `notes` carry error chains that relay a host CLI's own output, so they are
-    // stripped here.
+    // `notes` carry error chains, which quote paths and a host CLI's output raw, so
+    // they are stripped here.
     if let Some(broken) = row.diag.broken_summary() {
         out.push_str(&format!("\n{CONT_INDENT}\u{21b3} {broken}"));
         // Why no connect is named for it, in the Sources panel's words.
@@ -505,8 +496,8 @@ fn probe_versions<'a, A: AsRef<[&'a str]> + Sync>(
 
 /// A source's `<cli> --version` (argv from the static registry, never user
 /// input), run as an install runs a host CLI
-/// ([`crate::install::io::output_within`]), so `deadline` kills its whole
-/// process group or Job Object. A NONZERO exit's text never shows as a version.
+/// ([`crate::install::io::agent_cli`], [`crate::install::io::output_within`]), so
+/// `deadline` kills its whole process group or Job Object. A NONZERO exit's text never shows as a version.
 fn probe_version(
     argv: &[&str],
     home: Option<&std::path::Path>,
@@ -518,20 +509,11 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    // Looked up here, since on Windows std adds no extension but `.exe`
-    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new). `which_in`
-    // resolves a relative `PATH` entry from the folder it is given
-    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
-    let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
-        Ok(program) => program,
+    let mut command = match crate::install::io::agent_cli(cmd, home) {
+        Ok(command) => command,
         Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
     };
-    let mut command = std::process::Command::new(program);
-    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
-    // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
-    // runs the `preload` of a `bunfig.toml` there first
-    // (<https://bun.com/docs/runtime/bunfig#preload>).
-    command.args(args).current_dir(home);
+    command.args(args);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
         Ok(None) => {
@@ -669,8 +651,8 @@ struct RootStatus {
     source: &'static str,
     /// The root and whether it is there, or why the CLI's home resolves to none.
     root: Result<(ShownPath, bool), String>,
-    /// `(env var, set)` — the override that may explain a missing root.
-    env: Option<(&'static str, bool)>,
+    /// The override that is set, which may explain a missing root.
+    env: Option<&'static str>,
 }
 
 impl RootStatus {
@@ -681,7 +663,7 @@ impl RootStatus {
     /// Whether there is something to mend: a home that resolves to none, or a root
     /// missing WHILE that source's override is set.
     fn alarms(&self) -> bool {
-        self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
+        self.root.is_err() || !self.exists() && self.env.is_some()
     }
 }
 
@@ -702,8 +684,8 @@ struct DoctorReport {
     truecolor_probe: Option<crate::term::Truecolor>,
     color_pf: crate::term::ColorPreflight,
     graphics_plan: crate::graphics::Plan,
-    /// The plan `run`'s look without a flag — the config's, then the default —
-    /// makes over the cutaway `graphics_plan` found, where it found one
+    /// The plan a `run` of `doctor`'s own look flags makes over the cutaway
+    /// `graphics_plan` found, where it found one
     /// ([`crate::graphics::LookChoice::over_here`]).
     run_plan: Option<crate::graphics::Plan>,
     rows: Vec<DoctorSourceRow>,
@@ -756,8 +738,14 @@ impl Ink {
     }
 }
 
-/// Each query only on a real tty and a non-dumb `$TERM` (`probe_ok`): the same
-/// `color_preflight` gate `run`'s TUI preflight acts on, so the rows match `run`.
+/// The look the `graphics:` row plans: the one `flags` name, else the cutaway,
+/// since the row then reports what this terminal can do.
+fn row_look(flags: crate::cli::LookArgs) -> crate::graphics::LookChoice {
+    let cutaway = crate::graphics::LookMode::Named(pixtuoid_scene::look::LookKind::Cutaway);
+    crate::graphics::LookChoice::new(flags.look.unwrap_or(cutaway), flags.protocol)
+}
+
+/// `probe_ok`: stdout is a tty and `$TERM` isn't dumb, so a query can be answered.
 fn probe_terminal_caps(
     probe_ok: bool,
     look: crate::graphics::LookChoice,
@@ -774,13 +762,13 @@ fn probe_terminal_caps(
 fn collect_roots() -> Vec<RootStatus> {
     registry::REGISTRY
         .iter()
-        .filter(|d| d.has_root())
         .filter_map(|d| {
+            // `path_env`, since `env::var` reads a non-UTF-8 override as UNSET, silencing
+            // the ⚠ when the root IS wrong (#172). omp reads its own from a `.env` too, and
+            // ignores it under a named profile: its row tells neither.
             let env = d
                 .home_env
-                // The SAME `path_env` the resolvers use, or the two disagree: `env::var` reads
-                // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
-                .map(|v| (v, pixtuoid_core::platform::path_env(v).is_some()));
+                .filter(|v| pixtuoid_core::platform::path_env(v).is_some());
             let root = match pixtuoid_core::source::resolved_source_root(d.name) {
                 Some(root) => {
                     let exists = root.is_dir();
@@ -837,17 +825,16 @@ fn shown_path(
 }
 
 /// All probing, no formatting. `log_at` is injected by `main` (resolved by
-/// [`LogLocation::from_env`](crate::run_log::LogLocation::from_env));
-/// `look` is the `--look` and `--protocol` flags.
+/// [`LogLocation::from_env`](crate::run_log::LogLocation::from_env)).
 fn collect(
     log_at: &crate::run_log::LogLocation,
-    look: crate::graphics::LookChoice,
+    look: crate::cli::LookArgs,
     delivery: impl FnOnce(&[DoctorSourceRow]) -> anyhow::Result<delivery::Delivery>,
 ) -> anyhow::Result<DoctorReport> {
     let mut config_warnings = Vec::new();
     let config_path = crate::config::config_path();
     let cfg = crate::config::load(&config_path, &mut config_warnings);
-    let settings = crate::config::resolve(&cfg, None, None, None, &mut config_warnings)?;
+    let settings = crate::config::resolve(&cfg, None, None, look, &mut config_warnings)?;
     // What the disk says, which a running office's gate reflects only from its
     // next launch: `delivery` compares the two.
     let connected = crate::sources::connected(&cfg);
@@ -862,18 +849,15 @@ fn collect(
     let probe_ok = tty && color_pf != crate::term::ColorPreflight::RefuseDumbTerm;
     let color = color_env.stream_color(tty);
     let max_density = pixtuoid_scene::pack::load_bundled_pack()?.max_density_variant();
-    let (truecolor_probe, graphics_plan) = probe_terminal_caps(probe_ok, look, max_density);
-    let run_look = crate::graphics::LookChoice::new(settings.look, None);
-    let run_plan = graphics_plan.cutaway().map(|c| run_look.over_here(c));
+    let (truecolor_probe, graphics_plan) =
+        probe_terminal_caps(probe_ok, row_look(look), max_density);
+    let run_plan = graphics_plan.cutaway().map(|c| settings.look.over_here(c));
 
     let (mut rows, probes): (Vec<DoctorSourceRow>, Vec<_>) = registry::REGISTRY
         .iter()
         .map(|desc| {
             let src = desc.name;
             let target = crate::install::target::by_source(src);
-            let hooks_installed = target
-                .map(|t| crate::install::has_hooks(t, None))
-                .unwrap_or(false);
             let is_connected = connected.contains(src);
             let cli_present = crate::sources::cli_present(src);
             let row = DoctorSourceRow {
@@ -881,7 +865,6 @@ fn collect(
                 connected: is_connected,
                 cli_present,
                 has_target: target.is_some(),
-                hooks_installed,
                 installed_version: InstalledVersion::Unasked,
                 diag: diagnose(src, &log, None),
             };
@@ -958,6 +941,17 @@ const DETAIL_INDENT: &str = "      ";
 const CONT_INDENT: &str = "          ";
 /// The column a source's registry name fills.
 const SOURCE_W: usize = 13;
+
+/// A source as a detail row names it: `cc·claude-code`.
+fn prefixed_name(d: &registry::SourceDescriptor) -> String {
+    format!("{}{}{}", d.label_prefix, SlotLabel::SEP, d.name)
+}
+
+/// [`prefixed_name`], its name padded to [`SOURCE_W`].
+fn name_column(d: &registry::SourceDescriptor) -> String {
+    let short = SOURCE_W.saturating_sub(d.name.len());
+    prefixed_name(d) + &" ".repeat(short)
+}
 
 fn terminal_category(r: &DoctorReport) -> Category {
     let verdict = crate::term::truecolor_verdict(r.colorterm_env.as_deref(), r.truecolor_probe);
@@ -1092,8 +1086,8 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
     }
     let row = |(r, installed): &(&DoctorSourceRow, semver::Version), tail: String| {
         format!(
-            "{DETAIL_INDENT}{:<15} {} installed \u{b7} {} verified{tail}",
-            format!("{}\u{b7}{}", r.desc.label_prefix, r.desc.name),
+            "{DETAIL_INDENT}{} {} installed \u{b7} {} verified{tail}",
+            name_column(r.desc),
             installed,
             r.desc.verified_version
         )
@@ -1163,9 +1157,9 @@ fn drift_category(r: &DoctorReport, ink: &Ink) -> Category {
 }
 
 /// One row per source with a PRIMARY on-disk root (omp may watch further
-/// profile roots this row does not list). A FACT row, not an alarm — a missing
-/// root is normal for a CLI the user never runs, so only what
-/// [`RootStatus::alarms`] names is an alarm (#880).
+/// profile roots this row does not list), or whose plugin host's home doesn't
+/// resolve. A FACT row, not an alarm — a missing root is normal for a CLI the
+/// user never runs, so only what [`RootStatus::alarms`] names is an alarm (#880).
 fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
     let source = format!("{DETAIL_INDENT}{:<SOURCE_W$}", r.source);
     let (root, exists) = match &r.root {
@@ -1176,20 +1170,20 @@ fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
         }
     };
     let via = match r.env {
-        Some((var, true)) => format!(" (via ${var})"),
-        _ => String::new(),
+        Some(var) => format!(" (via ${var})"),
+        None => String::new(),
     };
     let mut line = format!("{source} {root}{via}");
     if !exists {
         match r.env {
-            Some((var, true)) => {
+            Some(var) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
                 line.push_str(&format!(
                     "\n{CONT_INDENT}\u{21b3} ${var} is set but that root does not exist — if this \
                      source's sprite never appears, that env var is the first thing to check"
                 ));
             }
-            _ => line.push_str(&format!(" — {}", ink.dim("missing"))),
+            None => line.push_str(&format!(" — {}", ink.dim("missing"))),
         }
     }
     line
@@ -1228,28 +1222,23 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
     let mut details = Vec::new();
     let mut problem = !r.backend_healthy;
     for p in &r.probes {
-        // Behind a stamp, the probe only covers the shapes the stamp misses.
-        let fallback = p.source.focus_channel() != FocusChannel::TranscriptProbe;
+        // A stamp covers what its source's probe misses.
+        let stamped = p.source.focus_channel() != FocusChannel::TranscriptProbe;
         // Only a connected source has a sprite to click.
         let clickable = r.rows.iter().any(|row| {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
         });
         let row = format!(
-            "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
-            p.source.label_prefix,
-            p.source.name,
-            if fallback {
-                " (stamp-less fallback)"
-            } else {
-                ""
-            }
+            "{DETAIL_INDENT}{} — pid probe{}",
+            prefixed_name(p.source),
+            if stamped { " (ahead of its stamp)" } else { "" }
         );
         match &p.path {
             Ok((path, true)) => details.push(format!("{row} {} {path}", ink.ok("\u{2713}"))),
             Ok((path, false)) if !clickable => {
                 details.push(format!("{row} \u{2014} {} {path}", ink.dim("missing")));
             }
-            Ok((path, false)) if fallback => {
+            Ok((path, false)) if stamped => {
                 details.push(format!("{row} {} {path}", ink.warn("\u{2717} missing")));
             }
             Ok((path, false)) => {
@@ -1261,7 +1250,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
                 ));
             }
             Err(why) => {
-                problem |= clickable && !fallback;
+                problem |= clickable && !stamped;
                 details.push(format!("{row} disabled ({why}) — focus no-ops"));
             }
         }
@@ -1274,15 +1263,15 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         if d.is_daemon() {
             continue;
         }
-        let tag = format!("{}\u{b7}{}", d.label_prefix, d.name);
+        let named = prefixed_name(d);
         match d.focus_channel() {
-            FocusChannel::ShimStamp(_) => shim_stamp.push(tag),
-            FocusChannel::PluginStamp => plugin_stamp.push(tag),
+            FocusChannel::ShimStamp(_) => shim_stamp.push(named),
+            FocusChannel::PluginStamp => plugin_stamp.push(named),
             // Its probe row is above, where this build has the probe.
             FocusChannel::TranscriptProbe if r.probes.iter().any(|p| p.source.name == d.name) => {}
             FocusChannel::TranscriptProbe
             | FocusChannel::Unsupported
-            | FocusChannel::ServerStamp => no_channel.push(tag),
+            | FocusChannel::ServerStamp => no_channel.push(named),
         }
     }
     if !shim_stamp.is_empty() {
@@ -1398,7 +1387,7 @@ fn render(r: &DoctorReport) -> String {
 /// If the bundled pack does not load, or no tokio runtime can be built.
 pub(crate) fn run(
     log_at: &crate::run_log::LogLocation,
-    look: crate::graphics::LookChoice,
+    look: crate::cli::LookArgs,
 ) -> anyhow::Result<String> {
     Ok(render(&collect(log_at, look, delivery::collect)?))
 }
@@ -1478,8 +1467,8 @@ mod tests {
         let s = c.details.join("\n");
         assert!(s.contains("claude-code — pid probe ✓"), "{s}");
         assert!(
-            s.contains("om\u{b7}omp — pid probe (stamp-less fallback)"),
-            "omp keeps its fallback-probe row beside the stamp census: {s}"
+            s.contains("om\u{b7}omp — pid probe (ahead of its stamp)"),
+            "omp keeps its probe row beside the stamp census: {s}"
         );
         let bucket = |label: &str| {
             c.details
@@ -1600,7 +1589,7 @@ mod tests {
             if d.is_daemon() {
                 continue;
             }
-            let tag = format!("{}\u{b7}{}", d.label_prefix, d.name);
+            let tag = prefixed_name(d);
             assert!(
                 s.contains(&tag),
                 "{tag} is missing from the focus category:\n{s}"
@@ -1636,7 +1625,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read(desc.verified_version.into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult::default()),
@@ -1816,6 +1804,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_graphics_row_plans_the_cutaway_unless_a_flag_names_a_look() {
+        use crate::cli::LookArgs;
+        use crate::graphics::{LookChoice, LookMode};
+        use pixtuoid_scene::look::LookKind;
+        let classic = LookMode::Named(LookKind::Classic);
+        for (look, plans) in [
+            (None, LookMode::Named(LookKind::Cutaway)),
+            (Some(LookMode::Auto), LookMode::Auto),
+            (Some(classic), classic),
+        ] {
+            let flags = LookArgs {
+                look,
+                protocol: None,
+            };
+            assert_eq!(row_look(flags), LookChoice::new(plans, None), "{look:?}");
+        }
+    }
+
     /// The graphics row, as the terminal category prints it: first, whole,
     /// under the category line.
     #[test]
@@ -1967,7 +1974,7 @@ mod tests {
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![format!("shim binary missing: {shim}")],
                 by_hand: by_hand.map(String::from).into_iter().collect(),
-                shims: vec![crate::install::verify::ShimRef::Absolute(shim.into())],
+                shim: Some(shim.into()),
                 ..Default::default()
             });
             let mut report = summary_report(vec![broken]);
@@ -2003,7 +2010,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      cp\u{b7}copilot      {newer_v} installed \u{b7} {pin} verified"
+                "      cp\u{b7}copilot       {newer_v} installed \u{b7} {pin} verified"
             )),
             "the PARSED pair that was compared, not the raw banner: {out}"
         );
@@ -2038,7 +2045,7 @@ mod tests {
         );
         assert!(
             out.contains(&format!(
-                "      oc\u{b7}opencode     {v1_v} installed \u{b7} {} verified — \
+                "      oc\u{b7}opencode      {v1_v} installed \u{b7} {} verified — \
                  unsupported, upgrade opencode",
                 registered("opencode").verified_version
             )),
@@ -2091,6 +2098,37 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_run_refuses_is_a_warning_with_its_reason() {
+        use crate::term::ColorPreflight::{RefuseDumbTerm, RefuseNoColor};
+        for refusal in [RefuseNoColor, RefuseDumbTerm] {
+            let mut r = summary_report(vec![]);
+            r.color_pf = refusal;
+            let reason = crate::term::color_status_row(refusal).expect("a refusal says why");
+            let category = terminal_category(&r);
+            assert!(matches!(category.status, CategoryStatus::Warn));
+            assert!(category.details.iter().any(|row| row.contains(reason)));
+        }
+    }
+
+    #[test]
+    fn an_override_its_cli_expands_still_explains_a_missing_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        temp_env::with_vars(
+            [
+                ("HOME", Some(tmp.path().as_os_str())),
+                ("USERPROFILE", Some(tmp.path().as_os_str())),
+                ("HERMES_HOME", Some("~/gone".as_ref())),
+            ],
+            || {
+                let roots = collect_roots();
+                let hermes = roots.iter().find(|r| r.source == "hermes").unwrap();
+                assert_eq!(hermes.env, Some("HERMES_HOME"));
+                assert!(hermes.alarms());
+            },
+        );
+    }
+
+    #[test]
     fn report_roots_list_every_row_and_alarm_only_on_a_wrong_one() {
         let mut r = summary_report(vec![summary_row("claude-code")]);
         r.roots = vec![
@@ -2102,7 +2140,7 @@ mod tests {
             RootStatus {
                 source: "hermes",
                 root: Ok((ShownPath::new("/home/u/.hermes"), false)),
-                env: Some(("HERMES_HOME", true)),
+                env: Some("HERMES_HOME"),
             },
         ];
         let out = render(&r);
@@ -2307,8 +2345,8 @@ mod tests {
 
     /// A CLI that leaves a helper running has answered when it exits: the
     /// helper is not the probe's to wait out. Asked by its bare name, as the registry
-    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as
-    /// (<https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9>).
+    /// asks: on Windows the fake is a `.cmd`, as an npm-installed CLI is
+    /// ([`crate::install::io::agent_cli`]).
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
@@ -2381,7 +2419,7 @@ mod tests {
             env,
         };
 
-        let ok = format_root_row(&root(true, Some(("COPILOT_HOME", true))), &ink);
+        let ok = format_root_row(&root(true, Some("COPILOT_HOME")), &ink);
         assert!(ok.contains("(via $COPILOT_HOME)"), "{ok}");
         assert!(
             !ok.contains("missing"),
@@ -2390,7 +2428,7 @@ mod tests {
 
         // A missing root with NO override is the ordinary "never ran this CLI"
         // case — a fact, not an alarm.
-        let quiet = format_root_row(&root(false, Some(("COPILOT_HOME", false))), &ink);
+        let quiet = format_root_row(&root(false, None), &ink);
         assert!(quiet.contains("— missing"), "{quiet}");
         assert!(!quiet.contains('↳'), "no override set -> no alarm: {quiet}");
         assert!(
@@ -2399,15 +2437,11 @@ mod tests {
         );
 
         // Missing WHILE overridden is the #880 shape.
-        let loud = format_root_row(&root(false, Some(("COPILOT_HOME", true))), &ink);
+        let loud = format_root_row(&root(false, Some("COPILOT_HOME")), &ink);
         assert!(
             loud.contains('↳') && loud.contains("COPILOT_HOME"),
             "{loud}"
         );
-
-        // A source with no override column at all never grows a `via`.
-        let plain = format_root_row(&root(false, None), &ink);
-        assert!(!plain.contains('↳') && !plain.contains("via $"), "{plain}");
     }
 
     /// The row of `source`, whose home resolves to none.
@@ -2424,7 +2458,7 @@ mod tests {
         let file = home.path().join("config.toml");
         std::fs::write(&file, "").unwrap();
         // A missing path, and a file: neither is a directory, and neither holds sessions.
-        for set in [home.path().join("codx"), file] {
+        for set in [home.path().join("\u{1b}codx"), file] {
             let vars = [
                 ("CODEX_HOME", Some(set.as_os_str())),
                 ("HOME", Some(home.path().as_os_str())),
@@ -2457,17 +2491,6 @@ mod tests {
     }
 
     #[test]
-    fn a_source_with_no_root_has_no_root_row_when_its_home_resolves_to_none() {
-        use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
-        let read: Vec<_> = ["REASONIX_HOME", USER_HOME_VAR]
-            .into_iter()
-            .chain(GO_USER_CONFIG_DIR_VAR)
-            .collect();
-        let roots = temp_env::with_vars_unset(read, collect_roots);
-        assert!(roots.iter().all(|r| r.source != "reasonix"));
-    }
-
-    #[test]
     fn home_split_advisory_fires_only_on_windows_with_a_real_home_split() {
         let a = home_split_advisory(true, Some(r"C:\msys\home\me"), Some(r"C:\Users\me"));
         assert!(a.is_some());
@@ -2495,7 +2518,6 @@ mod tests {
         let log = capture(|| {
             drift::unknown_event("copilot", "NewHookV2");
             drift::missing_field("copilot", "tool.execution_start", "toolName");
-            drift::unknown_dispatch("copilot", "AgentV3");
             drift::shape_drift(
                 "copilot",
                 drift::ShapeDrift::RegistryKey {
@@ -2508,16 +2530,18 @@ mod tests {
         let r = scan_log_for_source(&log, "copilot");
         assert_eq!(r.unknown_event, 1, "log:\n{log}");
         assert_eq!(r.missing_field, 1);
-        assert_eq!(r.unknown_dispatch, 1);
         assert_eq!(r.shape_drift, 1);
-        assert_eq!(r.total(), 4);
+        assert_eq!(r.total(), 3);
         assert!(
             r.samples.contains(&"NewHookV2".to_string()),
             "samples={:?}",
             r.samples
         );
-        assert!(r.samples.contains(&"AgentV3".to_string()));
-        assert!(r.last_ts.is_some());
+        // Of two runs that overlap, the one read last can hold the older line.
+        let newest = r.last_ts.expect("a line opens with its time");
+        let older = log.replace(&newest[..4], "1999");
+        let both = scan_log_for_source(&format!("{log}{older}"), "copilot");
+        assert_eq!(both.last_ts, Some(newest));
         let rc = scan_log_for_source(&log, "codex");
         assert_eq!(rc.unknown_event, 1);
         assert_eq!(rc.missing_field, 0);
@@ -2567,11 +2591,11 @@ mod tests {
 
     #[test]
     fn scan_preserves_a_spaced_sample_value() {
-        let line = "2026-06-15T00:00:00Z  WARN pixtuoid::drift: source=copilot kind=\"unknown_dispatch\" tool=My New Tool";
+        let line = "2026-06-15T00:00:00Z  WARN pixtuoid::drift: source=copilot kind=\"unknown_event\" name=My New Hook";
         let r = scan_log_for_source(line, "copilot");
-        assert_eq!(r.unknown_dispatch, 1);
+        assert_eq!(r.unknown_event, 1);
         assert!(
-            r.samples.contains(&"My New Tool".to_string()),
+            r.samples.contains(&"My New Hook".to_string()),
             "{:?}",
             r.samples
         );
@@ -2605,7 +2629,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read("2.0.0".into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult::default()),
@@ -2621,7 +2644,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: false, // transcript-only
-            hooks_installed: false,
             installed_version: InstalledVersion::Read("1.1.0".into()),
             diag: SourceDiagnostics {
                 install: None,
@@ -2651,7 +2673,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult {
@@ -2726,7 +2747,7 @@ mod tests {
         let d = diag(
             Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![],
-                notes: vec!["pixtuoid-hook not on PATH".into()],
+                notes: vec!["could not read the shim path from the managed hook command".into()],
                 ..Default::default()
             }),
             LogScanResult::default(),
@@ -2861,7 +2882,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: false,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,
@@ -2884,7 +2904,6 @@ mod tests {
             connected: false,
             cli_present: true,
             has_target: true,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,
@@ -2895,6 +2914,25 @@ mod tests {
             format_doctor_row(&row, &Ink { on: false }),
             "      \u{25cb} cc\u{b7}claude-code   disconnected unknown"
         );
+    }
+
+    #[test]
+    fn every_state_leaves_the_version_in_one_column() {
+        let version_col = |(connected, cli_present)| {
+            let row = DoctorSourceRow {
+                connected,
+                cli_present,
+                installed_version: InstalledVersion::Unasked,
+                ..summary_row("claude-code")
+            };
+            let s = format_doctor_row(&row, &Ink { on: false });
+            let (before, _) = s.split_once("unknown").expect("the version");
+            before.chars().count()
+        };
+        let col = version_col((true, true));
+        for state in [(true, false), (false, true), (false, false)] {
+            assert_eq!(version_col(state), col, "(connected, present): {state:?}");
+        }
     }
 
     /// Copilot is connected by pixtuoid's own flag, which outlives Copilot's folder.
@@ -2908,18 +2946,27 @@ mod tests {
     }
 
     #[test]
+    fn an_absent_clis_sound_install_shows_no_check_mark() {
+        let mut row = summary_row("claude-code");
+        row.cli_present = false;
+        let s = format_doctor_row(&row, &Ink { on: false });
+        assert!(s.starts_with("      \u{25cb} "), "{s}");
+    }
+
+    #[test]
     fn format_row_emits_note_continuation_for_sound_schema_with_notes() {
         let row = DoctorSourceRow {
             desc: registered("codewhale"),
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read("1.0.0".into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult {
                     issues: vec![],
-                    notes: vec!["pixtuoid-hook not on PATH".into()],
+                    notes: vec![
+                        "could not read the shim path from the managed hook command".into(),
+                    ],
                     ..Default::default()
                 }),
                 drift: LogScanResult::default(),
@@ -2931,7 +2978,7 @@ mod tests {
             "sound-with-notes still ✓: {s}"
         );
         assert!(
-            s.contains("\n          \u{21b3} note: pixtuoid-hook not on PATH"),
+            s.contains("\n          \u{21b3} note: could not read the shim path from the managed hook command"),
             "note on its own ↳ line: {s}"
         );
         assert!(
@@ -2941,32 +2988,30 @@ mod tests {
     }
 
     #[test]
-    fn format_row_drift_detail_covers_all_kinds_samples_and_last_ts() {
+    fn format_row_drift_detail_shows_nonzero_kinds_samples_and_last_ts() {
         let row = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,
             cli_present: true,
             has_target: false,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,
                 drift: LogScanResult {
                     unknown_event: 2,
                     missing_field: 0,
-                    unknown_dispatch: 1,
                     shape_drift: 1,
-                    samples: vec!["NewHook".into(), "MyTool".into()],
+                    samples: vec!["NewHook".into(), "OtherHook".into()],
                     last_ts: Some("2026-06-15T00:00:00Z".into()),
                 },
             },
         };
         let s = format_doctor_row(&row, &Ink { on: false });
         assert!(
-            s.contains("decode drift: 2 unknown-event, 1 unknown-dispatch, 1 shape-drift"),
+            s.contains("decode drift: 2 unknown-event, 1 shape-drift"),
             "{s}"
         );
         assert!(s.contains("(last 2026-06-15T00:00:00Z)"), "{s}");
-        assert!(s.contains("[NewHook, MyTool]"), "{s}");
+        assert!(s.contains("[NewHook, OtherHook]"), "{s}");
     }
 }

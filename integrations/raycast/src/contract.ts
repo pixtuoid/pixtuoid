@@ -13,12 +13,15 @@
 export interface SourceStatus {
   id: string;
   display_name: string;
+  /**
+   * Whether pixtuoid has it connected, its CLI present or not.
+   */
   connected: boolean;
   cli_present: boolean;
   /**
    * The source's worst issue as one line, then the command to run next, where there
-   * is one, or `null` if none was found: a broken install or decode drift, set for
-   * a source connected in config, its CLI present or not.
+   * is one, or `null` if none was found: a `connected` source's broken install or
+   * decode drift.
    */
   health?: string | null;
 }

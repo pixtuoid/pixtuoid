@@ -373,13 +373,7 @@ where
     let id = AgentId::from_transcript_path("/click/0.jsonl");
     let scene = scene_with(vec![running("/click/0.jsonl", 0, "Edit", t0())], 16);
     r.render(&scene, now).unwrap();
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let cell = |r: &TuiRenderer<B>, hits: &dyn Fn(&SceneHit<'_>) -> bool| {
         r.frame_buffer()
             .area()
@@ -501,13 +495,7 @@ fn a_petting_upstairs_leaves_the_pet_downstairs_to_pet() {
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use pixtuoid_scene::hit::HitAction;
     let scene = two_floor_scene();
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![PetKind::Cat]);
     let on_pet = |r: &TuiRenderer<TestBackend>| {
         r.frame_buffer()
@@ -578,19 +566,13 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
     let now = t0() + Duration::from_secs(20);
     let id = AgentId::from_transcript_path("/carry/0.jsonl");
     let scene = scene_with(vec![running("/carry/0.jsonl", 0, "Edit", t0())], 16);
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at: SystemTime| {
-        r.set_frames(ui.build_frames(at, &scene, &[], false), at);
+        r.set_frames(ui.build_frames(at, &scene, &[], false));
         r.render(&scene, at).unwrap();
     };
     let send = |r: &mut TuiRenderer<TestBackend>,
@@ -640,7 +622,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
         away,
     );
     assert!(r.pointer.carrying(), "the drag lifts the agent");
-    ui.toggle_dashboard(&scene);
+    ui.toggle_dashboard();
     send(
         &mut r,
         &mut ui,

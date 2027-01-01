@@ -220,14 +220,122 @@ fn x11_activate(pid: i32) -> Option<bool> {
         EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
         ev,
     )
+    .ok()?
+    // `check` waits for the server's answer: a server drops what a client had
+    // sent when it hung up
+    // (<https://gitlab.freedesktop.org/xorg/xserver/-/blob/xorg-server-21.1.13/os/connection.c#L600-L603>).
+    .check()
     .ok()?;
-    conn.flush().ok()?;
     Some(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const X11_PID: i32 = 4242;
+    const X11_WINDOW: u32 = 7;
+
+    /// An X server with one window, [`X11_WINDOW`], of [`X11_PID`], which sends
+    /// `activated` each window whose activation it read. Like the real one it
+    /// drops what a client had sent when it hung up, so an event counts only once
+    /// the same client's next request is there.
+    fn x11_server(listener: &std::net::TcpListener, activated: &std::sync::mpsc::Sender<u32>) {
+        use std::io::{Read, Write};
+        use x11rb::protocol::xproto::{self, InputFocus, Screen, Setup};
+        use x11rb::x11_utils::{Serialize, TryParse};
+        loop {
+            let (mut client, _) = listener.accept().expect("a client");
+            client.read_exact(&mut [0; 12]).expect("a setup request");
+            let mut setup = Setup {
+                status: 1,
+                protocol_major_version: 11,
+                resource_id_mask: 0xFFFF,
+                maximum_request_length: u16::MAX,
+                roots: vec![Screen::default()],
+                ..Setup::default()
+            };
+            setup.length = u16::try_from((setup.serialize().len() - 8) / 4).expect("a length");
+            client.write_all(&setup.serialize()).expect("the setup");
+            let mut unread = None;
+            for sequence in 1.. {
+                let mut head = [0; 4];
+                if client.read_exact(&mut head).is_err() {
+                    break;
+                }
+                if let Some(window) = unread.take() {
+                    activated.send(window).expect("the test");
+                }
+                let words = u16::from_ne_bytes([head[2], head[3]]);
+                let mut body = vec![0; usize::from(words) * 4 - head.len()];
+                client.read_exact(&mut body).expect("a request");
+                let mut reply = match head[0] {
+                    xproto::INTERN_ATOM_REQUEST => xproto::InternAtomReply {
+                        sequence,
+                        length: 0,
+                        atom: sequence.into(),
+                    }
+                    .serialize()
+                    .to_vec(),
+                    xproto::GET_PROPERTY_REQUEST => {
+                        let of = u32::from_ne_bytes([body[0], body[1], body[2], body[3]]);
+                        let value = if of == X11_WINDOW {
+                            X11_PID as u32
+                        } else {
+                            X11_WINDOW
+                        };
+                        xproto::GetPropertyReply {
+                            format: 32,
+                            sequence,
+                            length: 1,
+                            value_len: 1,
+                            value: value.to_ne_bytes().to_vec(),
+                            ..Default::default()
+                        }
+                        .serialize()
+                    }
+                    xproto::GET_INPUT_FOCUS_REQUEST => xproto::GetInputFocusReply {
+                        revert_to: InputFocus::NONE,
+                        sequence,
+                        length: 0,
+                        focus: 0,
+                    }
+                    .serialize()
+                    .to_vec(),
+                    xproto::SEND_EVENT_REQUEST => {
+                        let (event, _) = xproto::ClientMessageEvent::try_parse(&body[8..])
+                            .expect("a client message");
+                        unread = Some(event.window);
+                        continue;
+                    }
+                    other => panic!("request {other}"),
+                };
+                reply.resize(reply.len().max(32), 0);
+                client.write_all(&reply).expect("a reply");
+            }
+        }
+    }
+
+    #[test]
+    fn an_x11_click_stays_until_the_server_has_read_it() {
+        // Display `n` of a host is its port 6000 + n
+        // (<https://github.com/psychon/x11rb/blob/v0.13.2/x11rb-protocol/src/parse_display/connect_instruction.rs#L25>).
+        const FIRST_DISPLAY_PORT: u16 = 6000;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        let (activated, windows) = std::sync::mpsc::channel();
+        std::thread::spawn(move || x11_server(&listener, &activated));
+        let env = [
+            (
+                "DISPLAY",
+                format!("127.0.0.1:{}", port - FIRST_DISPLAY_PORT),
+            ),
+            ("XAUTHORITY", "/dev/null".into()),
+        ]
+        .map(|(var, value)| (var, Some(value)));
+        temp_env::with_vars(env, || assert_eq!(x11_activate(X11_PID), Some(true)));
+        assert_eq!(windows.try_iter().collect::<Vec<_>>(), [X11_WINDOW]);
+    }
 
     /// `niri msg -j windows` on niri 26.04, recorded with titles blanked and
     /// fields no lookup reads dropped; the last window is the null-pid shape.

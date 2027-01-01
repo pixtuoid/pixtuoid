@@ -4,7 +4,7 @@
 //!
 //! Usage: `cargo run --release --example cutaway_snapshot -- <out.png> [OPTIONS]`
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
 use pixtuoid_core::source::claude_code;
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, SceneState, SlotLabel, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PerFloor, PerOffice, project_floor_scene};
 use pixtuoid_scene::hit::HoverTarget;
@@ -44,8 +44,7 @@ fn populate(scene: &mut SceneState, now: SystemTime, n: usize, repos: &[String],
             0 => ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(format!("tu_{i}").into()),
-                    detail: Some("Edit: src/lib.rs".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Edit: src/lib.rs".into()),
                 }),
             },
             1 => ActivityState::Idle,
@@ -61,10 +60,7 @@ fn populate(scene: &mut SceneState, now: SystemTime, n: usize, repos: &[String],
                 source: Arc::from(claude_code::SOURCE_NAME),
                 session_id: Arc::from(format!("cut-{i:04x}").as_str()),
                 cwd: Arc::from(cwd.as_path()),
-                // No transcript path: only a subagent's would name the label.
-                label: claude_code::cc_derive_label(Path::new(""), claude_code::SOURCE_NAME, &cwd)
-                    .as_str()
-                    .into(),
+                label: SlotLabel::from_cwd_or_prefix(claude_code::SOURCE_NAME, &cwd),
                 state,
                 state_started_at: seated,
                 created_at: seated,
@@ -100,8 +96,10 @@ struct CutawayArgs {
     logical: Option<(u16, u16)>,
     #[command(flatten)]
     clock: pixtuoid::dev::ClockArgs,
-    #[arg(long)]
-    weather: Option<String>,
+    /// Force this weather: the sky otherwise cycles it with the clock, so an hour
+    /// alone does not say what the room looks like.
+    #[arg(long, value_name = "NAME", value_parser = pixtuoid::dev::weather_parser())]
+    weather: Option<pixtuoid_scene::sky::WeatherPolicy>,
     #[arg(long, value_delimiter = ',', default_values_t = pixtuoid_scene::DEMO_REPOS[..pixtuoid_scene::DEMO_TEAMS].iter().map(|r| r.to_string()))]
     repos: Vec<String>,
     #[arg(long, default_value_t = 0)]
@@ -127,19 +125,10 @@ fn main() -> Result<()> {
     // Defaults to the pack's densest art, the density it was drawn for.
     let scale_n = scale_n.unwrap_or_else(|| pack.max_density_variant().get());
     let scale = RenderScale::new(scale_n).ok_or_else(|| anyhow!("--scale must be nonzero"))?;
-    // The sky otherwise cycles its weather with the clock, so an hour alone
-    // does not say what the room looks like.
-    let policy =
-        pixtuoid_scene::sky::WeatherPolicy::from_name(weather.as_deref()).map_err(|valid| {
-            anyhow!(
-                "unknown --weather {weather:?}; valid: {}",
-                valid.join(" | ")
-            )
-        })?;
     let now = clock
         .instant()?
         .unwrap_or(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
-    let conditions = Conditions::default().with_weather(policy);
+    let conditions = Conditions::default().with_weather(weather.unwrap_or_default());
 
     let desks = pixtuoid::dev::floor_caps_for_buffer(lw, lh);
     let mut scene = SceneState::new(desks);

@@ -1,14 +1,15 @@
 use std::sync::LazyLock;
 
 use pixtuoid_core::SceneState;
-use pixtuoid_scene::footer::{FooterContext, FooterInputs, build_footer};
+use pixtuoid_scene::footer::{FooterContext, FooterInputs, KeyHints, build_footer};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 
-use super::to_color;
+use super::{to_color, up_down};
 use crate::panels::keys;
+use crate::panels::ui_state::RenderFrames;
 
 /// `word`'s hint: its command's `key` in brackets, standing for the word's
 /// first letter where it is that letter (`[x]ray` for `x`), else before the word.
@@ -17,31 +18,52 @@ fn hint(key: crossterm::event::KeyCode, word: &str) -> String {
     format!("[{key}]{}", word.strip_prefix(key.as_str()).unwrap_or(word))
 }
 
-static KEYS_STATS: LazyLock<String> = LazyLock::new(|| {
+/// The bare office's stats-tier keys, the pause key hinted as `pause_word`.
+fn office_keys(pause_word: &str) -> String {
     let hints = [
         (keys::HELP, "help"),
-        (keys::PAUSE, "pause"),
+        (keys::PAUSE, pause_word),
         (keys::APPEARANCE, "theme"),
         (keys::QUIT, "quit"),
     ];
     format!(" {} ", hints.map(|(key, word)| hint(key, word)).join(" "))
-});
-static KEYS_ALERT: LazyLock<String> = LazyLock::new(|| format!(" {} ", hint(keys::QUIT, "quit")));
+}
 
-/// [`FooterContext::new`] with the panels' keybind tails.
+/// The keys that work under `frames`: an open panel takes them all but the
+/// quit, and lists its own.
+fn key_hints(frames: &RenderFrames) -> KeyHints<'static> {
+    static RUNNING: LazyLock<String> = LazyLock::new(|| office_keys("pause"));
+    static PAUSED: LazyLock<String> = LazyLock::new(|| office_keys("play"));
+    static QUIT: LazyLock<String> = LazyLock::new(|| format!(" {} ", hint(keys::QUIT, "quit")));
+    static FLOORS: LazyLock<String> = LazyLock::new(|| format!(" [{}]", up_down()));
+    if frames.any_open() {
+        return KeyHints {
+            stats: &QUIT,
+            alert: &QUIT,
+            floors: "",
+        };
+    }
+    KeyHints {
+        stats: if frames.paused { &PAUSED } else { &RUNNING },
+        alert: &QUIT,
+        floors: &FLOORS,
+    }
+}
+
+/// [`FooterContext::new`] with `frames`' warning and the keys that work under
+/// them.
 pub(crate) fn footer_context<'a>(
     office: &SceneState,
     audio_audible: bool,
     volume_flash: Option<u8>,
-    warning: Option<&'a str>,
+    frames: &'a RenderFrames,
 ) -> FooterContext<'a> {
     FooterContext::new(
         office,
         audio_audible,
         volume_flash,
-        warning,
-        &KEYS_STATS,
-        &KEYS_ALERT,
+        frames.warning.as_deref(),
+        key_hints(frames),
     )
 }
 
@@ -53,10 +75,12 @@ pub(crate) fn paint_footer(
 ) {
     use ratatui::text::Line;
     let spans = build_status_spans(inputs, full_rect.width, theme);
-    // Base style on the whole row so cells past the rendered spans keep the muted
-    // footer tone rather than the terminal default.
-    let footer =
-        Paragraph::new(Line::from(spans)).style(Style::default().fg(to_color(theme.ui.label_idle)));
+    // On the whole row, so the cells past the spans are the footer's too.
+    let footer = Paragraph::new(Line::from(spans)).style(
+        Style::default()
+            .fg(to_color(theme.ui.label_idle))
+            .bg(to_color(theme.surface.bg_fallback)),
+    );
     f.render_widget(
         footer,
         Rect {
@@ -90,12 +114,32 @@ pub(crate) fn build_status_summary(inputs: &FooterInputs<'_>, term_width: u16) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixtuoid_core::state::{ActivityState, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
     use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
     use pixtuoid_scene::footer::{FooterTone, RungKind};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::SystemTime;
+
+    /// The themes grade the footer's inks on their own ground, so the row
+    /// paints it and never shows the terminal's.
+    #[test]
+    fn the_footer_row_paints_the_themes_ground() {
+        let scene = SceneState::uniform(16);
+        let inputs = FooterInputs::new(
+            &pixtuoid_scene::floor::project_floor_scene(&scene, 0),
+            footer_context(&scene, false, None, RenderFrames::closed()),
+        );
+        for theme in pixtuoid_scene::theme::ALL_THEMES {
+            let backend = ratatui::backend::TestBackend::new(80, 1);
+            let mut term = ratatui::Terminal::new(backend).expect("test backend");
+            term.draw(|f| paint_footer(f, &inputs, f.area(), theme))
+                .expect("a frame");
+            let ground = to_color(theme.surface.bg_fallback);
+            let cells = &term.backend().buffer().content;
+            assert!(cells.iter().all(|c| c.bg == ground), "{}", theme.name);
+        }
+    }
 
     #[test]
     fn build_status_spans_tints_the_running_rung_via_the_shared_tone_authority() {
@@ -109,8 +153,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from("Bash ls")),
-                    kind: pixtuoid_core::state::ToolKind::Bash,
+                    tool: CalledTool::Detail("Bash: ls".into()),
                 }),
             },
             state_started_at: SystemTime::UNIX_EPOCH,
@@ -134,7 +177,7 @@ mod tests {
         scene.agents.insert(slot.agent_id, slot);
         let inputs = FooterInputs::new(
             &pixtuoid_scene::floor::project_floor_scene(&scene, 0),
-            footer_context(&scene, false, None, None),
+            footer_context(&scene, false, None, RenderFrames::closed()),
         );
         let spans = build_status_spans(&inputs, 200, theme);
         let running_rgb = FooterTone::Rung(RungKind::Running).rgb(theme);

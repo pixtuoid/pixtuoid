@@ -39,9 +39,9 @@ pub(crate) enum End {
     /// The agent's work ends, and the turn it had open is over, whichever
     /// turn the end names.
     Applied,
-    /// The agent's work ends, and the turn's start went unseen (an oversized
-    /// skip, a late attach) while no turn of its slot was open, so it was the
-    /// current turn and what no turn scoped was its.
+    /// The agent's work ends, and the turn's start went unseen (a late attach)
+    /// while no turn of its slot was open, so it was the current turn and what no
+    /// turn scoped was its.
     StartUnseen,
     /// The turn is over, a replay or an older turn's end, or another turn is
     /// open on [`Brackets::Split`]: it ends only what runs in the turn it names.
@@ -98,7 +98,7 @@ impl CallTurns {
 }
 
 /// Every agent's turns.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
     closed: HashMap<AgentId, HashSet<TurnKey>>,

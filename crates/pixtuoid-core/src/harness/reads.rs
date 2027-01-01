@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::merge::Stamp;
 use super::provenance::{Deidentified, Provenance};
 use super::{Capture, Drive, FileKind, LineFailure, WireLine, captures};
 use crate::source::daemon::DecodedPresence;
@@ -314,8 +315,8 @@ type Decoded = (
 /// Everything the registry reads from a unit, not only the line decoder: a
 /// daemon's payloads decode to no `AgentEvent` by design (presence rides
 /// `presence_decoder`), and the watcher registers a `transcript` through
-/// `cwd_extractor` and `parent_extractor` on whichever line a first sight
-/// reads, a revived file's new bytes included. A hook payload never meets them.
+/// `cwd_extractor` and `parent_extractor` on the first line of a read to name
+/// a folder. A hook payload never meets them.
 /// Compared as rendered, the way a golden is: `PathBuf` equality drops a
 /// trailing slash, and grok's `workspaceRoot` fallback differs by exactly that.
 /// Over the units the strip writes, a unit's own reads listed only where it has
@@ -442,21 +443,12 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 
-/// Whether `key` under `at` is a transcript's or records file's write stamp
-/// ([`WRITE_STAMPS`]), which the strip keeps whether or not a decoder reads it,
-/// but on a line that goes or blanks whole.
-fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
-    matches!(kind, FileKind::Session | FileKind::Records)
-        && at.is_empty()
-        && WRITE_STAMPS
-            .iter()
-            .any(|&(s, k, _)| s == source && k == key)
-}
-
-/// Whether `key` under `at` is one the strip keeps whatever the decoders read:
-/// a hook payload's shim stamp, or a transcript's or records file's write stamp.
+/// Whether `key` under `at` is one the strip keeps whatever the decoders read,
+/// but on a line that goes or blanks whole: a hook payload's shim stamps, or,
+/// in any other file, its source's top-level write stamp ([`WRITE_STAMPS`]).
 fn kept_key(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
-    (kind == FileKind::Hooks && is_shim_stamp(at, key)) || is_write_stamp(source, kind, at, key)
+    (kind == FileKind::Hooks && is_shim_stamp(at, key))
+        || at.is_empty() && Stamp::of(source, kind).is_some_and(|stamp| stamp.key() == key)
 }
 
 /// Each non-empty string leaf of `v` under `at`, as `(pointer, value)`, a

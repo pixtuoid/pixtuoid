@@ -6,7 +6,7 @@
     // `ray build` bundles with esbuild, and TypeScript's guide requires these
     // two for a bundled project.
     // https://www.typescriptlang.org/docs/handbook/modules/guides/choosing-compiler-options.html#im-using-a-bundler
-    // https://cdn.jsdelivr.net/npm/@raycast/api@2.12.1/dist/commands/build/index.js
+    // https://cdn.jsdelivr.net/npm/@raycast/api@2.18.1/dist/commands/build/index.js
     "module": "esnext",
     "moduleResolution": "bundler",
     "target": "ES2022",

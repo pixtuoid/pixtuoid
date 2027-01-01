@@ -32,36 +32,31 @@ pub(crate) use root_watch::{Nudge, Reconciled, RootWatch, Wake, absolute_root};
 use walk::{RootRead, scan_root, walk_jsonl};
 
 use crate::source::decoder::LineDecoder;
-use crate::source::first_sight::{HeadLabel, Sight};
+use crate::source::first_sight::Sight;
 
 use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
-/// Derives an agent's display label from its transcript `(path, source, cwd)`.
-/// The default is the source-prefixed cwd basename (`cx·dotfiles`); **CC**
-/// overrides it with `cc_derive_label` and **omp** with `omp_derive_label`.
-pub(crate) type LabelDeriver = fn(&Path, &str, &Path) -> String;
+/// The name a transcript's path gives its agent: a subagent's, whose folder is
+/// its parent's (`claude_code/fixtures/subagent-hermetic`,
+/// `omp/fixtures/subagent-hermetic`).
+pub(crate) type PathLabel = fn(&Path) -> Option<String>;
 
-fn default_prefixed_label(_path: &Path, source: &str, cwd: &Path) -> String {
-    crate::source::decoder::derive_prefixed_label(source, cwd)
-}
-
-/// Reads a transcript tail into a [`TailActivity`] verdict. Only **CC**
-/// supplies one (see `claude_code::cc_activity_recency` for the write that made
-/// mtime lie); every other source keeps the mtime proxy until such a write is
-/// OBSERVED on its wire — supplying one is a per-source wire fact, not a policy.
+/// Reads a transcript tail into a [`TailActivity`] verdict. A source supplies one
+/// once a write that is not its session's is OBSERVED on its wire
+/// (`claude_code::cc_activity_recency`, `omp::omp_activity_recency`): a per-source
+/// wire fact, not a policy. Every other source keeps the mtime proxy.
 pub(crate) type ActivityRecency = fn(&[u8]) -> TailActivity;
 
 fn no_activity_recency(_tail: &[u8]) -> TailActivity {
     TailActivity::Unknown
 }
 
-/// Derives a first-sight cwd from the transcript PATH when the content
-/// head-scan yields none (default: never). **grok** overrides it: its
-/// transcript lines carry NO cwd anywhere — the cwd lives in a record its
-/// session id names — so without this every grok registration would start
-/// empty-cwd and ride the reducer's unknown-cwd reap.
+/// Derives a first-sight cwd from the transcript PATH (default: never), for a
+/// source whose lines name none: **grok**'s lives in a record its session id
+/// names, so without this every grok registration would start empty-cwd and ride
+/// the reducer's unknown-cwd reap.
 pub(crate) type CwdDeriver = fn(&Path) -> Option<PathBuf>;
 
 fn no_cwd_from_path(_p: &Path) -> Option<PathBuf> {
@@ -71,14 +66,13 @@ fn no_cwd_from_path(_p: &Path) -> Option<PathBuf> {
 #[derive(Clone, Copy)]
 struct SourceDecoders {
     decode_line: LineDecoder,
-    derive_label: LabelDeriver,
+    path_label: Option<PathLabel>,
     activity_recency: ActivityRecency,
     id_derive: folded::FoldedDeriver,
     classifier: PathClassifier,
     head_filter: Option<HeadFilter>,
     meta_file: Option<MetaFile>,
     cwd_derive: CwdDeriver,
-    head_label: Option<HeadLabel>,
 }
 
 /// The `IdDeriver` behind its only legal caller.
@@ -264,14 +258,13 @@ impl JsonlWatcher {
         Some(Self {
             decoders: SourceDecoders {
                 decode_line: row.line_decoder,
-                derive_label: native.derive_label.unwrap_or(default_prefixed_label),
+                path_label: native.path_label,
                 activity_recency: native.activity_recency.unwrap_or(no_activity_recency),
                 id_derive: folded::FoldedDeriver::new(row.id_from_path),
                 classifier: row.classifier,
                 head_filter: row.head_filter,
                 meta_file: row.meta_file,
                 cwd_derive: native.cwd_derive.unwrap_or(no_cwd_from_path),
-                head_label: native.head_label,
             },
             root: absolute_root(root),
             initial_window: DEFAULT_INITIAL_WINDOW,
@@ -283,8 +276,8 @@ impl JsonlWatcher {
         })
     }
 
-    /// Override the recency window a first-sight transcript must fall within to
-    /// seed at EOF (default `DEFAULT_INITIAL_WINDOW`).
+    /// Override the recency window past which a first-sight transcript seeds at EOF
+    /// (default `DEFAULT_INITIAL_WINDOW`).
     #[must_use]
     pub fn with_initial_window(mut self, window: Duration) -> Self {
         self.initial_window = window;
@@ -491,14 +484,15 @@ impl JsonlWatcher {
                 // No `Follower`: the open-fd probe its release rides is a no-op here, and a
                 // look needs none.
                 _ = held_open.tick(), if cfg!(windows) && self.writer_holds_open => {
-                    let claimed: Vec<PathBuf> = seen_sessions
+                    // Not a refused one, which stays so: a boot judges those of every age.
+                    let seen: Vec<PathBuf> = seen_sessions
                         .lock()
                         .await
                         .iter()
-                        .filter(|(_, sight)| matches!(sight, Sight::Claimed(_)))
+                        .filter(|(_, sight)| **sight != Sight::Refused)
                         .map(|(path, _)| path.clone())
                         .collect();
-                    for path in claimed {
+                    for path in seen {
                         walk_jsonl(&path, decoders, &ctx, false).await;
                     }
                 }

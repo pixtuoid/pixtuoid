@@ -523,7 +523,7 @@ mod tests {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = adapter(&instance, None).expect(
-            "a GPU adapter: Linux needs mesa-vulkan-drivers (lavapipe), which CI's setup-gpu installs",
+            "a GPU adapter: with no GPU driver, `mise bootstrap` installs a software one on Debian and Ubuntu",
         );
         let (device, queue) = device(&adapter).expect("a device");
         Painter::new(device, queue, wgpu::TextureFormat::Bgra8Unorm)

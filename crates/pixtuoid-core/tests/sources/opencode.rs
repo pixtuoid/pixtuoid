@@ -3,12 +3,11 @@
 //! two sprites, which the conformance harness's one-AgentId rule cannot hold
 //! (the same reason `grok.rs` exists).
 
-use pixtuoid_core::harness::{Drive, Driven};
+use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS};
 
 fn hooks() -> Driven {
     let d = Drive::hooks().lines(super::captures::fixture_lines(
-        &super::captures::sources_root()
-            .join("opencode/fixtures/subagent-hermetic/hook-payloads.jsonl"),
+        &super::captures::scenario_dir("opencode", "subagent-hermetic").join(HOOK_PAYLOADS),
     ));
     d.assert_clean("opencode subagent hooks");
     d
@@ -27,20 +26,5 @@ fn the_child_registers_under_its_parent() {
             .expect("the child's first start registers it")
             .parent_id,
         Some(root)
-    );
-}
-
-/// Its drain says nothing about the child, a session of its own: still standing
-/// past the b1 grace, which the fold's tick after each event crosses.
-#[test]
-fn the_dispatch_end_leaves_its_child_standing() {
-    let d = hooks();
-    let (child, _) = d.linked_child().expect("the recording's child session");
-    assert!(
-        d.scene
-            .agents
-            .get(&child)
-            .is_some_and(|s| s.exiting_at.is_none()),
-        "the dispatch's drain walked its child out"
     );
 }

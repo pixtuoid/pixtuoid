@@ -1,0 +1,6 @@
+plan:
+  defaultOnStartup: true
+tools:
+  approval:
+    write: allow
+    bash: allow
