@@ -156,6 +156,10 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     let mut out = Vec::new();
 
     if step_type == "PLANNER_RESPONSE" {
+        out.push(AgentEvent::Reply {
+            agent_id,
+            reply_id: step_index.to_string(),
+        });
         if let Some(Value::Array(tool_calls)) = obj.get("tool_calls") {
             // agy numbers a step's calls in order, each as the next step: two calls
             // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each
@@ -339,6 +343,23 @@ mod tests {
         });
     }
 
+    /// A planner step's events behind the reply it names first.
+    fn planned(step: Value) -> Vec<AgentEvent> {
+        let index = step["step_index"].to_string();
+        let mut events = decode_ag_line("/x/t.jsonl", SOURCE_NAME, step);
+        assert!(
+            matches!(&events[0], AgentEvent::Reply { reply_id, .. } if *reply_id == index),
+            "{events:?}"
+        );
+        events.split_off(1)
+    }
+
+    #[test]
+    fn a_planner_step_with_no_call_is_a_reply_too() {
+        let step = serde_json::json!({ "type": "PLANNER_RESPONSE", "step_index": 3 });
+        assert!(planned(step).is_empty());
+    }
+
     #[test]
     fn negative_step_index_is_skipped_not_minted() {
         let v = serde_json::json!({
@@ -357,7 +378,7 @@ mod tests {
             "step_index": 0,
             "tool_calls": [ { "name": "read_file", "args": {} } ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
+        let out = planned(v);
         assert_eq!(out.len(), 1, "step_index 0 still emits: {out:?}");
     }
 
@@ -396,7 +417,7 @@ mod tests {
                 { "name": "read_file", "args": {} },
             ],
         });
-        let ids: Vec<_> = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
+        let ids: Vec<_> = planned(v)
             .into_iter()
             .map(|e| match e {
                 AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
@@ -414,7 +435,7 @@ mod tests {
                 "step_index": step_index,
                 "tool_calls": [{ "name": "read_file" }, { "name": "read_file" }],
             });
-            decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
+            planned(v)
                 .into_iter()
                 .map(|e| match e {
                     AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
@@ -474,7 +495,7 @@ mod tests {
                 { "name": "read_file", "args": {} },
             ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
+        let out = planned(v);
         let displays: Vec<_> = out
             .iter()
             .map(|e| match e {

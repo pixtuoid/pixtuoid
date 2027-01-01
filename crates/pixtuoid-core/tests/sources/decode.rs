@@ -396,34 +396,6 @@ fn cc_jsonl_slash_command_user_lines_yield_no_events() {
 }
 
 #[test]
-fn ag_planner_response_keys_each_call_on_the_step_it_runs_as() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = serde_json::json!({
-        "step_index": 2,
-        "source": "MODEL",
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "run_command", "args": { "CommandLine": "\"ls /repo/src\"" } },
-            { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } }
-        ]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(events.len(), 2);
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-3"));
-        }
-        other => panic!("got {other:?}"),
-    }
-    match &events[1] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-4"));
-        }
-        other => panic!("got {other:?}"),
-    }
-}
-
-#[test]
 fn ag_tool_result_emits_tool_use_end() {
     let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
     let v = serde_json::json!({
@@ -452,6 +424,7 @@ fn an_agy_permission_question_starts_its_call_then_waits_on_it() {
     let events = antigravity::decode_ag_line(transcript, "antigravity", step);
     assert!(
         matches!(&events[..], [
+            AgentEvent::Reply { .. },
             AgentEvent::ToolUseStart { tool_use_id: Some(start), .. },
             AgentEvent::UserActionRequest { reason: Some(why), tool_use_id: Some(wait), .. },
         ] if start == "ag-5" && wait == "ag-5" && why == "ask_permission"),
@@ -567,24 +540,13 @@ fn ag_skips_non_object_tool_call_and_keys_run_command() {
         ]
     });
     let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(
-        events.len(),
-        1,
+    assert!(
+        matches!(&events[..], [
+            AgentEvent::Reply { .. },
+            AgentEvent::ToolUseStart { tool_use_id: Some(call), .. },
+        ] if call == "ag-5"),
         "non-object tool_call must be skipped: {events:?}"
     );
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected ToolUseStart, got {other:?}"),
-    }
-}
-
-#[test]
-fn ag_planner_response_without_tool_calls_emits_nothing() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = json!({ "step_index": 2, "type": "PLANNER_RESPONSE" });
-    assert!(antigravity::decode_ag_line(transcript, "antigravity", v).is_empty());
 }
 
 #[test]

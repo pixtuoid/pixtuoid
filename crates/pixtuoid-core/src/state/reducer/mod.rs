@@ -416,6 +416,18 @@ impl Reducer {
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
             }
+            AgentEvent::Reply { agent_id, reply_id } => {
+                if !scene.agents.contains_key(&agent_id) {
+                    return;
+                }
+                for call in self.corr.calls.reply(agent_id, &reply_id, from) {
+                    let end = AgentEvent::ToolUseEnd {
+                        agent_id,
+                        tool_use_id: Some(call.to_string()),
+                    };
+                    self.fold(scene, end, now, from);
+                }
+            }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
                     self.corr.turns.name(agent_id, turn);

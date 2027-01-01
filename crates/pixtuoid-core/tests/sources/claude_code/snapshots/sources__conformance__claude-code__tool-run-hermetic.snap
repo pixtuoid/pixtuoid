@@ -2,6 +2,9 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 6610811993801061554
+    reply_id: msg_STLbcvSc5u6aUqd_
 - ModelInfo:
     agent_id: 6610811993801061554
     model: claude-opus-5-6
@@ -11,6 +14,9 @@ expression: events
     fresh_tokens: 19
     reading_id: msg_STLbcvSc5u6aUqd_
     copy_id: msg_STLbcvSc5u6aUqd_
+- Reply:
+    agent_id: 6610811993801061554
+    reply_id: msg_STLbcvSc5u6aUqd_
 - ModelInfo:
     agent_id: 6610811993801061554
     model: claude-opus-5-6
@@ -32,6 +38,9 @@ expression: events
 - ToolUseEnd:
     agent_id: 6610811993801061554
     tool_use_id: toolu_dSA-ENLVEEZOELOT
+- Reply:
+    agent_id: 6610811993801061554
+    reply_id: msg_cVw0pWTGril_kYE-
 - ModelInfo:
     agent_id: 6610811993801061554
     model: claude-opus-5-6

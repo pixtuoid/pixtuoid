@@ -892,13 +892,14 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
             };
             match msg.get("role").and_then(|r| r.as_str()) {
                 Some(ROLE_ASSISTANT) => {
-                    let mut out: Vec<AgentEvent> = AgentEvent::model_info(
-                        acting,
-                        msg.get("model").and_then(|m| m.as_str()),
-                        None,
-                    )
-                    .into_iter()
-                    .collect();
+                    let reply = non_empty(obj, "id").map(|id| AgentEvent::Reply {
+                        agent_id: acting,
+                        reply_id: id.to_owned(),
+                    });
+                    let model = msg.get("model").and_then(|m| m.as_str());
+                    let mut out: Vec<AgentEvent> = (reply.into_iter())
+                        .chain(AgentEvent::model_info(acting, model, None))
+                        .collect();
                     out.extend(omp_usage(acting, obj, msg.get("usage")));
                     let Some(blocks) = msg.get("content").and_then(|c| c.as_array()) else {
                         return out;
@@ -1382,6 +1383,17 @@ mod tests {
         decode_at(ROOT, line)
     }
 
+    /// An assistant entry's events behind the reply it names first.
+    fn replied(line: &str) -> Vec<AgentEvent> {
+        let entry: Value = serde_json::from_str(line).unwrap();
+        let mut events = decode(line);
+        assert!(
+            matches!(&events[0], AgentEvent::Reply { reply_id, .. } if entry["id"] == **reply_id),
+            "{events:?}"
+        );
+        events.split_off(1)
+    }
+
     /// Tool results persist verbatim in the transcript, so `session_exit` quoted
     /// in one is content.
     #[test]
@@ -1721,7 +1733,7 @@ mod tests {
             }
             let line = json!({"type": "message", "id": "m1", "parentId": null, "timestamp": "t",
                               "message": {"role": "assistant", "content": [call], "timestamp": 1}});
-            match &decode(&line.to_string())[..] {
+            match &replied(&line.to_string())[..] {
                 [
                     AgentEvent::ToolUseStart {
                         detail: Some(d), ..
@@ -1766,7 +1778,7 @@ mod tests {
     #[test]
     fn assistant_message_surfaces_model_info() {
         let line = r#"{"type":"message","id":"m1","parentId":null,"timestamp":"t","message":{"role":"assistant","provider":"kimi-code","model":"kimi-for-coding","content":[{"type":"toolCall","id":"t1","name":"bash","arguments":{"command":"ls"}}],"timestamp":1}}"#;
-        match &decode(line)[..] {
+        match &replied(line)[..] {
             [
                 AgentEvent::ModelInfo {
                     agent_id,
@@ -1781,14 +1793,14 @@ mod tests {
             other => panic!("expected ModelInfo then ToolUseStart, got {other:?}"),
         }
         let text_only = r#"{"type":"message","id":"m2","parentId":null,"timestamp":"t","message":{"role":"assistant","provider":"anthropic","model":"claude-fable-5","content":[{"type":"text","text":"done"}],"timestamp":2}}"#;
-        match &decode(text_only)[..] {
+        match &replied(text_only)[..] {
             [AgentEvent::ModelInfo { model: Some(m), .. }] => {
                 assert_eq!(m.as_str(), "claude-fable-5");
             }
             other => panic!("expected one ModelInfo, got {other:?}"),
         }
         let empty = r#"{"type":"message","id":"m3","timestamp":"t","message":{"role":"assistant","model":"","content":[],"timestamp":3}}"#;
-        assert!(decode(empty).is_empty());
+        assert!(replied(empty).is_empty());
     }
 
     /// Byte-real shape, anchored by the recorded `omp/fixtures/tool-run-hermetic`:
@@ -1836,7 +1848,7 @@ mod tests {
     #[test]
     fn ask_call_starts_activity_then_waits_on_its_intent() {
         let line = r#"{"type":"message","id":"m7","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool_ASK1","name":"ask","arguments":{"i":"Resolving packages/ui collision.","html":"<form><p>packages/ui already exists.</p><label><input type=\"radio\" name=\"ui\" value=\"replace\" checked> Replace</label><label><input type=\"radio\" name=\"ui\" value=\"merge\"> Merge</label></form>"},"intent":"Resolving packages/ui collision"}],"timestamp":1}}"#;
-        match &decode(line)[..] {
+        match &replied(line)[..] {
             [
                 AgentEvent::ToolUseStart {
                     agent_id,
@@ -1878,7 +1890,7 @@ mod tests {
             }
             let line = json!({"type": "message", "id": "m9", "parentId": null, "timestamp": "t",
                               "message": {"role": "assistant", "content": [call], "timestamp": 1}});
-            match &decode(&line.to_string())[..] {
+            match &replied(&line.to_string())[..] {
                 [_, AgentEvent::UserActionRequest { reason, .. }] => {
                     assert_eq!(reason.as_deref(), Some("ask"), "{arguments} {intent:?}")
                 }
@@ -1890,7 +1902,7 @@ mod tests {
     #[test]
     fn an_ask_among_parallel_calls_names_its_own() {
         let line = r#"{"type":"message","id":"mB","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool_ASK5","name":"ask","arguments":{},"intent":"Confirming scope"},{"type":"toolCall","id":"t7","name":"bash","arguments":{"command":"cargo check"}}],"timestamp":1}}"#;
-        match &decode(line)[..] {
+        match &replied(line)[..] {
             [
                 AgentEvent::ToolUseStart {
                     tool_use_id: ask, ..
@@ -1916,7 +1928,7 @@ mod tests {
     fn tool_call_without_id_is_dropped_and_without_name_still_starts() {
         let no_id = r#"{"type":"message","id":"m5","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","name":"bash","arguments":{}}],"timestamp":1}}"#;
         let out = crate::test_capture::capture_logs(|| {
-            assert!(decode(no_id).is_empty(), "un-keyable toolCall → no event");
+            assert!(replied(no_id).is_empty(), "un-keyable toolCall → no event");
         });
         let fields = [("event", BLOCK_TOOL_CALL), ("field", "id")];
         assert!(
@@ -1929,7 +1941,7 @@ mod tests {
             "no id breadcrumb: {fields:?}\n{out}"
         );
         let no_name = r#"{"type":"message","id":"m6","parentId":null,"timestamp":"t","message":{"role":"assistant","content":[{"type":"toolCall","id":"t6","arguments":{}}],"timestamp":1}}"#;
-        let out = crate::test_capture::capture_logs(|| match &decode(no_name)[..] {
+        let out = crate::test_capture::capture_logs(|| match &replied(no_name)[..] {
             [
                 AgentEvent::ToolUseStart {
                     tool_use_id,

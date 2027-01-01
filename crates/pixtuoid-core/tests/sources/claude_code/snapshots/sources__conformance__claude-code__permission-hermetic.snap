@@ -2,6 +2,9 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 1741319098439120171
+    reply_id: msg_k0L9FuPRy1yZ4X0W
 - ModelInfo:
     agent_id: 1741319098439120171
     model: claude-opus-5-6

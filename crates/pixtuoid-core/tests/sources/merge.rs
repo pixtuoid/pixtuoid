@@ -597,8 +597,10 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         AgentEvent::Usage {
             reading_id: None, ..
         } => vec![Unkeyed::Usage],
-        // Keyed: a call, a turn or a reading names the record both merge on.
+        // Keyed: a call, a reply, a turn or a reading names the record both merge
+        // on.
         AgentEvent::ToolUseStart { .. }
+        | AgentEvent::Reply { .. }
         | AgentEvent::ToolUseEnd { .. }
         | AgentEvent::ToolUsePending { .. }
         | AgentEvent::TurnEnd { .. }

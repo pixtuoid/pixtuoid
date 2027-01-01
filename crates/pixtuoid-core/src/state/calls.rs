@@ -115,6 +115,7 @@ impl<'a> Fact<'a> {
                 tool_use_id: None, ..
             }
             | AgentEvent::SessionStart { .. }
+            | AgentEvent::Reply { .. }
             | AgentEvent::TurnStart { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::TurnNamed { .. }
@@ -272,6 +273,8 @@ struct Calls {
     /// that
     /// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L1684-L1698>).
     last_started: Option<Arc<str>>,
+    /// The reply its transcript last had a line of.
+    reply: Option<Arc<str>>,
 }
 
 impl Calls {
@@ -380,6 +383,7 @@ impl Calls {
             pending,
             next_start,
             last_started,
+            reply: _,
         } = self;
         let key = Arc::clone(by_id.get_key_value(call)?.0);
         if !pending.contains(&key) {
@@ -476,6 +480,27 @@ impl CallLedger {
         if let Some(calls) = self.calls.get_mut(agent) {
             calls.end(call);
         }
+    }
+
+    /// `agent` wrote a line of `reply`, read on `on`: the calls of earlier
+    /// replies that no end has come for, which are over. A call that `on` has not
+    /// started is no earlier reply's: another transport can name this reply's own
+    /// calls ahead of it.
+    pub(crate) fn reply(&mut self, agent: AgentId, reply: &str, on: Transport) -> Vec<Arc<str>> {
+        let Calls {
+            by_id,
+            pending,
+            reply: last,
+            ..
+        } = self.calls.entry(agent).or_default();
+        if last.as_deref() == Some(reply) {
+            return Vec::new();
+        }
+        *last = Some(Arc::from(reply));
+        let started = |call: &Arc<str>| {
+            (by_id.get(call)).is_some_and(|c| c.registration.started_on.contains(&on))
+        };
+        pending.iter().filter(|c| started(c)).cloned().collect()
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending

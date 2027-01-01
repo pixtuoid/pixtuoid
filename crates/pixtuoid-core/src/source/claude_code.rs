@@ -437,6 +437,11 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         return out;
     };
     if ty == ASSISTANT {
+        let message_id = non_empty(message, "id");
+        out.extend(message_id.map(|id| AgentEvent::Reply {
+            agent_id,
+            reply_id: id.to_owned(),
+        }));
         // `<synthetic>` is CC's marker for tool-generated/error turns, not a model.
         let model = message
             .get("model")
@@ -445,14 +450,13 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.extend(AgentEvent::model_info(agent_id, model, turn_effort(obj)));
         let fresh = fresh_spend(message);
         if fresh > 0 {
-            let reading_id = non_empty(message, "id");
             out.push(AgentEvent::Usage {
                 agent_id,
                 fresh_tokens: fresh,
                 // A message writes one line per content block, each with its
                 // whole usage since CC 2.1.310.
-                reading_id: reading_id.map(str::to_owned),
-                copy_id: reading_id
+                reading_id: message_id.map(str::to_owned),
+                copy_id: message_id
                     .filter(|id| id.strip_prefix("msg_").is_some_and(looks_random))
                     .map(CopyId::new),
             });
@@ -1187,6 +1191,22 @@ mod tests {
             None
         );
         assert_eq!(reading_id(json!({"content": [], "usage": usage})), None);
+    }
+
+    /// A reply's line ahead of what it holds, its text alone too.
+    #[test]
+    fn a_replys_line_names_its_reply_first() {
+        for block in [
+            json!({"type": "text", "text": "done"}),
+            json!({"type": "tool_use", "id": "toolu_1", "name": "Read"}),
+        ] {
+            let v = json!({"type": "assistant", "message": {"id": "msg_1", "content": [block]}});
+            let events = decode_cc_line("/p/ses-1.jsonl", "claude-code", v);
+            assert!(
+                matches!(&events[0], AgentEvent::Reply { reply_id, .. } if reply_id == "msg_1"),
+                "{events:?}"
+            );
+        }
     }
 
     /// Only a random-shaped id is unique across sessions, so only it is a copy

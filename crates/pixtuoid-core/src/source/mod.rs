@@ -164,6 +164,17 @@ pub enum AgentEvent {
         /// The id that ended: the call's, or the question's.
         tool_use_id: Option<String>,
     },
+    /// A line of one of the model's replies. A model is sent the result of each
+    /// call of one reply before it writes the next
+    /// (<https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>),
+    /// so the first line of a reply ends the calls of those before it: a call
+    /// whose CLI died under it has no end of its own.
+    Reply {
+        /// The agent replying.
+        agent_id: AgentId,
+        /// The reply's id, which each of its lines repeats.
+        reply_id: String,
+    },
     /// A call about to run, named by its tool: a pending call a request can
     /// bind by that name, with no item of its own (codex's `PreToolUse`; CC's
     /// and kimi's beside their start).
@@ -718,6 +729,7 @@ impl AgentEvent {
             AgentEvent::SessionStart { agent_id, .. } => *agent_id,
             AgentEvent::ToolUseStart { agent_id, .. } => *agent_id,
             AgentEvent::ToolUseEnd { agent_id, .. } => *agent_id,
+            AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
@@ -754,6 +766,7 @@ impl AgentEvent {
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
             AgentEvent::SessionStart { .. }
+            | AgentEvent::Reply { .. }
             | AgentEvent::TurnNamed { .. }
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
@@ -826,6 +839,10 @@ impl AgentEvent {
                 reading_id,
                 copy_id: _,
             } => (reading_id.as_mut(), None),
+            AgentEvent::Reply {
+                agent_id: _,
+                reply_id,
+            } => (Some(reply_id), None),
             AgentEvent::Dispatched {
                 agent_id: _,
                 parent_id: _,
@@ -853,7 +870,7 @@ impl AgentEvent {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct MergeKeysMut<'a> {
-    /// Its call's or its reading's id.
+    /// Its call's, its reading's or its reply's id.
     pub id: Option<&'a mut String>,
     /// Its turn.
     pub turn: Option<&'a mut TurnKey>,
