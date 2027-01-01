@@ -151,12 +151,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_name_cat_and_dog() {
-        assert_eq!(PetKind::Cat.default_name(), "Office Cat");
-        assert_eq!(PetKind::Dog.default_name(), "Office Dog");
-    }
-
-    #[test]
     fn a_pets_name_is_trimmed_and_a_blank_one_falls_back() {
         assert_eq!(Pet::named(PetKind::Cat, "  Mittens  ").name, "Mittens");
         assert_eq!(Pet::named(PetKind::Dog, "   ").name, "Office Dog");

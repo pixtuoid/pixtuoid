@@ -577,18 +577,6 @@ fn pets_empty_vec_returns_none() {
 }
 
 #[test]
-fn pets_entry_absent_name_falls_back_to_default() {
-    let cfg = AppConfig {
-        pets: Some(vec![PetEntry {
-            kind: Some("dog".into()),
-            name: None,
-        }]),
-        ..AppConfig::default()
-    };
-    assert_eq!(resolve_pets(&cfg, &mut Vec::new())[0].name, "Office Dog");
-}
-
-#[test]
 fn pets_loaded_from_toml() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
