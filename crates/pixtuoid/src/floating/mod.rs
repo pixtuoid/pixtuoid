@@ -1,5 +1,5 @@
-//! `pixtuoid floating` — the frameless desktop window that renders the live office
-//! (every agent across every connected CLI) without opening the TUI.
+//! `pixtuoid floating` — the desktop window that renders the
+//! live office (every agent across every connected CLI) without opening the TUI.
 //!
 //! A binary-only front-end on the shared engine: it boots the SAME
 //! `runtime::pipeline::spawn_pipeline` spine the TUI uses — from
@@ -67,8 +67,7 @@ pub(crate) fn run(
     crate::runtime::on_runtime(|rt| {
         let mut builder = EventLoop::<FloatingEvent>::with_user_event();
         #[cfg(target_os = "macos")]
-        {
-            // Accessory: no Dock icon, doesn't steal focus — an ambient companion.
+        if !floating_cfg.title_bar {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);
             // Its Cmd+H (winit-0.30.13 `macos/menu.rs:34-41`) would hide an app
