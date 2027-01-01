@@ -23,7 +23,7 @@ pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
 /// Whether `path` starts at a drive's root or a network share. `Path::is_absolute` goes by
 /// the rules of the OS it runs on
 /// (<https://doc.rust-lang.org/1.100.0/std/path/struct.Path.html#method.is_absolute>).
-fn is_absolute(path: &str) -> bool {
+pub(super) fn is_absolute(path: &str) -> bool {
     match path.as_bytes() {
         [b'\\' | b'/', b'\\' | b'/', ..] => true,
         [drive, b':', b'\\' | b'/', ..] => drive.is_ascii_alphabetic(),
@@ -94,6 +94,7 @@ fn reads_literally(c: char) -> bool {
 pub(crate) fn windows_program(command: &str) -> String {
     let mut quoted = false;
     command
+        .trim_ascii_start()
         .chars()
         .take_while(|c| {
             quoted ^= *c == '"';
@@ -139,8 +140,7 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
-    use crate::install::verify::shell_shim;
+    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim, shell_shim};
 
     #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
@@ -248,7 +248,7 @@ mod tests {
         ] {
             let dir = root.path().join(dir);
             std::fs::create_dir(&dir).unwrap();
-            let shim = dir.join(crate::install::io::hook_sibling_name());
+            let shim = dir.join(crate::install::io::hook_file_name());
             std::fs::copy(&exe, &shim).unwrap();
             let shim = shim.to_str().unwrap();
             for path in [shim.to_string(), shim.replace('\\', "/")] {

@@ -159,7 +159,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
 
 /// The whole file name: a stem would pass the `pixtuoid-hook.sh` a user wrote.
 fn named_as_the_shim(path: &Path) -> bool {
-    let shim = crate::install::io::hook_sibling_name();
+    let shim = crate::install::io::hook_file_name();
     path.file_name().is_some_and(|name| {
         if cfg!(windows) {
             name.eq_ignore_ascii_case(&shim)
@@ -182,7 +182,7 @@ async fn probe(shim: &Path, endpoint: &Path, exit_deadline: Duration) -> ShimPro
         );
     }
     if !named_as_the_shim(shim) {
-        let name = crate::install::io::hook_sibling_name();
+        let name = crate::install::io::hook_file_name();
         return ShimProbe::NotTested(format!("it is not named {name}"));
     }
     let dir = match throwaway_beside(endpoint) {
@@ -724,7 +724,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_relative_path_is_never_run() {
-        let relative = Path::new("bin").join(crate::install::io::hook_sibling_name());
+        let relative = Path::new("bin").join(crate::install::io::hook_file_name());
         assert!(matches!(
             probe(&relative, &beside(Path::new("bin")), EVENT_WAIT).await,
             ShimProbe::NotTested(why) if why.contains("not absolute")
@@ -754,7 +754,7 @@ mod tests {
     #[cfg(unix)]
     fn stand_in(dir: &Path, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let path = dir.join(crate::install::io::hook_sibling_name());
+        let path = dir.join(crate::install::io::hook_file_name());
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
@@ -818,7 +818,7 @@ mod tests {
     #[tokio::test]
     async fn a_shim_that_is_gone_fails() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(crate::install::io::hook_sibling_name());
+        let path = dir.path().join(crate::install::io::hook_file_name());
         let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),

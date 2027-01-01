@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::install::hook_cmd::{SOURCE_FLAG, ShellCommand, windows_program};
+use crate::install::hook_cmd::shell_shim;
 
 /// Pull the baked shim path back out of a RENDERED code artifact's
 /// `const HOOK_PATH … = "<json string>"` line.
@@ -183,22 +183,6 @@ pub(crate) fn assemble_toml<'a>(
     assemble(&missing, shim, vec![])
 }
 
-/// The shim a shell-form managed command names, in the forms
-/// `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`, beside
-/// any assignment the user adds (`PIXTUOID_SOCKET=<path>`), and Windows
-/// [`windows_program`]'s two, each followed by the shim's own arguments, if any
-/// (CodeWhale's ` --event <name>`).
-pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
-    if let Some(read) = ShellCommand::read(command)
-        && read.assigned
-    {
-        return read.program.map(PathBuf::from);
-    }
-    command
-        .contains(SOURCE_FLAG)
-        .then(|| windows_program(command).into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,29 +208,5 @@ mod tests {
             ),
             Some(PathBuf::from("/opt/hook"))
         );
-    }
-
-    #[test]
-    fn shell_shim_separates_words_only_at_ascii_whitespace() {
-        assert_eq!(
-            shell_shim("C:\\tools\\hook\u{3000} --source codex"),
-            Some("C:\\tools\\hook\u{3000}".into())
-        );
-    }
-
-    #[test]
-    fn a_users_assignment_leaves_the_shim_found() {
-        for command in [
-            "PIXTUOID_SOURCE=kimi PIXTUOID_SOCKET=/run/px.sock '/opt/bin/pixtuoid-hook'",
-            "PIXTUOID_SOCKET=/run/px.sock PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'",
-            "PIXTUOID_SOCKET=/run/px.sock '/opt/bin/pixtuoid-hook' --source kimi",
-        ] {
-            assert!(crate::install::hook_cmd::invokes_shim(command), "{command}");
-            assert_eq!(
-                shell_shim(command),
-                Some("/opt/bin/pixtuoid-hook".into()),
-                "{command}"
-            );
-        }
     }
 }

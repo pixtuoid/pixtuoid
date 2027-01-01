@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 
+use crate::install::hook_cmd::shell_shim;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, assemble, shell_shim};
+use crate::install::verify::{SchemaParse, assemble};
 use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, gemini_dir};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {

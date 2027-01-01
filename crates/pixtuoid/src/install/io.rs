@@ -95,7 +95,7 @@ pub(crate) const SHIM_LOCATE_REMEDY: &str = "install pixtuoid-hook the same way 
      pixtuoid (`cargo install pixtuoid-hook` for cargo; every other channel ships both) or point \
      PIXTUOID_HOOK at an absolute path to the shim";
 
-/// The shim's binary name.
+/// The shim's name without the platform's executable suffix; [`hook_file_name`] has it.
 pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 
 /// AUTO-locate `pixtuoid-hook`, by an absolute path that a file is at. The
@@ -107,7 +107,7 @@ pub(crate) fn default_hook_binary() -> Result<PathBuf> {
 }
 
 fn shims_on_path() -> impl Iterator<Item = PathBuf> {
-    which::which_all(hook_sibling_name()).into_iter().flatten()
+    which::which_all(hook_file_name()).into_iter().flatten()
 }
 
 /// This install's shim, else the first on PATH. That one can be another install's, of
@@ -120,7 +120,7 @@ fn default_hook_binary_from(
     mut on_path: impl Iterator<Item = PathBuf>,
     exe_dir: &Path,
 ) -> Result<PathBuf> {
-    let sibling = exe_dir.join(hook_sibling_name());
+    let sibling = exe_dir.join(hook_file_name());
     let Ok(own) = sibling.canonicalize() else {
         return on_path.next().ok_or_else(|| {
             anyhow!(
@@ -144,9 +144,13 @@ fn running_exe_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("exe has no parent"))
 }
 
-/// The shim's file name, beside the running exe and on PATH. On Windows a start with no
-/// shell takes only an `.exe`, and PATHEXT finds a script for the bare name too.
-pub(crate) fn hook_sibling_name() -> String {
+/// The shim's file name, wherever it is looked for: beside the running exe, on PATH, or as
+/// a path's last segment. PATH is never asked for [`HOOK_BIN`]: on Windows `which` tries
+/// every PATHEXT extension on a name that has none
+/// (<https://github.com/harryfei/which-rs/blob/8.0.7/src/finder.rs#L284-L305>), and a `.cmd`
+/// doesn't start with no shell
+/// (<https://nodejs.org/docs/v26.3.0/api/child_process.html#spawning-bat-and-cmd-files-on-windows>).
+pub(crate) fn hook_file_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
 }
 
@@ -816,7 +820,7 @@ mod tests {
         std::fs::write(&other, "").unwrap();
         assert_eq!(find(Some(other.clone())).unwrap(), other, "the only one");
 
-        let sibling = dir.path().join(hook_sibling_name());
+        let sibling = dir.path().join(hook_file_name());
         std::fs::write(&sibling, "").unwrap();
         assert_eq!(find(Some(other)).unwrap(), sibling);
         assert_eq!(find(None).unwrap(), sibling);
@@ -829,7 +833,7 @@ mod tests {
         std::fs::write(dir.path().join(format!("{HOOK_BIN}.cmd")), "").unwrap();
         temp_env::with_var("PATH", Some(dir.path()), || {
             assert_eq!(shims_on_path().next(), None);
-            let exe = dir.path().join(hook_sibling_name());
+            let exe = dir.path().join(hook_file_name());
             std::fs::write(&exe, "").unwrap();
             assert_eq!(shims_on_path().next(), Some(exe));
         });
@@ -1380,13 +1384,13 @@ mod tests {
     }
 
     #[test]
-    fn default_hook_binary_sibling_appends_exe_suffix() {
+    fn hook_file_name_appends_exe_suffix() {
         // Pin the per-platform LITERAL; re-computing via EXE_SUFFIX would be
         // tautological.
         #[cfg(unix)]
-        assert_eq!(hook_sibling_name(), "pixtuoid-hook");
+        assert_eq!(hook_file_name(), "pixtuoid-hook");
         #[cfg(windows)]
-        assert_eq!(hook_sibling_name(), "pixtuoid-hook.exe");
+        assert_eq!(hook_file_name(), "pixtuoid-hook.exe");
     }
 
     const FAKE: HostCli = HostCli {

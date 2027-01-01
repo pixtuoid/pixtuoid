@@ -546,7 +546,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
             let command = crate::install::target::REASONIX
-                .hook_command(&dir.join(io::hook_sibling_name()))
+                .hook_command(&dir.join(io::hook_file_name()))
                 .unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")

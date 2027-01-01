@@ -3659,7 +3659,7 @@ fn converge_rewrites_only_stale_owned_files_with_the_installed_shim() {
 /// Runs `f` with the folder of a shim a connect locates.
 fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
     let bin = tempfile::TempDir::new().unwrap();
-    let shim = bin.path().join(io::hook_sibling_name());
+    let shim = bin.path().join(io::hook_file_name());
     std::fs::write(&shim, "").unwrap();
     #[cfg(unix)]
     {
@@ -3680,7 +3680,7 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
             with_a_shim_on_path(|bin| {
                 let here = located_shim().unwrap();
                 assert_eq!(here.parent(), Some(bin));
-                let gone = bin.join("gone").join(io::hook_sibling_name());
+                let gone = bin.join("gone").join(io::hook_file_name());
                 for t in target::TARGETS {
                     let Some(files) = t.primary.owned_files() else {
                         continue;
@@ -3744,7 +3744,7 @@ fn converge_re_points_a_path_no_file_can_have() {
         other => panic!("{other:?}"),
     };
     with_a_shim_on_path(|_| {
-        for chosen in [bad_name, a_file.join(io::hook_sibling_name())] {
+        for chosen in [bad_name, a_file.join(io::hook_file_name())] {
             install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(chosen)).unwrap();
             let installed = baked();
             converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
@@ -3760,7 +3760,7 @@ fn converge_writes_nothing_when_no_shim_is_there_to_bake() {
     with_owned_homes(|| {
         with_fake_hosts(|_| {
             let empty = tempfile::TempDir::new().unwrap();
-            let gone = empty.path().join(io::hook_sibling_name());
+            let gone = empty.path().join(io::hook_file_name());
             for t in target::TARGETS {
                 let Some(files) = t.primary.owned_files() else {
                     continue;
@@ -3822,7 +3822,7 @@ fn verify_target_reports_a_gone_shim_as_missing_not_as_drift() {
     with_owned_homes(|| {
         with_fake_hosts(|_| {
             with_a_shim_on_path(|bin| {
-                let gone = bin.join("gone").join(io::hook_sibling_name());
+                let gone = bin.join("gone").join(io::hook_file_name());
                 let missing = format!("shim binary missing: {}", crate::display_path(&gone));
                 for t in target::TARGETS {
                     let Some(files) = t.primary.owned_files() else {

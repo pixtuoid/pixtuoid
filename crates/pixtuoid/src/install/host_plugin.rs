@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
-use crate::install::hook_cmd::is_exec_form;
+use crate::install::hook_cmd::{is_exec_form, shell_shim};
 use crate::install::io;
-use crate::install::verify::{SchemaParse, assemble, shell_shim};
+use crate::install::verify::{SchemaParse, assemble};
 
 /// The marketplace and the plugin share one name, so the plugin id is
 /// `pixtuoid@pixtuoid`.
