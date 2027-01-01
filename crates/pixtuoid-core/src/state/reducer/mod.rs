@@ -302,7 +302,7 @@ impl Reducer {
         // dispatched child whose slot and parent's are both gone: their one
         // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
-        for marked in [&mut self.corr.caught_up, &mut self.corr.hooked] {
+        for marked in [&mut self.corr.caught_up, &mut self.corr.hooks_heard] {
             marked.retain(|id| scene.agents.contains_key(id));
         }
         self.corr.parent_links.retain(|child, parent| {
@@ -616,7 +616,7 @@ impl Reducer {
         self.corr.note_time(now);
         self.sweep_exited(scene, now);
         if from == Transport::Hook {
-            self.corr.hooked.insert(id);
+            self.corr.hooks_heard.insert(id);
         }
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`
@@ -850,7 +850,7 @@ impl Reducer {
         // Where its end arrives apart from it, a start counts only if that end
         // can still be heard: a replayed turn's may have passed, and a session
         // no hook was heard from may have none to send.
-        let end_to_come = self.is_live(agent_id, from) && self.corr.hooked.contains(&agent_id);
+        let end_to_come = self.is_live(agent_id, from) && self.corr.hooks_heard.contains(&agent_id);
         if brackets == Some(Brackets::Split) && !end_to_come {
             return;
         }

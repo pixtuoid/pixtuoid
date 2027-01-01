@@ -279,7 +279,7 @@ pub(super) struct Correlation {
     pub(super) caught_up: HashSet<AgentId>,
     /// Agents a hook was heard from: the others may have none installed.
     /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
-    pub(super) hooked: HashSet<AgentId>,
+    pub(super) hooks_heard: HashSet<AgentId>,
     /// Slots whose model an [`AgentEvent::ModelInfo`](crate::AgentEvent::ModelInfo)
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
     /// replaces.
@@ -319,7 +319,7 @@ impl Correlation {
             call_holders,
             reading_holders,
             caught_up,
-            hooked,
+            hooks_heard,
             model_set_by_info,
             parent_links,
             dispatched,
@@ -337,7 +337,7 @@ impl Correlation {
             ("call_holders", call_holders.len()),
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
-            ("hooked", hooked.len()),
+            ("hooks_heard", hooks_heard.len()),
             ("model_set_by_info", model_set_by_info.len()),
             ("parent_links", parent_links.len()),
             ("dispatched", dispatched.len()),
