@@ -71,8 +71,6 @@ pub enum DriftKind {
     UnknownEvent,
     /// [`missing_field`]'s.
     MissingField,
-    /// [`unknown_dispatch`]'s.
-    UnknownDispatch,
     /// [`shape_drift`]'s.
     ShapeDrift,
 }
@@ -104,12 +102,6 @@ pub fn unknown_event(source: &str, name: &str) {
 /// `decoder::required`.
 pub fn missing_field(source: &str, event: &str, field: &str) {
     tracing::warn!(target: TARGET, source = %display_safe(source), kind = <&str>::from(DriftKind::MissingField), event = %display_safe(event), field = %display_safe(field));
-}
-
-/// The subagent-dispatch tool ran under a name we don't recognise — semantic
-/// `subagent_type` detection still handled it, but upstream renamed the tool.
-pub fn unknown_dispatch(source: &str, tool: &str) {
-    tracing::warn!(target: TARGET, source = %display_safe(source), kind = <&str>::from(DriftKind::UnknownDispatch), tool = %display_safe(tool));
 }
 
 /// What a [`shape_drift`] breadcrumb reports. Each carries its own fields, so the
@@ -156,7 +148,6 @@ mod tests {
         let out = capture(|| {
             unknown_event("codex", "e");
             missing_field("codex", "e", "f");
-            unknown_dispatch("codex", "t");
             shape_drift(
                 "codex",
                 ShapeDrift::RegistryUnparsed {
@@ -183,7 +174,6 @@ mod tests {
         let source = "so\u{1b}]0;PWNED\u{7}ur\u{202e}ceZ";
         let out = capture(|| {
             unknown_event(source, "ev\u{1b}]0;PWNED\u{7}il\u{202e}Z");
-            unknown_dispatch(source, "De\u{1b}[31mlegateZ");
             missing_field(source, "to\u{1b}olZ", "na\u{202e}meZ");
             unknown_event(source, &"x".repeat(1000));
         });
@@ -195,13 +185,7 @@ mod tests {
             );
         }
         // Sanitizing is not dropping.
-        for needle in [
-            "so]0;PWNEDurceZ",
-            "ev]0;PWNEDilZ",
-            "De[31mlegateZ",
-            "toolZ",
-            "nameZ",
-        ] {
+        for needle in ["so]0;PWNEDurceZ", "ev]0;PWNEDilZ", "toolZ", "nameZ"] {
             assert!(out.contains(needle), "missing {needle:?} in:\n{out}");
         }
         assert!(

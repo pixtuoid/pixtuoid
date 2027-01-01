@@ -17,7 +17,6 @@ use pixtuoid_core::state::SlotLabel;
 pub(crate) struct LogScanResult {
     pub unknown_event: u64,
     pub missing_field: u64,
-    pub unknown_dispatch: u64,
     pub shape_drift: u64,
     /// Sanitized, deduped, capped distinctive values — safe to print.
     pub samples: Vec<String>,
@@ -28,7 +27,7 @@ pub(crate) struct LogScanResult {
 
 impl LogScanResult {
     pub(crate) fn total(&self) -> u64 {
-        self.unknown_event + self.missing_field + self.unknown_dispatch + self.shape_drift
+        self.unknown_event + self.missing_field + self.shape_drift
     }
 }
 
@@ -127,10 +126,6 @@ pub(crate) fn scan_log_for_source(log: &str, source: &str) -> LogScanResult {
                 push_sample(&mut r.samples, field_value(p.fields, "name"));
             }
             drift::DriftKind::MissingField => r.missing_field += 1,
-            drift::DriftKind::UnknownDispatch => {
-                r.unknown_dispatch += 1;
-                push_sample(&mut r.samples, field_value(p.fields, "tool"));
-            }
             drift::DriftKind::ShapeDrift => r.shape_drift += 1,
         }
         if let Some(ts) = line.split_whitespace().next() {
@@ -347,9 +342,6 @@ fn drift_detail(s: &LogScanResult) -> String {
     }
     if s.missing_field > 0 {
         parts.push(format!("{} missing-field", s.missing_field));
-    }
-    if s.unknown_dispatch > 0 {
-        parts.push(format!("{} unknown-dispatch", s.unknown_dispatch));
     }
     if s.shape_drift > 0 {
         parts.push(format!("{} shape-drift", s.shape_drift));
@@ -2526,7 +2518,6 @@ mod tests {
         let log = capture(|| {
             drift::unknown_event("copilot", "NewHookV2");
             drift::missing_field("copilot", "tool.execution_start", "toolName");
-            drift::unknown_dispatch("copilot", "AgentV3");
             drift::shape_drift(
                 "copilot",
                 drift::ShapeDrift::RegistryKey {
@@ -2539,15 +2530,13 @@ mod tests {
         let r = scan_log_for_source(&log, "copilot");
         assert_eq!(r.unknown_event, 1, "log:\n{log}");
         assert_eq!(r.missing_field, 1);
-        assert_eq!(r.unknown_dispatch, 1);
         assert_eq!(r.shape_drift, 1);
-        assert_eq!(r.total(), 4);
+        assert_eq!(r.total(), 3);
         assert!(
             r.samples.contains(&"NewHookV2".to_string()),
             "samples={:?}",
             r.samples
         );
-        assert!(r.samples.contains(&"AgentV3".to_string()));
         // Of two runs that overlap, the one read last can hold the older line.
         let newest = r.last_ts.expect("a line opens with its time");
         let older = log.replace(&newest[..4], "1999");
@@ -2602,11 +2591,11 @@ mod tests {
 
     #[test]
     fn scan_preserves_a_spaced_sample_value() {
-        let line = "2026-06-15T00:00:00Z  WARN pixtuoid::drift: source=copilot kind=\"unknown_dispatch\" tool=My New Tool";
+        let line = "2026-06-15T00:00:00Z  WARN pixtuoid::drift: source=copilot kind=\"unknown_event\" name=My New Hook";
         let r = scan_log_for_source(line, "copilot");
-        assert_eq!(r.unknown_dispatch, 1);
+        assert_eq!(r.unknown_event, 1);
         assert!(
-            r.samples.contains(&"My New Tool".to_string()),
+            r.samples.contains(&"My New Hook".to_string()),
             "{:?}",
             r.samples
         );
@@ -3001,7 +2990,7 @@ mod tests {
     }
 
     #[test]
-    fn format_row_drift_detail_covers_all_kinds_samples_and_last_ts() {
+    fn format_row_drift_detail_shows_nonzero_kinds_samples_and_last_ts() {
         let row = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,
@@ -3013,19 +3002,18 @@ mod tests {
                 drift: LogScanResult {
                     unknown_event: 2,
                     missing_field: 0,
-                    unknown_dispatch: 1,
                     shape_drift: 1,
-                    samples: vec!["NewHook".into(), "MyTool".into()],
+                    samples: vec!["NewHook".into(), "OtherHook".into()],
                     last_ts: Some("2026-06-15T00:00:00Z".into()),
                 },
             },
         };
         let s = format_doctor_row(&row, &Ink { on: false });
         assert!(
-            s.contains("decode drift: 2 unknown-event, 1 unknown-dispatch, 1 shape-drift"),
+            s.contains("decode drift: 2 unknown-event, 1 shape-drift"),
             "{s}"
         );
         assert!(s.contains("(last 2026-06-15T00:00:00Z)"), "{s}");
-        assert!(s.contains("[NewHook, MyTool]"), "{s}");
+        assert!(s.contains("[NewHook, OtherHook]"), "{s}");
     }
 }

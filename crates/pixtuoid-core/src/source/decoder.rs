@@ -365,9 +365,9 @@ pub(crate) struct Tools {
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
     /// The tools whose every call dispatches a subagent, of kind
-    /// [`ToolKind::Task`]. Only [`make_tool_detail`] also reads a `subagent_type`
-    /// argument: a model writes the arguments, and can invent one on any call. A
-    /// tool that dispatches on some calls alone is the decoder's to tell.
+    /// [`ToolKind::Task`]. The name alone says so: a model writes the arguments,
+    /// and can invent one on any call. A tool that dispatches on some calls alone
+    /// is the decoder's to tell.
     pub(crate) dispatch: &'static [&'static str],
     /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
@@ -869,7 +869,7 @@ pub(crate) fn shared_hook_arms(
             evs.push(AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
-                detail: Some(make_tool_detail(source, tool, obj.get("tool_input"))),
+                detail: Some(generic_keyed_detail(source, tool, obj.get("tool_input"))),
                 copy_id: None,
             });
             evs.extend(wait);
@@ -998,20 +998,6 @@ pub(crate) fn subagent_start(
 
 /// The name of a tool its line doesn't name.
 pub(crate) const UNNAMED_TOOL: &str = "?";
-
-/// [`generic_keyed_detail`] of a CC-shaped call, whose dispatch is also detected
-/// SEMANTICALLY, by the PRESENCE of a `subagent_type` input field: presence, not
-/// value, so a renamed tool emitting `subagent_type: null` is still caught AND
-/// still breadcrumbs the drift. The reducer keys Delegating on `is_task()`, so a
-/// missed dispatch silently disables it.
-pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
-    let detail = generic_keyed_detail(source, tool_name, input);
-    if detail.is_task() || input.and_then(|v| v.get("subagent_type")).is_none() {
-        return detail;
-    }
-    super::drift::unknown_dispatch(source, tool_name);
-    ToolDetail::Task
-}
 
 /// The wait a call of `tool` opens, where the source's row lists the tool. The
 /// call's end answers it, so `keys` names the call.
@@ -1444,22 +1430,6 @@ mod tests {
     }
     use serde_json::json;
 
-    #[test]
-    fn task_prefixed_tools_without_subagent_type_are_not_the_dispatch() {
-        for name in [
-            "TaskCreate",
-            "TaskUpdate",
-            "TaskList",
-            "TaskStop",
-            "TaskOutput",
-        ] {
-            assert!(
-                !make_tool_detail("claude-code", name, Some(&json!({"id": "t-1"}))).is_task(),
-                "{name} (no subagent_type) must be a Generic tool, not the subagent dispatch"
-            );
-        }
-    }
-
     fn decode_single(v: Value) -> AgentEvent {
         let mut evs = decode_hook_payload(v).expect("decodes");
         assert_eq!(evs.len(), 1, "expected exactly one event, got {evs:?}");
@@ -1756,7 +1726,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                make_tool_detail(source, tool, Some(&input)).display(),
+                generic_keyed_detail(source, tool, Some(&input)).display(),
                 shown,
                 "{source}"
             );
@@ -1782,39 +1752,6 @@ mod tests {
     }
 
     use crate::test_capture::capture_logs;
-
-    #[test]
-    fn unknown_dispatch_breadcrumb_fires_only_for_a_renamed_dispatch() {
-        let renamed = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "DelegateZ",
-                Some(&json!({"subagent_type": null})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            crate::source::drift::breadcrumbed(
-                &renamed,
-                "claude-code",
-                crate::source::drift::DriftKind::UnknownDispatch,
-                &[("tool", "DelegateZ")]
-            ),
-            "a dispatch under an unrecognised name must leave the drift breadcrumb, got:\n{renamed}"
-        );
-        let known = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "Agent",
-                Some(&json!({"subagent_type": "explorer"})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            !known.contains(crate::source::drift::TARGET),
-            "the known dispatch name must stay breadcrumb-silent, got:\n{known}"
-        );
-    }
 
     #[test]
     fn the_grok_cross_fire_drop_leaves_no_breadcrumb() {
