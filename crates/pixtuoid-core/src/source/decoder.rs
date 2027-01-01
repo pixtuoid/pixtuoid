@@ -435,13 +435,13 @@ pub enum TailActivity {
 
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn rfc3339_to_epoch_secs(s: &str) -> Option<u64> {
     rfc3339_to_epoch(s).map(|d| d.as_secs())
 }
 
 /// [`rfc3339_to_epoch_secs`] with the fraction kept, to the nanosecond.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     let t: jiff::Timestamp = rfc3339_date_time(s)?.parse().ok()?;
     Some(std::time::Duration::new(
@@ -455,7 +455,7 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
     /// `full-date`, the separator and `partial-time` up to its seconds: `9` is
     /// any digit, and §5.6's NOTE lets a space stand for the `T`.

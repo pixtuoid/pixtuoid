@@ -95,7 +95,7 @@ pub(crate) fn records(head: &[u8]) -> impl Iterator<Item = Option<Value>> {
 
 /// The record on each of `span`'s lines that parses, an unterminated last one
 /// included; empty, torn and non-JSON lines are dropped.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn parsed(span: &[u8]) -> impl Iterator<Item = Value> {
     lines(span).filter_map(|line| serde_json::from_str(line.ok()?).ok())
 }

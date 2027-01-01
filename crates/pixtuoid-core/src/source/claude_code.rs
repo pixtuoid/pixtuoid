@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
 
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 use crate::source::decoder::TailActivity;
 
 use crate::AgentId;
@@ -607,7 +607,7 @@ fn journal_end(source: &str, obj: &serde_json::Map<String, Value>) -> Option<Age
 /// metadata unless it is a turn record (see `cc_activity_recency`): a
 /// STARTING session writes `bridge-session` / `pr-link` runs into an OTHER,
 /// long-dead transcript, bumping the mtime first-sight trusted as liveness.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 const ACTIVITY_TYPES: &[&str] = &[
     ASSISTANT,
     ATTACHMENT,
@@ -707,7 +707,7 @@ const WORKFLOW_JOURNAL: &str = "journal.jsonl";
 /// bytes were metadata. An UNNAMED type still counts as a turn when it is a
 /// turn record; the day CC renames one, reading it as "not a turn" would
 /// gate every live session at once.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 fn classifies_as_turn(v: &Value) -> Option<bool> {
     let obj = v.as_object()?;
     let ty = obj.get("type").and_then(|t| t.as_str())?;
@@ -721,7 +721,7 @@ fn classifies_as_turn(v: &Value) -> Option<bool> {
 /// Accepted residual — an UNVOUCHED session (headless `claude -p`, a non-standard
 /// projects root, EVERY CC session on Windows) whose tail is momentarily all
 /// sidecar is invisible until its next turn; with hooks it registers regardless.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     let mut newest: Option<u64> = None;
     let mut saw_turn = false;
@@ -754,7 +754,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
 }
 
 /// A subagent's name until its transcript gives a better one.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
