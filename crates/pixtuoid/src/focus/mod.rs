@@ -584,7 +584,7 @@ mod tests {
         let me = std::process::id() as i32;
         // Every start is older than a claim from the far future, so none is a recycled pid's.
         let entry = format!(
-            r#"{{"pid":{me},"sessionId":"s","startedAt":{},"entrypoint":"claude-desktop","hostSessionId":"local_a-1"}}"#,
+            r#"{{"pid":{me},"sessionId":"s","startedAt":{},"hostSessionId":"local_a-1"}}"#,
             u64::from(u32::MAX) * 1000
         );
         std::fs::write(sessions.path().join("s.json"), entry).expect("registry entry");

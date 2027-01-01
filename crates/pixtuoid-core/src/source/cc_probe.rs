@@ -192,7 +192,7 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
-    /// What [`desktop_link`] makes of `entrypoint` and `hostSessionId`.
+    /// What [`desktop_link`] makes of `hostSessionId`.
     desktop_link: Option<SessionLink>,
 }
 
@@ -248,25 +248,13 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
 
 /// The link that opens an entry's session in the Claude desktop app, if the app
 /// hosts it: each local session is a child of the one app process, so a walk up
-/// from its pid shows whichever is open. The keys are undocumented, and no link the
+/// from its pid shows whichever is open. The key is undocumented, and no link the
 /// app documents opens an existing Code session
 /// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
 /// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
 /// 20.3155.1, whose own session list gives this link.
 #[cfg(unix)]
 fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
-    // `-3p`: the app in its third-party mode
-    // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
-    // is unrecorded. Read in app 20.12914.0's `app.asar`, in
-    // `.vite/build/index.chunk-gjgal697.js`: line 1038 names its sessions so
-    // (`"3p"?"claude-desktop-3p"`), and the link handler's `/epitaxy/` case on line 496
-    // ("epitaxy deep link") tests no mode.
-    if !matches!(
-        entry.get("entrypoint")?.as_str()?,
-        "claude-desktop" | "claude-desktop-3p"
-    ) {
-        return None;
-    }
     let id = entry.get("hostSessionId")?.as_str()?;
     SessionLink::new("claude://claude.ai/epitaxy/", id)
 }
@@ -696,19 +684,21 @@ mod liveness_tests {
         let own_pid = std::process::id() as i32;
         let own_start = pid_start(own_pid).expect("own start time").secs;
         let dir = tempfile::tempdir().unwrap();
-        for (session_id, started_ms) in [
-            ("recycled-session", (own_start - 3600) * 1000),
-            ("genuine-session", own_start * 1000 + 1200),
-            ("claimed-an-old-spare", (own_start + 3600) * 1000),
-        ] {
-            write_entry_with(
-                dir.path(),
-                &format!("{session_id}.json"),
-                i64::from(own_pid),
-                session_id,
-                &serde_json::json!({"startedAt": started_ms}),
-            );
-        }
+        let claimed = |ms: u64| serde_json::json!({"startedAt": ms});
+        let entries = [
+            (
+                "recycled-session",
+                own_pid,
+                claimed((own_start - 3600) * 1000),
+            ),
+            ("genuine-session", own_pid, claimed(own_start * 1000 + 1200)),
+            (
+                "claimed-an-old-spare",
+                own_pid,
+                claimed((own_start + 3600) * 1000),
+            ),
+        ];
+        register(dir.path(), &entries);
         let pins = StartPins::new();
         for scan_no in 1..=2 {
             let live = scan(dir.path(), &pins).expect("readable dir is a healthy probe");
@@ -794,59 +784,41 @@ mod liveness_tests {
         }
     }
 
-    /// [`desktop_link`]'s third-party entrypoint, and each entry it gives no link for.
+    /// Each entry [`desktop_link`] gives no link for.
     #[cfg(unix)]
     #[test]
-    fn a_click_on_a_desktop_session_goes_to_its_link() {
+    fn an_entry_without_a_checked_host_session_id_gets_no_link() {
         let me = std::process::id() as i32;
-        let desktop =
-            |host: &str| serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": host});
-        let target = |keys| {
-            let dir = tempfile::tempdir().unwrap();
-            register(dir.path(), &[("s", me, keys)]);
-            target_for_session(dir.path(), "s")
-        };
-        let mut third_party = desktop("local_00000000-0000-4000-8000-000000000001");
-        third_party["entrypoint"] = "claude-desktop-3p".into();
-        assert_eq!(
-            link(target(third_party)).as_deref(),
-            Some("claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001")
-        );
+        let hosted_as = |id: &str| serde_json::json!({"hostSessionId": id});
         for keys in [
             // A `claude -p` that inherits a desktop session's variables (2.1.358).
             serde_json::json!({"entrypoint": "claude-desktop"}),
-            serde_json::json!({"hostSessionId": "local_a"}),
-            serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
-            serde_json::json!({"entrypoint": 1, "hostSessionId": "local_a"}),
-            serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
-            desktop("local_a/b"),
-            desktop("local_a%2F"),
-            desktop("local_a?b"),
-            desktop("local_a b"),
-            desktop("local_a\n"),
-            desktop("local_é"),
+            serde_json::json!({"hostSessionId": 1}),
+            hosted_as("local_a/b"),
+            hosted_as("local_a%2F"),
+            hosted_as("local_a?b"),
+            hosted_as("local_a b"),
+            hosted_as("local_a\n"),
+            hosted_as("local_é"),
         ] {
+            let dir = tempfile::tempdir().unwrap();
+            register(dir.path(), &[("s", me, keys.clone())]);
             assert_eq!(
-                target(keys.clone()),
+                target_for_session(dir.path(), "s"),
                 Some(FocusTarget::Process(me)),
                 "{keys} names no desktop session"
             );
         }
     }
 
-    /// A background worker registers no `hostSessionId`, even when its supervisor
-    /// hands it that of a desktop session (recorded from 2.1.358): the link is its
-    /// mover's.
+    /// A click on a background session goes to the process that moved it, so the
+    /// link is the mover's.
     #[cfg(unix)]
     #[test]
     fn a_background_session_opens_where_it_was_moved_from() {
         let mut worker = crate::test_child::sleeper();
-        let moved = serde_json::json!({"entrypoint": "cli", "jobId": "ed97a88f"});
-        let mover = serde_json::json!({
-            "entrypoint": "claude-desktop",
-            "hostSessionId": "local_mover",
-            "parkedJobId": "ed97a88f",
-        });
+        let moved = serde_json::json!({"jobId": "ed97a88f"});
+        let mover = serde_json::json!({"hostSessionId": "local_mover", "parkedJobId": "ed97a88f"});
         let entries = [
             ("moved", worker.id() as i32, moved),
             ("left-behind", std::process::id() as i32, mover),
@@ -982,7 +954,7 @@ mod liveness_tests {
             let dir = tempfile::tempdir().unwrap();
             let entries = pids.map(|pid| {
                 let keys = if pid == hosted {
-                    serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": "local_a"})
+                    serde_json::json!({"hostSessionId": "local_a"})
                 } else {
                     serde_json::json!({})
                 };
