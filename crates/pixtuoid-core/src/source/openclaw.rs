@@ -43,7 +43,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "OpenClaw",
     label_prefix: "ok",
-    verified_version: "2026.12.25",
+    verified_version: "2026.12.27",
     version_probe: Some(&["openclaw", "--version"]),
     home_env: None,
     kind: SourceKind::Daemon {
