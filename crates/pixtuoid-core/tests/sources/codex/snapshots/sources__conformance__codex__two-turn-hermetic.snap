@@ -6,9 +6,6 @@ expression: events
     agent_id: 6117994117885828849
     turn:
       Id: 01a2bd7c-56c5-7942-955e-9c12267a27b2
-- Cwd:
-    agent_id: 6117994117885828849
-    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 6117994117885828849
     model: gpt-5.5
@@ -46,9 +43,6 @@ expression: events
     agent_id: 6117994117885828849
     turn:
       Id: 01a2bd7c-6465-7202-be7c-ea6d001f8ee9
-- Cwd:
-    agent_id: 6117994117885828849
-    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 6117994117885828849
     model: gpt-5.5

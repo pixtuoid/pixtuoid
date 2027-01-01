@@ -90,7 +90,6 @@ impl Source for ClaudeCodeSource {
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: Some(super::cc_activity_recency),
-    head_label: None,
     path_label: Some(cc_path_label),
     // The project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
     // <https://github.com/anthropics/claude-code/issues/19972>), so no folder

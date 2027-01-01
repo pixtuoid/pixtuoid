@@ -394,8 +394,8 @@ impl Calls {
         if p.tool_name.is_none() {
             p.tool_name = tool_name.map(Arc::from);
         }
-        // A call first seen while no turn was open (an oversized skip, a late
-        // attach) takes the turn a later fact names.
+        // A call first seen while no turn was open (a late attach) takes the
+        // turn a later fact names.
         if p.turns.is_none() {
             p.turns = turns;
         }

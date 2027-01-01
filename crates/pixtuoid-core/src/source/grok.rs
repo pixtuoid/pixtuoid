@@ -829,14 +829,6 @@ mod tests {
     }
 
     #[test]
-    fn grok_content_never_supplies_a_cwd_so_the_path_deriver_still_runs() {
-        // `walk.rs` combines these as `content.or_else(path_deriver)`, so a
-        // `Some(empty)` here would SHORT-CIRCUIT `grok_cwd_from_path` and land
-        // the slot on the unknown-cwd short reap.
-        assert_eq!(extract_grok_cwd(&json!({"cwd": "/Users/dev/proj"})), None);
-    }
-
-    #[test]
     fn id_is_the_stem() {
         assert_eq!(grok_id_from_path(Path::new(TRANSCRIPT)), "0197fa30-sess");
     }

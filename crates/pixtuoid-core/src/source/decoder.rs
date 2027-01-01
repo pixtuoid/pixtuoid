@@ -98,18 +98,18 @@ impl DecodeError {
     }
 }
 
-/// The first-sight cwd-extractor fn pointer: ONE parsed transcript line → the
+/// The cwd-extractor fn pointer: ONE parsed transcript line → the
 /// working dir it carries, if any. Each transcript-bearing source's registry row
-/// names its own extractor and the JSONL walker's head scan dispatches by the
+/// names its own extractor and the JSONL walker dispatches by the
 /// source being scanned, so one source's shape is never tried against another
 /// source's transcript (a foreign-shaped line — e.g. a codex-style
 /// `payload.cwd` inside a CC transcript — must not label the session with a
 /// foreign, identity-bearing cwd).
 pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 
-/// The first-sight parent-extractor fn pointer: ONE parsed transcript line → the
-/// parent's session key it names, for a transcript whose flat path names none
-/// (`detect_parent_id` reads a nested one), on or before its cwd's line.
+/// The parent-extractor fn pointer: ONE parsed transcript line → the parent's
+/// session key it names, for a transcript whose flat path names none
+/// (`detect_parent_id` reads a nested one), on its cwd's own line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
 /// A file a CLI writes beside a transcript about that transcript's session,
@@ -241,8 +241,8 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
-/// How much of a transcript's head a first sight reads, so registration never
-/// reads a whole multi-MB transcript.
+/// How much of a transcript's opening a [`HeadFilter`] judges: where none of it
+/// decides, the judging stops here, not at the end of a long file.
 pub(crate) const HEAD_BYTES: usize = 1 << 20;
 
 /// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,
@@ -265,7 +265,7 @@ pub(crate) fn checked_pid(raw: i64) -> Option<i32> {
 pub const PID_STAMP: &str = "_pid";
 
 pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("cwd").and_then(Value::as_str).map(PathBuf::from)
+    non_empty(v.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// The directory a subagent's transcript nests in under its parent's:

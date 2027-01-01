@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::{Drive, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -12,10 +13,10 @@ use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
 
 use crate::{
-    TRAIL, Watched, a_first_sight_ends, ag_step_line, backdate, cc_watcher, codex_meta_line,
-    codex_watcher, codex_work_line, collect_for, collect_until, copilot_tool_line, fast_watch,
-    first_of, recorded, spawn_copilot, split_before_last, stage, start_id, starts_call, text,
-    vouch_snapshot, write_lines,
+    TRAIL, Watched, a_first_sight_ends, a_replay_closes, ag_step_line, append, backdate,
+    cc_tool_use_line, cc_watcher, codex_meta_line, codex_watcher, codex_work_line, collect_for,
+    collect_until, fast_watch, first_of, recorded, spawn_copilot, split_before_last, stage,
+    start_id, text, vouch_snapshot, write_lines,
 };
 
 #[tokio::test]
@@ -222,120 +223,44 @@ async fn codex_rollout_yields_uuid_keyed_session_start() {
     handle.abort();
 }
 
+/// However long a live session's transcript is, its first sight reads all of it:
+/// every call arrives, in the folder the first line names, though the last line, a
+/// link, names another.
 #[tokio::test]
-async fn watcher_skips_oversized_pending_tail() {
-    let dir = TempDir::new().unwrap();
-    let session_dir = dir.path().join("big");
-    tokio::fs::create_dir_all(&session_dir).await.unwrap();
-    let transcript = session_dir.join("events.jsonl");
+async fn a_long_transcript_is_read_whole() {
+    const ID: &str = "00000000-0000-4000-8000-000000000001";
+    const PAST_THE_HEAD: usize = 3 << 20;
 
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let handle = spawn_copilot(dir.path().to_path_buf(), tx);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-
-    let junk = vec![b'x'; (1 << 20) + 1024];
-    let mut f = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&transcript)
-        .await
-        .unwrap();
-    f.write_all(&junk).await.unwrap();
-    f.flush().await.unwrap();
-    drop(f);
-
-    let mut first_sight = collect_until(
-        &mut rx,
-        "a first-sight oversized transcript must register an agent (#204)",
-        |e| matches!(e, AgentEvent::SessionStart { .. }),
-    )
-    .await;
-    first_sight.extend(collect_for(&mut rx, TRAIL, "past the oversized registration").await);
-    assert!(
-        matches!(&first_sight[..], [(_, AgentEvent::SessionStart { cwd, .. })]
-            if cwd.as_os_str().is_empty()),
-        "a head with no newline names no folder and no name, and the backlog isn't replayed: \
-         {first_sight:?}"
-    );
-
-    let valid = copilot_tool_line("tu_after_junk", "bash");
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&transcript)
-        .await
-        .unwrap();
-    f.write_all(format!("\n{valid}\n").as_bytes())
-        .await
-        .unwrap();
-    f.flush().await.unwrap();
-    drop(f);
-
-    collect_until(
-        &mut rx,
-        "the post-skip valid line must decode after the oversized tail is skipped",
-        starts_call("tu_after_junk"),
-    )
-    .await;
-    handle.abort();
-}
-
-#[tokio::test]
-async fn watcher_registers_large_transcript_on_first_sight() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    let transcript = root.join("big-session.jsonl");
+    let call = |command: String| {
+        let input = serde_json::json!({ "command": command });
+        cc_tool_use_line(ID, "/w/first", "toolu_1", "Bash", input)
+    };
+    let lines = [
+        call("true".into()),
+        call("x".repeat(PAST_THE_HEAD)),
+        serde_json::json!({ "type": "pr-link", "cwd": "/w/later" }),
+    ];
+    write_lines(&root.join(format!("{ID}.jsonl")), &lines).await;
 
-    let mut contents = format!(
-        "{}\n",
-        codex_meta_line("big-session", "/Users/me/work/bigrepo")
-    );
-    let backlog_line = format!("{}\n", codex_work_line());
-    while contents.len() <= (1usize << 20) + 4096 {
-        contents.push_str(&backlog_line);
-    }
-    assert!(
-        contents.len() > (1usize << 20),
-        "test transcript must exceed MAX_PENDING_BYTES"
-    );
-
-    // Write the whole file BEFORE the watcher first sees it, so the body is one
-    // oversized first-sight pending tail.
-    tokio::fs::write(&transcript, contents.as_bytes())
-        .await
-        .unwrap();
-
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(256);
-    let watcher = codex_watcher(root.clone());
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    // Vouched, since a tail that holds no whole line but a link is no sign of life.
+    let vouch = std::sync::Arc::new(|| vouch_snapshot(&[ID]));
+    let watcher = cc_watcher(root).with_liveness_probe(vouch);
     let handle = tokio::spawn(async move { watcher.run(tx).await });
-
-    let mut start_cwd = None;
-    let mut first_sight = collect_until(
-        &mut rx,
-        "the large first-sight transcript's SessionStart",
-        |e| {
-            if let AgentEvent::SessionStart { cwd, .. } = e {
-                start_cwd = Some(cwd.clone());
-            }
-            start_cwd.is_some()
-        },
-    )
-    .await;
-    first_sight.extend(collect_for(&mut rx, TRAIL, "past the large first sight").await);
-    let activity_count = first_sight
-        .iter()
-        .filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }))
-        .count();
-    let start_cwd = start_cwd.expect("collect_until saw it");
-    assert_eq!(
-        start_cwd,
-        std::path::PathBuf::from("/Users/me/work/bigrepo"),
-        "cwd must come from the bounded head read of the first line"
-    );
-    assert!(
-        activity_count < 5,
-        "the giant backlog must not be replayed wholesale (got {activity_count} ToolUseStart)"
-    );
+    let read = collect_until(&mut rx, "the replay's end", a_replay_closes()).await;
     handle.abort();
+
+    let folders: Vec<_> = (read.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::SessionStart { cwd, .. } => Some(cwd.as_path()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(folders, [std::path::Path::new("/w/first")]);
+    let calls = (read.iter()).filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }));
+    assert_eq!(calls.count(), 2);
 }
 
 #[tokio::test]
@@ -542,4 +467,56 @@ async fn a_resumed_session_is_live_at_first_sight() {
         .expect("first sight declares it");
     let exiting = fold.scene.agents.get(&id).map(|s| s.exiting_at);
     assert_eq!(exiting, Some(None), "{events:?}");
+}
+
+/// A copilot transcript holds its children's lives too. Attached to with one
+/// child over and one at work, only the one at work walks in; read live, the one
+/// that is over did too.
+#[tokio::test]
+async fn a_replay_starts_no_child_that_it_also_ends() {
+    use pixtuoid_core::Reducer;
+
+    let (transcript, dir) = recorded("copilot", "background-subagent-hermetic");
+    let child_end = |e: &AgentEvent| match e {
+        AgentEvent::SessionEnd {
+            agent_id,
+            as_child: true,
+        } => Some(*agent_id),
+        _ => None,
+    };
+    let (head, tail) = split_before_last("copilot", &transcript, |e| child_end(e).is_some());
+    let drive = Drive::transcript_at("copilot", &transcript).expect("a transcript source");
+    let ended_in = |lines| -> Vec<_> {
+        let events = drive.lines(lines).events;
+        events.iter().filter_map(child_end).collect()
+    };
+    let (over, at_work) = (ended_in(&head), ended_in(&tail));
+    assert_eq!(
+        (over.len(), at_work.len()),
+        (1, 1),
+        "the recording's children"
+    );
+
+    let attach = async |held: &[WireLine]| {
+        let (root, path) = stage(&transcript, &dir, &text(held));
+        let (tx, rx) = mpsc::channel(64);
+        let handle = spawn_copilot(root.path().to_path_buf(), tx);
+        let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+        let first_sight = a_first_sight_ends("copilot", &transcript, held);
+        let events = fold.until("copilot", first_sight).await;
+        (root, path, handle, fold, events)
+    };
+    let (_root, _, handle, fold, events) = attach(&head).await;
+    handle.abort();
+    let children: Vec<_> = (fold.scene.agents.values())
+        .filter(|slot| slot.parent_id.is_some())
+        .map(|slot| slot.agent_id)
+        .collect();
+    assert_eq!(children, at_work, "{events:?}");
+
+    let (_root, path, handle, mut fold, _) = attach(&head[..1]).await;
+    append(&path, &text(&head[1..]));
+    let events = (fold.until("copilot", |e| child_end(e) == Some(over[0]))).await;
+    handle.abort();
+    assert!(fold.scene.agents.contains_key(&over[0]), "{events:?}");
 }

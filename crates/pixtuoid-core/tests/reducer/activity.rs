@@ -2825,9 +2825,9 @@ fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
     );
 }
 
-/// After an oversized skip or a late attach no turn is open, so the rollout's
-/// start of a call registers it turnless; the hook's pre-use then names its
-/// turn, which the prompt is scoped to.
+/// After a late attach no turn is open, so the rollout's start of a call
+/// registers it turnless; the hook's pre-use then names its turn, which the
+/// prompt is scoped to.
 #[test]
 fn a_call_first_seen_turnless_takes_its_pre_uses_turn() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));

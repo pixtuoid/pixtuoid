@@ -280,11 +280,13 @@ impl Reducer {
     }
 
     /// Run the GC + exit-sweep without applying an event. Must be called
-    /// periodically so exiting slots are reclaimed and a day that has passed is
-    /// retired even when no event arrives to drive `apply`.
+    /// periodically, events arriving or not: [`Self::apply`] drops no expired
+    /// record, and with no event, this alone reclaims an exiting slot and retires
+    /// a day that has passed.
     /// Keep the calls under `DEFAULT_POLL_INTERVAL` apart: a longer gap reads as
     /// the machine's sleep, which is no agent's silence.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
+        self.corr.note_time(now);
         self.corr.gc(now);
         self.sweep_exited(scene, now);
         self.sweep_stale(scene, now);
@@ -610,7 +612,7 @@ impl Reducer {
         now: SystemTime,
         from: Transport,
     ) -> Preprocessed {
-        self.corr.gc(now);
+        self.corr.note_time(now);
         self.sweep_exited(scene, now);
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`

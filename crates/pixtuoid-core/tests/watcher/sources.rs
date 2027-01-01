@@ -13,7 +13,9 @@ use pixtuoid_core::source::codex::CodexSource;
 use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
-use crate::{TRAIL, collect_for, collect_until, fast_watch, first_of, start_id, text};
+use crate::{
+    TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, text, write_lines,
+};
 
 #[tokio::test]
 async fn codex_source_run_emits_events_from_rollout() {
@@ -707,80 +709,60 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers()
     }
 }
 
+/// omp titles a root on its first line, which a resume in the same file doesn't
+/// repeat.
 #[tokio::test]
-async fn omp_oversized_first_sight_uses_the_head_title_through_source_wiring() {
+async fn a_resumed_omp_root_goes_by_its_title() {
+    use std::time::SystemTime;
+
+    use pixtuoid_core::Reducer;
     use pixtuoid_core::source::omp::OmpSource;
 
-    // Keeps the tool start outside the bounded pending-task tail while forcing
-    // the production oversized-skip branch; the no-Activity assertion below
-    // fails if this ever stops being oversized.
-    const BACKLOG_PADDING_BYTES: usize = 2 * 1024 * 1024;
     const ROOT_STEM: &str = "2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001";
 
     fast_watch();
-    let dir = TempDir::new().unwrap();
-    let sessions_root = dir.path().to_path_buf();
-    let cwd_dir = sessions_root.join("-dev-proj");
-    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
-    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
-
     let title = serde_json::json!({
-        "type": "title", "v": 1, "title": "Oversized root title",
+        "type": "title", "v": 1, "title": "Ship the parser",
         "source": "auto", "updatedAt": "t", "pad": ""
     });
     let header = serde_json::json!({
         "type": "session", "version": 3, "id": "0197f0aa-0000-7000-8000-000000000001",
         "timestamp": "2026-07-09T08:00:00.000Z", "cwd": "/dev/proj"
     });
+    let exit = serde_json::json!({
+        "type": "custom", "customType": "session_exit", "data": {}, "id": "x",
+        "parentId": null, "timestamp": "t"
+    });
     let tool = serde_json::json!({
         "type": "message", "id": "m", "parentId": null, "timestamp": "t",
         "message": {
             "role": "assistant", "timestamp": 1,
             "content": [{
-                "type": "toolCall", "id": "tool-before-padding",
-                "name": "bash", "arguments": {"command": "true"}
+                "type": "toolCall", "id": "t", "name": "bash",
+                "arguments": {"command": "true"}
             }]
         }
     });
-    let padding = serde_json::json!({
-        "type": "ignored", "padding": "x".repeat(BACKLOG_PADDING_BYTES)
-    });
-    tokio::fs::write(
-        &transcript,
-        format!("{title}\n{header}\n{tool}\n{padding}\n"),
-    )
-    .await
-    .unwrap();
+    let dir = TempDir::new().unwrap();
+    let sessions_root = dir.path().to_path_buf();
+    let cwd_dir = sessions_root.join("-dev-proj");
+    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
+    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
+    write_lines(&transcript, &[title, header, exit, tool]).await;
 
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let handle = tokio::spawn(async move {
         Box::new(OmpSource::single_root(sessions_root))
             .run(tx)
             .await
     });
-
-    let mut events = collect_until(&mut rx, "the oversized root's Rename", |e| {
-        matches!(e, AgentEvent::Rename { .. })
-    })
-    .await;
-    events.extend(collect_for(&mut rx, TRAIL, "past its Rename").await);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    fold.until("the resumed life's call", call).await;
     handle.abort();
-
-    let rename_labels: Vec<&str> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Rename { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(rename_labels, vec!["om·Oversized root title"]);
-    let saw_activity = events
-        .iter()
-        .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }));
-    assert!(
-        !saw_activity,
-        "the buried tool must not replay; otherwise this never tested the oversized path"
-    );
+    let slots = fold.scene.agents.values();
+    let labels: Vec<_> = slots.map(|slot| slot.label.text().to_string()).collect();
+    assert_eq!(labels, ["om·Ship the parser"]);
 }
 
 #[tokio::test]

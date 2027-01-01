@@ -32,7 +32,7 @@ pub(crate) use root_watch::{Nudge, Reconciled, RootWatch, Wake, absolute_root};
 use walk::{RootRead, scan_root, walk_jsonl};
 
 use crate::source::decoder::LineDecoder;
-use crate::source::first_sight::{HeadLabel, Sight};
+use crate::source::first_sight::Sight;
 
 use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
@@ -53,11 +53,10 @@ fn no_activity_recency(_tail: &[u8]) -> TailActivity {
     TailActivity::Unknown
 }
 
-/// Derives a first-sight cwd from the transcript PATH when the content
-/// head-scan yields none (default: never). **grok** overrides it: its
-/// transcript lines carry NO cwd anywhere — the cwd lives in a record its
-/// session id names — so without this every grok registration would start
-/// empty-cwd and ride the reducer's unknown-cwd reap.
+/// Derives a first-sight cwd from the transcript PATH (default: never), for a
+/// source whose lines name none: **grok**'s lives in a record its session id
+/// names, so without this every grok registration would start empty-cwd and ride
+/// the reducer's unknown-cwd reap.
 pub(crate) type CwdDeriver = fn(&Path) -> Option<PathBuf>;
 
 fn no_cwd_from_path(_p: &Path) -> Option<PathBuf> {
@@ -74,7 +73,6 @@ struct SourceDecoders {
     head_filter: Option<HeadFilter>,
     meta_file: Option<MetaFile>,
     cwd_derive: CwdDeriver,
-    head_label: Option<HeadLabel>,
 }
 
 /// The `IdDeriver` behind its only legal caller.
@@ -267,7 +265,6 @@ impl JsonlWatcher {
                 head_filter: row.head_filter,
                 meta_file: row.meta_file,
                 cwd_derive: native.cwd_derive.unwrap_or(no_cwd_from_path),
-                head_label: native.head_label,
             },
             root: absolute_root(root),
             initial_window: DEFAULT_INITIAL_WINDOW,

@@ -8,8 +8,6 @@ use crate::source::decoder::DecodeResult as Result;
 #[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
-use crate::source::first_sight::HeadLabel;
-#[cfg(feature = "native")]
 use crate::source::jsonl::{ActivityRecency, CwdDeriver, PathLabel};
 use serde_json::{Map, Value};
 
@@ -275,12 +273,12 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) meta_file: Option<MetaFile>,
-    /// First-sight cwd extractor for the walker's transcript head scan. The
-    /// walker dispatches by the SCANNED source, so one source's shape is never
-    /// tried against another's transcript.
+    /// The folder a transcript line names
+    /// ([`HeadFields`](crate::source::first_sight::HeadFields)). The walker
+    /// dispatches by the SCANNED source, so one source's shape is never tried
+    /// against another's transcript.
     pub(crate) cwd_extractor: CwdExtractor,
-    /// First-sight parent extractor for the same head scan, which stops at the
-    /// cwd's line: a parent must sit on or before it.
+    /// The parent that same line names: one on another line is never read.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
@@ -363,7 +361,6 @@ impl Native {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeTranscript {
     pub(crate) activity_recency: Option<ActivityRecency>,
-    pub(crate) head_label: Option<HeadLabel>,
     pub(crate) path_label: Option<PathLabel>,
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }

@@ -13,14 +13,13 @@
 //! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event but a
 //!    start is a documented no-op for an unknown id, so a transcript that
 //!    decodes to no start makes no slot however well it decodes.
-//!    [`crate::harness::Drive::registering`] stands in for `emit_registration`,
+//!    [`crate::harness::Drive::registering`] stands in for `send_read`,
 //!    through `Sight::registers`, the head scan and `first_sight_start` from
-//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`),
-//!    the skip of a pending span over `MAX_PENDING_BYTES` and a claim's
-//!    `LabelHint` stay out, as does every reader in the
-//!    registry's native-only `NativeTranscript` column (the title, the label, a
-//!    path-derived cwd, and the tail-activity reader whose sidecar-only verdict
-//!    vetoes a registration), which a wasm-clean build lacks.
+//!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`) and
+//!    a claim's `LabelHint` stay out, as does every reader in the
+//!    registry's native-only `NativeTranscript` column (the path's label, its
+//!    cwd, and the tail-activity reader whose sidecar-only verdict vetoes a
+//!    registration), which a wasm-clean build lacks.
 //! 2. **Transport is load-bearing** (the reducer reads it,
 //!    [`Transport`](crate::Transport) says for what), so it is not a free
 //!    parameter.
@@ -39,8 +38,8 @@ use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
-    last_life, past_registration, transcript_session,
+    HeadFields, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    past_registration, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState};
@@ -189,9 +188,9 @@ pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
     /// Every event folded for the reads fed, in order: each life's decoded
-    /// events. Where the drive is [`Drive::registering`], a registration leads each
-    /// life `Sight::registers` admits, `past_registration` drops what the watcher
-    /// would, and what the transcript's meta file holds comes after the read.
+    /// events. Where the drive is [`Drive::registering`], what the watcher leads a
+    /// life with comes before it, `past_registration` drops what the watcher would,
+    /// and what the transcript's meta file holds comes after the read.
     pub events: Vec<AgentEvent>,
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
@@ -324,7 +323,7 @@ fn default_now() -> SystemTime {
 /// measure no pixels for it.
 pub const DRIVEN_DESKS: usize = 64;
 
-/// [`Drive::first_sight`]'s working directory when its head names none. Production then
+/// [`Drive::first_sight`]'s working directory, until a line names one. Production
 /// derives one from the path (`cwd_derive`, native-only) or leaves it empty, and
 /// an empty cwd registers the reducer's unknown-cwd ghost, which is not what any
 /// driver wants to observe.
@@ -738,10 +737,9 @@ impl Drive {
         }
     }
 
-    /// Lead each life of the transcript that `Sight::registers` admits, a life
-    /// after its own end within one read included, with the start and folder the
-    /// watcher's `emit_registration` would send for it, keyed by the source's
-    /// registry row.
+    /// Lead each life of the transcript, a life after its own end within one read
+    /// included, with what the watcher's `send_read` would (`Sight::take_in`),
+    /// keyed by the source's registry row.
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
     /// registered in production by the watcher, so an offline driver must
@@ -801,42 +799,27 @@ impl Drive {
         Some(transcript_session(source, path, registry::id_deriver_for(source)).1)
     }
 
-    /// The registration the watcher's first sight makes for this transcript:
-    /// its head read off `read` alone. Only a life after an end is first-sighted
-    /// on a later read. It would lose a parent only its head names, but no source
-    /// with a `parent_extractor` ends its own transcript.
-    fn first_sight(&self, read: &[u8]) -> Option<Registration> {
+    /// The claim the watcher's first sight makes of this transcript's path, in the
+    /// stand-in.
+    fn first_sight(&self) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
-        let parent = registry::parent_extractor_for(source);
-        // `head_label` is in the native-only `NativeTranscript` column.
-        let fields = extract_head_fields(read, registry::cwd_extractor_for(source), None, parent);
-        // The stand-in is no folder its head named, so it moves no desk that has
-        // one. A resume that names no folder gets it too, where the watcher's
-        // `head_before` takes the last folder named just before the read, else the
-        // last its head names.
-        let stands_in = fields.cwd.is_none();
+        let (id_for, cwd) = (registry::id_deriver_for(source), STAND_IN_CWD.into());
         Some(Registration {
-            start: first_sight_start(
-                path,
-                source,
-                registry::id_deriver_for(source),
-                fields.cwd.unwrap_or_else(|| PathBuf::from(STAND_IN_CWD)),
-                fields.parent,
-            ),
-            folder_unconfirmed: stands_in,
+            start: first_sight_start(path, source, id_for, cwd),
+            folder_unconfirmed: true,
             label: None,
             meta_read: false,
         })
     }
-}
 
-/// Lines joined back into the bytes a first sight reads.
-fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
-    lines
-        .map(|l| l.as_ref().to_owned())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into_bytes()
+    /// The [`HeadFields`] of a read of this transcript's `lines`.
+    fn head<S: AsRef<str>>(&self, lines: &[Option<S>]) -> Option<HeadFields> {
+        let (source, _) = self.keyed_on()?;
+        let cwd = registry::cwd_extractor_for(source);
+        let parent = registry::parent_extractor_for(source);
+        let parsed = |line: &S| serde_json::from_str::<Value>(line.as_ref()).ok();
+        (lines.iter().flatten()).find_map(|line| HeadFields::of(&parsed(line)?, cwd, parent))
+    }
 }
 
 /// Ticks `reducer` from `from` to `to`, in steps too short to read as the
@@ -870,8 +853,8 @@ pub struct Fold {
 /// One event a read delivers: a registration's, or the wire's own.
 #[derive(Debug, Clone)]
 enum Delivered {
-    /// A registration's start, or the folder it sends where no line of its life
-    /// decoded a `Cwd`.
+    /// A registration's start, or the folder a read's head names where no line of
+    /// its life decoded a `Cwd`.
     Registration(AgentEvent),
     Wire(AgentEvent),
 }
@@ -1032,37 +1015,24 @@ impl Fold {
         self.driven.events.push(event);
     }
 
-    /// What `drive` leads `life` with, one life of a read of `lines`, when
-    /// `drive` is registering and [`Sight::registers`] admits it, else `None`. A
-    /// registering `drive`'s claim then follows `life`'s verdict.
-    fn registration<S: AsRef<str>>(
+    /// What `drive`, when it is registering, leads `life` with ([`Sight::take_in`]),
+    /// one life of a read with `head`.
+    fn registration(
         &mut self,
         drive: &Drive,
         own: Option<AgentId>,
-        lines: &[Option<S>],
+        head: Option<HeadFields>,
         life: &[AgentEvent],
-    ) -> Option<Registration> {
-        let id = own.filter(|_| drive.registering)?;
-        let verdict = last_life(life, id);
-        let read = joined(lines.iter().flatten());
-        let sighted = self.sights.get(&id);
-        let registers = Sight::registers(sighted, holds_life(life), verdict, false);
-        let claim = match sighted {
-            Some(Sight::Claimed(claim)) => Some(claim.clone()),
-            _ if !registers => None,
-            _ => drive.first_sight(&read),
-        }
-        .map(|mut claim| {
-            claim.take_in(life);
-            claim
-        });
-        let sent = claim.clone().filter(|_| registers);
-        let sight = match (verdict, claim) {
-            (Some(Life::Ended), _) => Sight::Ended,
-            (_, Some(claim)) => Sight::Claimed(claim),
-            (_, None) => return None,
+    ) -> (Option<Registration>, Option<AgentEvent>) {
+        let Some(id) = own.filter(|_| drive.registering) else {
+            return (None, None);
         };
-        self.sights.insert(id, sight);
+        let mut sight = self.sights.remove(&id);
+        let verdict = last_life(life, id);
+        let registers = Sight::registers(sight.as_ref(), holds_life(life), verdict, false);
+        let first = || drive.first_sight();
+        let sent = Sight::take_in(&mut sight, life, id, registers, head, first);
+        self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }
 
@@ -1111,9 +1081,10 @@ impl Fold {
             Some(own) => each_life(decoded, own),
             None => vec![decoded],
         };
+        let mut head = drive.head(lines);
         let mut fed = Vec::new();
         for life in lives {
-            let registration = self.registration(drive, own, lines, &life);
+            let (registration, folder) = self.registration(drive, own, head.take(), &life);
             let moved = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
             let named = life
                 .iter()
@@ -1128,6 +1099,7 @@ impl Fold {
                 true => Delivered::Wire(ev),
                 false => Delivered::Registration(ev),
             }));
+            fed.extend(folder.map(Delivered::Registration));
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
         fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
