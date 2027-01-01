@@ -241,8 +241,9 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
-/// How much of a transcript's head a first sight reads, so registration never
-/// reads a whole multi-MB transcript.
+/// How much of a transcript's opening is scanned for what its first lines say of its
+/// session: whether it is one to show, its folder, its name and its parent. A scan that
+/// finds none stops here, not at the end of a long file.
 pub(crate) const HEAD_BYTES: usize = 1 << 20;
 
 /// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,

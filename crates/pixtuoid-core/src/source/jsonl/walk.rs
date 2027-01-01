@@ -52,7 +52,7 @@ async fn should_seed_at_eof(
     if !mtime_recent && !probe_live {
         return true;
     }
-    let Some(tail) = read_tail(path, TAIL_BYTES).await else {
+    let Some(tail) = read_tail(path).await else {
         // An unreadable tail is no evidence that the session is over.
         return false;
     };
@@ -116,14 +116,13 @@ pub(super) fn decode_window(
     })
 }
 
-/// [`window_life`] of `path`'s last `bytes`; `None` when they can't be read.
+/// [`window_life`] of `path`'s tail; `None` when it can't be read.
 pub(super) async fn tail_life(
     path: &Path,
-    bytes: u64,
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<Life> {
-    window_life(&read_tail(path, bytes).await?, path, source, decoders)
+    window_life(&read_tail(path).await?, path, source, decoders)
 }
 
 /// The row's session-id deriver: hook slots carry the bare session UUID and
@@ -444,11 +443,11 @@ pub(super) async fn walk_jsonl(
             replaying,
         })
     };
-    // `Sight::registers` shows no replayed life that is over; neither is a child's,
-    // which would walk in only to leave.
-    let over = |child: &AgentId| {
-        let said = decoded.iter().filter(|ev| ev.agent_id() == *child);
-        replays && *child != own && last_life(said, *child) == Some(Life::Ended)
+    // A replay starts no child it also ends, which would walk in only to leave:
+    // `Sight::registers` holds the path's own session to the same rule.
+    let over = |agent: &AgentId| {
+        let said = decoded.iter().filter(|ev| ev.agent_id() == *agent);
+        replays && last_life(said, *agent) == Some(Life::Ended)
     };
     let over: BTreeSet<AgentId> = agents.iter().copied().filter(over).collect();
     let walks_in = |ev: &AgentEvent| match ev {
@@ -508,9 +507,9 @@ pub(super) struct Lines {
     /// The first ones, as many as [`extract_head_fields`] reads: the transcript's
     /// head when the read starts there.
     head: Vec<u8>,
-    /// Whether any is more than [`TailActivity::SidecarOnly`].
+    /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
     shows_activity: bool,
-    /// Where the last of them ends in the file.
+    /// Where in the file the next read starts.
     pub(super) end: u64,
 }
 
@@ -647,7 +646,7 @@ async fn emit_registration(
             .unwrap_or_default();
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_unconfirmed: head.skipped || ended,
+            folder_unconfirmed: head.precedes_read || ended,
             label: head.label,
             meta_read: false,
         };
@@ -713,7 +712,7 @@ async fn head_before(
     let look_back = read_before(path, from, LOOK_BACK_BYTES).await;
     let moved = moved_in(&look_back.unwrap_or_default()).or_else(|| moved_in(&bytes));
     Some(HeadFields {
-        skipped: from > 0,
+        precedes_read: from > 0,
         cwd: moved.or(head.cwd),
         ..head
     })
@@ -754,15 +753,15 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
     }
 }
 
-/// At most the last `bytes` of a file from a line start (clamped to file size),
+/// At most the last [`TAIL_BYTES`] of a file from a line start (clamped to file size),
 /// its last line possibly unterminated, so every reader of a tail judges the
 /// same lines. `None` on any I/O error — callers treat that as "nothing to scan".
-async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
+async fn read_tail(path: &Path) -> Option<Vec<u8>> {
     let file_len = tokio::fs::metadata(path).await.ok()?.len();
-    read_before(path, file_len, bytes).await
+    read_before(path, file_len, TAIL_BYTES).await
 }
 
-/// [`read_tail`] of the file as it was when it ended at `end`.
+/// What [`read_tail`] reads, but the last `bytes` before `end`.
 async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await.ok()?;
     let start = end.saturating_sub(bytes);

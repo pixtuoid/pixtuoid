@@ -270,10 +270,10 @@ pub(crate) struct HeadFields {
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) label: Option<String>,
     pub(crate) parent: Option<String>,
-    /// Whether the read left out lines between this head and the ones it decoded,
-    /// which only the watcher tracks here.
+    /// Whether these come from lines ahead of the read's own, which only the watcher
+    /// tracks here.
     #[cfg(feature = "native")]
-    pub(crate) skipped: bool,
+    pub(crate) precedes_read: bool,
 }
 
 #[cfg(feature = "native")]

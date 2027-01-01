@@ -799,8 +799,8 @@ fn omp_label(source: &str, text: &str) -> String {
 /// (`omp/fixtures/subagent-hermetic`): `prefix·<cwd-basename>` renders a whole
 /// delegation fan-out as N identical labels, separated only by the
 /// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
-/// session title, which reaches first sight through [`omp_head_title`] and the
-/// live stream through the decoder's `title_change` arm.
+/// session title, which the decoder reads off the lines and [`omp_head_title`] off
+/// the head when a read starts past it.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     omp_parent_key_from_path(path)?;
@@ -808,7 +808,7 @@ pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     Some(omp_label(SOURCE_NAME, stem))
 }
 
-/// The session title off ONE head line, for the first-sight label. omp keeps
+/// The session title off ONE head line, for a read that starts past it. omp keeps
 /// the title in a [fixed-width line-1 slot](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-entries.ts#L48),
 /// readable without the transcript, which makes it the right carrier here: a
 /// revival reads only what was appended, so the decoder's `title` arm never runs,
@@ -1540,7 +1540,7 @@ mod tests {
 
     /// The same title's carrier for a read that doesn't start the file.
     #[test]
-    fn head_title_names_a_root_at_first_sight_but_never_on_an_empty_slot() {
+    fn head_title_names_a_root_but_never_on_an_empty_slot() {
         let head = |s: &str| omp_head_title(&serde_json::from_str(s).unwrap());
         assert_eq!(
             head(r#"{"type":"title","v":1,"title":"Raise PR for working branch","pad":"   "}"#),

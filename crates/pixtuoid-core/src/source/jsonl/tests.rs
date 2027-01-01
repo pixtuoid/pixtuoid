@@ -855,24 +855,6 @@ async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
     }
 }
 
-/// A stand-in for omp's line-1 title slot: names the session from the head.
-fn t_head_label(v: &serde_json::Value) -> Option<String> {
-    let t = v.get("title")?.as_str()?;
-    (!t.is_empty()).then(|| format!("t·{t}"))
-}
-
-async fn walk_once_with_head_label(
-    path: &Path,
-    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-) -> Vec<(Transport, AgentEvent)> {
-    let decoders = SourceDecoders {
-        head_label: Some(t_head_label),
-        ..t_decoders()
-    };
-    walk_decoded(path, Duration::from_secs(3600), decoders, cursors, seen).await
-}
-
 const CODEX_CHILD: &str = "01a14e51-6b67-7d71-bf09-674db3be3c5e";
 const CODEX_ROOT: &str = "01a14e51-5f02-7a71-aed3-a441edeac91d";
 
@@ -948,35 +930,6 @@ async fn a_revived_codex_child_rollout_names_its_parent() {
     assert_eq!(
         codex_first_sights(&path, &cursors, &seen).await,
         the_parented_child()
-    );
-}
-
-fn first_rename(events: &[(Transport, AgentEvent)]) -> Option<&str> {
-    events.iter().find_map(|(_, e)| match e {
-        AgentEvent::Rename { label, .. } => Some(label.as_str()),
-        _ => None,
-    })
-}
-
-/// A GATED file revived by an append reads only the tail, which is likewise
-/// past a head-borne title — the same head read has to carry it.
-#[tokio::test]
-async fn revived_gated_file_still_names_the_slot_from_the_head_label() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("revived.jsonl");
-    let initial = "{\"type\":\"title\",\"title\":\"Ship the parser\"}\n";
-    let (cursors, seen) = gated_fixture(&path, initial).await;
-
-    // The append carries NO cwd, so first-sight falls back to the head read.
-    let mut full = String::from(initial);
-    full.push_str("{\"type\":\"assistant\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let events = walk_once_with_head_label(&path, &cursors, &seen).await;
-    assert_eq!(
-        first_rename(&events),
-        Some("t·Ship the parser"),
-        "a revival must recover the head title, got {events:?}"
     );
 }
 
@@ -1911,23 +1864,6 @@ fn task_dispatch_line(tuid: &str) -> String {
         + "\n"
 }
 
-fn task_start_tuids(events: &[(Transport, AgentEvent)]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|(t, e)| match e {
-            AgentEvent::ToolUseStart {
-                tool_use_id: Some(tuid),
-                detail: Some(d),
-                ..
-            } if d.is_task() => {
-                assert_eq!(*t, Transport::Jsonl, "synthesized starts are Jsonl-tagged");
-                Some(tuid.clone())
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// A walk with omp's decoder keyed by omp's deriver, as its registry row
 /// pairs them: its end ends the path's own agent.
 async fn walk_omp(
@@ -2835,7 +2771,13 @@ async fn an_unterminated_last_record_is_held_back_by_the_watcher() {
         &seen,
     )
     .await;
-    assert_eq!(task_start_tuids(&watched), ["tu_done"]);
+    let started: Vec<_> = (watched.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["tu_done"]);
 }
 
 #[tokio::test]

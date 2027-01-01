@@ -224,8 +224,8 @@ async fn codex_rollout_yields_uuid_keyed_session_start() {
 }
 
 /// However long a live session's transcript is, its first sight reads all of it:
-/// every call arrives, in the folder the first line names, though the last line is
-/// one another session can write.
+/// every call arrives, in the folder the first line names, though the last line, a
+/// link, names another.
 #[tokio::test]
 async fn a_long_transcript_is_read_whole() {
     const ID: &str = "00000000-0000-4000-8000-000000000001";
