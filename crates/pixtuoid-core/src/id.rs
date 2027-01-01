@@ -43,13 +43,13 @@ pub fn fnv1a(words: impl IntoIterator<Item = u64>) -> u64 {
 /// internally, and NTFS is case-insensitive; without folding, the hook key
 /// and the watcher key hash to two different AgentIds and every session
 /// renders as TWO sprites.
-#[doc(hidden)]
-pub fn normalize_path_key(s: &str) -> String {
+pub(crate) fn normalize_path_key(s: &str) -> String {
     normalize_key_inner(cfg!(windows), s)
 }
 
 /// [`normalize_path_key`] of `path`: the transcript a decoder keys its lines on.
-pub(crate) fn path_key(path: &Path) -> String {
+#[doc(hidden)]
+pub fn path_key(path: &Path) -> String {
     normalize_path_key(&path.to_string_lossy())
 }
 

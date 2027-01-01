@@ -551,9 +551,7 @@ async fn omp_source_hot_plugs_a_profiles_dir_created_mid_run() {
 /// windows-test.
 fn omp_watcher_key(p: &std::path::Path) -> String {
     use pixtuoid_core::source::omp::omp_id_from_path;
-    omp_id_from_path(std::path::Path::new(
-        &pixtuoid_core::id::normalize_path_key(&p.to_string_lossy()),
-    ))
+    omp_id_from_path(std::path::Path::new(&pixtuoid_core::id::path_key(p)))
 }
 
 async fn write_omp_header(path: &std::path::Path, id: &str) {
