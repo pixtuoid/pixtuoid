@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
 
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 use crate::source::decoder::TailActivity;
 
 use crate::AgentId;
@@ -603,7 +603,7 @@ fn journal_end(source: &str, obj: &serde_json::Map<String, Value>) -> Option<Age
 /// metadata unless it is a turn record (see `cc_activity_recency`): a
 /// STARTING session writes `bridge-session` / `pr-link` runs into an OTHER,
 /// long-dead transcript, bumping the mtime first-sight trusted as liveness.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 const ACTIVITY_TYPES: &[&str] = &[
     ASSISTANT,
     ATTACHMENT,
@@ -703,7 +703,7 @@ const WORKFLOW_JOURNAL: &str = "journal.jsonl";
 /// bytes were metadata. An UNNAMED type still counts as a turn when it is a
 /// turn record; the day CC renames one, reading it as "not a turn" would
 /// gate every live session at once.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 fn classifies_as_turn(v: &Value) -> Option<bool> {
     let obj = v.as_object()?;
     let ty = obj.get("type").and_then(|t| t.as_str())?;
@@ -717,7 +717,7 @@ fn classifies_as_turn(v: &Value) -> Option<bool> {
 /// Accepted residual — an UNVOUCHED session (headless `claude -p`, a non-standard
 /// projects root, EVERY CC session on Windows) whose tail is momentarily all
 /// sidecar is invisible until its next turn; with hooks it registers regardless.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     let mut newest: Option<u64> = None;
     let mut saw_turn = false;
@@ -750,7 +750,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
 }
 
 /// A subagent's name until its transcript gives a better one.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
@@ -1951,17 +1951,6 @@ mod cc_id_tests {
     #[test]
     fn cc_id_from_path_empty_for_no_stem() {
         assert_eq!(cc_id_from_path(Path::new("")), "");
-    }
-
-    #[test]
-    fn cc_id_from_path_is_stable_across_path_separators() {
-        // The first-sight deriver gets a raw &Path while the per-line decoder
-        // gets the `normalize_path_key`'d string — lowercased on Windows.
-        let raw =
-            Path::new("/Users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        let normalized =
-            Path::new("/users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        assert_eq!(cc_id_from_path(raw), cc_id_from_path(normalized));
     }
 
     #[test]

@@ -313,18 +313,12 @@ fn split_before_last(
 ) -> (Vec<WireLine>, Vec<WireLine>) {
     let mut lines = WireLine::read_recorded(transcript).expect("a committed transcript");
     let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
-    let last = lines
-        .iter()
-        .rposition(|line| drive.lines([line]).events.iter().any(&cut))
+    let last = drive
+        .last_line_to(&lines, cut)
         .unwrap_or_else(|| panic!("{source}: no line decodes to it"));
     assert!(last > 0, "{source}: nothing before it");
     let tail = lines.split_off(last);
     (lines, tail)
-}
-
-/// `lines` as a file holds them.
-fn text(lines: &[WireLine]) -> String {
-    lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
 }
 
 /// `head` written where `transcript` sits under `dir`, in a fresh root.

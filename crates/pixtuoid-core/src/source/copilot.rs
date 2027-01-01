@@ -174,9 +174,8 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
 }
 
-/// First-sight cwd extractor for the walker's head scan. Without it a copilot
-/// transcript gated at first sight then tail-revived registers an empty-cwd root
-/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to the bare `cp`.
+/// The folder a start or a resume names, without which the slot the watcher
+/// registers has none (→ the short unknown-cwd reap).
 pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
     non_empty(v.get(DATA)?.get("context")?.as_object()?, "cwd").map(PathBuf::from)
 }

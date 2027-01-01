@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -12,7 +13,7 @@ use pixtuoid_core::source::codex::CodexSource;
 use crate::today::spawn_source;
 use crate::{
     Watched, a_first_sight_ends, append, collect_until, fast_watch, recorded, split_before_last,
-    stage, start_id, text, write_lines,
+    stage, start_id, write_lines,
 };
 
 #[tokio::test]
@@ -161,7 +162,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
     use std::collections::HashSet;
 
     use pixtuoid_core::SceneState;
-    use pixtuoid_core::harness::{Drive, WireLine, sweep_through};
+    use pixtuoid_core::harness::{Drive, sweep_through};
     use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT};
 
     const DESKS: usize = 8;
@@ -197,7 +198,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
             .count();
         for (forget, forgotten) in forgets {
             let case = format!("{source}, {forget}");
-            let (root, path) = stage(&transcript, &dir, &text(&head));
+            let (root, path) = stage(&transcript, &dir, &WireLine::file_text(&head));
             let (tx, rx) = mpsc::channel(64);
             let handle = spawn_source(source, root.path().to_path_buf(), tx);
             let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
@@ -223,7 +224,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
             forgotten(&mut fold);
             assert!(fold.scene.agents.is_empty(), "{case}: not forgotten");
 
-            append(&path, &text(&tail));
+            append(&path, &WireLine::file_text(&tail));
             let again = fold.until(&case, is_call).await;
             handle.abort();
             let slot = fold.scene.agents.get(&id);
@@ -243,8 +244,8 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rename_of_an_ended_omp_session_registers_nothing() {
     let (transcript, dir) = recorded("omp", "tool-run-hermetic");
-    let lines = pixtuoid_core::harness::WireLine::read_recorded(&transcript).expect("recorded");
-    let (root, path) = stage(&transcript, &dir, &text(&lines));
+    let lines = WireLine::read_recorded(&transcript).expect("recorded");
+    let (root, path) = stage(&transcript, &dir, &WireLine::file_text(&lines));
     let (tx, mut rx) = mpsc::channel(64);
     let handle = spawn_source("omp", root.path().to_path_buf(), tx);
     // Its rename is read by a walk of its own, past the boot scan that parks the

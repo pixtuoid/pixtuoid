@@ -281,8 +281,8 @@ pub struct AgentSlot {
     /// layout ([`SceneState::set_capacities`]) or a remote lender's return moves it.
     pub desk: Option<FloorDesk>,
     /// Monotonic count of the tool calls pixtuoid has read from this agent, subagent
-    /// dispatches aside; short of its session's own when the first read skipped a
-    /// long transcript.
+    /// dispatches aside; short of its session's own where this slot began after an
+    /// end its transcript names, or after a sweep.
     pub tool_call_count: u32,
     /// Milliseconds spent in the `Running` spans that have ended;
     /// [`Self::running_ms_at`] adds the open one.

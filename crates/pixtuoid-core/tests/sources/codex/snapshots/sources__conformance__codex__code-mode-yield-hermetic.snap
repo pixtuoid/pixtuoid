@@ -6,9 +6,6 @@ expression: events
     agent_id: 2100801511256781216
     turn:
       Id: 01a2bd7e-be62-79d2-9b7f-5f1194be2254
-- Cwd:
-    agent_id: 2100801511256781216
-    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 2100801511256781216
     model: gpt-5.5

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::id::normalize_path_key;
+use crate::id::path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 use crate::state::ToolKind;
@@ -98,18 +98,18 @@ impl DecodeError {
     }
 }
 
-/// The first-sight cwd-extractor fn pointer: ONE parsed transcript line → the
+/// The cwd-extractor fn pointer: ONE parsed transcript line → the
 /// working dir it carries, if any. Each transcript-bearing source's registry row
-/// names its own extractor and the JSONL walker's head scan dispatches by the
+/// names its own extractor and the JSONL walker dispatches by the
 /// source being scanned, so one source's shape is never tried against another
 /// source's transcript (a foreign-shaped line — e.g. a codex-style
 /// `payload.cwd` inside a CC transcript — must not label the session with a
 /// foreign, identity-bearing cwd).
 pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 
-/// The first-sight parent-extractor fn pointer: ONE parsed transcript line → the
-/// parent's session key it names, for a transcript whose flat path names none
-/// (`detect_parent_id` reads a nested one), on or before its cwd's line.
+/// The parent-extractor fn pointer: ONE parsed transcript line → the parent's
+/// session key it names, for a transcript whose flat path names none
+/// (`detect_parent_id` reads a nested one), on its cwd's own line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
 /// A file a CLI writes beside a transcript about that transcript's session,
@@ -198,7 +198,7 @@ impl MetaFile {
 pub type IdDeriver = fn(&Path) -> String;
 
 pub(crate) fn default_id_from_path(p: &Path) -> String {
-    normalize_path_key(&p.to_string_lossy())
+    path_key(p)
 }
 
 /// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
@@ -241,8 +241,8 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
-/// How much of a transcript's head a first sight reads, so registration never
-/// reads a whole multi-MB transcript.
+/// How much of a transcript's opening a [`HeadFilter`] judges: where none of it
+/// decides, the judging stops here, not at the end of a long file.
 pub(crate) const HEAD_BYTES: usize = 1 << 20;
 
 /// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,
@@ -265,7 +265,7 @@ pub(crate) fn checked_pid(raw: i64) -> Option<i32> {
 pub const PID_STAMP: &str = "_pid";
 
 pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("cwd").and_then(Value::as_str).map(PathBuf::from)
+    non_empty(v.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// The directory a subagent's transcript nests in under its parent's:
@@ -435,13 +435,13 @@ pub enum TailActivity {
 
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn rfc3339_to_epoch_secs(s: &str) -> Option<u64> {
     rfc3339_to_epoch(s).map(|d| d.as_secs())
 }
 
 /// [`rfc3339_to_epoch_secs`] with the fraction kept, to the nanosecond.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     let t: jiff::Timestamp = rfc3339_date_time(s)?.parse().ok()?;
     Some(std::time::Duration::new(
@@ -455,7 +455,7 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
     /// `full-date`, the separator and `partial-time` up to its seconds: `9` is
     /// any digit, and §5.6's NOTE lets a space stand for the `T`.

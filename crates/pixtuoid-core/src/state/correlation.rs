@@ -287,8 +287,8 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
-    last_gc_at: Option<SystemTime>,
-    /// When [`Correlation::gc`] last found that the machine had slept, the process
+    last_noted_at: Option<SystemTime>,
+    /// When [`Correlation::note_time`] last found that the machine had slept, the process
     /// had been stopped or the clock had been set: no agent's silence counts from
     /// before it, nor does a child end's age against [`CHILD_END_GATE_TTL`] or
     /// [`CHILD_END_RELINK_TTL`].
@@ -313,7 +313,7 @@ impl Correlation {
             model_set_by_info,
             parent_links,
             dispatched,
-            last_gc_at: _,
+            last_noted_at: _,
             woke_at: _,
         } = self;
         [
@@ -476,22 +476,26 @@ impl Correlation {
         }
     }
 
-    /// Prune the correlation maps a clock bounds.
-    ///
-    /// A [`Lifecycle`] lives while any clock it carries does: a linked live
-    /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
-    /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
-    pub(super) fn gc(&mut self, now: SystemTime) {
-        // The machine slept, the process was stopped or the clock was set. Judged
-        // on `now`, since the reducer reads no clock of its own: `Instant::now`
-        // panics on wasm32.
+    /// Find whether the machine slept, the process was stopped or the clock was
+    /// set since the last call. Judged on `now`, since the reducer reads no clock
+    /// of its own: `Instant::now` panics on wasm32.
+    pub(super) fn note_time(&mut self, now: SystemTime) {
         if self
-            .last_gc_at
+            .last_noted_at
             .replace(now)
             .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
         {
             self.woke_at = Some(now);
         }
+    }
+
+    /// Prune the correlation maps a clock bounds. It walks every record they
+    /// keep, so a tick does it and no event.
+    ///
+    /// A [`Lifecycle`] lives while any clock it carries does: a linked live
+    /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
+    /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
+    pub(super) fn gc(&mut self, now: SystemTime) {
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
         self.call_holders.expire(now);
@@ -629,7 +633,7 @@ mod tests {
     }
 
     #[test]
-    fn silence_runs_only_across_a_gc_gap_under_a_poll() {
+    fn silence_runs_only_across_a_gap_under_a_poll() {
         let step = Duration::from_millis(1);
         let heard_at = t0() - DEFAULT_POLL_INTERVAL;
         for (now, silence) in [
@@ -641,8 +645,8 @@ mod tests {
             (t0() - step, Duration::ZERO),
         ] {
             let mut corr = Correlation::default();
-            corr.gc(t0());
-            corr.gc(now);
+            corr.note_time(t0());
+            corr.note_time(now);
             assert_eq!(corr.silence(heard_at, now), silence);
             let since = now + step;
             assert_eq!(corr.silence(since, since + step), step, "heard since");

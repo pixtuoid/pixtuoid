@@ -459,6 +459,7 @@ fn an_ended_readers_copy_ids_outlive_it_by_the_retention() {
 
     let gone = end_and_reap(&mut r, &mut scene, fork, reaped);
     let later = gone + COPY_RETENTION;
+    r.tick(&mut scene, later);
     let late = id("late");
     start_at(&mut r, &mut scene, late, later);
     r.apply(&mut scene, backlog(late, false), later, TAIL);

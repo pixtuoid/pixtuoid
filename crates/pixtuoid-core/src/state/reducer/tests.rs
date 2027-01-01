@@ -898,6 +898,30 @@ fn a_parent_link_records_the_child_lifecycle() {
     assert!(entry.child_end.is_none(), "alive — no gc clock yet");
 }
 
+/// Only a tick walks the records of ended lives: on each event, the walk would
+/// cost the replay of a long session its events times its subagents.
+#[test]
+fn an_event_leaves_an_expired_record_to_the_tick() {
+    use crate::AgentId;
+    use crate::source::{AgentEvent, Transport};
+    use crate::state::SceneState;
+    use std::time::SystemTime;
+
+    let mut r = super::Reducer::new();
+    let mut scene = SceneState::uniform(4);
+    let t0 = SystemTime::UNIX_EPOCH;
+    let end = |session: &str| AgentEvent::SessionEnd {
+        agent_id: AgentId::from_parts("claude-code", session),
+        as_child: false,
+    };
+    r.apply(&mut scene, end("old"), t0, Transport::Hook);
+    let expired = t0 + super::STRAGGLER_TTL;
+    r.apply(&mut scene, end("new"), expired, Transport::Hook);
+    assert_eq!(r.corr.lifecycles.len(), 2);
+    r.tick(&mut scene, expired);
+    assert_eq!(r.corr.lifecycles.len(), 1);
+}
+
 /// A synthetic stream of one iteration a second through the REAL reducer: a
 /// per-event leak (a missed prune site) grows a map ~linearly and blows the bound.
 #[test]
