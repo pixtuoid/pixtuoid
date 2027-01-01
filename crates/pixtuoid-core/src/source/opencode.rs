@@ -316,7 +316,9 @@ fn ended(
 
 /// A call's id is unique in its assistant message alone
 /// (`packages/core/src/session/runner/publish-stream-event.ts:126` at v2.7.0),
-/// and a provider can repeat one in a later message, so the two name the call.
+/// and a model can repeat one in a later message
+/// (<https://github.com/anomalyco/opencode/issues/54588>), so the two name the
+/// call.
 fn call_id(message: Option<&str>, id: Option<&str>) -> Option<String> {
     Some(format!("{}/{}", message?, id?))
 }
