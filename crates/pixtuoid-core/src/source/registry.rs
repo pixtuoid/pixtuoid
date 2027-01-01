@@ -382,8 +382,8 @@ pub struct SessionLink(String);
 
 #[cfg(feature = "native")]
 impl SessionLink {
-    /// `None` for an id that is empty or holds anything a URL could read as
-    /// structure.
+    /// `None` for an id that is empty or holds anything but ASCII letters, digits
+    /// and `-`, none of which a URL reads as structure.
     // Gated with its only caller: on Windows this would be dead code.
     #[cfg(unix)]
     pub(crate) fn new(base: &'static str, id: &str) -> Option<Self> {

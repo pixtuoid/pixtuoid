@@ -257,9 +257,10 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
 fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
     // `-3p`: the app in its third-party mode
     // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
-    // is unrecorded. Read in `app.asar` of app 20.12914.0: `"3p"?"claude-desktop-3p"`
-    // (offset 43166417) names its sessions, and the link handler's `/epitaxy/` case,
-    // above "epitaxy deep link normalized outside its route" (40556583), tests no mode.
+    // is unrecorded. Read in app 20.12914.0's `app.asar`, in
+    // `.vite/build/index.chunk-gjgal697.js`: line 1038 names its sessions so
+    // (`"3p"?"claude-desktop-3p"`), and the link handler's `/epitaxy/` case on line 496
+    // ("epitaxy deep link") tests no mode.
     if !matches!(
         entry.get("entrypoint")?.as_str()?,
         "claude-desktop" | "claude-desktop-3p"
@@ -821,10 +822,9 @@ mod liveness_tests {
             serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": 1, "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
-            desktop(""),
             desktop("a"),
             desktop("local_"),
-            desktop("local_a/../new?q=x"),
+            desktop("local_a/b"),
             desktop("local_a%2F"),
             desktop("local_é"),
         ] {
