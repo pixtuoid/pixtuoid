@@ -92,8 +92,6 @@ pub(crate) static DRACULA: Theme = Theme {
         shell: ORANGE,
         task: PURPLE,
         search: GREEN,
-        // The palette's one unclaimed accent: it must not collide with `edit`,
-        // or `ToolKind::Other` and a turn between items glow like an edit.
         default: YELLOW,
     },
     ui: UiColors {

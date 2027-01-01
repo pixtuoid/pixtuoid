@@ -1353,12 +1353,16 @@ fn push_characters(
         );
         let figure_pen =
             Pen::new(scale, key.frame.density).expect("`densest` picks a density dividing `scale`");
-        let mut riders = riders(
-            c,
-            crate::display::effects::Brow::of(&key, figure_pen, &base, at),
-            figure_pen,
-            crate::effects::look::Inks::of(theme),
-        );
+        let brow = crate::display::effects::Brow::of(&key, figure_pen, &base, at);
+        let inks = crate::effects::look::Inks::of(theme);
+        let mut riders: Vec<_> = (c.effects.iter())
+            .map(|&effect| crate::display::effects::Riding {
+                effect,
+                brow,
+                pen: figure_pen,
+                inks,
+            })
+            .collect();
         // The sim hung them from the classic's badge; hair and breath move this one.
         for r in &mut riders {
             match r.effect.kind {
@@ -1403,23 +1407,6 @@ fn push_characters(
         ));
     }
     carried
-}
-
-fn riders(
-    c: &crate::sim::CharacterPlacement,
-    brow: Option<crate::display::effects::Brow>,
-    pen: Pen,
-    inks: crate::effects::look::Inks,
-) -> Vec<crate::display::effects::Riding> {
-    c.effects
-        .iter()
-        .map(|&effect| crate::display::effects::Riding {
-            effect,
-            brow,
-            pen,
-            inks,
-        })
-        .collect()
 }
 
 /// A figure's piece: its drawn bounds, sorted on `depth` — the sim's own sort row,
