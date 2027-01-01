@@ -1400,9 +1400,9 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
 
 /// However its reads cut a transcript past its session's last end, the session gets
 /// the desk that one read of it all gives: every recorded transcript up to the last
-/// line that shows its session at work, cut after that end, or its first line if it
-/// names none, and after each line since, the part before first met at work or idle
-/// past the window.
+/// line that decodes to a start or a turn's traffic, cut after that end, or its first
+/// line if it names none, and after each line since, the part before first met at
+/// work or idle past the window.
 #[tokio::test]
 async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
     use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
@@ -1497,8 +1497,8 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             uncut.push(source);
         }
     }
-    // None of grok's recorded lines shows its session at work, so none of its
-    // transcripts is cut.
+    // None of grok's recorded lines decodes to a start or a turn's traffic, so none
+    // of its transcripts is cut.
     assert_eq!(uncut, [crate::source::grok::SOURCE_NAME]);
 }
 
@@ -2626,26 +2626,26 @@ async fn an_unterminated_last_record_is_held_back_by_the_watcher() {
 async fn a_line_the_walker_skips_costs_only_itself() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("skipped.jsonl");
-    let body = b"not json\n\xff\xfe\n{\"type\":\"tool_use\",\"cwd\":\"/r\"}\n";
-    tokio::fs::write(&path, body).await.unwrap();
     let cursors = Arc::new(Mutex::new(HashMap::new()));
     let seen = Arc::new(Mutex::new(HashMap::new()));
+    let (window, decode) = (Duration::from_secs(3600), t_decode_lifecycle);
 
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        t_decode_lifecycle,
-        &cursors,
-        &seen,
-    )
-    .await;
+    let mut body = b"not json\n\xff\xfe\n".to_vec();
+    tokio::fs::write(&path, &body).await.unwrap();
+    let events = walk_once_with(&path, window, decode, &cursors, &seen).await;
+    assert!(events.is_empty(), "no line shows a session, got {events:?}");
+
+    body.extend_from_within(..);
+    body.extend(b"{\"type\":\"tool_use\",\"cwd\":\"/r\"}\n");
+    tokio::fs::write(&path, &body).await.unwrap();
+    let events = walk_once_with(&path, window, decode, &cursors, &seen).await;
     let expected = AgentId::from_parts("test", &default_id_from_path(&path));
     assert!(
         events.iter().any(|(_, e)| matches!(
             e,
             AgentEvent::SessionStart { agent_id, .. } if *agent_id == expected
         )),
-        "first sight still registers, got {events:?}"
+        "the first line that parses registers, got {events:?}"
     );
     assert!(
         events

@@ -415,9 +415,9 @@ pub(super) async fn walk_jsonl(
     }
 
     let own = own_agent(path, source, decoders);
-    // A session gated at first sight, or un-claimed by an exit, and now at work
-    // again: what comes before this read says its folder, its name and its counts,
-    // as a re-vouch's replay of the same file does.
+    // A session with no claim, never registered or un-claimed by an exit, and now
+    // at work: what comes before this read says its folder, its name and its
+    // counts, as a re-vouch's replay of the same file does.
     let revives = cursor_now > 0 && {
         let seen = seen.lock().await;
         let sight = seen.get(path);
