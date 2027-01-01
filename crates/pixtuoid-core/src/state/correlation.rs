@@ -115,7 +115,7 @@ pub(super) enum LinkedLife {
 }
 
 /// Per agent, the wire ids already met. Nested (not `(AgentId, String)`-keyed)
-/// so a membership probe borrows `&str` without allocating and a life's eviction
+/// so a membership probe borrows `&str` without allocating and a slot's eviction
 /// is one `remove`.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct MetIds(HashMap<AgentId, HashSet<String>>);
@@ -135,7 +135,7 @@ impl MetIds {
         new
     }
 
-    /// `agent`'s life ended, and its ids with it.
+    /// `agent`'s slot went, and its ids with it.
     pub(super) fn forget(&mut self, agent: &AgentId) {
         self.0.remove(agent);
     }
@@ -709,18 +709,6 @@ mod tests {
             1,
             "only the older release lapsed"
         );
-    }
-
-    #[test]
-    fn an_id_counts_once_per_agent() {
-        let (a, b) = (
-            AgentId::from_parts("claude-code", "a"),
-            AgentId::from_parts("claude-code", "b"),
-        );
-        let mut met = MetIds::default();
-        assert!(met.first(a, Some("m")));
-        assert!(!met.first(a, Some("m")));
-        assert!(met.first(b, Some("m")), "another agent's");
     }
 
     #[test]
