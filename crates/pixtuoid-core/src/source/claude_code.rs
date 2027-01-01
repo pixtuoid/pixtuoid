@@ -86,9 +86,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
             // a `TranscriptProbe` source's hook pid is never watched.
             exits_can_go_unseen: true,
-            // In a session no hook reaches, a prompt's line, like a text reply's,
-            // decodes to no life (`decode_cc_line`): a turn without a tool call
-            // re-registers no swept slot.
+            // A session that writes no transcript (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`,
+            // https://code.claude.com/docs/en/env-vars) has its hooks alone, and
+            // none installed fires at a prompt: a turn without a tool call brings
+            // it back only at its `Stop`.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working

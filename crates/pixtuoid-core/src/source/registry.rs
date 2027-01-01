@@ -130,11 +130,11 @@ pub(crate) struct SourceCaps {
     /// sweep is the only reaper that session gets.
     pub(crate) exits_can_go_unseen: bool,
     /// On every surface pixtuoid hears the source on, does each turn the user
-    /// prompts, a tool-less one included, re-register a live-but-swept session:
-    /// through a hook event the reducer registers on (`SessionStart`,
-    /// `Identity`), or a transcript line the watcher reads as life
-    /// (`first_sight::Life::Lives`)? A surface where only a tool call brings it
-    /// back makes it false.
+    /// prompts bring a live-but-swept session back as it starts: through a hook
+    /// event the reducer registers on (`SessionStart`, `Identity`), or a
+    /// transcript line the watcher reads as life (`first_sight::Life::Lives`)?
+    /// A surface where only a tool call, or the turn's end, brings it back makes
+    /// it false.
     pub(crate) re_registers_each_turn: bool,
     /// Does a delegating PARENT's own stream go quiet, with no child's events
     /// counted on to keep it fresh (`scope::refresh_lineage`)?

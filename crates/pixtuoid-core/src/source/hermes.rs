@@ -81,10 +81,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // despite the name is a TURN boundary
             // (`apps/docs/content/en/user-guide/features/hooks.md:481-482` at v1.1.2).
             exits_can_go_unseen: false,
-            // `on_session_end` carries an `Identity` and fires at each turn's
-            // finalization (`apps/docs/content/en/user-guide/features/hooks.md:481` at
-            // v1.1.2), in the gateway every turn runs in (the module doc).
-            re_registers_each_turn: true,
+            // `on_session_start` fires at a session's first turn alone
+            // (`apps/docs/content/en/user-guide/features/hooks.md:479` at v1.1.2), and
+            // no other event the plugin registers fires at a prompt.
+            re_registers_each_turn: false,
             // A child is parented by its `subagent_start` before it runs, so its
             // own hooks keep the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
