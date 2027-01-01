@@ -899,9 +899,12 @@ impl Reducer {
         let Start::Opened { superseded } = opens(&mut self.corr.turns, agent_id, turn) else {
             return;
         };
-        if let Some(open) = superseded {
-            let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
-            self.end_item(scene, agent_id, resolved, true, now);
+        let ends_item = superseded.is_some();
+        let resolved = superseded
+            .is_some_and(|open| self.close_turn(agent_id, Some(&open), End::Applied))
+            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart);
+        if resolved || ends_item {
+            self.end_item(scene, agent_id, resolved, ends_item, now);
         }
         if brackets.is_some()
             && let Some(slot) = scene.agents.get_mut(&agent_id)

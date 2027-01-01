@@ -106,15 +106,20 @@ impl Session {
     }
 
     fn hook(&mut self, event: &str, turn: Option<&str>) {
-        let mut payload = json!({"hook_event_name": event, "session_id": SESSION, "cwd": "/repo",
-                                 "_pixtuoid_source": SOURCE_NAME});
+        self.fires(event, turn, json!({"tool_name": "Bash"}));
+    }
+
+    fn notifies(&mut self, kind: &str, turn: Option<&str>) {
+        self.fires("Notification", turn, json!({"notification_type": kind}));
+    }
+
+    fn fires(&mut self, event: &str, turn: Option<&str>, mut payload: Value) {
+        payload["hook_event_name"] = json!(event);
+        payload["session_id"] = json!(SESSION);
+        payload["cwd"] = json!("/repo");
+        payload["_pixtuoid_source"] = json!(SOURCE_NAME);
         if let Some(turn) = turn {
             payload["prompt_id"] = json!(turn);
-        }
-        match event {
-            "Notification" => payload["notification_type"] = json!("idle_prompt"),
-            "PermissionRequest" => payload["tool_name"] = json!("Bash"),
-            _ => {}
         }
         let Watched {
             reducer, scene, at, ..
@@ -144,6 +149,13 @@ impl Session {
             ActivityState::Running { item: None },
             "{when}"
         );
+    }
+
+    #[track_caller]
+    fn asks(&self, when: &str) {
+        let state = self.state();
+        let asks = matches!(state, ActivityState::RequiresAction { .. });
+        assert!(asks, "{when}: {state:?}");
     }
 
     #[track_caller]
@@ -225,7 +237,7 @@ async fn a_prompt_answered_before_the_watch_began_starts_no_turn() {
         }
         session.reads_a_replay().await;
         session.rests("the first sight");
-        session.hook("Notification", Some("p2"));
+        session.notifies("idle_prompt", Some("p2"));
         session.rests("the idle notice");
         session.hook("Stop", Some("p2"));
         session.prompts("p3").await;
@@ -292,10 +304,38 @@ async fn a_wait_raised_past_a_blocked_stop_ends_with_its_turns_next_end() {
     let mut session = Session::heard().await;
     session.hook("Stop", Some("p1"));
     session.hook("PermissionRequest", Some("p1"));
-    let asks = matches!(session.state(), ActivityState::RequiresAction { .. });
-    assert!(asks, "{:?}", session.state());
+    session.asks("a request past the end");
     session.hook("Interrupt", Some("p1"));
     session.rests("the end of the turn it was raised in");
+}
+
+/// Claude Code asks at rest too, as when a usage limit it stopped at has passed
+/// (<https://code.claude.com/docs/en/hooks#notification>), and no hook tells of
+/// the answer.
+#[tokio::test]
+async fn a_wait_raised_between_turns_ends_as_the_next_one_starts() {
+    let mut session = Session::heard().await;
+    session.prompts("p1").await;
+    session.hook("StopFailure", Some("p1"));
+    session.notifies("quota_auto_resume_stale", Some("p1"));
+    session.asks("at rest");
+    session.prompts("p2").await;
+    session.works("its next turn");
+}
+
+#[tokio::test]
+async fn a_wait_raised_ahead_of_its_prompts_line_stands_until_its_turn_ends() {
+    let mut session = Session::heard().await;
+    for (turn, notice) in [("p1", None), ("p2", Some("elicitation_dialog"))] {
+        match notice {
+            Some(kind) => session.notifies(kind, Some(turn)),
+            None => session.hook("PermissionRequest", Some(turn)),
+        }
+        session.prompts(turn).await;
+        session.asks("its own turn's start answers nothing");
+        session.hook("Interrupt", Some(turn));
+        session.rests("its end");
+    }
 }
 
 /// A session begun before its hooks were installed sends no end.

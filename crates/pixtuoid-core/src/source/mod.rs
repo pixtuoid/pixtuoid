@@ -451,7 +451,8 @@ pub enum AgentEvent {
     /// Whether a transcript reader is replaying what `agent_id`'s transcript
     /// already held. An event carries no time, and not every CLI stamps its
     /// lines, so no clock can tell a replay from live work: a JSONL event counts
-    /// toward [`Today`](crate::state::Today) only once this has said `false`.
+    /// toward [`Today`](crate::state::Today), or starts a turn whose end rides a
+    /// hook, only once this has said `false`.
     /// Never registers a session.
     Backlog {
         /// The agent whose events the reader is reading.
