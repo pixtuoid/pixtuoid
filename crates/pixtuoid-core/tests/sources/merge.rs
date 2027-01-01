@@ -555,8 +555,8 @@ enum Unkeyed {
     /// A start supersedes the open turn whatever its key, so starts are
     /// ordered across turns.
     TurnStart,
-    /// A line of another reply ends the open calls whatever its id, so replies
-    /// are ordered.
+    /// The first line of a reply ends the calls its transcript left open by then,
+    /// so replies are ordered.
     Reply,
     TurnEnd,
     /// A wait naming no call, since a tool's name binds every call pending under
