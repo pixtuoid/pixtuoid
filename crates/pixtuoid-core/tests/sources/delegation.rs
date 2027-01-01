@@ -88,24 +88,23 @@ fn the_child_is_in_band_for_some_of_them_and_a_separate_file_for_others() {
     }
 }
 
-/// The call id sitting beside the tool named by `dispatch` in the SAME raw
-/// object.
-fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet<String> {
-    fn walk(v: &serde_json::Value, dispatch: &str, out: &mut std::collections::BTreeSet<String>) {
+/// The call ids sitting beside the name `tool`, each in the SAME raw object.
+fn call_ids(raw: &[WireLine], tool: &str) -> std::collections::BTreeSet<String> {
+    fn walk(v: &serde_json::Value, tool: &str, out: &mut std::collections::BTreeSet<String>) {
         match v {
             serde_json::Value::Object(o) => {
                 let names = ["tool", "toolName", "name"];
                 let ids = ["toolCallId", "callID", "callId", "call_id", "id"];
                 if names
                     .iter()
-                    .any(|k| o.get(*k).and_then(|n| n.as_str()) == Some(dispatch))
+                    .any(|k| o.get(*k).and_then(|n| n.as_str()) == Some(tool))
                     && let Some(id) = ids.iter().find_map(|k| o.get(*k).and_then(|i| i.as_str()))
                 {
                     out.insert(id.to_string());
                 }
-                o.values().for_each(|c| walk(c, dispatch, out));
+                o.values().for_each(|c| walk(c, tool, out));
             }
-            serde_json::Value::Array(a) => a.iter().for_each(|c| walk(c, dispatch, out)),
+            serde_json::Value::Array(a) => a.iter().for_each(|c| walk(c, tool, out)),
             _ => {}
         }
     }
@@ -113,7 +112,7 @@ fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet
     for l in raw {
         walk(
             &serde_json::from_str(l.as_str()).expect("valid capture json"),
-            dispatch,
+            tool,
             &mut out,
         );
     }
@@ -140,7 +139,7 @@ fn the_task_detail_lands_on_the_dispatch_call() {
         ("dsh", dsh_events(), lines("dsh", HOOK_PAYLOADS), "subagent"),
         ("opencode", opencode_events(), opencode_lines(), "subagent"),
     ] {
-        let dispatch = task_call_ids(&raw, name);
+        let dispatch = call_ids(&raw, name);
         assert!(
             !dispatch.is_empty(),
             "{cli}: the capture must name a `{name}` call, else this rule is untested"
