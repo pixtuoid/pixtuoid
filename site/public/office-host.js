@@ -57,7 +57,8 @@ export function serve(port) {
     frame({ id, now, w, h, draw, audio }) {
       const o = offices.get(id);
       const written = o.office.step(now, w, h);
-      if (draw !== null) paint(o, w, h, draw);
+      // While the canvas is empty a held frame's picture is one no one saw, of a step that drew nothing.
+      if (draw !== null && (written || o.img)) paint(o, w, h, draw);
       return [
         {
           written,

@@ -62,6 +62,7 @@ test('every roster row sets its text right under its name', async ({ page }) => 
       return row.querySelector('.roster__body')!.getBoundingClientRect().top - name.bottom;
     })
   );
+  expect(gaps).not.toEqual([]);
   expect(Math.max(...gaps.map(Math.abs))).toBeLessThan(1);
 });
 

@@ -5107,9 +5107,8 @@ test('resuming a paused page leaves the FAQ it has already shown in place', asyn
   await setPaused(true);
   await setPaused(false);
   const lines = scene.locator('.pantry__bubble, .pantry__cite');
-  expect(await lines.evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity))).toEqual(
-    Array(await lines.count()).fill('1')
-  );
+  const opacities = await lines.evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity));
+  expect(new Set(opacities)).toEqual(new Set(['1']));
 });
 
 test('audit C5: ♩ hides and never persists a silent "playing" when the AudioContext constructor throws', async ({
@@ -5194,8 +5193,8 @@ test('paper takes the day colours, no fixed bar, and every line of code whole', 
   await expect(page.locator('.skip-link')).toBeHidden();
   const cut = await page
     .locator('.prose pre')
-    .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
-  expect(cut).toBe(0);
+    .evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth));
+  expect(new Set(cut)).toEqual(new Set([false]));
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({
