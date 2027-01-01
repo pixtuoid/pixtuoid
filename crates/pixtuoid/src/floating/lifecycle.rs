@@ -2,8 +2,6 @@
 //! when, apart from winit and the GPU, so a test drives it with fakes:
 //! `FloatingApp` cannot be built without a live event loop.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::cadence::{Due, FrameClock};
@@ -88,8 +86,8 @@ pub(super) fn tear_down(parts: &mut impl Teardown) {
 /// is one write, and short, since a sign-out before it is over loses the change.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// The window as last sent to the config, and when to save it next. The quit's
-/// save is not enough: winit's window procedure (winit-0.30.13
+/// The window as last saved, and when to save it next. The quit's save is not
+/// enough: winit's window procedure (winit-0.30.13
 /// `windows/event_loop.rs:1116-2473`) has no arm for the `WM_ENDSESSION` a Windows
 /// sign-out sends, after which [the session can end any time][end].
 ///
@@ -102,10 +100,11 @@ pub(super) struct SavedWindow {
     /// starts from the config's size and place.
     ///
     /// [show]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
-    sent: FloatingSave,
-    /// Whether the last write failed. Only the save thread reads it, since the
-    /// loop can hear of a failure after the quit's save.
-    failed: Arc<AtomicBool>,
+    last: FloatingSave,
+    /// Whether it ever changed from how it opened. One that didn't is not
+    /// written: its quit would undo a move that a second office, open beside it,
+    /// has saved since.
+    touched: bool,
     due: Option<Instant>,
 }
 
@@ -117,8 +116,8 @@ impl SavedWindow {
         configured: config::FloatingGeometry,
     ) -> Self {
         Self {
-            sent: sized_by.or_kept(opened, configured),
-            failed: Arc::default(),
+            last: sized_by.or_kept(opened, configured),
+            touched: false,
             due: None,
         }
     }
@@ -133,21 +132,17 @@ impl SavedWindow {
         self.due.take_if(|due| now >= *due).is_some()
     }
 
-    /// Queue a save of `window` on `saves`, which writes nothing if it is as last
-    /// sent and that write didn't fail.
+    /// Queue a save of `window` on `saves`, unless it is still as it opened.
     pub(super) fn save(&mut self, window: FloatingSave, sized_by: SizedBy, saves: &Saves) {
-        let window = sized_by.or_kept(window, self.sent.geometry);
-        let unchanged = window == self.sent;
-        self.sent = window;
-        let failed = Arc::clone(&self.failed);
-        saves.save(move |path| {
-            if unchanged && !failed.load(Ordering::Relaxed) {
-                return None;
-            }
-            let save = config::save_floating(path, &window);
-            failed.store(save.is_err(), Ordering::Relaxed);
-            Some(SaveOutcome::of(Setting::Window, save))
-        });
+        let window = sized_by.or_kept(window, self.last.geometry);
+        self.touched |= window != self.last;
+        self.last = window;
+        if self.touched {
+            saves.save(move |path| {
+                let save = config::save_floating(path, &window);
+                Some(SaveOutcome::of(Setting::Window, save))
+            });
+        }
     }
 }
 
@@ -483,7 +478,7 @@ mod tests {
         saved.changed(t0);
         let dragged = t0 + SETTLE / 2;
         saved.changed(dragged);
-        assert!(!saved.rested(t0 + SETTLE), "it moved half a wait ago");
+        assert!(!saved.rested(t0 + SETTLE), "it changed half a settle ago");
         assert!(saved.rested(dragged + SETTLE));
         assert!(!saved.rested(dragged + 2 * SETTLE), "told once");
     }
@@ -495,18 +490,15 @@ mod tests {
         assert!(saving.written().is_empty());
     }
 
-    /// Even before the loop hears of the failure, as at a quit.
     #[test]
     fn a_window_whose_save_failed_is_saved_again() {
         let mut saving = Saving::new(SizedBy::User);
         std::fs::write(&saving.path, "not = [valid").unwrap();
         saving.save(moved(), SizedBy::User);
-        saving.saves.save(|path| {
-            std::fs::remove_file(path).unwrap();
-            None
-        });
+        assert_eq!(saving.written(), [false]);
+        std::fs::remove_file(&saving.path).unwrap();
         saving.save(moved(), SizedBy::User);
-        assert_eq!(saving.written(), [false, true]);
+        assert_eq!(saving.written(), [true]);
     }
 
     #[test]
@@ -526,8 +518,7 @@ mod tests {
         let mut saving = Saving::new(SizedBy::User);
         saving.save(moved(), SizedBy::User);
         saving.save(parked, SizedBy::System);
-        saving.save(parked, SizedBy::System);
-        assert_eq!(saving.written(), [true, true], "the last changes nothing");
+        saving.written();
         assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
     }
 

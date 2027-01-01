@@ -821,7 +821,8 @@ fn half_a_floating_position_places_nothing() {
 
 #[test]
 fn save_floating_clears_stale_position_when_os_cannot_report_it() {
-    // A `None` position models an `outer_position()` Err — always the case on Wayland.
+    // A `None` position models an `outer_position()` Err, always the case on Wayland
+    // (winit-0.30.13 `window.rs:699`).
     // A new size plus a stale position would restore an offscreen window.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
