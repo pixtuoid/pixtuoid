@@ -16,7 +16,7 @@ use crate::{
     TRAIL, Watched, a_first_sight_ends, a_replay_closes, ag_step_line, append, backdate,
     cc_tool_use_line, cc_watcher, codex_meta_line, codex_watcher, codex_work_line, collect_for,
     collect_until, fast_watch, first_of, recorded, spawn_copilot, split_before_last, stage,
-    start_id, text, vouch_snapshot, write_lines,
+    start_id, vouch_snapshot, write_lines,
 };
 
 #[tokio::test]
@@ -451,7 +451,7 @@ async fn a_resumed_session_is_live_at_first_sight() {
             }
         )
     });
-    let (root, _) = stage(&transcript, &dir, &text(&head));
+    let (root, _) = stage(&transcript, &dir, &WireLine::file_text(&head));
     let (tx, rx) = mpsc::channel(64);
     let handle = spawn_copilot(root.path().to_path_buf(), tx);
     let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
@@ -498,7 +498,7 @@ async fn a_replay_starts_no_child_that_it_also_ends() {
     );
 
     let attach = async |held: &[WireLine]| {
-        let (root, path) = stage(&transcript, &dir, &text(held));
+        let (root, path) = stage(&transcript, &dir, &WireLine::file_text(held));
         let (tx, rx) = mpsc::channel(64);
         let handle = spawn_copilot(root.path().to_path_buf(), tx);
         let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
@@ -515,7 +515,7 @@ async fn a_replay_starts_no_child_that_it_also_ends() {
     assert_eq!(children, at_work, "{events:?}");
 
     let (_root, path, handle, mut fold, _) = attach(&head[..1]).await;
-    append(&path, &text(&head[1..]));
+    append(&path, &WireLine::file_text(&head[1..]));
     let events = (fold.until("copilot", |e| child_end(e) == Some(over[0]))).await;
     handle.abort();
     assert!(fold.scene.agents.contains_key(&over[0]), "{events:?}");

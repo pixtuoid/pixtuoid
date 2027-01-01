@@ -343,7 +343,7 @@ fn literal_census(
 /// `owed_fields` names it; an owed field carried is Stale. A committed
 /// transcript line the strip left untyped has no kind to match: some run's
 /// transcript line must carry all of its read fields together, as a reader
-/// that keys on those fields alone takes any line that has them (a head scan's
+/// that keys on those fields alone takes any line that has them (a
 /// `cwd_extractor`).
 fn census(
     reads: &Fields,
@@ -4136,7 +4136,7 @@ mod tests {
 
     #[test]
     fn a_rollout_that_loses_its_cwd_fails_the_census() {
-        // Every line: codex's head scan takes the first `payload.cwd` it finds.
+        // Every line: a read keeps the first `payload.cwd` it holds.
         let d = recorded("codex", "tool-run", CX_SCENE);
         for t in jsonl_files_under(d.path())
             .into_iter()

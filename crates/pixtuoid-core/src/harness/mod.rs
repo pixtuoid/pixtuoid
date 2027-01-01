@@ -14,7 +14,7 @@
 //!    start is a documented no-op for an unknown id, so a transcript that
 //!    decodes to no start makes no slot however well it decodes.
 //!    [`crate::harness::Drive::registering`] stands in for `send_read`,
-//!    through `Sight::registers`, the head scan and `first_sight_start` from
+//!    through `Sight::registers`, `Sight::take_in` and `first_sight_start` from
 //!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`) and
 //!    a claim's `LabelHint` stay out, as does every reader in the
 //!    registry's native-only `NativeTranscript` column (the path's label, its
@@ -38,7 +38,7 @@ use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    HeadFields, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    FolderFields, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
     past_registration, transcript_session,
 };
 use crate::source::registry;
@@ -388,6 +388,11 @@ impl WireLine {
     /// Its text.
     pub fn as_str(&self) -> &str {
         &self.line
+    }
+
+    /// `lines` as a file holds them.
+    pub fn file_text(lines: &[Self]) -> String {
+        lines.iter().map(|l| format!("{}\n", l.line)).collect()
     }
 }
 
@@ -804,21 +809,29 @@ impl Drive {
     fn first_sight(&self) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
         let (id_for, cwd) = (registry::id_deriver_for(source), STAND_IN_CWD.into());
-        Some(Registration {
-            start: first_sight_start(path, source, id_for, cwd),
-            folder_unconfirmed: true,
-            label: None,
-            meta_read: false,
-        })
+        let start = first_sight_start(path, source, id_for, cwd);
+        Some(Registration::unread(start, false))
     }
 
-    /// The [`HeadFields`] of a read of this transcript's `lines`.
-    fn head<S: AsRef<str>>(&self, lines: &[Option<S>]) -> Option<HeadFields> {
+    /// The [`FolderFields`] of a read of this transcript's `lines`.
+    fn folder_fields<S: AsRef<str>>(&self, lines: &[Option<S>]) -> Option<FolderFields> {
         let (source, _) = self.keyed_on()?;
-        let cwd = registry::cwd_extractor_for(source);
-        let parent = registry::parent_extractor_for(source);
-        let parsed = |line: &S| serde_json::from_str::<Value>(line.as_ref()).ok();
-        (lines.iter().flatten()).find_map(|line| HeadFields::of(&parsed(line)?, cwd, parent))
+        let mut kept = None;
+        for line in lines.iter().flatten() {
+            if let Ok(line) = serde_json::from_str(line.as_ref()) {
+                FolderFields::keep_first(&mut kept, &line, source);
+            }
+        }
+        kept
+    }
+
+    /// The last of `lines` that, read alone, decodes to an event `is` accepts.
+    pub fn last_line_to(
+        &self,
+        lines: &[WireLine],
+        is: impl Fn(&AgentEvent) -> bool,
+    ) -> Option<usize> {
+        (lines.iter()).rposition(|line| self.lines([line]).events.iter().any(&is))
     }
 }
 
@@ -853,8 +866,8 @@ pub struct Fold {
 /// One event a read delivers: a registration's, or the wire's own.
 #[derive(Debug, Clone)]
 enum Delivered {
-    /// A registration's start, or the folder a read's head names where no line of
-    /// its life decoded a `Cwd`.
+    /// A registration's start, or the folder a read's [`FolderFields`] name where
+    /// no line of its life decoded a `Cwd`.
     Registration(AgentEvent),
     Wire(AgentEvent),
 }
@@ -1016,12 +1029,12 @@ impl Fold {
     }
 
     /// What `drive`, when it is registering, leads `life` with ([`Sight::take_in`]),
-    /// one life of a read with `head`.
+    /// one life of a read with `folder_fields`.
     fn registration(
         &mut self,
         drive: &Drive,
         own: Option<AgentId>,
-        head: Option<HeadFields>,
+        folder_fields: Option<FolderFields>,
         life: &[AgentEvent],
     ) -> (Option<Registration>, Option<AgentEvent>) {
         let Some(id) = own.filter(|_| drive.registering) else {
@@ -1031,7 +1044,7 @@ impl Fold {
         let verdict = last_life(life, id);
         let registers = Sight::registers(sight.as_ref(), holds_life(life), verdict, false);
         let first = || drive.first_sight();
-        let sent = Sight::take_in(&mut sight, life, id, registers, head, first);
+        let sent = Sight::take_in(&mut sight, life, id, registers, folder_fields, first);
         self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }
@@ -1081,10 +1094,10 @@ impl Fold {
             Some(own) => each_life(decoded, own),
             None => vec![decoded],
         };
-        let mut head = drive.head(lines);
+        let mut folder_fields = drive.folder_fields(lines);
         let mut fed = Vec::new();
         for life in lives {
-            let (registration, folder) = self.registration(drive, own, head.take(), &life);
+            let (registration, folder) = self.registration(drive, own, folder_fields.take(), &life);
             let moved = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
             let named = life
                 .iter()

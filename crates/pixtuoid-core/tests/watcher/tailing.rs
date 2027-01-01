@@ -5,6 +5,7 @@ use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Transport;
 use pixtuoid_core::{AgentId, Reducer};
@@ -12,7 +13,7 @@ use pixtuoid_core::{AgentId, Reducer};
 use crate::{
     TRAIL, Watched, a_replay_closes, append, cc_watcher, collect_for, collect_until,
     copilot_start_line, copilot_tool_line, recorded, spawn_copilot, split_before_last, stage,
-    starts_call, text, today::spawn_source, write_lines,
+    starts_call, today::spawn_source, write_lines,
 };
 
 #[tokio::test]
@@ -346,7 +347,7 @@ async fn an_omp_session_goes_by_the_folder_its_move_names() {
     let line_and_before = |is: fn(&AgentEvent) -> bool| {
         let (before, mut line) = split_before_last("omp", &transcript, is);
         line.truncate(1);
-        (text(&line), text(&before))
+        (WireLine::file_text(&line), WireLine::file_text(&before))
     };
     let is_call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
     let (moves, head) = line_and_before(|e| matches!(e, AgentEvent::Cwd { .. }));

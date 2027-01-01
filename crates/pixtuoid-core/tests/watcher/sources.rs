@@ -4,6 +4,7 @@ use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -14,7 +15,7 @@ use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
 use crate::{
-    TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, text, write_lines,
+    TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, write_lines,
 };
 
 #[tokio::test]
@@ -780,8 +781,7 @@ async fn codex_permission_hermetic_fixture_drives_the_reducer_through_its_turn()
         pixtuoid_core::harness::sources_root().join("codex/fixtures/permission-hermetic");
     let fixture = pixtuoid_core::harness::transcript_in("codex", &recorded)
         .unwrap_or_else(|found| panic!("one recorded rollout, found {found:?}"));
-    let lines = pixtuoid_core::harness::WireLine::read_recorded(&fixture)
-        .expect("committed permission-hermetic fixture");
+    let lines = WireLine::read_recorded(&fixture).expect("committed permission-hermetic fixture");
     let transcript = sessions_root
         .join("rollout-2026-01-01T00-00-00-0a0a0a0a-0b0b-0c0c-0d0d-0e0e0e0e0e0e.jsonl");
 
@@ -792,7 +792,9 @@ async fn codex_permission_hermetic_fixture_drives_the_reducer_through_its_turn()
 
     // Written in one shot: first sight reads the whole file from the top, so the
     // events arrive in file order without a flaky per-line sleep.
-    tokio::fs::write(&transcript, text(&lines)).await.unwrap();
+    tokio::fs::write(&transcript, WireLine::file_text(&lines))
+        .await
+        .unwrap();
 
     // The read of the finite fixture ends on the event its last line decodes to.
     let last = pixtuoid_core::harness::Drive::transcript_at("codex", &transcript)
