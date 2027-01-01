@@ -821,6 +821,9 @@ mod liveness_tests {
             serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
             desktop("local_a/b"),
             desktop("local_a%2F"),
+            desktop("local_a?b"),
+            desktop("local_a b"),
+            desktop("local_a\n"),
             desktop("local_é"),
         ] {
             assert_eq!(
