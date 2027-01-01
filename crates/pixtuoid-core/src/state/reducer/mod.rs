@@ -419,10 +419,16 @@ impl Reducer {
                 self.apply_turn_end(scene, agent_id, turn, now);
             }
             AgentEvent::Reply { agent_id, reply_id } => {
-                if !scene.agents.contains_key(&agent_id) {
+                if !scene.agents.contains_key(&agent_id)
+                    || !self.corr.met_replies.first(agent_id, Some(&reply_id))
+                {
                     return;
                 }
-                let over = self.corr.calls.reply(agent_id, &reply_id);
+                // A call that only a hook has named can be this reply's own.
+                let over = (self.corr.calls.pending(&agent_id))
+                    .filter(|p| p.seen_on(Transport::Jsonl))
+                    .map(|p| Arc::clone(p.call))
+                    .collect();
                 self.end_calls(scene, agent_id, over, now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
@@ -1583,6 +1589,7 @@ impl Reducer {
             // A resurrect keeps `tokens_used`, `tool_call_count` and `model`, so
             // it keeps the records behind them.
             self.corr.counted_readings.forget(&id);
+            self.corr.met_replies.forget(&id);
             self.corr.calls.forget(&id);
             self.corr.model_set_by_info.remove(&id);
             self.corr.reading_holders.release(id, now);

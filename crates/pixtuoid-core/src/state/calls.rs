@@ -14,7 +14,7 @@
 //! more. Its registration is all the agent's requests bind, its settle shows and
 //! its delegation reads of the call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::AgentId;
@@ -273,11 +273,6 @@ struct Calls {
     /// that
     /// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L1684-L1698>).
     last_started: Option<Arc<str>>,
-    /// The replies its transcript has had a line of: a transcript its CLI moves
-    /// while a call runs is read again from its top
-    /// (<https://code.claude.com/docs/en/worktrees#transcript-location>), and the
-    /// replies it repeats end nothing.
-    replies: HashSet<Arc<str>>,
 }
 
 impl Calls {
@@ -386,7 +381,6 @@ impl Calls {
             pending,
             next_start,
             last_started,
-            replies: _,
         } = self;
         let key = Arc::clone(by_id.get_key_value(call)?.0);
         if !pending.contains(&key) {
@@ -475,20 +469,6 @@ impl CallLedger {
             observed.first_here = first_here;
         }
         observed
-    }
-
-    /// `agent`'s transcript has a line of `reply`: the open calls of earlier
-    /// replies, for the caller to end. A call that only a hook has named is left
-    /// out: it can be this reply's own.
-    pub(crate) fn reply(&mut self, agent: AgentId, reply: &str) -> Vec<Arc<str>> {
-        let replies = &mut self.calls.entry(agent).or_default().replies;
-        if !replies.insert(Arc::from(reply)) {
-            return Vec::new();
-        }
-        (self.pending(&agent))
-            .filter(|p| p.seen_on(Transport::Jsonl))
-            .map(|p| Arc::clone(p.call))
-            .collect()
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending

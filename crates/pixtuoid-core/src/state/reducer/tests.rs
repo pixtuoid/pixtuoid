@@ -1113,6 +1113,13 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 Transport::Jsonl,
             ),
             (
+                AgentEvent::Reply {
+                    agent_id: c,
+                    reply_id: "r1".into(),
+                },
+                Transport::Jsonl,
+            ),
+            (
                 AgentEvent::TurnEnd {
                     agent_id: c,
                     turn: Some(turn),
@@ -1204,7 +1211,8 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
     };
     r.apply(&mut scene, backlog, t0, Transport::Jsonl);
     assert!(!scene.agents.contains_key(&id), "premise: no slot");
-    assert_eq!(r.corr.calls, crate::state::calls::CallLedger::default());
+    assert!(r.corr.calls.len() == 0, "a Task with no slot keeps nothing");
+    assert!(r.corr.met_replies.len() == 0, "nor does a reply");
     assert!(r.corr.caught_up.contains(&id), "premise: a marker kept");
 
     r.tick(&mut scene, t0);
