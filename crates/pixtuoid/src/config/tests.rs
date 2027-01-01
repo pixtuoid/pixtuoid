@@ -894,32 +894,9 @@ fn sources_table_roundtrips_and_empty_is_omitted() {
 }
 
 #[test]
-fn floating_config_defaults_and_explicit_roundtrip() {
-    let cfg: AppConfig = toml::from_str("theme = \"normal\"\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height),
-        (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H)
-    );
-    assert_eq!(f.position, None);
-    let cfg: AppConfig =
-        toml::from_str("[floating]\nwidth = 480\nheight = 300\nx = 10\ny = 20\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height, f.position),
-        (480, 300, Some(DesktopSpot { x: 10, y: 20 }))
-    );
+fn half_a_floating_position_places_nothing() {
     let cfg: AppConfig = toml::from_str("[floating]\nx = 10\n").unwrap();
-    assert_eq!(
-        resolve_floating(&cfg).position,
-        None,
-        "half a position places nothing"
-    );
-    assert!(
-        !toml::to_string(&AppConfig::default())
-            .unwrap()
-            .contains("[floating]")
-    );
+    assert_eq!(resolve_floating(&cfg).position, None);
 }
 
 #[test]

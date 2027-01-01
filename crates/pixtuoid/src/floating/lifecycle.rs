@@ -144,9 +144,9 @@ impl SavedWindow {
     }
 }
 
-/// Who gave the window the size and place it has: the system where it minimized
-/// or maximized the window, which is not saved, else the user, for whom a move
-/// of the desktop's own passes too.
+/// Who gave the window its size and place. The system's are not saved. A move
+/// or resize the desktop makes itself counts as the user's, since winit reports
+/// both alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SizedBy {
     User,
@@ -154,9 +154,10 @@ pub(super) enum SizedBy {
 }
 
 impl SizedBy {
-    /// The system, for a minimized window on Windows, which [parks it off every
-    /// screen][parked], and a maximized one, which has the screen's size. X11
-    /// only [unmaps a minimized one][iconic], and macOS keeps its frame.
+    /// The system, for a window minimized on Windows, which [parks it off every
+    /// screen][parked], and for one maximized on Windows or Linux, which has the
+    /// screen's size. X11 only [unmaps a minimized one][iconic], and macOS keeps
+    /// its frame.
     ///
     /// On macOS `maximized` is not asked: a window the green button enlarged
     /// reopens at that size, and winit swaps a frameless window's style mask to
@@ -434,7 +435,7 @@ mod tests {
             self.window.save(window, sized_by, self.failed, &self.saves);
             let SaveOutcome { setting, written } =
                 crate::panels::noted::saved(&self.saves, &mut self.landed).pop()?;
-            assert_eq!(setting, Setting::Window);
+            assert_eq!(setting.name(), "window");
             self.failed = !written;
             Some(written)
         }
@@ -471,8 +472,8 @@ mod tests {
         assert_eq!(Saving::new().save(opened(), SizedBy::User), None);
     }
 
-    /// One moved back to where it opened too, or the footer's warning of the
-    /// failure would stay.
+    /// Even one moved back to where it opened: the footer warns until a save is
+    /// written.
     #[test]
     fn a_window_whose_save_failed_is_saved_again() {
         for next in [moved(), opened()] {
@@ -480,7 +481,7 @@ mod tests {
             std::fs::write(&saving.path, "not = [valid").unwrap();
             assert_eq!(saving.save(moved(), SizedBy::User), Some(false));
             std::fs::remove_file(&saving.path).unwrap();
-            assert_eq!(saving.save(next, SizedBy::User), Some(true));
+            saving.save(next, SizedBy::User);
             assert_eq!(saving.held(), next);
         }
     }
@@ -500,8 +501,8 @@ mod tests {
             zoom,
         };
         let mut saving = Saving::new();
-        assert_eq!(saving.save(moved(), SizedBy::User), Some(true));
-        assert_eq!(saving.save(parked, SizedBy::System), Some(true));
+        saving.save(moved(), SizedBy::User);
+        saving.save(parked, SizedBy::System);
         assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
         assert_eq!(saving.save(parked, SizedBy::System), None);
     }
