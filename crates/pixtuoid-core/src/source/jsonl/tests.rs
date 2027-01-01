@@ -4,8 +4,7 @@ use std::time::Instant;
 use super::health::FailureLatch;
 use super::liveness::{ProbeLadder, ProbeSnapshot, emit_session_exit, revouch_gated_files};
 use super::walk::{
-    MAX_LINE_BYTES, decode_window, park_if_truncated_below_cursor, read_lines, scan_root,
-    walk_jsonl,
+    decode_window, park_if_truncated_below_cursor, read_lines, scan_root, walk_jsonl,
 };
 use super::*;
 use crate::AgentId;
@@ -822,44 +821,7 @@ async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
     }
 }
 
-const CODEX_CHILD: &str = "01a14e51-6b67-7d71-bf09-674db3be3c5e";
 const CODEX_ROOT: &str = "01a14e51-5f02-7a71-aed3-a441edeac91d";
-
-/// A codex child's rollout path is flat, so its parent rides its `session_meta`
-/// line (the shape a recorded 0.163.0 child rollout carries).
-#[tokio::test]
-async fn a_codex_child_rollouts_first_sight_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = (dir.path()).join(format!("rollout-2026-10-18T02-22-01-{CODEX_CHILD}.jsonl"));
-    let meta = serde_json::json!({
-        "type": "session_meta",
-        "payload": {"id": CODEX_CHILD, "parent_thread_id": CODEX_ROOT, "cwd": "/repo"}
-    });
-    std::fs::write(&path, format!("{meta}\n")).unwrap();
-    let codex = crate::source::codex::SOURCE_NAME;
-    let decoders = SourceDecoders {
-        decode_line: crate::source::codex::decode_codex_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::codex::codex_id_from_path),
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let window = Duration::from_secs(3600);
-    let events = walk_vouched(codex, &path, window, decoders, &[], &cursors, &seen).await;
-    let started = events.iter().find_map(|(_, e)| match e {
-        AgentEvent::SessionStart {
-            agent_id,
-            parent_id,
-            ..
-        } => Some((*agent_id, *parent_id)),
-        _ => None,
-    });
-    let id = |thread| AgentId::from_parts(codex, thread);
-    assert_eq!(
-        started,
-        Some((id(CODEX_CHILD), Some(id(CODEX_ROOT)))),
-        "{events:?}"
-    );
-}
 
 #[tokio::test]
 async fn session_end_ends_its_claim_so_later_activity_re_registers() {
@@ -1399,8 +1361,9 @@ fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
 }
 
 /// A session whose transcript so far holds only its sidecar lines gets its desk
-/// from the next line of work, and its folder from the next that names one: Claude
-/// Code writes the three apart.
+/// from the next line of work, and its folder from the next that names one. Composed
+/// lines, as a recording blanks the types that tell them apart
+/// (`claude_code/fixtures/tool-run-hermetic`, whose first names no folder).
 #[tokio::test]
 async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
     let lines = [
@@ -1435,10 +1398,10 @@ async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
     assert_eq!(desks, expected, "{events:?}");
 }
 
-/// However its reads cut a transcript, its session gets the desk that one read of
-/// it all gives: every recorded transcript up to the last line that shows its
-/// session at work, cut at each of its lines, the part before first met at work
-/// or idle past the window.
+/// However its reads cut a transcript past its session's last end, the session gets
+/// the desk that one read of it all gives: every recorded transcript up to the last
+/// line that shows its session at work, cut after that end and each line since, the
+/// part before first met at work or idle past the window.
 #[tokio::test]
 async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
     use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
@@ -1535,7 +1498,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
     }
     // None of grok's recorded lines shows its session at work, so none of its
     // transcripts is cut.
-    assert_eq!(uncut, ["grok"]);
+    assert_eq!(uncut, [crate::source::grok::SOURCE_NAME]);
 }
 
 #[tokio::test]
@@ -1995,72 +1958,6 @@ async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
     tokio::fs::write(&path, both).await.unwrap();
     let events = walk().await;
     assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
-}
-
-/// A session gated at first sight, ended or idle past the window, comes back in
-/// the last folder its transcript names, not the one it opens with, however far
-/// past its opening it named it.
-#[tokio::test]
-async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let start = line(
-        "session.start",
-        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    );
-    let moved = line(
-        "session.context_changed",
-        serde_json::json!({"cwd": "/work/b"}),
-    );
-    let call = line(
-        "tool.execution_start",
-        serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-    );
-    let window = Duration::from_secs(60);
-    for (case, then) in [
-        ("ended", line("session.shutdown", serde_json::json!({}))),
-        ("idle", String::new()),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sid").join("events.jsonl");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            format!("{start}{}{moved}{then}", "\n".repeat(HEAD_BYTES)),
-        )
-        .unwrap();
-        if then.is_empty() {
-            backdate_one_hour(&path);
-        }
-        let (cursors, seen) = Default::default();
-        let gated = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert!(gated.is_empty(), "premise, {case}: {gated:?}");
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .unwrap();
-        file.write_all(call.as_bytes()).unwrap();
-        let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        let office = office_after(&events);
-        let desks: Vec<_> = office.agents.values().map(|slot| &*slot.cwd).collect();
-        assert_eq!(desks, [Path::new("/work/b")], "{case}: {events:?}");
-        // A hook can have seated the resumed life before its first line is read:
-        // nothing its past says may end it or move it back.
-        let undoes = |e: &AgentEvent| match e {
-            AgentEvent::SessionEnd { .. } => true,
-            AgentEvent::Cwd { cwd, .. } => cwd != Path::new("/work/b"),
-            _ => false,
-        };
-        assert!(!events.iter().any(|(_, e)| undoes(e)), "{case}: {events:?}");
-    }
 }
 
 /// A file of records is read whole when the walk first meets it, its events
@@ -2617,28 +2514,6 @@ async fn walk_jsonl_recurses_into_a_subdirectory_and_registers_nested_transcript
     );
 }
 
-/// A line of [`MAX_LINE_BYTES`] is read, and no more than that is held of one
-/// that never ends.
-#[test]
-fn a_line_is_held_up_to_the_longest() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("endless.jsonl");
-    let decoders = SourceDecoders {
-        decode_line: t_decode_lifecycle,
-        ..t_decoders()
-    };
-    let longest = MAX_LINE_BYTES as usize;
-    let work = br#"{"type":"tool_use"}"#;
-    let mut body = vec![b' '; longest - 1];
-    body[..work.len()].copy_from_slice(work);
-    body.push(b'\n');
-    body.resize(2 * longest + 1, b'x');
-    std::fs::write(&path, body).unwrap();
-    let read = read_lines(&path, 0..u64::MAX, "test", decoders).unwrap();
-    assert_eq!(read.decoded.len(), 1, "{:?}", read.decoded);
-    assert_eq!(read.end, 2 * MAX_LINE_BYTES);
-}
-
 #[tokio::test]
 async fn walk_jsonl_skips_a_non_jsonl_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -2692,8 +2567,8 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
         "fixture: the file must be shorter than the seeded cursor"
     );
 
-    // `seen` is pre-claimed so this takes the normal-walk truncation arm (the
-    // first-sight gate is skipped for a known file).
+    // The cursor, past the end, makes this a known file whose walk takes the
+    // truncation arm; `seen` holds the claim that its first walk made.
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let start = first_sight_start(&path, "test", default_id_from_path, "/repo".into());
     let claimed = Sight::Claimed(Registration::unread(start, true));

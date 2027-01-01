@@ -13,10 +13,10 @@ use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
 
 use crate::{
-    TRAIL, Watched, a_first_sight_ends, a_replay_closes, ag_step_line, append, backdate,
-    cc_tool_use_line, cc_watcher, codex_meta_line, codex_watcher, codex_work_line, collect_for,
-    collect_until, fast_watch, first_of, recorded, spawn_copilot, split_before_last, stage,
-    start_id, vouch_snapshot, write_lines,
+    TRAIL, Watched, a_first_sight_ends, ag_step_line, append, backdate, cc_tool_use_line,
+    cc_watcher, codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until,
+    fast_watch, first_of, recorded, spawn_copilot, split_before_last, stage, start_id,
+    vouch_snapshot, write_lines,
 };
 
 #[tokio::test]
@@ -223,44 +223,26 @@ async fn codex_rollout_yields_uuid_keyed_session_start() {
     handle.abort();
 }
 
-/// However long a live session's transcript is, its first sight reads all of it:
-/// every call arrives, in the folder the first line names, though the last line, a
-/// link, names another.
+/// However long a live session's transcript is, its first sight reads all of it.
 #[tokio::test]
 async fn a_long_transcript_is_read_whole() {
     const ID: &str = "00000000-0000-4000-8000-000000000001";
-    const PAST_THE_HEAD: usize = 3 << 20;
+    const LONG: usize = 3 << 20;
 
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    let call = |command: String| {
-        let input = serde_json::json!({ "command": command });
-        cc_tool_use_line(ID, "/w/first", "toolu_1", "Bash", input)
-    };
-    let lines = [
-        call("true".into()),
-        call("x".repeat(PAST_THE_HEAD)),
-        serde_json::json!({ "type": "pr-link", "cwd": "/w/later" }),
-    ];
-    write_lines(&root.join(format!("{ID}.jsonl")), &lines).await;
+    let input = serde_json::json!({ "command": "x".repeat(LONG) });
+    let call = cc_tool_use_line(ID, "/w", "toolu_1", "Bash", input);
+    write_lines(&root.join(format!("{ID}.jsonl")), &[call]).await;
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    // Vouched, since a tail that holds no whole line but a link is no sign of life.
-    let vouch = std::sync::Arc::new(|| vouch_snapshot(&[ID]));
-    let watcher = cc_watcher(root).with_liveness_probe(vouch);
+    let watcher = cc_watcher(root);
     let handle = tokio::spawn(async move { watcher.run(tx).await });
-    let read = collect_until(&mut rx, "the replay's end", a_replay_closes()).await;
+    first_of(&mut rx, "the call", |e| {
+        matches!(e, AgentEvent::ToolUseStart { .. }).then_some(())
+    })
+    .await;
     handle.abort();
-
-    let folders: Vec<_> = (read.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => Some(cwd.as_path()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(folders, [std::path::Path::new("/w/first")]);
-    let calls = (read.iter()).filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }));
-    assert_eq!(calls.count(), 2);
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use tracing::{debug, warn};
 use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    FolderFields, Life, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    FolderFields, Life, Registration, SessionRead, Sight, each_life, first_sight_start, last_life,
     last_lives, past_registration, transcript_session,
 };
 use crate::source::{AgentEvent, Transport};
@@ -421,14 +421,12 @@ pub(super) async fn walk_jsonl(
     let revives = cursor_now > 0 && {
         let seen = seen.lock().await;
         let sight = seen.get(path);
-        sight.cloned().and_then(Sight::claim).is_none()
-            && read.shows_activity
-            && Sight::registers(
-                sight,
-                holds_life(&read.decoded),
-                last_life(&read.decoded, own),
-                false,
-            )
+        let append = SessionRead {
+            own,
+            shows_activity: read.shows_activity,
+            replays: false,
+        };
+        sight.cloned().and_then(Sight::claim).is_none() && append.registers(sight, &read.decoded)
     };
     let past = match revives {
         true => match read_span(path, 0..cursor_now, source, decoders).await {
@@ -502,6 +500,11 @@ async fn send_read(
         ..
     } = read;
     let own = own_agent(path, ctx.source, decoders);
+    let session_read = SessionRead {
+        own,
+        shows_activity,
+        replays,
+    };
     // Declared per read, and per agent a read names: a transcript carries its
     // children's events, and the reducer drops a declaration once no slot holds
     // it, after ends this watcher never hears of (a hook's, a sweep's).
@@ -521,19 +524,16 @@ async fn send_read(
         _ => true,
     };
     for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
-        let verdict = last_life(&life, own);
-        let (claimed, registers, (registration, folder)) = {
+        let (claimed, (registration, folder)) = {
             let mut seen = seen.lock().await;
             let mut sight = seen.remove(path);
             let claimed = matches!(sight, Some(Sight::Claimed(_)));
-            let registers = shows_activity
-                && Sight::registers(sight.as_ref(), holds_life(&life), verdict, replays);
-            let first = || first.take();
-            let fields = folder_fields.take();
-            let sent = Sight::take_in(&mut sight, &life, own, registers, fields, first);
+            let (fields, first) = (folder_fields.take(), || first.take());
+            let sent = Sight::take_in(&mut sight, session_read, &life, fields, first);
             seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
-            (claimed, registers, sent)
+            (claimed, sent)
         };
+        let registers = registration.is_some();
         let registered = registration
             .into_iter()
             .flat_map(|registration| registration_events(path, registration, claimed, decoders))
@@ -544,7 +544,7 @@ async fn send_read(
         let declared = backlog(replays).filter(|_| !replays || nth == 0);
         // A replayed life that is over, on a path that seats no one, would end the
         // desk a hook has given the life after it.
-        let over = replays && !claimed && verdict == Some(Life::Ended);
+        let over = replays && !claimed && last_life(&life, own) == Some(Life::Ended);
         let life = past_registration(life, own, registers).into_iter();
         for ev in registered
             .chain(declared)
@@ -565,17 +565,13 @@ async fn send_read(
 /// The whole lines of one read.
 #[derive(Default)]
 pub(super) struct Lines {
-    pub(super) decoded: Vec<AgentEvent>,
+    decoded: Vec<AgentEvent>,
     folder_fields: Option<FolderFields>,
     /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
     shows_activity: bool,
     /// Where in the file the next read starts.
-    pub(super) end: u64,
+    end: u64,
 }
-
-/// The longest line read whole, which bounds the memory a file that never ends
-/// one takes. The pieces of a longer line are no JSON, and so skipped.
-pub(super) const MAX_LINE_BYTES: u64 = 32 << 20;
 
 /// Decodes `path`'s whole lines in `span`, holding one at a time: a live
 /// session's transcript can hold hundreds of megabytes, its events a fraction of
@@ -586,47 +582,34 @@ pub(super) fn read_lines(
     source: &str,
     decoders: SourceDecoders,
 ) -> std::io::Result<Lines> {
-    use std::io::{BufRead, BufReader, Read, Seek};
+    use std::io::{BufReader, Read, Seek};
 
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(span.start))?;
-    let mut file = BufReader::new(file.take(span.end - span.start));
+    let file = BufReader::new(file.take(span.end - span.start));
     // Normalized like `id_derive`, or on Windows the hook key and the per-line
     // key disagree and every JSONL event lands on a phantom id.
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
-    let mut read = Lines {
-        end: span.start,
-        ..Lines::default()
-    };
-    let mut bytes = Vec::new();
-    loop {
-        bytes.clear();
-        let len = (&mut file)
-            .take(MAX_LINE_BYTES)
-            .read_until(b'\n', &mut bytes)? as u64;
-        // The file's end, or a line still being written, which is the next read's.
-        if len < MAX_LINE_BYTES && !bytes.ends_with(b"\n") {
-            return Ok(read);
-        }
-        read.end += len;
-        for line in crate::source::admit::lines(&bytes) {
-            let Ok(s) = line else {
-                warn!(path = ?path, "non-utf8 line skipped");
-                continue;
-            };
-            let v: serde_json::Value = match serde_json::from_str(s) {
-                Ok(v) => v,
-                Err(e) => {
-                    debug!(path = ?path, error = %e, "non-json line skipped");
-                    continue;
-                }
-            };
-            FolderFields::keep_first(&mut read.folder_fields, &v, source);
-            (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
-            read.shows_activity = read.shows_activity
-                || (decoders.activity_recency)(&bytes) != TailActivity::SidecarOnly;
-        }
-    }
+    let mut read = Lines::default();
+    let taken = crate::source::admit::read_whole(file, |line| {
+        let Ok(line) = line else {
+            warn!(path = ?path, "non-utf8 line skipped");
+            return;
+        };
+        let v: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                debug!(path = ?path, error = %e, "non-json line skipped");
+                return;
+            }
+        };
+        FolderFields::keep_first(&mut read.folder_fields, &v, source);
+        (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
+        read.shows_activity = read.shows_activity
+            || (decoders.activity_recency)(line.as_bytes()) != TailActivity::SidecarOnly;
+    })?;
+    read.end = span.start + taken;
+    Ok(read)
 }
 
 /// Send what `path`'s meta file holds, once: on a walk its registration stands
