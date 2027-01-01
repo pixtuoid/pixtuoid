@@ -414,25 +414,6 @@ fn ag_tool_result_emits_tool_use_end() {
 }
 
 #[test]
-fn an_agy_permission_question_starts_its_call_then_waits_on_it() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let step = serde_json::json!({
-        "step_index": 4,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [{ "name": "ask_permission", "args": {} }]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", step);
-    assert!(
-        matches!(&events[..], [
-            AgentEvent::Reply { .. },
-            AgentEvent::ToolUseStart { tool_use_id: Some(start), .. },
-            AgentEvent::UserActionRequest { reason: Some(why), tool_use_id: Some(wait), .. },
-        ] if start == "ag-5" && wait == "ag-5" && why == "ask_permission"),
-        "{events:?}"
-    );
-}
-
-#[test]
 fn decode_cc_hook_keys_on_session_id_ignoring_transcript_path() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",

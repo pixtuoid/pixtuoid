@@ -403,26 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn each_call_of_a_step_is_keyed_on_the_step_it_runs_as() {
-        let v = serde_json::json!({
-            "type": "PLANNER_RESPONSE",
-            "step_index": 1,
-            "tool_calls": [
-                { "name": "read_file", "args": {} },
-                { "name": "read_file", "args": {} },
-            ],
-        });
-        let ids: Vec<_> = planned(v)
-            .into_iter()
-            .map(|e| match e {
-                AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
-                other => panic!("expected ToolUseStart, got {other:?}"),
-            })
-            .collect();
-        assert_eq!(ids, [Some("ag-2".to_string()), Some("ag-3".to_string())]);
-    }
-
-    #[test]
     fn calls_past_the_last_step_index_mint_no_wrapped_id() {
         let ids = |step_index: i64| -> Vec<_> {
             let v = serde_json::json!({

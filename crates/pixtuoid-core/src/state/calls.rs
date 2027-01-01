@@ -474,17 +474,17 @@ impl CallLedger {
         observed
     }
 
-    /// `agent` wrote a line of `reply`, read on `on`: the open calls of earlier
-    /// replies, for the caller to end. A call not seen on `on` is left out: it can
-    /// be this reply's own, which another transport named first.
-    pub(crate) fn reply(&mut self, agent: AgentId, reply: &str, on: Transport) -> Vec<Arc<str>> {
+    /// `agent`'s transcript has a line of `reply`: the open calls of earlier
+    /// replies, for the caller to end. A call that only a hook has named is left
+    /// out: it can be this reply's own.
+    pub(crate) fn reply(&mut self, agent: AgentId, reply: &str) -> Vec<Arc<str>> {
         let last = &mut self.calls.entry(agent).or_default().reply;
         if last.as_deref() == Some(reply) {
             return Vec::new();
         }
         *last = Some(Arc::from(reply));
         (self.pending(&agent))
-            .filter(|p| p.seen_on(on))
+            .filter(|p| p.seen_on(Transport::Jsonl))
             .map(|p| Arc::clone(p.call))
             .collect()
     }

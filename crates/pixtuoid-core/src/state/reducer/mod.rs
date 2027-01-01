@@ -422,7 +422,7 @@ impl Reducer {
                 if !scene.agents.contains_key(&agent_id) {
                     return;
                 }
-                let over = self.corr.calls.reply(agent_id, &reply_id, from);
+                let over = self.corr.calls.reply(agent_id, &reply_id);
                 self.end_calls(scene, agent_id, over, now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
