@@ -88,8 +88,7 @@ impl PetKind {
         }
     }
 
-    /// Default display name shown in the hover tooltip when a `[[pets]]` stanza
-    /// gives no `name`.
+    /// The display name of a pet given none, or a blank one: see [`Pet::named`].
     pub fn default_name(self) -> &'static str {
         match self {
             PetKind::Cat => "Office Cat",

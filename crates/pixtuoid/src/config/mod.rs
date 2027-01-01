@@ -651,8 +651,7 @@ pub(crate) fn resolve_motion(config: &AppConfig, warnings: &mut Vec<String>) -> 
 }
 
 /// Resolve config into the office's `Pet`s. An unknown `kind` is warn-skipped —
-/// the remaining stanzas survive. Resolving HERE (once, at startup) means the
-/// render path reads `pet.name` directly, with no per-frame lookup.
+/// the remaining stanzas survive.
 pub(crate) fn resolve_pets(
     config: &AppConfig,
     warnings: &mut Vec<String>,
