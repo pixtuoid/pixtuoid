@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::Path;
 
 /// An opaque, source-namespaced session identifier — a 64-bit FNV-1a hash of
 /// `(source, opaque_id)` (see [`AgentId::from_parts`]), so two sources never
@@ -45,6 +46,11 @@ pub fn fnv1a(words: impl IntoIterator<Item = u64>) -> u64 {
 #[doc(hidden)]
 pub fn normalize_path_key(s: &str) -> String {
     normalize_key_inner(cfg!(windows), s)
+}
+
+/// [`normalize_path_key`] of `path`: the transcript a decoder keys its lines on.
+pub(crate) fn path_key(path: &Path) -> String {
+    normalize_path_key(&path.to_string_lossy())
 }
 
 /// Pure core, separated so the Windows arm is unit-testable on any platform.

@@ -711,7 +711,7 @@ impl Drive {
             decode: Decode::MetaFile {
                 decode: meta_file.decode,
                 source: source.to_string(),
-                transcript: crate::id::normalize_path_key(&transcript.to_string_lossy()),
+                transcript: crate::id::path_key(&transcript),
             },
             registering: false,
         })
@@ -1051,8 +1051,7 @@ impl Fold {
             shows_activity: true,
             replays: false,
         };
-        let first = || drive.first_sight();
-        let sent = Sight::take_in(&mut sight, read, life, folder_fields, first);
+        let sent = Sight::take_in(&mut sight, read, life, folder_fields, drive.first_sight());
         self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }

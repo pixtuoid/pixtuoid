@@ -1445,7 +1445,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
         sent
     }
 
-    let mut uncut = Vec::new();
+    let mut unchecked = Vec::new();
     for row in crate::source::registry::REGISTRY {
         let source = row.name;
         if crate::source::registry::transcript_for(source).is_none() {
@@ -1458,7 +1458,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             activity_recency: super::no_activity_recency,
             ..watcher.expect("it has transcripts").decoders
         };
-        let mut cuts = 0;
+        let mut compared = 0;
         for scenario in std::fs::read_dir(fixtures_dir(&sources_root(), source)).unwrap() {
             let scenario = scenario.unwrap().path();
             for transcript in transcripts_in(source, &scenario) {
@@ -1489,17 +1489,17 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
                         whole,
                         "{transcript:?} cut after line {cut}, idle: {idle}, {events:?}"
                     );
-                    cuts += whole.len();
+                    compared += whole.len();
                 }
             }
         }
-        if cuts == 0 {
-            uncut.push(source);
+        if compared == 0 {
+            unchecked.push(source);
         }
     }
     // None of grok's recorded lines decodes to a start or a turn's traffic, so none
-    // of its transcripts is cut.
-    assert_eq!(uncut, [crate::source::grok::SOURCE_NAME]);
+    // of its transcripts is cut, and no desk is compared.
+    assert_eq!(unchecked, [crate::source::grok::SOURCE_NAME]);
 }
 
 #[tokio::test]

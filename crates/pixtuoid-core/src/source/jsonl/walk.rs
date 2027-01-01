@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tracing::{debug, warn};
 
 use crate::AgentId;
+use crate::id::path_key;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     FolderFields, Life, Registration, SessionRead, Sight, each_life, first_sight_start, last_life,
@@ -24,7 +25,7 @@ use super::{SourceDecoders, TailActivity, WatchCtx};
 /// per file on Windows while the fixture-fed conformance goldens stay
 /// platform-invariant. Identity on Unix.
 pub(super) fn id_path(path: &Path) -> std::path::PathBuf {
-    std::path::PathBuf::from(crate::id::normalize_path_key(&path.to_string_lossy()))
+    std::path::PathBuf::from(path_key(path))
 }
 
 /// First-sight decision, shared by EVERY path that can be the first to see a
@@ -102,7 +103,7 @@ pub(super) fn decode_window(
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Vec<AgentEvent> {
-    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+    let transcript = path_key(path);
     // A verdict, not a read: the read that sends these lines' events
     // breadcrumbs their drift, and a line no read sends costs no events
     // (`source::drift`: "Breadcrumb the condition that costs events"): past a
@@ -414,19 +415,20 @@ pub(super) async fn walk_jsonl(
         return;
     }
 
-    let own = own_agent(path, source, decoders);
+    let session_read = SessionRead {
+        own: own_agent(path, source, decoders),
+        shows_activity: read.shows_activity,
+        // A known file's read from the top follows a truncation or a re-vouch.
+        replays: if known { cursor_now == 0 } else { replaying },
+    };
     // A session with no claim, never registered or un-claimed by an exit, and now
     // at work: what comes before this read says its folder, its name and its
     // counts, as a re-vouch's replay of the same file does.
     let revives = cursor_now > 0 && {
         let seen = seen.lock().await;
         let sight = seen.get(path);
-        let append = SessionRead {
-            own,
-            shows_activity: read.shows_activity,
-            replays: false,
-        };
-        sight.cloned().and_then(Sight::claim).is_none() && append.registers(sight, &read.decoded)
+        sight.cloned().and_then(Sight::claim).is_none()
+            && session_read.registers(sight, &read.decoded)
     };
     let past = match revives {
         true => match read_span(path, 0..cursor_now, source, decoders).await {
@@ -439,13 +441,13 @@ pub(super) async fn walk_jsonl(
     let claim = || first_claim(path, decoders, source);
     let mut first = (cursor_now == 0).then(claim);
     if let Some(past) = past {
-        // Sidecar lines alone too, which Claude Code 2.1.358 writes apart from a new
-        // session's first line of work: this read holds that line.
-        let past = SpanRead {
-            shows_activity: true,
-            ..past
+        // At work, as this read shows, even where it holds sidecar lines alone: Claude
+        // Code 2.1.358 writes those apart from a new session's first line of work.
+        let past_read = SessionRead {
+            replays: true,
+            ..session_read
         };
-        send_read(path, past, Some(claim()), true, decoders, ctx).await;
+        send_read(path, past, past_read, Some(claim()), decoders, ctx).await;
         // Its past's end is no news, and a resume's first lines may show no life
         // (omp's text-only turn), which registers a path unseen but not one ended.
         let mut seen = seen.lock().await;
@@ -454,9 +456,7 @@ pub(super) async fn walk_jsonl(
             seen.remove(path);
         }
     }
-    // A known file's read from the top follows a truncation or a re-vouch.
-    let replays = if known { cursor_now == 0 } else { replaying };
-    send_read(path, read, first, replays, decoders, ctx).await;
+    send_read(path, read, session_read, first, decoders, ctx).await;
     read_meta_file(path, decoders, ctx).await;
 }
 
@@ -482,14 +482,14 @@ async fn read_span(
     }
 }
 
-/// Send one `read` of `path`'s session: each life it holds, led by the
-/// registration it makes, if it makes one, on the claim of an earlier read or
-/// else on `first`.
+/// Send one `read` of `path`'s session, judged as `session_read`: each life it
+/// holds, led by the registration it makes, if it makes one, on the claim of an
+/// earlier read or else on `first`.
 async fn send_read(
     path: &Path,
     read: SpanRead,
+    session_read: SessionRead,
     mut first: Option<Registration>,
-    replays: bool,
     decoders: SourceDecoders,
     ctx: &WatchCtx<'_>,
 ) {
@@ -497,15 +497,9 @@ async fn send_read(
     let SpanRead {
         decoded,
         mut folder_fields,
-        shows_activity,
         ..
     } = read;
-    let own = own_agent(path, ctx.source, decoders);
-    let session_read = SessionRead {
-        own,
-        shows_activity,
-        replays,
-    };
+    let SessionRead { own, replays, .. } = session_read;
     // Declared per read, and per agent a read names: a transcript carries its
     // children's events, and the reducer drops a declaration once no slot holds
     // it, after ends this watcher never hears of (a hook's, a sweep's).
@@ -529,13 +523,13 @@ async fn send_read(
             let mut seen = seen.lock().await;
             let mut sight = seen.remove(path);
             let claimed = matches!(sight, Some(Sight::Claimed(_)));
-            let (fields, first) = (folder_fields.take(), || first.take());
+            let (fields, first) = (folder_fields.take(), first.take());
             let sent = Sight::take_in(&mut sight, session_read, &life, fields, first);
             seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
             (claimed, sent)
         };
         let registers = registration.is_some();
-        let registered = registration
+        let ahead = registration
             .into_iter()
             .flat_map(|registration| registration_events(path, registration, claimed, decoders))
             .chain(folder);
@@ -547,7 +541,7 @@ async fn send_read(
         // desk a hook has given the life after it.
         let over = replays && !claimed && last_life(&life, own) == Some(Life::Ended);
         let life = past_registration(life, own, registers).into_iter();
-        for ev in registered
+        for ev in ahead
             .chain(declared)
             .chain(life.filter(|ev| !over && walks_in(ev)))
         {
@@ -588,9 +582,7 @@ pub(super) fn read_lines(
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(span.start))?;
     let file = BufReader::new(file.take(span.end - span.start));
-    // Normalized like `id_derive`, or on Windows the hook key and the per-line
-    // key disagree and every JSONL event lands on a phantom id.
-    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+    let transcript = path_key(path);
     let mut read = SpanRead::default();
     let taken = crate::source::admit::read_whole(file, |line| {
         let Ok(line) = line else {
@@ -624,7 +616,7 @@ async fn read_meta_file(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_
         return;
     };
     let read = read_prefix(&file, MetaFile::MAX_BYTES).await;
-    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+    let transcript = path_key(path);
     let events = match ctx.seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(claim)) => meta_file.take(claim, read, &transcript, ctx.source),
         _ => return,
