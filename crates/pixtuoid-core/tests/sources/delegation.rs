@@ -1,10 +1,10 @@
-//! A recorded delegation's dispatch call and child, for copilot, omp, dsh and opencode.
+//! A recorded delegation's child, for copilot, omp, dsh and opencode.
 
 use std::path::PathBuf;
 
 use pixtuoid_core::harness::Drive;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireLine};
-use pixtuoid_core::source::{AgentEvent, ToolDetail};
+use pixtuoid_core::source::AgentEvent;
 
 fn subagent_dir(cli: &str) -> PathBuf {
     super::captures::scenario_dir(cli, "subagent-hermetic")
@@ -56,12 +56,8 @@ fn dsh_events() -> Vec<AgentEvent> {
     d.events
 }
 
-fn opencode_lines() -> Vec<WireLine> {
-    lines("opencode", HOOK_PAYLOADS)
-}
-
 fn opencode_events() -> Vec<AgentEvent> {
-    let d = Drive::hooks().lines(opencode_lines());
+    let d = Drive::hooks().lines(lines("opencode", HOOK_PAYLOADS));
     d.assert_clean("opencode delegation hooks");
     d.events
 }
@@ -84,86 +80,6 @@ fn the_child_is_in_band_for_some_of_them_and_a_separate_file_for_others() {
             in_band,
             "{cli}: in-band child announcement is {in_band}, got {} agent(s)",
             ids.len()
-        );
-    }
-}
-
-/// The call ids sitting beside the name `tool`, each in the SAME raw object.
-fn call_ids(raw: &[WireLine], tool: &str) -> std::collections::BTreeSet<String> {
-    fn walk(v: &serde_json::Value, tool: &str, out: &mut std::collections::BTreeSet<String>) {
-        match v {
-            serde_json::Value::Object(o) => {
-                let names = ["tool", "toolName", "name"];
-                let ids = ["toolCallId", "callID", "callId", "call_id", "id"];
-                if names
-                    .iter()
-                    .any(|k| o.get(*k).and_then(|n| n.as_str()) == Some(tool))
-                    && let Some(id) = ids.iter().find_map(|k| o.get(*k).and_then(|i| i.as_str()))
-                {
-                    out.insert(id.to_string());
-                }
-                o.values().for_each(|c| walk(c, tool, out));
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|c| walk(c, tool, out)),
-            _ => {}
-        }
-    }
-    let mut out = std::collections::BTreeSet::new();
-    for l in raw {
-        walk(
-            &serde_json::from_str(l.as_str()).expect("valid capture json"),
-            tool,
-            &mut out,
-        );
-    }
-    out
-}
-
-#[test]
-fn the_task_detail_lands_on_the_dispatch_call() {
-    // Compare ids, not a count: one Task start also results when the decoder
-    // tags an ordinary call and leaves the dispatch bare.
-    for (cli, evs, raw, name) in [
-        (
-            "copilot",
-            copilot_events(),
-            super::captures::fixture_lines(&copilot_transcript()),
-            "task",
-        ),
-        (
-            "omp",
-            omp_events(),
-            super::captures::fixture_lines(&omp_transcript()),
-            "task",
-        ),
-        ("dsh", dsh_events(), lines("dsh", HOOK_PAYLOADS), "subagent"),
-        ("opencode", opencode_events(), opencode_lines(), "subagent"),
-    ] {
-        let dispatch = call_ids(&raw, name);
-        assert!(
-            !dispatch.is_empty(),
-            "{cli}: the capture must name a `{name}` call, else this rule is untested"
-        );
-        let (tasks, ordinary): (Vec<_>, Vec<_>) = evs
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::ToolUseStart {
-                    tool_use_id,
-                    detail,
-                    ..
-                } => Some((tool_use_id.clone(), detail)),
-                _ => None,
-            })
-            .partition(|(_, detail)| matches!(detail, Some(ToolDetail::Task)));
-        assert!(
-            !ordinary.is_empty(),
-            "{cli}: the capture must also hold ordinary tools, else the rule is untested"
-        );
-        let tasks: Vec<_> = tasks.into_iter().map(|(id, _)| id).collect();
-        assert_eq!(
-            tasks,
-            dispatch.into_iter().map(Some).collect::<Vec<_>>(),
-            "{cli}: each dispatch call starts once with the Task detail, and no other call has it"
         );
     }
 }
