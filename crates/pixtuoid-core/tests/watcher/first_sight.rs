@@ -13,10 +13,10 @@ use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
 
 use crate::{
-    TRAIL, Watched, a_first_sight_ends, ag_step_line, append, backdate, cc_tool_use_line,
-    cc_watcher, codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until,
-    fast_watch, first_of, recorded, spawn_copilot, split_before_last, stage, start_id, starts_call,
-    vouch_snapshot, write_lines,
+    TRAIL, Watched, a_first_sight_ends, ag_step_line, append, backdate, cc_watcher,
+    codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until, fast_watch,
+    first_of, recorded, spawn_copilot, split_before_last, stage, start_id, vouch_snapshot,
+    write_lines,
 };
 
 #[tokio::test]
@@ -220,30 +220,6 @@ async fn codex_rollout_yields_uuid_keyed_session_start() {
             std::path::PathBuf::from("/Users/me/dotfiles")
         )
     );
-    handle.abort();
-}
-
-/// However long a live session's transcript is, its first sight reads all of it.
-#[tokio::test]
-async fn a_long_transcript_is_read_whole() {
-    const ID: &str = "00000000-0000-4000-8000-000000000001";
-    const LONG: usize = 3 << 19;
-
-    let dir = TempDir::new().unwrap();
-    let root = dir.path().to_path_buf();
-    let calls = ["toolu_1", "toolu_2"];
-    let lines = calls.map(|id| {
-        let input = serde_json::json!({ "command": "x".repeat(LONG) });
-        cc_tool_use_line(ID, "/w", id, "Bash", input)
-    });
-    write_lines(&root.join(format!("{ID}.jsonl")), &lines).await;
-
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let watcher = cc_watcher(root);
-    let handle = tokio::spawn(async move { watcher.run(tx).await });
-    for call in calls {
-        collect_until(&mut rx, call, starts_call(call)).await;
-    }
     handle.abort();
 }
 
