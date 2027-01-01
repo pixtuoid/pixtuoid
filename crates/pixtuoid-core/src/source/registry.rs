@@ -382,12 +382,14 @@ pub struct SessionLink(String);
 
 #[cfg(feature = "native")]
 impl SessionLink {
-    /// `None` for an id that is empty or holds anything but ASCII letters, digits
-    /// and `-`, none of which a URL reads as structure.
+    /// `None` for an id that holds anything but ASCII letters, digits, `-` and `_`,
+    /// which a URL gives no meaning of its own
+    /// (<https://www.rfc-editor.org/rfc/rfc3986#section-2.3>).
     // Gated with its only caller: on Windows this would be dead code.
     #[cfg(unix)]
     pub(crate) fn new(base: &'static str, id: &str) -> Option<Self> {
-        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        id.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             .then(|| Self(format!("{base}{id}")))
     }
 

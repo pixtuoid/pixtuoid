@@ -267,10 +267,12 @@ fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
     ) {
         return None;
     }
-    let id = entry.get("hostSessionId")?.as_str()?;
+    // `/epitaxy/` holds other pages too (`path:"epitaxy/mobile"` in that app's
+    // `ion-dist.asar`, `assets/v1/index-DwAdpUST.js:5`).
+    let id = entry.get("hostSessionId")?.as_str();
     SessionLink::new(
-        "claude://claude.ai/epitaxy/local_",
-        id.strip_prefix("local_")?,
+        "claude://claude.ai/epitaxy/",
+        id.filter(|id| id.starts_with("local_"))?,
     )
 }
 
@@ -797,7 +799,7 @@ mod liveness_tests {
         }
     }
 
-    /// [`desktop_link`]'s recorded shape, and each way an entry falls short of it.
+    /// [`desktop_link`]'s third-party entrypoint, and each entry it gives no link for.
     #[cfg(unix)]
     #[test]
     fn a_click_on_a_desktop_session_goes_to_its_link() {
@@ -822,8 +824,7 @@ mod liveness_tests {
             serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": 1, "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
-            desktop("a"),
-            desktop("local_"),
+            desktop("mobile"),
             desktop("local_a/b"),
             desktop("local_a%2F"),
             desktop("local_é"),

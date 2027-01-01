@@ -5,8 +5,8 @@
 //!
 //! ONE failure rule (user-directed, no fallbacks): any failure — no target, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor, a link
-//! nothing opens — is a SILENT no-op with a `tracing` breadcrumb. A walk can also
-//! find another terminal ([`KNOWN_MISSES`]).
+//! that fails to launch — is a SILENT no-op with a `tracing` breadcrumb. A walk can
+//! also find another terminal ([`KNOWN_MISSES`]), and an app can drop a link unseen.
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
