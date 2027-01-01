@@ -790,9 +790,7 @@ pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::Transport;
     use crate::source::decoder::{behind_reply, test_decode};
-    use crate::state::ActivityState;
     use serde_json::json;
 
     /// A `cursor_version`-stamped payload through CC's hooks, whose arms would

@@ -188,8 +188,7 @@ async fn a_file_read_again_from_its_top_starts_no_turn_that_ended() {
 /// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
 #[tokio::test]
 async fn a_file_moved_to_another_folder_starts_no_turn_that_ended() {
-    let held = [prompt("p0"), reply("r0")];
-    let mut session = Session::holding(&held);
+    let mut session = Session::holding(&[prompt("p0"), reply("r0")]);
     session.reads_a_replay().await;
     session.hook("SessionStart", None);
     session.prompts("p1").await;
@@ -197,8 +196,8 @@ async fn a_file_moved_to_another_folder_starts_no_turn_that_ended() {
     session.rests("its last end");
 
     std::fs::create_dir(session.root.path().join("moved")).expect("its next dir");
-    let moved = [&held[..], &[prompt("p1"), reply("r-moved")]].concat();
-    append(&session.file("moved"), &text(&moved));
+    std::fs::rename(session.file("proj"), session.file("moved")).expect("moved");
+    append(&session.file("moved"), &text(&[reply("r-moved")]));
     session.reads_reply("r-moved").await;
     session.rests("a move");
 }
