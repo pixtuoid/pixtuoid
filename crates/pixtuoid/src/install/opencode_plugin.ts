@@ -75,7 +75,7 @@ const allowlisted = (data: Data | undefined) => ({
   assistantMessageID: data?.assistantMessageID,
   name: data?.name,
   action: data?.action,
-  source: data?.source && { id: data.source.id, messageID: data.source.messageID },
+  source: data?.source && { id: data.source.id },
   requestID: data?.requestID,
 })
 // Only a form's `metadata` is copied: a tool's can hold the user's answers

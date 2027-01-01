@@ -316,9 +316,9 @@ impl Calls {
             };
         };
         // A provider reusing an id names a new call (the `copy_id` comment in
-        // `source/omp.rs`'s `decode_omp_line`). Only omp's copy ids can differ
-        // for one call id, and every fact of its calls rides its one
-        // transcript; claude-code's copy id is the call id itself.
+        // `source/omp.rs`'s `decode_omp_line`). Only omp's and opencode's copy ids
+        // can differ for one call id, and every fact of their calls rides one
+        // stream; claude-code's copy id is the call id itself.
         let generation = record.phase == Phase::Ended
             && copy.is_some_and(|c| !record.copies.is_empty() && !record.copies.contains(c));
         if let Some(c) = copy

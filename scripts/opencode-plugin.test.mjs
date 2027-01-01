@@ -24,7 +24,7 @@ const FULL = {
   assistantMessageID: "msg_1",
   name: "bash",
   action: "bash",
-  source: { id: "s", messageID: "msg_1", input: "SECRET_ARGUMENT" },
+  source: { id: "s", input: "SECRET_ARGUMENT" },
   requestID: "per_1",
   reply: "SECRET_REPLY",
   metadata: { kind: "question", name: "SECRET_NAME", tool: { id: "c1", messageID: "SECRET_MESSAGE" } },
