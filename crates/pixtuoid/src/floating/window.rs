@@ -559,7 +559,6 @@ impl FloatingApp {
         saved.save(
             floating_save(window, self.zoom),
             SizedBy::of(window.is_minimized(), || window.is_maximized()),
-            self.ui.unsaved[config::Setting::Window],
             &self.saves,
         );
     }

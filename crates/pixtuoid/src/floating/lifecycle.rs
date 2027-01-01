@@ -2,6 +2,8 @@
 //! when, apart from winit and the GPU, so a test drives it with fakes:
 //! `FloatingApp` cannot be built without a live event loop.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::cadence::{Due, FrameClock};
@@ -96,6 +98,9 @@ pub(super) struct SavedWindow {
     /// At first the window as it opened, not as the config has it: opening sends
     /// moves and sizes too, which are not the user's to save.
     sent: FloatingSave,
+    /// Whether the last write failed. Only the save thread reads it, since the
+    /// loop can hear of a failure after the quit's save.
+    failed: Arc<AtomicBool>,
     due: Option<Instant>,
 }
 
@@ -103,6 +108,7 @@ impl SavedWindow {
     pub(super) fn new(opened: FloatingSave) -> Self {
         Self {
             sent: opened,
+            failed: Arc::default(),
             due: None,
         }
     }
@@ -117,15 +123,9 @@ impl SavedWindow {
         self.due.take_if(|due| now >= *due).is_some()
     }
 
-    /// Queue a save of `window` on `saves`, unless it is as last sent and that
-    /// save hasn't `failed`.
-    pub(super) fn save(
-        &mut self,
-        window: FloatingSave,
-        sized_by: SizedBy,
-        failed: bool,
-        saves: &Saves,
-    ) {
+    /// Queue a save of `window` on `saves`, which writes nothing if it is as last
+    /// sent and that write didn't fail.
+    pub(super) fn save(&mut self, window: FloatingSave, sized_by: SizedBy, saves: &Saves) {
         let window = match sized_by {
             SizedBy::User => window,
             SizedBy::System => FloatingSave {
@@ -133,12 +133,15 @@ impl SavedWindow {
                 ..window
             },
         };
-        if window == self.sent && !failed {
-            return;
-        }
+        let unchanged = window == self.sent;
         self.sent = window;
+        let failed = Arc::clone(&self.failed);
         saves.save(move |path| {
+            if unchanged && !failed.load(Ordering::Relaxed) {
+                return None;
+            }
             let save = config::save_floating(path, &window);
+            failed.store(save.is_err(), Ordering::Relaxed);
             Some(SaveOutcome::of(Setting::Window, save))
         });
     }
@@ -407,7 +410,6 @@ mod tests {
     /// A window that opened as [`opened`], over a config of its own.
     struct Saving {
         window: SavedWindow,
-        failed: bool,
         saves: Saves,
         landed: tokio::sync::mpsc::UnboundedReceiver<Landed>,
         path: std::path::PathBuf,
@@ -421,7 +423,6 @@ mod tests {
             let (landing, landed) = tokio::sync::mpsc::unbounded_channel();
             Self {
                 window: SavedWindow::new(opened()),
-                failed: false,
                 saves: Saves::spawn(path.clone(), landing).expect("a save thread"),
                 landed,
                 path,
@@ -429,15 +430,20 @@ mod tests {
             }
         }
 
-        /// Save `window` as the loop does; whether it was written, `None` where
-        /// no save was queued.
-        fn save(&mut self, window: FloatingSave, sized_by: SizedBy) -> Option<bool> {
-            self.window.save(window, sized_by, self.failed, &self.saves);
-            let SaveOutcome { setting, written } =
-                crate::panels::noted::saved(&self.saves, &mut self.landed).pop()?;
-            assert_eq!(setting.name(), "window");
-            self.failed = !written;
-            Some(written)
+        /// Queue a save of `window`, as the loop does.
+        fn save(&mut self, window: FloatingSave, sized_by: SizedBy) {
+            self.window.save(window, sized_by, &self.saves);
+        }
+
+        /// Wait for the saves queued so far; whether each that tried to write did.
+        fn written(&mut self) -> Vec<bool> {
+            crate::panels::noted::saved(&self.saves, &mut self.landed)
+                .into_iter()
+                .map(|SaveOutcome { setting, written }| {
+                    assert_eq!(setting.name(), "window");
+                    written
+                })
+                .collect()
         }
 
         /// The window the config holds.
@@ -469,19 +475,25 @@ mod tests {
     /// Opening a window moves and sizes it too.
     #[test]
     fn a_window_as_it_opened_is_not_written() {
-        assert_eq!(Saving::new().save(opened(), SizedBy::User), None);
+        let mut saving = Saving::new();
+        saving.save(opened(), SizedBy::User);
+        assert!(saving.written().is_empty());
     }
 
-    /// Even one moved back to where it opened: the footer warns until a save is
-    /// written.
+    /// Before the loop hears of the failure too, as at a quit, and even one moved
+    /// back to where it opened: the footer warns until a save is written.
     #[test]
     fn a_window_whose_save_failed_is_saved_again() {
         for next in [moved(), opened()] {
             let mut saving = Saving::new();
             std::fs::write(&saving.path, "not = [valid").unwrap();
-            assert_eq!(saving.save(moved(), SizedBy::User), Some(false));
-            std::fs::remove_file(&saving.path).unwrap();
+            saving.save(moved(), SizedBy::User);
+            saving.saves.save(|path| {
+                std::fs::remove_file(path).unwrap();
+                None
+            });
             saving.save(next, SizedBy::User);
+            assert_eq!(saving.written(), [false, true]);
             assert_eq!(saving.held(), next);
         }
     }
@@ -503,8 +515,9 @@ mod tests {
         let mut saving = Saving::new();
         saving.save(moved(), SizedBy::User);
         saving.save(parked, SizedBy::System);
+        saving.save(parked, SizedBy::System);
+        assert_eq!(saving.written(), [true, true], "the last changes nothing");
         assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
-        assert_eq!(saving.save(parked, SizedBy::System), None);
     }
 
     #[test]
