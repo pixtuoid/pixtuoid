@@ -19,10 +19,9 @@ pub(crate) enum Sight {
     /// admits, sidecar lines alone aside, re-registers it, so a slot the reducer
     /// forgot comes back.
     Claimed(Registration),
-    /// Its session ended: the last lifecycle evidence of a read or of an
-    /// oversized span's tail is its end. The path stays KNOWN, so the watcher's
-    /// re-vouch won't replay it however live the probe says the (still-open)
-    /// transcript is.
+    /// Its session ended: the last lifecycle evidence of a read is its end. The
+    /// path stays KNOWN, so the watcher's re-vouch won't replay it however live
+    /// the probe says the (still-open) transcript is.
     Ended,
     /// Its opening bytes hold no session to show (`decoder::HeadVerdict::Refuses`), so
     /// no read of it registers, however much is appended. Only the watcher keeps
@@ -55,10 +54,9 @@ pub(crate) struct Registration {
     /// resolved or the last `Cwd` decoded since.
     pub(crate) start: SessionStart,
     /// Whether `start`'s folder is not known to hold the session: it is the
-    /// harness's stand-in, a read has left out lines since the one that named it,
-    /// only lines before the claiming read named it, or the claim was made after
-    /// the session's own end, and no `Cwd` has been decoded since. It still names
-    /// a desk with no folder, and moves no other.
+    /// harness's stand-in, only lines before the claiming read named it, or the
+    /// claim was made after the session's own end, and no `Cwd` has been decoded
+    /// since. It still names a desk with no folder, and moves no other.
     pub(crate) folder_unconfirmed: bool,
     /// The session's own name: its head's title, then the last `Rename` a read
     /// decoded for it. `None` while its path or its folder names it.

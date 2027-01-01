@@ -727,8 +727,7 @@ const TITLE_FIELD: &str = "title";
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L4698-L4727>).
 /// Accepted residual: a running session renamed right after a line longer than the
 /// tail read stays hidden from a pixtuoid started since, until it writes more than
-/// a rename, if the open-file probe doesn't vouch for it (on Windows it never does)
-/// or its transcript is over `MAX_PENDING_BYTES`.
+/// a rename, if the open-file probe doesn't vouch for it (on Windows it never does).
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_activity_recency(tail: &[u8]) -> TailActivity {
     let mut lines = crate::source::admit::parsed(tail).peekable();
@@ -811,10 +810,10 @@ pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
 
 /// The session title off ONE head line, for the first-sight label. omp keeps
 /// the title in a [fixed-width line-1 slot](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-entries.ts#L48),
-/// readable without the transcript, which makes it the right carrier here: when the
-/// backlog is skipped (an oversized root, a revival's tail-only read) the
-/// decoder's `title` arm never runs, and the label would fall back to the cwd
-/// basename every concurrent session in a repo shares.
+/// readable without the transcript, which makes it the right carrier here: a
+/// revival reads only what was appended, so the decoder's `title` arm never runs,
+/// and the label would fall back to the cwd basename every concurrent session in a
+/// repo shares.
 ///
 /// EMPTY is not a title: omp writes the slot at birth and fills it later, and
 /// [titles no subagent's session itself](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/sdk.ts#L6453)
@@ -1539,10 +1538,7 @@ mod tests {
         }
     }
 
-    /// The first-sight carrier of the same title. Most root transcripts are
-    /// already past `MAX_PENDING_BYTES` when first seen, and that path decodes
-    /// NOTHING — so without this the decoder's `title` arm never runs for the
-    /// common case and the root keeps the shared cwd basename.
+    /// The same title's carrier for a read that doesn't start the file.
     #[test]
     fn head_title_names_a_root_at_first_sight_but_never_on_an_empty_slot() {
         let head = |s: &str| omp_head_title(&serde_json::from_str(s).unwrap());

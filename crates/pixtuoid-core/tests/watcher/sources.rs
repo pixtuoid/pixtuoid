@@ -13,7 +13,10 @@ use pixtuoid_core::source::codex::CodexSource;
 use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
-use crate::{TRAIL, collect_for, collect_until, fast_watch, first_of, start_id, text};
+use crate::{
+    TRAIL, append, backdate, collect_for, collect_until, fast_watch, first_of, start_id, text,
+    write_lines,
+};
 
 #[tokio::test]
 async fn codex_source_run_emits_events_from_rollout() {
@@ -707,14 +710,12 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers()
     }
 }
 
+/// omp titles a root on its first line, which a read of what was appended since
+/// never decodes.
 #[tokio::test]
-async fn omp_oversized_first_sight_uses_the_head_title_through_source_wiring() {
+async fn an_omp_root_an_append_revives_goes_by_its_title() {
     use pixtuoid_core::source::omp::OmpSource;
 
-    // Keeps the tool start outside the bounded pending-task tail while forcing
-    // the production oversized-skip branch; the no-Activity assertion below
-    // fails if this ever stops being oversized.
-    const BACKLOG_PADDING_BYTES: usize = 2 * 1024 * 1024;
     const ROOT_STEM: &str = "2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001";
 
     fast_watch();
@@ -725,32 +726,15 @@ async fn omp_oversized_first_sight_uses_the_head_title_through_source_wiring() {
     let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
 
     let title = serde_json::json!({
-        "type": "title", "v": 1, "title": "Oversized root title",
+        "type": "title", "v": 1, "title": "Ship the parser",
         "source": "auto", "updatedAt": "t", "pad": ""
     });
     let header = serde_json::json!({
         "type": "session", "version": 3, "id": "0197f0aa-0000-7000-8000-000000000001",
         "timestamp": "2026-07-09T08:00:00.000Z", "cwd": "/dev/proj"
     });
-    let tool = serde_json::json!({
-        "type": "message", "id": "m", "parentId": null, "timestamp": "t",
-        "message": {
-            "role": "assistant", "timestamp": 1,
-            "content": [{
-                "type": "toolCall", "id": "tool-before-padding",
-                "name": "bash", "arguments": {"command": "true"}
-            }]
-        }
-    });
-    let padding = serde_json::json!({
-        "type": "ignored", "padding": "x".repeat(BACKLOG_PADDING_BYTES)
-    });
-    tokio::fs::write(
-        &transcript,
-        format!("{title}\n{header}\n{tool}\n{padding}\n"),
-    )
-    .await
-    .unwrap();
+    write_lines(&transcript, &[title, header]).await;
+    backdate(&transcript, 7 * 24 * 3600);
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let handle = tokio::spawn(async move {
@@ -758,29 +742,27 @@ async fn omp_oversized_first_sight_uses_the_head_title_through_source_wiring() {
             .run(tx)
             .await
     });
+    let gated = collect_for(&mut rx, TRAIL, "a stale root's first sight").await;
+    assert!(gated.is_empty(), "{gated:?}");
 
-    let mut events = collect_until(&mut rx, "the oversized root's Rename", |e| {
-        matches!(e, AgentEvent::Rename { .. })
+    let tool = serde_json::json!({
+        "type": "message", "id": "m", "parentId": null, "timestamp": "t",
+        "message": {
+            "role": "assistant", "timestamp": 1,
+            "content": [{
+                "type": "toolCall", "id": "t", "name": "bash",
+                "arguments": {"command": "true"}
+            }]
+        }
+    });
+    append(&transcript, &format!("{tool}\n"));
+    let label = first_of(&mut rx, "the revived root's Rename", |e| match e {
+        AgentEvent::Rename { label, .. } => Some(label.clone()),
+        _ => None,
     })
     .await;
-    events.extend(collect_for(&mut rx, TRAIL, "past its Rename").await);
     handle.abort();
-
-    let rename_labels: Vec<&str> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Rename { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(rename_labels, vec!["om·Oversized root title"]);
-    let saw_activity = events
-        .iter()
-        .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }));
-    assert!(
-        !saw_activity,
-        "the buried tool must not replay; otherwise this never tested the oversized path"
-    );
+    assert_eq!(label, "om·Ship the parser");
 }
 
 #[tokio::test]
