@@ -5191,10 +5191,12 @@ test('paper takes the day colours, no fixed bar, and every line of code whole', 
   }
   await expect(page.locator('.statusline')).toBeHidden();
   await expect(page.locator('.skip-link')).toBeHidden();
-  const cut = await page
+  const whole = await page
     .locator('.prose pre')
-    .evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth));
-  expect(new Set(cut)).toEqual(new Set([false]));
+    .evaluateAll((els) =>
+      els.map((el) => el.checkVisibility() && el.scrollWidth <= el.clientWidth)
+    );
+  expect(new Set(whole)).toEqual(new Set([true]));
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({
