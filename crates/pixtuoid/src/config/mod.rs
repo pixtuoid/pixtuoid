@@ -628,8 +628,7 @@ pub(crate) fn resolve_motion(config: &AppConfig, warnings: &mut Vec<String>) -> 
 }
 
 /// Resolve config into the office's `Pet`s. An unknown `kind` is warn-skipped —
-/// the remaining stanzas survive. Resolving HERE (once, at startup) means the
-/// render path reads `pet.name` directly, with no per-frame lookup.
+/// the remaining stanzas survive.
 pub(crate) fn resolve_pets(
     config: &AppConfig,
     warnings: &mut Vec<String>,
@@ -651,14 +650,7 @@ pub(crate) fn resolve_pets(
                     );
                     continue;
                 };
-                let name = entry
-                    .name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| kind.default_name().to_string());
-                out.push(Pet { kind, name });
+                out.push(Pet::named(kind, entry.name.as_deref().unwrap_or_default()));
             }
             if out.is_empty() && !entries.is_empty() {
                 warn_user(
