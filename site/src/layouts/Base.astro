@@ -473,8 +473,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           if (a && a.closest('[data-keys-scope]')) return;
           const sec = document.querySelector('[data-floor="' + e.key + 'F"]');
           if (!sec) return; // a digit past the top floor: inert, not an error
-          const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-          sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
+          sec.scrollIntoView();
           sec.setAttribute('tabindex', '-1');
           sec.focus({ preventScroll: true });
         });
