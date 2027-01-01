@@ -29,26 +29,6 @@ fn session_start_with_cwd_derives_label_from_basename() {
 }
 
 #[test]
-fn session_start_without_cwd_falls_back_to_cc_label() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_transcript_path("/p/a.jsonl");
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: id,
-            source: "claude-code".into(),
-            session_id: "abc".into(),
-            cwd: PathBuf::from(""),
-            parent_id: None,
-        },
-        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
-        Transport::Hook,
-    );
-    assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc");
-}
-
-#[test]
 fn session_start_codex_source_gets_cx_label() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();

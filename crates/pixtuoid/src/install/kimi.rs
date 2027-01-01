@@ -19,7 +19,7 @@
 //!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>),
 //!   so the OS forms are `hook_cmd::shell_hook_command`'s.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -92,14 +92,6 @@ pub(crate) fn detect_installed() -> bool {
     kimi_config_dir().is_ok_and(|d| d.exists())
 }
 
-/// Kimi runs the `command` under a shell (module doc), so the OS forms are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s. Err on non-UTF-8 (prevents
-/// the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
-}
-
 pub(crate) fn merge_install(content: &str, hook_cmd: &str) -> Result<MergeOutcome> {
     merge::toml_merge_outcome(content, |doc| {
         let hooks = merge::install_toml_tables(doc, "hooks")?;
@@ -165,46 +157,19 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 }
 
 /// Install-schema verification: every `KIMI_EVENTS` event still has a managed
-/// `[[hooks]]` entry (detected by [`is_managed_command`], not a sentinel), and the
-/// shim path extracted for `install::verify_target` to stat.
+/// `[[hooks]]` entry ([`is_managed_entry`]), and the shim path extracted for
+/// `install::verify_target` to stat.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-    let Ok(doc) = toml::from_str::<toml::Value>(content) else {
+    use crate::install::verify::{SchemaParse, assemble_toml};
+    let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
-    let entries: Vec<&toml::Value> = doc
-        .get("hooks")
-        .and_then(|h| h.as_array())
-        .map(|a| {
-            a.iter()
-                .filter(|e| {
-                    e.get("command")
-                        .and_then(|c| c.as_str())
-                        .is_some_and(is_managed_command)
-                })
-                .collect()
-        })
+    let entries: Vec<&toml_edit::Table> = doc
+        .get_mut("hooks")
+        .and_then(merge::open_toml_tables)
+        .map(|a| a.iter().filter(|e| is_managed_entry(e)).collect())
         .unwrap_or_default();
-    let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
-    for ev in KIMI_EVENTS {
-        match entries
-            .iter()
-            .find(|e| e.get("event").and_then(|v| v.as_str()) == Some(ev))
-        {
-            Some(e) => {
-                if shim == ShimRef::Unknown {
-                    shim = e
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(*ev),
-        }
-    }
-    assemble(&missing, shim, vec![])
+    assemble_toml(KIMI_EVENTS.iter().copied(), &entries)
 }
 
 #[cfg(test)]
@@ -404,17 +369,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn verify_schema_passes_full_install_and_flags_missing() {
-        use crate::install::verify::ShimRef;
-        let full = merge_install("", CMD).unwrap().content;
-        let sound = verify_schema(&full);
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_ne!(sound.shim, ShimRef::Unknown);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
-        );
-
+    fn verify_schema_flags_missing() {
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";
         let p = verify_schema(partial);
         let absent: Vec<&str> = KIMI_EVENTS
@@ -434,40 +389,9 @@ command = "terminal-notifier -message done"
 
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
-        use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_env_prefix_shell_form() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'");
-        assert!(
-            is_managed_command(&cmd),
-            "the written command must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source kimi");
-        assert!(
-            is_managed_command(&cmd),
-            "the Windows form must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
     }
 
     #[test]

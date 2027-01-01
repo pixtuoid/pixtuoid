@@ -6,20 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::install::hook_cmd::{SOURCE_FLAG, windows_program};
-
-/// How a managed hook command references the shim binary — extracted PURELY from
-/// the config content; the filesystem check is layered on by
-/// `install::verify_target`, the only part with I/O.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) enum ShimRef {
-    Absolute(PathBuf),
-    /// A bare name relying on PATH resolution → soft check only: a doctor-process
-    /// PATH miss is NOT proof the CLI can't resolve it.
-    BareName,
-    #[default]
-    Unknown,
-}
+use crate::install::hook_cmd::shell_shim;
 
 /// Pull the baked shim path back out of a RENDERED code artifact's
 /// `const HOOK_PATH … = "<json string>"` line.
@@ -35,11 +22,7 @@ pub(crate) fn baked_hook_path_after(content: &str, decl: &str) -> Option<PathBuf
     let line = content.lines().find(|l| l.trim_start().starts_with(decl))?;
     let literal = line.split_once('=')?.1.trim().trim_end_matches(';').trim();
     let path: String = serde_json::from_str(literal).ok()?;
-    (!path.is_empty()).then(|| PathBuf::from(path))
-}
-
-pub(crate) fn baked_shim(content: &str) -> ShimRef {
-    baked_hook_path(content).map_or(ShimRef::Unknown, ShimRef::Absolute)
+    Some(path.into())
 }
 
 /// All there is to check of a code artifact
@@ -48,7 +31,7 @@ pub(crate) fn baked_shim(content: &str) -> ShimRef {
 pub(crate) fn sentinel_plugin_schema(
     plugin: &crate::install::merge::SentinelPlugin,
     content: &str,
-    shim: ShimRef,
+    shim: Option<PathBuf>,
 ) -> SchemaParse {
     let what = plugin.what;
     if content.contains(crate::install::merge::HOOK_PLACEHOLDER) {
@@ -56,12 +39,12 @@ pub(crate) fn sentinel_plugin_schema(
             "{what}'s shim-path placeholder was never substituted"
         ));
     }
-    match shim {
-        ShimRef::Unknown => SchemaParse::broken(format!("could not read HOOK_PATH from {what}")),
-        shim => SchemaParse {
-            shim,
-            ..Default::default()
-        },
+    if shim.is_none() {
+        return SchemaParse::broken(format!("could not read HOOK_PATH from {what}"));
+    }
+    SchemaParse {
+        shim,
+        ..Default::default()
     }
 }
 
@@ -89,7 +72,8 @@ pub(crate) struct SchemaParse {
     pub issues: Vec<String>,
     pub by_hand: Vec<String>,
     pub notes: Vec<String>,
-    pub shim: ShimRef,
+    /// The shim its hooks name, `None` where the content gives none back.
+    pub shim: Option<PathBuf>,
 }
 
 impl SchemaParse {
@@ -110,13 +94,13 @@ pub(crate) struct SchemaVerifyResult {
     /// own, and this layer's.
     pub issues: Vec<String>,
     /// The HARD issues no connect repairs ([`Repair::ByHand`]): the content's
-    /// own a connect runs past, an unreadable config, and what refuses the
+    /// own a connect runs past, an unreadable file, and what refuses the
     /// connect itself.
     pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
     pub notes: Vec<String>,
-    /// The shim each of this install's files names, for `doctor` to run.
-    pub shims: Vec<ShimRef>,
+    /// The shim this install's hooks run, for `doctor` to run.
+    pub shim: Option<PathBuf>,
 }
 
 impl SchemaVerifyResult {
@@ -154,7 +138,11 @@ impl SchemaVerifyResult {
 
 /// Assemble a `SchemaParse` from a per-target scan, centralizing the issue
 /// wording so every target reports consistently.
-pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String>) -> SchemaParse {
+pub(crate) fn assemble(
+    missing_events: &[&str],
+    shim: Option<PathBuf>,
+    extra: Vec<String>,
+) -> SchemaParse {
     let mut issues = extra;
     if !missing_events.is_empty() {
         // The reason comes first: the Sources panel gives an issue one row, and a long list
@@ -172,45 +160,27 @@ pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String
     }
 }
 
-/// The shim a shell-form managed command names, a path or the bare name. The
-/// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
-/// (single-quoted) and Windows [`windows_program`]'s two, each followed by the shim's
-/// own arguments, if any (CodeWhale's ` --event <name>`).
-pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
-    // The Unix form's shim is the shell word its first quote opens, split as
-    // `/bin/sh` splits it, so what follows that word is an argument, whatever it
-    // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
-    // ASCII whitespace, and in the quoted one the apostrophe is inside an open `"`.
-    if let Some(start) = command.find('\'')
-        && command[..start].matches('"').count().is_multiple_of(2)
-        && command[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|c| c.is_ascii_whitespace())
-        && let Ok(words) = shell_words::split(&command[start..])
-        && let Some(shim) = words.first()
-    {
-        return named_shim(shim);
+/// [`assemble`] over a config's managed `{event, command}` TOML tables: each of `events`
+/// needs one, and the first found names the shim.
+pub(crate) fn assemble_toml<'a>(
+    events: impl Iterator<Item = &'a str>,
+    managed: &[&toml_edit::Table],
+) -> SchemaParse {
+    fn text<'t>(table: &'t toml_edit::Table, key: &str) -> Option<&'t str> {
+        table.get(key)?.as_str()
     }
-    if command.contains(SOURCE_FLAG) {
-        return named_shim(&windows_program(command));
+    let mut missing = Vec::new();
+    let mut shim = None;
+    for event in events {
+        let Some(hook) = managed.iter().find(|t| text(t, "event") == Some(event)) else {
+            missing.push(event);
+            continue;
+        };
+        if shim.is_none() {
+            shim = text(hook, "command").and_then(shell_shim);
+        }
     }
-    // Unquoted fallback (hand-edited configs): the last whitespace token —
-    // `split_ascii_whitespace` never yields an empty one, so no emptiness guard.
-    match command.split_ascii_whitespace().next_back() {
-        Some(tok) => named_shim(tok),
-        None => ShimRef::Unknown,
-    }
-}
-
-/// `shim` as a command names it: the installer writes the bare name where PATH is
-/// to resolve it, which no stat of a path can check.
-pub(crate) fn named_shim(shim: &str) -> ShimRef {
-    match shim {
-        "" => ShimRef::Unknown,
-        crate::install::io::HOOK_BIN => ShimRef::BareName,
-        path => ShimRef::Absolute(PathBuf::from(path)),
-    }
+    assemble(&missing, shim, vec![])
 }
 
 #[cfg(test)]
@@ -230,7 +200,6 @@ mod tests {
             baked_hook_path("const HOOK_PATH: string = \"/opt/hook\"\n"),
             Some(PathBuf::from("/opt/hook"))
         );
-        assert_eq!(baked_hook_path("const HOOK_PATH = \"\";\n"), None);
         assert_eq!(baked_hook_path("// no binding at all\n"), None);
         assert_eq!(
             baked_hook_path_after(
@@ -239,176 +208,5 @@ mod tests {
             ),
             Some(PathBuf::from("/opt/hook"))
         );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_env_prefix_form() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'"),
-            ShimRef::Absolute(PathBuf::from("/opt/pixtuoid-hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_quoted_path_containing_source_marker_is_not_missplit() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/opt/my --source dir/pixtuoid-hook'"),
-            ShimRef::Absolute(PathBuf::from("/opt/my --source dir/pixtuoid-hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
-        assert_eq!(
-            shell_shim_ref(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
-            ShimRef::Absolute(PathBuf::from(r"C:\Bob's\O'Brien\pixtuoid-hook.exe"))
-        );
-        assert_eq!(
-            shell_shim_ref(r"C:\O'Brien\hook.exe --source codewhale --event session_start"),
-            ShimRef::Absolute(PathBuf::from(r"C:\O'Brien\hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_lone_quote_is_not_a_quoted_span() {
-        for command in ["/opt/hook'", "'/opt/hook"] {
-            assert_eq!(
-                shell_shim_ref(command),
-                ShimRef::Absolute(PathBuf::from(command))
-            );
-        }
-    }
-
-    #[test]
-    fn shell_shim_ref_separates_words_only_at_ascii_whitespace() {
-        for (command, shim) in [
-            (
-                "PIXTUOID_SOURCE=codex /opt/Jo\u{3000}Do/pixtuoid-hook",
-                "/opt/Jo\u{3000}Do/pixtuoid-hook",
-            ),
-            (
-                "C:\\tools\\hook\u{3000} --source codex",
-                "C:\\tools\\hook\u{3000}",
-            ),
-        ] {
-            assert_eq!(
-                shell_shim_ref(command),
-                ShimRef::Absolute(shim.into()),
-                "{command:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_recovers_spaced_single_quoted_path() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codex '/Users/Jane Doe/bin/pixtuoid-hook'"),
-            ShimRef::Absolute(PathBuf::from("/Users/Jane Doe/bin/pixtuoid-hook"))
-        );
-    }
-
-    // agy's plugin command as v0.22.0-v0.23.0 wrote it, which a launch's
-    // convergence reads the shim from before rewriting it.
-    #[test]
-    fn shell_shim_ref_unix_recovers_spaced_path_with_event_tail() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=antigravity '/Users/Jane Doe/hook' --hook-event Stop"),
-            ShimRef::Absolute(PathBuf::from("/Users/Jane Doe/hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_recovers_path_with_embedded_single_quote() {
-        assert_eq!(
-            shell_shim_ref(r#"PIXTUOID_SOURCE=codex '/U/O'\''B/hook'"#),
-            ShimRef::Absolute(PathBuf::from("/U/O'B/hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_recovers_the_path_behind_a_double_quoted_assignment() {
-        assert_eq!(
-            shell_shim_ref(
-                r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#
-            ),
-            ShimRef::Absolute(PathBuf::from("/U/Jane Doe/hook"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_windows_bare_form() {
-        assert_eq!(
-            shell_shim_ref(r"C:\bin\pixtuoid-hook.exe --source reasonix"),
-            ShimRef::Absolute(PathBuf::from(r"C:\bin\pixtuoid-hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_strips_codewhale_event_tail() {
-        assert_eq!(
-            shell_shim_ref("PIXTUOID_SOURCE=codewhale '/opt/pixtuoid-hook' --event session_start"),
-            ShimRef::Absolute(PathBuf::from("/opt/pixtuoid-hook"))
-        );
-        assert_eq!(
-            shell_shim_ref(r"C:\bin\pixtuoid-hook.exe --source codewhale --event session_start"),
-            ShimRef::Absolute(PathBuf::from(r"C:\bin\pixtuoid-hook.exe"))
-        );
-    }
-
-    #[test]
-    fn shell_shim_ref_empty_is_unknown() {
-        assert_eq!(shell_shim_ref(""), ShimRef::Unknown);
-    }
-
-    #[test]
-    fn shell_shim_ref_windows_empty_path_is_unknown() {
-        assert_eq!(shell_shim_ref(" --source reasonix"), ShimRef::Unknown);
-    }
-
-    #[test]
-    fn shell_shim_ref_unix_empty_quoted_token_is_unknown() {
-        assert_eq!(shell_shim_ref("PIXTUOID_SOURCE=codex ''"), ShimRef::Unknown);
-    }
-
-    #[test]
-    fn schema_parse_broken_sets_issue_and_unknown_shim() {
-        let p = SchemaParse::broken("boom");
-        assert_eq!(p.issues, vec!["boom".to_string()]);
-        assert_eq!(p.shim, ShimRef::Unknown);
-    }
-
-    #[test]
-    fn a_command_naming_the_bare_shim_leaves_it_to_path() {
-        for command in [
-            "PIXTUOID_SOURCE=codex 'pixtuoid-hook'",
-            "pixtuoid-hook --source codex",
-            "PIXTUOID_SOURCE=codex pixtuoid-hook",
-        ] {
-            assert_eq!(shell_shim_ref(command), ShimRef::BareName, "{command}");
-        }
-    }
-
-    #[test]
-    fn schema_verify_soundness_ignores_notes() {
-        let clean = SchemaVerifyResult::default();
-        assert!(clean.is_sound());
-        let soft = SchemaVerifyResult {
-            notes: vec!["pixtuoid-hook is under no absolute entry of this process's PATH".into()],
-            ..Default::default()
-        };
-        assert!(
-            soft.is_sound(),
-            "soft notes must not make an install 'broken'"
-        );
-        let hard = SchemaVerifyResult {
-            issues: vec!["shim missing".into()],
-            ..Default::default()
-        };
-        assert!(!hard.is_sound());
-        let by_hand = SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
-            ..Default::default()
-        };
-        assert!(!by_hand.is_sound(), "a by-hand issue breaks it too");
     }
 }

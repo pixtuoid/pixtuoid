@@ -58,9 +58,9 @@ pub(crate) fn owner_only_create(opts: &mut OpenOptions) -> &mut OpenOptions {
 
 pub(crate) const HOOK_OVERRIDE_ENV: &str = "PIXTUOID_HOOK";
 
-/// The error for "no home resolves", shared by every home-anchored target.
-/// `vars` is each variable that alone gives that target's resolver a home, so
-/// setting any one of them is a remedy.
+/// The error when `what`, a home or a folder in one, resolves to none. `vars` is
+/// each variable that alone gives its resolver one, so setting any one of them is
+/// a remedy.
 pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
@@ -95,46 +95,44 @@ pub(crate) const SHIM_LOCATE_REMEDY: &str = "install pixtuoid-hook the same way 
      pixtuoid (`cargo install pixtuoid-hook` for cargo; every other channel ships both) or point \
      PIXTUOID_HOOK at an absolute path to the shim";
 
-/// The shim's binary name, which a bare-name hook command resolves on PATH.
+/// The shim's name without the platform's executable suffix; [`hook_file_name`] has it.
 pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 
-/// AUTO-locate `pixtuoid-hook`: PATH, then a sibling of the running exe — both
-/// arms return absolute, verified-existing paths. The [`HOOK_OVERRIDE_ENV`]
-/// override is deliberately NOT read here: [`super::resolve_hook_binary_from`] absolutizes it
-/// first, since a relative value embedded into a Codex/Reasonix config would
-/// silently never fire from another cwd.
+/// AUTO-locate `pixtuoid-hook`, by an absolute path that a file is at. The
+/// [`HOOK_OVERRIDE_ENV`] override is deliberately NOT read here:
+/// [`super::resolve_hook_binary`] absolutizes it first, since a relative value embedded
+/// into a CLI's config would silently never fire from another cwd.
 pub(crate) fn default_hook_binary() -> Result<PathBuf> {
-    default_hook_binary_from(
-        || which::which(HOOK_BIN).ok(),
-        std::env::consts::EXE_EXTENSION,
-        running_exe_dir,
-    )
+    default_hook_binary_from(shims_on_path(), &running_exe_dir()?)
 }
 
-/// The resolution ORDER itself, with every environment read injected so both
-/// platforms' resolution is drivable on any host — a truth table for
-/// [`path_hit_is_native`] pins the predicate, not its use.
-///
-/// `exe_dir` stays LAZY: `current_exe()` must not be consulted — nor its failure
-/// propagated — when the PATH arm already answered.
+fn shims_on_path() -> impl Iterator<Item = PathBuf> {
+    which::which_all(hook_file_name()).into_iter().flatten()
+}
+
+/// This install's shim, else the first on PATH. That one can be another install's, of
+/// another version, or a version manager's
+/// [stub](https://github.com/nodenv/nodenv/blob/v1.6.2/libexec/nodenv-which#L61-L73) that
+/// starts none. Its own goes by its link on PATH where it has one: Homebrew's outlives the
+/// versioned folder the exe runs from, which `brew upgrade`
+/// [uninstalls](https://docs.brew.sh/FAQ#how-do-i-keep-old-versions-of-a-formula-when-upgrading).
 fn default_hook_binary_from(
-    lookup: impl FnOnce() -> Option<PathBuf>,
-    exe_extension: &str,
-    exe_dir: impl FnOnce() -> Result<PathBuf>,
+    mut on_path: impl Iterator<Item = PathBuf>,
+    exe_dir: &Path,
 ) -> Result<PathBuf> {
-    if let Some(p) = lookup().filter(|p| path_hit_is_native(p, exe_extension)) {
-        return Ok(p);
-    }
-    let dir = exe_dir()?;
-    let candidate = dir.join(hook_sibling_name());
-    if candidate.exists() {
-        return Ok(candidate);
-    }
-    Err(anyhow!(
-        "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
-         binary at {}); {SHIM_LOCATE_REMEDY}",
-        crate::display_path(&dir)
-    ))
+    let sibling = exe_dir.join(hook_file_name());
+    let Ok(own) = sibling.canonicalize() else {
+        return on_path.next().ok_or_else(|| {
+            anyhow!(
+                "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
+                 binary at {}); {SHIM_LOCATE_REMEDY}",
+                exe_dir.display()
+            )
+        });
+    };
+    Ok(on_path
+        .find(|hit| hit.canonicalize().is_ok_and(|hit| hit == own))
+        .unwrap_or(sibling))
 }
 
 fn running_exe_dir() -> Result<PathBuf> {
@@ -146,27 +144,13 @@ fn running_exe_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("exe has no parent"))
 }
 
-/// Whether a PATH hit is a real native executable rather than a PATHEXT shim.
-///
-/// `which` is PATHEXT-aware on Windows, so `npm i -g pixtuoid` (which
-/// materialises `pixtuoid-hook.cmd`, `.ps1` and an extensionless sh script in
-/// the global bin dir) resolves to a NON-PE before the real `pixtuoid-hook.exe`
-/// that the same install placed beside `pixtuoid.exe` — and a host that spawns
-/// the embedded path WITHOUT a shell (an exec-form hook, a code plugin's `spawn`)
-/// silently never runs it. Rejecting the shim lets the exe-sibling arm answer.
-///
-/// `exe_extension` is a parameter (fed [`std::env::consts::EXE_EXTENSION`]) so
-/// both platforms' truth tables are testable on either host. It is `""` on Unix,
-/// which has no PATHEXT — the filter is inert there.
-fn path_hit_is_native(p: &Path, exe_extension: &str) -> bool {
-    exe_extension.is_empty()
-        || p.extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(exe_extension))
-}
-
-/// The hook binary's filename next to the running exe: a spawn without a shell needs
-/// the real PE name; PATHEXT is a shell behavior we must not rely on.
-pub(crate) fn hook_sibling_name() -> String {
+/// The shim's file name, wherever it is looked for: beside the running exe, on PATH, or as
+/// a path's last segment. PATH is never asked for [`HOOK_BIN`]: on Windows `which` tries
+/// every PATHEXT extension on a name that has none
+/// (<https://github.com/harryfei/which-rs/blob/8.0.7/src/finder.rs#L284-L305>), and Claude Code
+/// can't start a `.cmd` in exec form
+/// (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>).
+pub(crate) fn hook_file_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
 }
 
@@ -210,7 +194,7 @@ pub(crate) fn read_config(path: &Path) -> Result<String> {
 fn read_resolved(target: &Path) -> Result<String> {
     let text = match std::fs::read_to_string(target) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        read => read.with_context(|| format!("reading {}", crate::display_path(target)))?,
+        read => read.with_context(|| format!("reading {}", target.display()))?,
     };
     // An editor's byte order mark, no start of a value to serde_json
     // (https://github.com/serde-rs/json/blob/v1.0.157/src/de.rs#L1573).
@@ -303,12 +287,12 @@ pub(crate) fn lock_config(path: &Path) -> Result<ConfigLock> {
     create_parent(&target)?;
     let lock_path = target.with_added_extension("lock");
     let file = open_lock_sidecar(&lock_path)
-        .with_context(|| format!("opening {}", crate::display_path(&lock_path)))?;
+        .with_context(|| format!("opening {}", lock_path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(ConfigLock { target, file }),
         Err(std::fs::TryLockError::WouldBlock) => Err(ConfigBusy(target).into()),
         Err(std::fs::TryLockError::Error(e)) => {
-            Err(e).with_context(|| format!("could not lock {}", crate::display_path(&lock_path)))
+            Err(e).with_context(|| format!("could not lock {}", lock_path.display()))
         }
     }
 }
@@ -319,11 +303,7 @@ pub(crate) struct ConfigBusy(PathBuf);
 
 impl std::fmt::Display for ConfigBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "another pixtuoid is changing {}",
-            crate::display_path(&self.0)
-        )
+        write!(f, "another pixtuoid is changing {}", self.0.display())
     }
 }
 
@@ -331,21 +311,23 @@ impl std::error::Error for ConfigBusy {}
 
 /// `e`'s chain as the user who asked for the change reads it: after a
 /// [`ConfigBusy`], that asking again works once the other pixtuoid finishes,
-/// which a caller that retries on its own must not say. TOML's error text ends in
-/// a line break, dropped here, as the Sources panel would paint it as a row.
+/// which a caller that retries on its own must not say. Stripped line by line,
+/// since it can quote what [`Changed`](pixtuoid_core::remote::Changed)'s doc names.
 pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
     let retry = if e.downcast_ref::<ConfigBusy>().is_some() {
         "; try again once it finishes"
     } else {
         ""
     };
-    format!("{}{retry}", format!("{e:#}").trim_end())
+    let said = crate::strip_lines(&format!("{e:#}"), "\n");
+    format!("{said}{retry}")
 }
 
 fn create_parent(target: &Path) -> Result<()> {
     match target.parent() {
-        Some(dir) => std::fs::create_dir_all(dir)
-            .with_context(|| format!("creating {}", crate::display_path(dir))),
+        Some(dir) => {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
+        }
         None => Ok(()),
     }
 }
@@ -395,7 +377,7 @@ impl ConfigLock {
     /// file defaults tight rather than umask-default.
     pub(crate) fn write_atomic(&self, contents: &str) -> Result<()> {
         let tmp = self.target.with_added_extension("tmp");
-        let at_tmp = || format!("writing {}", crate::display_path(&tmp));
+        let at_tmp = || format!("writing {}", tmp.display());
         {
             let mut f = create_hardened_tmp(&tmp).with_context(at_tmp)?;
             #[cfg(unix)]
@@ -410,7 +392,7 @@ impl ConfigLock {
             f.sync_all().with_context(at_tmp)?;
         }
         rename_with_retry(&tmp, &self.target)
-            .with_context(|| format!("replacing {}", crate::display_path(&self.target)))?;
+            .with_context(|| format!("replacing {}", self.target.display()))?;
         sync_parent_after_rename(&self.target);
         Ok(())
     }
@@ -424,8 +406,9 @@ impl ConfigLock {
                 self.write_atomic(content)
             }
             None => match std::fs::remove_file(&self.target) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)
-                    .with_context(|| format!("removing {}", crate::display_path(&self.target))),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(e).with_context(|| format!("removing {}", self.target.display()))
+                }
                 _ => Ok(()),
             },
         }
@@ -513,10 +496,10 @@ impl HostCli {
             cli.display()
         );
         let args_text: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
-        let shown = crate::strip_control_chars(&args_text.join(" "));
+        let shown = args_text.join(" ");
         invocation.args(args);
         let out = output_within(invocation, limit)
-            .with_context(|| format!("running {}", crate::display_path(&cli)))?
+            .with_context(|| format!("running {}", cli.display()))?
             .with_context(|| format!("`{command} {shown}` did not finish within {limit:?}"))?;
         if !out.status.success() {
             let said = String::from_utf8_lossy(if out.stderr.is_empty() {
@@ -524,10 +507,7 @@ impl HostCli {
             } else {
                 &out.stderr
             });
-            return Err(anyhow!(
-                "`{command} {shown}` failed: {}",
-                crate::strip_lines(said.trim(), "\n")
-            ));
+            return Err(anyhow!("`{command} {shown}` failed: {}", said.trim()));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -786,22 +766,6 @@ fn drain(
     Ok(read)
 }
 
-/// The path of the bare `pixtuoid-hook` under the first absolute PATH entry that
-/// holds it. A bare-name target's hook config stores the name for portability and
-/// the CLI spawns hooks via PATH, so with `None` an installed hook may silently
-/// never fire.
-pub(crate) fn hook_on_path() -> Option<PathBuf> {
-    // A hook runs in its session's current directory, under `sh`
-    // (https://code.claude.com/docs/en/hooks#hook-handler-fields), so a relative PATH
-    // entry that holds the shim here names another folder there. `~/bin` counts as
-    // one, since bash as `sh` doesn't expand it (item 17 of
-    // https://tiswww.case.edu/php/chet/bash/POSIX), macOS's 3.2 aside
-    // (https://github.com/apple-oss-distributions/bash/blob/bash-144/bash-3.2/findcmd.c#L457).
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|dir| dir.is_absolute())
-        .find_map(|dir| which::which_global(dir.join(HOOK_BIN)).ok())
-}
-
 /// Follow symlink chain to the final target, even if that target doesn't exist
 /// yet (stow creates the link before the dotfiles repo is fully set up).
 /// `canonicalize` fails on a dangling symlink, so we walk `read_link` manually.
@@ -842,69 +806,54 @@ mod tests {
     }
 
     #[test]
-    fn a_windows_path_hit_must_be_a_real_pe_not_a_pathext_shim() {
-        let win = |p: &str| path_hit_is_native(Path::new(p), "exe");
-        assert!(win(r"C:\Users\me\bin\pixtuoid-hook.exe"));
-        assert!(
-            win(r"C:\Users\me\bin\pixtuoid-hook.EXE"),
-            "PATHEXT is case-insensitive"
-        );
-        for shim in [
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.cmd",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.ps1",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook.bat",
-            r"C:\Users\me\AppData\Roaming\npm\pixtuoid-hook",
-        ] {
-            assert!(
-                !path_hit_is_native(Path::new(shim), "exe"),
-                "{shim} is not a PE — exec-form spawning can't launch it"
-            );
-        }
-        assert!(path_hit_is_native(
-            Path::new("/usr/local/bin/pixtuoid-hook"),
-            ""
-        ));
-        assert!(path_hit_is_native(Path::new("/opt/pixtuoid-hook.sh"), ""));
-    }
-
-    #[test]
-    fn resolution_refuses_a_pathext_shim_and_falls_through_to_the_exe_sibling() {
+    fn this_installs_shim_comes_before_another_one_on_path() {
         let dir = TempDir::new().unwrap();
-        let sibling = dir.path().join(hook_sibling_name());
+        let find =
+            |on_path: Option<PathBuf>| default_hook_binary_from(on_path.into_iter(), dir.path());
+        let e = find(None).unwrap_err().to_string();
+        assert!(
+            e.contains(HOOK_OVERRIDE_ENV) && e.contains(&dir.path().display().to_string()),
+            "got: {e}"
+        );
+
+        let other = dir.path().join("another-install");
+        std::fs::write(&other, "").unwrap();
+        assert_eq!(find(Some(other.clone())).unwrap(), other, "the only one");
+
+        let sibling = dir.path().join(hook_file_name());
         std::fs::write(&sibling, "").unwrap();
-        let shim = dir.path().join("npm").join("pixtuoid-hook.cmd");
-        let exe_dir = || Ok(dir.path().to_path_buf());
-
-        assert_eq!(
-            default_hook_binary_from(|| Some(shim.clone()), "exe", exe_dir).unwrap(),
-            sibling,
-            "a PATHEXT shim must never outrank the exe sibling"
-        );
-        assert_eq!(
-            default_hook_binary_from(|| Some(shim.clone()), "", exe_dir).unwrap(),
-            shim,
-            "the filter must not reject anything where there is no PATHEXT"
-        );
-
-        let empty = TempDir::new().unwrap();
-        let e = default_hook_binary_from(|| None, "exe", || Ok(empty.path().to_path_buf()))
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains(HOOK_OVERRIDE_ENV), "got: {e}");
+        assert_eq!(find(Some(other)).unwrap(), sibling);
+        assert_eq!(find(None).unwrap(), sibling);
     }
 
+    #[cfg(windows)]
     #[test]
-    fn the_locate_refusal_quotes_the_exe_dir_without_terminal_unsafe_chars() {
-        let dir = PathBuf::from("/no/such\x1b[2J\u{202E}dir");
-        let e = default_hook_binary_from(|| None, "", || Ok(dir))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            !e.chars()
-                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-            "{e:?}"
+    fn a_script_on_path_is_no_shim() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join(format!("{HOOK_BIN}.cmd")), "").unwrap();
+        temp_env::with_var("PATH", Some(dir.path()), || {
+            assert_eq!(shims_on_path().next(), None);
+            let exe = dir.path().join(hook_file_name());
+            std::fs::write(&exe, "").unwrap();
+            assert_eq!(shims_on_path().next(), Some(exe));
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn this_installs_shim_is_named_by_its_link_on_path() {
+        let cellar = TempDir::new().unwrap();
+        let sibling = cellar.path().join(HOOK_BIN);
+        std::fs::write(&sibling, "").unwrap();
+        let link = cellar.path().join("link");
+        std::os::unix::fs::symlink(&sibling, &link).unwrap();
+        let other = cellar.path().join("another-install");
+        std::fs::write(&other, "").unwrap();
+        let on_path = [other, link.clone()].into_iter();
+        assert_eq!(
+            default_hook_binary_from(on_path, cellar.path()).unwrap(),
+            link
         );
-        assert!(e.contains("/no/such[2Jdir"), "{e:?}");
     }
 
     #[cfg(unix)]
@@ -1434,16 +1383,6 @@ mod tests {
         assert_eq!(read_config(&p).unwrap(), "a = 1");
     }
 
-    #[test]
-    fn default_hook_binary_sibling_appends_exe_suffix() {
-        // Pin the per-platform LITERAL; re-computing via EXE_SUFFIX would be
-        // tautological.
-        #[cfg(unix)]
-        assert_eq!(hook_sibling_name(), "pixtuoid-hook");
-        #[cfg(windows)]
-        assert_eq!(hook_sibling_name(), "pixtuoid-hook.exe");
-    }
-
     const FAKE: HostCli = HostCli {
         command: "pixtuoid-fake-cli",
     };
@@ -1766,16 +1705,5 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(format!("{err:#}"), "`pixtuoid-fake-cli fail` failed: boom");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_clis_error_strips_what_it_quotes() {
-        let arg: &std::ffi::OsStr = "\u{1b}[31mfail".as_ref();
-        let err = with_fake("echo \"boom $1\" >&2\nexit 3", "", || FAKE.run(&[arg])).unwrap_err();
-        assert_eq!(
-            format!("{err:#}"),
-            "`pixtuoid-fake-cli [31mfail` failed: boom [31mfail"
-        );
     }
 }

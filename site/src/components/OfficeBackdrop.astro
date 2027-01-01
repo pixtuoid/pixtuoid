@@ -902,7 +902,6 @@ const officeDriverUrl = asset('office-driver.js');
     // BEFORE <footer>, so a parse-time querySelector sees no footer yet.
     function wireFooterHeight() {
       const footerEl = document.querySelector('.footer');
-      if (!footerEl) return;
       const root = document.documentElement;
       const syncFooterHeight = function () {
         root.style.setProperty('--footer-h', footerEl.offsetHeight + 'px');
@@ -910,11 +909,7 @@ const officeDriverUrl = asset('office-driver.js');
       syncFooterHeight();
       new ResizeObserver(syncFooterHeight).observe(footerEl);
     }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', wireFooterHeight, { once: true });
-    } else {
-      wireFooterHeight();
-    }
+    document.addEventListener('DOMContentLoaded', wireFooterHeight);
 
     document.addEventListener('pix:install-copy', function () {
       if (!window.__pixHire) return;
@@ -1137,11 +1132,7 @@ const officeDriverUrl = asset('office-driver.js');
       raf = requestAnimationFrame(frame);
     }
     // DEFERRED: this is:inline script renders BEFORE <main>, so a parse-time querySelectorAll sees zero [data-lit] blocks.
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', wire, { once: true });
-    } else {
-      wire();
-    }
+    document.addEventListener('DOMContentLoaded', wire);
     mq.addEventListener('change', function () {
       if (mq.matches && raf) {
         cancelAnimationFrame(raf);

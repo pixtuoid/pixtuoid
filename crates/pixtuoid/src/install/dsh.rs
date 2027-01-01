@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use yaml_edit::{Document, Mapping, Sequence, YamlFile, YamlNode};
 
 use crate::install::target::MergeOutcome;
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 use crate::install::{io, merge};
 
 /// The mount entry's `id` — uninstall and the one-entry verify key on it.
@@ -81,12 +81,6 @@ pub(crate) fn plugin_path() -> Result<PathBuf> {
 /// writes only.
 pub(crate) fn detect_installed() -> bool {
     dsh_home().is_ok_and(|h| h.is_absolute() && h.exists())
-}
-
-/// dsh runs plugins under Node and the plugin spawns the shim by embedded
-/// path — always absolute, `_explicit` is irrelevant.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    merge::hook_path_str(resolved).map(str::to_string)
 }
 
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
@@ -311,7 +305,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 }
 
 /// The patch file carries the MOUNT, not the shim (that is baked inside the
-/// plugin file) — so `shim` stays `Unknown` here. The schema's own, stat-free half
+/// plugin file) — so `shim` stays `None` here. The schema's own, stat-free half
 /// is the row-vs-home path match below.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let rows = match patch_file(content).and_then(|file| rows(&file)) {
@@ -320,10 +314,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         Err(e) => return SchemaParse::broken(e.to_string()),
     };
     let ours = our_entries(&rows);
-    let mut parse = SchemaParse {
-        shim: ShimRef::Unknown,
-        ..Default::default()
-    };
+    let mut parse = SchemaParse::default();
     // The one early return in an accumulate-into-issues fn: ours.len() is
     // not trustworthy here — a mapping-shaped row can HOLD our entry, so
     // falling through would report "no mount entry" about an entry that is

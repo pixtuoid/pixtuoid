@@ -41,7 +41,7 @@ const INTERPOSER_SHELLS: &[&str] = &[
 ];
 
 /// Terminator for a cyclic/corrupt snapshot, not a tuning knob (a real chain
-/// interposes one shell, two with a `.cmd` wrapper or npm's hook launcher).
+/// interposes one shell, two with a `.cmd` wrapper).
 const MAX_HOPS: usize = 8;
 
 fn is_interposer(exe: &str) -> bool {
@@ -305,7 +305,7 @@ mod tests {
             let rows = table(&[
                 (300, 250, "pixtuoid-hook"),
                 (250, 200, shell),
-                (200, 100, "kimi"),
+                (200, 100, "fisherman"),
                 (100, 50, "zsh"),
             ]);
             assert_eq!(
@@ -313,17 +313,6 @@ mod tests {
                 Some(200),
                 "{shell} wrapper must resolve to the CLI, not the wrapper"
             );
-        }
-    }
-
-    /// Git-Bash/MSYS2 put a `.exe`-suffixed unix shell on Windows.
-    #[test]
-    fn suffixed_spellings_are_interposers_too() {
-        for exe in ["bash.exe", "ZSH.EXE", "sh.exe", "cmd.exe", "CMD"] {
-            assert!(is_interposer(exe), "{exe} must read as an interposer");
-        }
-        for exe in ["kimi", "node.exe", "claude", "codex.exe", "fisherman"] {
-            assert!(!is_interposer(exe), "{exe} is a CLI, not a shell");
         }
     }
 

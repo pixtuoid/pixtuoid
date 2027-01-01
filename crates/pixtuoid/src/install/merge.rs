@@ -1,6 +1,6 @@
-//! The JSON, TOML and YAML code the targets share: parsing another CLI's config, and
-//! the edits `merge_install`/`merge_uninstall` make to it. Per-target FORMAT
-//! knowledge stays in each `install/<target>.rs` (invariant #3).
+//! What the targets share: parsing and editing another CLI's JSON, TOML or YAML
+//! config, and baking the shim's path into a plugin. Per-target FORMAT knowledge
+//! stays in each `install/<target>.rs` (invariant #3).
 
 use crate::install::target::MergeOutcome;
 use anyhow::Context;
@@ -60,12 +60,8 @@ impl SentinelPlugin {
 /// `to_string_lossy`'d into a silently-dead hook.
 pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
     use anyhow::anyhow;
-    p.to_str().ok_or_else(|| {
-        anyhow!(
-            "pixtuoid-hook path is non-UTF-8: {}",
-            crate::display_path(p)
-        )
-    })
+    p.to_str()
+        .ok_or_else(|| anyhow!("pixtuoid-hook path is non-UTF-8: {}", p.display()))
 }
 
 /// A TOML parse error as its first line, the place. The rest quotes the faulty line,
@@ -486,9 +482,7 @@ mod tests {
 
     /// The JSON strip's own shapes go, Claude Code's group without the `_pixtuoid` key its
     /// own writer drops and its exec form included; a user's hook, mixed group and empty
-    /// list stay, as does a spaced path with no `args`, which no shell runs whole. The
-    /// census of the release commands `invokes_shim` reads is `hook_cmd`'s predicate
-    /// test; the exec form, which only `args` marks, is pinned here.
+    /// list stay, as does a spaced path with no `args`, which no shell runs whole.
     #[test]
     fn the_shim_strip_takes_its_json_shapes_and_leaves_the_users() {
         let ours = |cmd: &str| json!({ "command": cmd });
@@ -775,38 +769,5 @@ command = \"notify-send done\" # theirs
             .clone();
         prune_empty(&mut after, "emptied");
         assert_eq!(after.keys().collect::<Vec<_>>(), ["kept", "last"]);
-    }
-
-    #[test]
-    fn hook_path_str_returns_utf8_path() {
-        let p = std::path::Path::new("/opt/bin/pixtuoid-hook");
-        assert_eq!(hook_path_str(p).unwrap(), "/opt/bin/pixtuoid-hook");
-    }
-
-    #[test]
-    fn hook_path_str_rejects_non_utf8() {
-        let bad = non_utf8_path();
-        let err = hook_path_str(&bad).unwrap_err().to_string();
-        assert!(err.contains("non-UTF-8"), "{err}");
-        assert!(
-            !err.chars()
-                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-            "{err:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::unix::ffi::OsStrExt;
-        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
-            b"/x/\x1b[2J\xe2\x80\xae\xff\xfehook",
-        ))
-    }
-
-    #[cfg(windows)]
-    fn non_utf8_path() -> std::path::PathBuf {
-        use std::os::windows::ffi::OsStringExt;
-        // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
-        std::ffi::OsString::from_wide(&[0x005C, 0x0078, 0x001B, 0x202E, 0xD800, 0x0068]).into()
     }
 }

@@ -622,7 +622,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
         away,
     );
     assert!(r.pointer.carrying(), "the drag lifts the agent");
-    ui.toggle_dashboard(&scene);
+    ui.toggle_dashboard();
     send(
         &mut r,
         &mut ui,

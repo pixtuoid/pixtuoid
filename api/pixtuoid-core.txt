@@ -264,7 +264,7 @@ pub struct pixtuoid_core::remote::Changed
 impl pixtuoid_core::remote::Changed
 pub fn pixtuoid_core::remote::Changed::failed(&'static str, bool, bool) -> Self
 pub fn pixtuoid_core::remote::Changed::line(&self, &str) -> alloc::string::String
-pub fn pixtuoid_core::remote::Changed::new(&'static str, bool, pixtuoid_core::remote::Outcome, bool, core::option::Option<&'static str>, core::option::Option<&'static str>) -> Self
+pub fn pixtuoid_core::remote::Changed::new(&'static str, bool, pixtuoid_core::remote::Outcome, core::option::Option<&'static str>, core::option::Option<&'static str>) -> Self
 pub fn pixtuoid_core::remote::Changed::no_cli(&'static str) -> Self
 pub fn pixtuoid_core::remote::Changed::notes(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn pixtuoid_core::remote::Changed::on(&self) -> bool
@@ -663,7 +663,6 @@ pub mod pixtuoid_core::source::drift
 pub enum pixtuoid_core::source::drift::DriftKind
 pub pixtuoid_core::source::drift::DriftKind::MissingField
 pub pixtuoid_core::source::drift::DriftKind::ShapeDrift
-pub pixtuoid_core::source::drift::DriftKind::UnknownDispatch
 pub pixtuoid_core::source::drift::DriftKind::UnknownEvent
 impl core::clone::Clone for pixtuoid_core::source::drift::DriftKind
 pub fn pixtuoid_core::source::drift::DriftKind::clone(&self) -> Self
@@ -734,7 +733,6 @@ pub const pixtuoid_core::source::drift::SOURCE_FIELD: &str
 pub const pixtuoid_core::source::drift::TARGET: &str
 pub fn pixtuoid_core::source::drift::missing_field(&str, &str, &str)
 pub fn pixtuoid_core::source::drift::shape_drift(&str, pixtuoid_core::source::drift::ShapeDrift<'_>)
-pub fn pixtuoid_core::source::drift::unknown_dispatch(&str, &str)
 pub fn pixtuoid_core::source::drift::unknown_event(&str, &str)
 pub mod pixtuoid_core::source::dsh
 pub const pixtuoid_core::source::dsh::SOURCE_NAME: &str
@@ -1008,7 +1006,6 @@ impl !core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::omp::OmpSo
 pub const pixtuoid_core::source::omp::SOURCE_NAME: &str
 pub fn pixtuoid_core::source::omp::decode_omp_line(&str, &str, serde_json::value::Value) -> alloc::vec::Vec<pixtuoid_core::source::AgentEvent>
 pub fn pixtuoid_core::source::omp::omp_agent_dir() -> core::option::Option<std::path::PathBuf>
-pub fn pixtuoid_core::source::omp::omp_agent_dir_is_overridden() -> bool
 pub fn pixtuoid_core::source::omp::omp_extensions_dir() -> core::option::Option<std::path::PathBuf>
 pub fn pixtuoid_core::source::omp::omp_id_from_path(&std::path::Path) -> alloc::string::String
 pub mod pixtuoid_core::source::openclaw
@@ -1052,6 +1049,9 @@ pub pixtuoid_core::source::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id:
 pub pixtuoid_core::source::AgentEvent::Rename
 pub pixtuoid_core::source::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Rename::label: alloc::string::String
+pub pixtuoid_core::source::AgentEvent::Reply
+pub pixtuoid_core::source::AgentEvent::Reply::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::Reply::reply_id: alloc::string::String
 pub pixtuoid_core::source::AgentEvent::SessionEnd
 pub pixtuoid_core::source::AgentEvent::SessionEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::SessionEnd::as_child: bool
@@ -1917,6 +1917,9 @@ pub pixtuoid_core::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Rename
 pub pixtuoid_core::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Rename::label: alloc::string::String
+pub pixtuoid_core::AgentEvent::Reply
+pub pixtuoid_core::AgentEvent::Reply::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::Reply::reply_id: alloc::string::String
 pub pixtuoid_core::AgentEvent::SessionEnd
 pub pixtuoid_core::AgentEvent::SessionEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::SessionEnd::as_child: bool

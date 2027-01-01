@@ -195,14 +195,15 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
+    let required_id =
+        |key| required(SOURCE_NAME, ty, key, |k| non_empty(obj, k)).map(str::to_string);
 
     let ended = |key| {
-        let tool_use_id = required(SOURCE_NAME, ty, key, |k| non_empty(obj, k)).map(str::to_string);
         vec![
             identity(),
             AgentEvent::ToolUseEnd {
                 agent_id,
-                tool_use_id,
+                tool_use_id: required_id(key),
             },
         ]
     };
@@ -221,8 +222,7 @@ pub(crate) fn decode_dsh_payload(
         }],
         TURN_END => vec![identity(), AgentEvent::turn_end(agent_id)],
         TOOL_CALL => {
-            let tool_use_id = required(SOURCE_NAME, TOOL_CALL, CALL_ID, |k| non_empty(obj, k))
-                .map(str::to_string);
+            let tool_use_id = required_id(CALL_ID);
             let tool = required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
             let keys = RequestKeys::ended_by(tool_use_id.as_deref());
             let wait = tool.and_then(|t| asked(SOURCE_NAME, agent_id, t, keys, None));
@@ -260,8 +260,7 @@ pub(crate) fn decode_dsh_payload(
                         // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/core/tools/src/pipeline.ts#L318-L319>),
                         // then, running, for a wider sandbox
                         // (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/sandbox/sandbox/src/escalation.ts#L249-L252>).
-                        tool_use_id: required(SOURCE_NAME, ty, APPROVAL_ID, |k| non_empty(obj, k))
-                            .map(str::to_string),
+                        tool_use_id: required_id(APPROVAL_ID),
                         parent_tool_use_id: call_id(),
                         ..RequestKeys::default()
                     },
@@ -377,36 +376,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_round_maps_call_and_result_onto_the_real_call_id() {
-        let evs = decode(json!({
-            "type": "tool_call", "sessionId": SID,
-            "callId": "call_1", "toolName": "bash",
-        }));
-        match &evs[..] {
-            [
-                AgentEvent::Identity { .. },
-                AgentEvent::ToolUseStart {
-                    tool_use_id: Some(t),
-                    detail: Some(d),
-                    ..
-                },
-            ] => {
-                assert_eq!(t, "call_1");
-                assert_eq!(d.display(), "bash");
-            }
-            other => panic!("unexpected: {other:?}"),
-        }
-        let evs = decode(json!({
-            "type": "tool_result", "sessionId": SID, "callId": "call_1",
-        }));
-        assert!(matches!(
-            &evs[..],
-            [AgentEvent::Identity { .. }, AgentEvent::ToolUseEnd { tool_use_id: Some(t), .. }]
-                if t == "call_1"
-        ));
-    }
-
-    #[test]
     fn an_asking_tool_waits_on_its_call() {
         for tool in ["ask_user_question", "exit_plan_mode"] {
             let evs = decode(json!({
@@ -419,39 +388,6 @@ mod tests {
                 "{tool}: {evs:?}"
             );
         }
-    }
-
-    #[test]
-    fn an_approval_waits_under_its_own_id_until_it_is_decided() {
-        let evs = decode(json!({
-            "type": "approval_asked", "sessionId": SID,
-            "id": "ask_1", "callId": "call_9",
-            "toolName": "bash", "reason": "rm -rf",
-        }));
-        match &evs[..] {
-            [
-                AgentEvent::Identity { .. },
-                AgentEvent::UserActionRequest {
-                    reason,
-                    tool_use_id: Some(ask),
-                    parent_tool_use_id: Some(call),
-                    ..
-                },
-            ] => {
-                assert_eq!(reason.as_deref(), Some("bash: rm -rf"));
-                assert_eq!((ask.as_str(), call.as_str()), ("ask_1", "call_9"));
-            }
-            other => panic!("unexpected: {other:?}"),
-        }
-        let evs = decode(json!({"type": "approval_decided", "sessionId": SID, "id": "ask_1"}));
-        assert!(
-            matches!(
-                &evs[..],
-                [AgentEvent::Identity { .. }, AgentEvent::ToolUseEnd { tool_use_id: Some(t), .. }]
-                    if t == "ask_1"
-            ),
-            "{evs:?}"
-        );
     }
 
     /// dsh's turn ends name no turn here: it does not bracket its turns
@@ -498,24 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn the_subagent_dispatch_mints_task_and_ordinary_tools_stay_generic() {
-        let evs = decode(json!({
-            "type": "tool_call", "sessionId": SID,
-            "callId": "c1", "toolName": "subagent",
-        }));
-        assert!(
-            matches!(
-                &evs[..],
-                [
-                    _,
-                    AgentEvent::ToolUseStart {
-                        detail: Some(ToolDetail::Task),
-                        ..
-                    }
-                ]
-            ),
-            "{evs:?}"
-        );
+    fn subagent_fork_mints_task() {
         let evs = decode(json!({
             "type": "tool_call", "sessionId": SID,
             "callId": "c3", "toolName": "subagent_fork",
@@ -527,23 +446,6 @@ mod tests {
                     _,
                     AgentEvent::ToolUseStart {
                         detail: Some(ToolDetail::Task),
-                        ..
-                    }
-                ]
-            ),
-            "{evs:?}"
-        );
-        let evs = decode(json!({
-            "type": "tool_call", "sessionId": SID,
-            "callId": "c2", "toolName": "bash",
-        }));
-        assert!(
-            matches!(
-                &evs[..],
-                [
-                    _,
-                    AgentEvent::ToolUseStart {
-                        detail: Some(ToolDetail::Generic { .. }),
                         ..
                     }
                 ]

@@ -9,7 +9,7 @@ use crate::state::{ToolKind, TurnKey};
 
 /// The transcript watcher's poll backstop, and the cadence profile rescans
 /// ride. Ungated, because it also bounds how far a transcript lags its write
-/// for the state layer. On Windows, a claimed transcript its writer holds open
+/// for the state layer. On Windows, a seen transcript its writer holds open
 /// is looked at sooner, every `jsonl::HELD_OPEN_INTERVAL`.
 #[doc(hidden)]
 pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
@@ -23,7 +23,8 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one
 ///   on the transport that raised it, its call's first there or one naming no
-///   call.
+///   call;
+/// - which open calls a new reply ends: those a transcript has named.
 ///
 /// A call's facts merge on its record whatever transport carries them. Lives
 /// on the source side because every `Source` implementor must tag its own
@@ -163,6 +164,18 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The id that ended: the call's, or the question's.
         tool_use_id: Option<String>,
+    },
+    /// A line of one of the model's replies. Only a CLI that sends the model a
+    /// first result for each call of one reply before the model writes the next
+    /// (Claude's API requires it:
+    /// <https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>)
+    /// gives one, since the first line of a reply ends the calls its transcript
+    /// named before it: a call whose CLI died under it has no end of its own.
+    Reply {
+        /// The agent replying.
+        agent_id: AgentId,
+        /// The reply's id, which each of its lines repeats.
+        reply_id: String,
     },
     /// A call about to run, named by its tool: a pending call a request can
     /// bind by that name, with no item of its own (codex's `PreToolUse`; CC's
@@ -358,7 +371,8 @@ pub enum AgentEvent {
         /// The CLI's own session identifier.
         session_id: String,
         /// `None` when the payload carries no usable cwd — the registration is
-        /// then labelled by its bare prefix, and still reap-exempt.
+        /// then labelled by its bare prefix, and still reap-exempt — or when it
+        /// follows a start, which carries the folder.
         cwd: Option<PathBuf>,
         /// The agent process's pid (+ recycle marker), stamped from the
         /// payload's `_pid` only where the source's focus channel is a shim or
@@ -543,13 +557,13 @@ impl CopyId {
     }
 }
 
-/// A cached agent pid PLUS the kernel start marker read when it was stamped
+/// A stamped agent pid PLUS the kernel start marker read when it was stamped
 /// ([`pid_start_marker`]) — together they name ONE process incarnation, so a
 /// focus click can refuse a RECYCLED pid: re-read the marker, and a mismatch
 /// (or a dead pid) means this is not the process the hook came from.
-/// `started: None` = no marker was readable at stamp time (non-unix daemon,
-/// EPERM); the click-time guard then skips the identity check, so a markerless
-/// cache retains a recycled-pid residual until the stale sweep.
+/// `started: None` = that read found no marker; the click-time guard then skips
+/// the identity check, so a markerless stamp retains a recycled-pid residual
+/// until the stale sweep.
 ///
 /// `non_exhaustive`: cross-crate construction goes through
 /// [`PidIdentity::new`], so a future identity component is a non-breaking add.
@@ -717,6 +731,7 @@ impl AgentEvent {
             AgentEvent::SessionStart { agent_id, .. } => *agent_id,
             AgentEvent::ToolUseStart { agent_id, .. } => *agent_id,
             AgentEvent::ToolUseEnd { agent_id, .. } => *agent_id,
+            AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
@@ -753,6 +768,7 @@ impl AgentEvent {
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
             AgentEvent::SessionStart { .. }
+            | AgentEvent::Reply { .. }
             | AgentEvent::TurnNamed { .. }
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
@@ -825,6 +841,10 @@ impl AgentEvent {
                 reading_id,
                 copy_id: _,
             } => (reading_id.as_mut(), None),
+            AgentEvent::Reply {
+                agent_id: _,
+                reply_id,
+            } => (Some(reply_id), None),
             AgentEvent::Dispatched {
                 agent_id: _,
                 parent_id: _,
@@ -852,7 +872,7 @@ impl AgentEvent {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct MergeKeysMut<'a> {
-    /// Its call's or its reading's id.
+    /// Its call's, its reading's or its reply's id.
     pub id: Option<&'a mut String>,
     /// Its turn.
     pub turn: Option<&'a mut TurnKey>,

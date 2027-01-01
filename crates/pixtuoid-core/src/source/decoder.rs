@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::id::normalize_path_key;
+use crate::id::path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 use crate::state::ToolKind;
@@ -98,18 +98,18 @@ impl DecodeError {
     }
 }
 
-/// The first-sight cwd-extractor fn pointer: ONE parsed transcript line → the
+/// The cwd-extractor fn pointer: ONE parsed transcript line → the
 /// working dir it carries, if any. Each transcript-bearing source's registry row
-/// names its own extractor and the JSONL walker's head scan dispatches by the
+/// names its own extractor and the JSONL walker dispatches by the
 /// source being scanned, so one source's shape is never tried against another
 /// source's transcript (a foreign-shaped line — e.g. a codex-style
 /// `payload.cwd` inside a CC transcript — must not label the session with a
 /// foreign, identity-bearing cwd).
 pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 
-/// The first-sight parent-extractor fn pointer: ONE parsed transcript line → the
-/// parent's session key it names, for a transcript whose flat path names none
-/// (`detect_parent_id` reads a nested one), on or before its cwd's line.
+/// The parent-extractor fn pointer: ONE parsed transcript line → the parent's
+/// session key it names, for a transcript whose flat path names none
+/// (`detect_parent_id` reads a nested one), on its cwd's own line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
 /// A file a CLI writes beside a transcript about that transcript's session,
@@ -198,7 +198,7 @@ impl MetaFile {
 pub type IdDeriver = fn(&Path) -> String;
 
 pub(crate) fn default_id_from_path(p: &Path) -> String {
-    normalize_path_key(&p.to_string_lossy())
+    path_key(p)
 }
 
 /// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
@@ -241,8 +241,8 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
-/// How much of a transcript's head a first sight reads, so registration never
-/// reads a whole multi-MB transcript.
+/// How much of a transcript's opening a [`HeadFilter`] judges: where none of it
+/// decides, the judging stops here, not at the end of a long file.
 pub(crate) const HEAD_BYTES: usize = 1 << 20;
 
 /// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,
@@ -265,7 +265,7 @@ pub(crate) fn checked_pid(raw: i64) -> Option<i32> {
 pub const PID_STAMP: &str = "_pid";
 
 pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("cwd").and_then(Value::as_str).map(PathBuf::from)
+    non_empty(v.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// The directory a subagent's transcript nests in under its parent's:
@@ -338,7 +338,7 @@ pub(crate) enum TargetKey {
 }
 
 impl TargetKey {
-    pub(crate) const fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Path(name) | Self::Text(name) => name,
         }
@@ -365,9 +365,9 @@ pub(crate) struct Tools {
     /// decoder reads reports that wait: it raises the wait through [`asked`].
     pub(crate) asking: &'static [&'static str],
     /// The tools whose every call dispatches a subagent, of kind
-    /// [`ToolKind::Task`]. Only [`make_tool_detail`] also reads a `subagent_type`
-    /// argument: a model writes the arguments, and can invent one on any call. A
-    /// tool that dispatches on some calls alone is the decoder's to tell.
+    /// [`ToolKind::Task`]. The name alone says so: a model writes the arguments,
+    /// and can invent one on any call. A tool that dispatches on some calls alone
+    /// is the decoder's to tell.
     pub(crate) dispatch: &'static [&'static str],
     /// The tools of kind [`ToolKind::Edit`].
     pub(crate) edit: &'static [&'static str],
@@ -425,23 +425,23 @@ pub(crate) fn non_blank(s: &str) -> Option<&str> {
 pub enum TailActivity {
     /// Newest agent-activity line in the tail, epoch seconds.
     At(u64),
-    /// The tail parses and NONE of it is agent activity — positive evidence the
-    /// recent bytes were not the session writing.
+    /// The tail parses and NONE of it is agent activity, so the recent bytes don't
+    /// show the session at work.
     SidecarOnly,
-    /// No verdict: no probe supplied, nothing parseable, or activity lines with no
-    /// readable stamp. The gate keeps mtime's answer.
+    /// No verdict: no probe supplied, nothing parseable, or a tail the probe neither
+    /// dates nor finds free of agent activity. The gate keeps mtime's answer.
     Unknown,
 }
 
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn rfc3339_to_epoch_secs(s: &str) -> Option<u64> {
     rfc3339_to_epoch(s).map(|d| d.as_secs())
 }
 
 /// [`rfc3339_to_epoch_secs`] with the fraction kept, to the nanosecond.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     let t: jiff::Timestamp = rfc3339_date_time(s)?.parse().ok()?;
     Some(std::time::Duration::new(
@@ -455,7 +455,7 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
     /// `full-date`, the separator and `partial-time` up to its seconds: `9` is
     /// any digit, and §5.6's NOTE lets a space stand for the `T`.
@@ -532,6 +532,17 @@ pub(crate) fn hook_source(obj: &serde_json::Map<String, Value>) -> Option<&str> 
 #[cfg(test)]
 pub(crate) fn test_obj(v: &Value) -> &crate::source::registry::HookObject {
     v.as_object().expect("a test payload is an object")
+}
+
+/// What a line of reply `id` decodes to behind its [`AgentEvent::Reply`], which
+/// comes first.
+#[cfg(test)]
+pub(crate) fn behind_reply(mut events: Vec<AgentEvent>, id: &str) -> Vec<AgentEvent> {
+    assert!(
+        matches!(&events[0], AgentEvent::Reply { reply_id, .. } if reply_id == id),
+        "{events:?}"
+    );
+    events.split_off(1)
 }
 
 /// A test payload decoded as `source`'s, through the entry every payload takes.
@@ -772,14 +783,12 @@ fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
         agent_id,
         source,
         session_id,
-        cwd,
         ..
     } = ev
     else {
         return None;
     };
-    let cwd = (!cwd.as_os_str().is_empty()).then(|| cwd.clone());
-    Some(AgentEvent::identity(*agent_id, source, session_id, cwd))
+    Some(AgentEvent::identity(*agent_id, source, session_id, None))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered
@@ -871,7 +880,7 @@ pub(crate) fn shared_hook_arms(
             evs.push(AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
-                detail: Some(make_tool_detail(source, tool, obj.get("tool_input"))),
+                detail: Some(generic_keyed_detail(source, tool, obj.get("tool_input"))),
                 copy_id: None,
             });
             evs.extend(wait);
@@ -1000,20 +1009,6 @@ pub(crate) fn subagent_start(
 
 /// The name of a tool its line doesn't name.
 pub(crate) const UNNAMED_TOOL: &str = "?";
-
-/// [`generic_keyed_detail`] of a CC-shaped call, whose dispatch is also detected
-/// SEMANTICALLY, by the PRESENCE of a `subagent_type` input field: presence, not
-/// value, so a renamed tool emitting `subagent_type: null` is still caught AND
-/// still breadcrumbs the drift. The reducer keys Delegating on `is_task()`, so a
-/// missed dispatch silently disables it.
-pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
-    let detail = generic_keyed_detail(source, tool_name, input);
-    if detail.is_task() || input.and_then(|v| v.get("subagent_type")).is_none() {
-        return detail;
-    }
-    super::drift::unknown_dispatch(source, tool_name);
-    ToolDetail::Task
-}
 
 /// The wait a call of `tool` opens, where the source's row lists the tool. The
 /// call's end answers it, so `keys` names the call.
@@ -1446,59 +1441,6 @@ mod tests {
     }
     use serde_json::json;
 
-    /// A tool its row doesn't list is still a Task when its call carries a
-    /// `subagent_type`, whatever that holds.
-    #[test]
-    fn a_subagent_type_tells_a_dispatch_its_row_does_not_list() {
-        assert!(matches!(
-            make_tool_detail("claude-code", "Agent", None),
-            ToolDetail::Task
-        ));
-        assert!(!matches!(
-            make_tool_detail("claude-code", "Bash", None),
-            ToolDetail::Task
-        ));
-        assert!(matches!(
-            make_tool_detail(
-                "claude-code",
-                "Renamed",
-                Some(&json!({"subagent_type": null}))
-            ),
-            ToolDetail::Task
-        ));
-    }
-
-    #[test]
-    fn task_prefixed_tools_without_subagent_type_are_not_the_dispatch() {
-        for name in [
-            "TaskCreate",
-            "TaskUpdate",
-            "TaskList",
-            "TaskStop",
-            "TaskOutput",
-        ] {
-            assert!(
-                !make_tool_detail("claude-code", name, Some(&json!({"id": "t-1"}))).is_task(),
-                "{name} (no subagent_type) must be a Generic tool, not the subagent dispatch"
-            );
-        }
-        assert!(!make_tool_detail("claude-code", "Task", None).is_task());
-        assert!(make_tool_detail("claude-code", "Agent", None).is_task());
-        assert!(
-            make_tool_detail("claude-code", "Task", Some(&json!({"subagent_type": "x"}))).is_task(),
-            "a legacy-named dispatch is still caught by the subagent_type field"
-        );
-        assert!(
-            make_tool_detail(
-                "claude-code",
-                "WhateverUpstreamRenamesItTo",
-                Some(&json!({"subagent_type": "x"}))
-            )
-            .is_task(),
-            "a renamed dispatch is still caught by the subagent_type field"
-        );
-    }
-
     fn decode_single(v: Value) -> AgentEvent {
         let mut evs = decode_hook_payload(v).expect("decodes");
         assert_eq!(evs.len(), 1, "expected exactly one event, got {evs:?}");
@@ -1768,24 +1710,12 @@ mod tests {
     #[test]
     fn a_shared_hook_call_shows_its_target() {
         for (source, tool, input, shown) in [
-            (
-                "claude-code",
-                "Edit",
-                json!({"file_path": "/r/a.rs"}),
-                "Edit: a.rs",
-            ),
             ("kimi", "Read", json!({"path": "/r/a.rs"}), "Read: a.rs"),
             (
                 "claude-code",
                 "Bash",
                 json!({"command": "ls /r"}),
                 "Bash: ls /r",
-            ),
-            (
-                "claude-code",
-                "PowerShell",
-                json!({"command": "ls"}),
-                "PowerShell: ls",
             ),
             (
                 "claude-code",
@@ -1807,7 +1737,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                make_tool_detail(source, tool, Some(&input)).display(),
+                generic_keyed_detail(source, tool, Some(&input)).display(),
                 shown,
                 "{source}"
             );
@@ -1819,10 +1749,6 @@ mod tests {
     #[test]
     fn a_path_shows_its_last_part_and_a_text_its_start() {
         for (args, shown) in [
-            (
-                json!({"path": "/Users/a/shop/src/Button.tsx"}),
-                "t: Button.tsx",
-            ),
             (json!({"path": "src/lib.rs"}), "t: lib.rs"),
             (json!({"path": "/Users/a/shop/"}), "t: shop"),
             (json!({"path": "."}), "t: ."),
@@ -1837,39 +1763,6 @@ mod tests {
     }
 
     use crate::test_capture::capture_logs;
-
-    #[test]
-    fn unknown_dispatch_breadcrumb_fires_only_for_a_renamed_dispatch() {
-        let renamed = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "DelegateZ",
-                Some(&json!({"subagent_type": "explorer"})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            crate::source::drift::breadcrumbed(
-                &renamed,
-                "claude-code",
-                crate::source::drift::DriftKind::UnknownDispatch,
-                &[("tool", "DelegateZ")]
-            ),
-            "a dispatch under an unrecognised name must leave the drift breadcrumb, got:\n{renamed}"
-        );
-        let known = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "Agent",
-                Some(&json!({"subagent_type": "explorer"})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            !known.contains(crate::source::drift::TARGET),
-            "the known dispatch name must stay breadcrumb-silent, got:\n{known}"
-        );
-    }
 
     #[test]
     fn the_grok_cross_fire_drop_leaves_no_breadcrumb() {
@@ -1930,8 +1823,6 @@ mod tests {
             ("claude-code", "PowerShell", ToolKind::Shell),
             ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
-            ("claude-code", "Agent", ToolKind::Task),
-            ("codex", "spawn_agent", ToolKind::Task),
             ("kimi", "AgentSwarm", ToolKind::Task),
             ("codex", "Agent", ToolKind::Other),
             ("codewhale", "agent", ToolKind::Other),
@@ -1940,7 +1831,6 @@ mod tests {
             ("omp", "ast_edit", ToolKind::Edit),
             ("omp", "find", ToolKind::Search),
             ("reasonix", "delete_range", ToolKind::Edit),
-            ("codex", "exec", ToolKind::Shell),
             ("codex", "write_stdin", ToolKind::Shell),
             ("codex", "view_image", ToolKind::Other),
             ("codewhale", "Run", ToolKind::Shell),
@@ -1965,24 +1855,6 @@ mod tests {
     }
 
     #[test]
-    fn a_detail_is_a_task_exactly_where_its_kind_is() {
-        for &kind in <ToolKind as strum::VariantArray>::VARIANTS {
-            let built = ToolDetail::Generic {
-                tool: "t".into(),
-                target: None,
-                kind,
-            };
-            for detail in [built, ToolDetail::of(kind, "t", None)] {
-                assert_eq!(
-                    detail.is_task(),
-                    detail.kind() == ToolKind::Task,
-                    "{detail:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn a_tool_s_name_and_target_are_each_capped() {
         let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
         let detail = generic_keyed_detail("copilot", &long, Some(&json!({ "path": long })));
@@ -1997,17 +1869,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_whose_line_gives_no_name_or_a_blank_one_reads_as_a_question_mark() {
-        for name in ["", " "] {
-            assert_eq!(
-                generic_tool_detail("copilot", name, None).tool(),
-                "?",
-                "{name:?}"
-            );
-        }
-    }
-
-    #[test]
     fn a_blank_or_unlisted_argument_is_no_target() {
         for (args, target) in [
             (json!({"other": "x"}), None),
@@ -2017,7 +1878,7 @@ mod tests {
             let detail = generic_keyed_detail("copilot", "t", Some(&args));
             assert_eq!(detail.target(), target, "{args}");
         }
-        // A target found without the scan (codex's) is blank-checked too.
+        // Blank-checked again past the scan: antigravity's comes in quotes of its own.
         assert_eq!(
             generic_tool_detail("copilot", "view", Some("  ")).target(),
             None

@@ -2,8 +2,8 @@
 //
 // omp's transcripts stay pixtuoid's durable authority; this bridge forwards
 // ONLY what they can never carry (`pixtuoid-core/src/source/omp.rs`) —
-// pre-persist presence, empty-session shutdown and a plan review waiting on the
-// user — into the `pixtuoid-hook` shim.
+// pre-persist presence, empty-session shutdown, a plan review waiting on the
+// user and the pid of the omp driving a session — into the `pixtuoid-hook` shim.
 // It NEVER blocks omp: it registers NO gating handlers (omp's `tool_call`
 // gate fails CLOSED on a throw/timeout:
 // https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/runner.ts#L2797-L2800),
@@ -22,6 +22,7 @@
 // with a removed-marker stub. A running omp session picks this up on a restart
 // or a `/reload`.
 import type {
+  AgentStartEvent,
   ExtensionAPI,
   ExtensionContext,
   ExtensionFactory,
@@ -37,6 +38,7 @@ import type { Fields } from "./plugin-types.js"
 const HOOK_PATH: string = "{{HOOK_PATH_JSON}}"
 
 type Observed = Fields<
+  | AgentStartEvent
   | SessionStartEvent
   | SessionSwitchEvent
   | SessionBranchEvent
@@ -87,6 +89,14 @@ export default ((pi: ExtensionAPI) => {
   observe(() => pi.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)))
   observe(() => pi.on("session_switch", (ev, ctx) => forward("session_switch", ev, ctx)))
   observe(() => pi.on("session_branch", (ev, ctx) => forward("session_branch", ev, ctx)))
+  // An omp that opens a session another omp is writing saves it to a fork from its own first write on
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/session-manager.ts#L1870-L1909).
+  // A `/resume` makes that write after the `session_switch` that names the other omp's file
+  // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18655-L18659,
+  // https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/session/agent-session.ts#L18799),
+  // and omp tells no extension of the fork. Short of a `/reload`, the next prompt is the first event
+  // to stamp the fork, so an omp killed before that prompt leaves it unstamped.
+  observe(() => pi.on("agent_start", (ev, ctx) => forward("agent_start", ev, ctx)))
   // A `/reload` ends each extension instance, not the session, and sends the new ones `session_start`
   // (https://github.com/can1357/oh-my-pi/blob/v19.9.0/packages/coding-agent/src/extensibility/extensions/runner.ts#L1516-L1535).
   observe(() =>

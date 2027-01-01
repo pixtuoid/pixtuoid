@@ -81,6 +81,8 @@ fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
         rows[0]["outcome"], "failed",
         "a blocked install surfaces as `failed`, never a clean success: {rows:?}"
     );
+    let message = rows[0]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("claude-plugin"), "{rows:?}");
 }
 
 /// Writing to another tool's config is opt-in, so `setup` alone connects
@@ -178,7 +180,6 @@ fn headless_replay(connect: &[&str]) -> Replay {
         // The rollout rides the transcript, so the shim the hooks name never runs.
         let done = common::isolated(&["connect", id], home.path())
             .env("XDG_CONFIG_HOME", cfg.path())
-            .env("PIXTUOID_HOOK", "/usr/bin/true")
             .output()
             .expect("run pixtuoid connect");
         assert!(
@@ -326,11 +327,7 @@ fn text_once_it_says(at: &std::path::Path, needle: &str) -> String {
 fn a_broken_codex_config_is_reported_without_its_faulty_line() {
     const KEY: &str = "made-up-key";
     let home = tempfile::tempdir().expect("home");
-    let pixtuoid = |args: &[&str]| {
-        let mut cmd = common::isolated(args, home.path());
-        cmd.env("PIXTUOID_HOOK", "/usr/bin/true");
-        cmd
-    };
+    let pixtuoid = |args: &[&str]| common::isolated(args, home.path());
     let connected = pixtuoid(&["connect", "codex"]).output().expect("connect");
     assert!(connected.status.success(), "{connected:?}");
     let codex = home.path().join(".codex");

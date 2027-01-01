@@ -2,7 +2,6 @@
   "origin": "recorded",
   "cli": "opencode",
   "version": "opencode v2.7.0",
-  "captured": "2026-12-30",
   "command": "just hermetic --record opencode",
   "deidentified": {
     "method": "decoder-allowlist",

@@ -204,20 +204,20 @@ fn a_burst_ends_the_trip_it_cut_short() {
     comes_back_to_stay(&idle_again, now, &l, &mut rig);
 }
 
-/// From the second frame after `now`, `slot` walks back to its desk and is
-/// nowhere else again.
+/// From the second frame after `now`, `slot` walks back to its desk, never
+/// jumping there, and is nowhere else again.
 fn comes_back_to_stay(
     slot: &AgentSlot,
     now: SystemTime,
     l: &SceneLayout,
     rig: &mut RouteRig<StubRouter>,
 ) {
-    let mut seated = 0;
+    let (mut walked, mut seated) = (0, 0);
     for i in 2..frames_in(Duration::from_secs(10)) {
         match derive_with_routing(slot, now + PAINT_FRAME * i, l, &mut rig.rctx()) {
-            Some(Pose::SeatedIdle) => seated += 1,
-            Some(Pose::Walking { .. }) if seated == 0 => {}
-            pose => panic!("frame {i}, {seated} of them at its desk: {pose:?}"),
+            Some(Pose::SeatedIdle) if walked > 0 => seated += 1,
+            Some(Pose::Walking { .. }) if seated == 0 => walked += 1,
+            pose => panic!("frame {i}, {walked} walking, {seated} at its desk: {pose:?}"),
         }
     }
     assert!(seated > 0, "it never came back");
@@ -1367,30 +1367,6 @@ fn wander_interrupted_by_running_does_not_teleport() {
     }
 }
 
-/// A tool that starts and ends between two frames leaves no frame at work: the
-/// agent is idle on both, its idle time alone starting over.
-#[test]
-fn a_burst_no_frame_shows_still_snaps_the_agent_back() {
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let l = layout();
-    let slot = entry_slot(now - Duration::from_secs(60));
-    let slot = AgentSlot {
-        state_started_at: now,
-        ..slot
-    };
-    let desk = l.home_desks[0];
-    let away = Point {
-        x: desk.at.x + 50,
-        y: desk.at.y + 30,
-    };
-    let mut rig = RouteRig::new(StubRouter::straight());
-    rig.draw_at(slot.agent_id, away);
-    match derive_with_routing(&slot, now, &l, &mut rig.rctx()) {
-        Some(Pose::Walking { segment, .. }) => assert_eq!(segment.from(), away),
-        other => panic!("it jumped to its desk: {other:?}"),
-    }
-}
-
 #[test]
 fn floor_offscreen_then_resume_does_not_replay() {
     // An off-screen floor is simply not rendered, so its walks freeze: the
@@ -1580,12 +1556,7 @@ impl Hand {
         let stepped = self
             .session
             .step(
-                crate::floor::FloorInputs {
-                    scene: &self.scene,
-                    now: self.now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: crate::floor::PetInputs::default(),
-                },
+                crate::look::tests::inputs(&self.scene, self.now).world,
                 crate::layout::Viewport::full(160, 96),
             )
             .expect("lays out");
@@ -2053,14 +2024,6 @@ fn a_resurrect_mid_walkout_re_enters_from_the_live_position() {
     slot.state_started_at = mid;
     let pose = derive_with_routing(&slot, mid, &l, &mut rig.rctx());
 
-    let leg = rig.walks[&slot.agent_id]
-        .entry
-        .as_ref()
-        .expect("an in-flight resurrect must re-arm entry");
-    assert_ne!(
-        leg.leg.path[0], l.door_threshold,
-        "starting at the door would jump the walker backwards"
-    );
     match pose {
         Some(Pose::Walking { segment, .. }) => assert_eq!(
             segment.from(),

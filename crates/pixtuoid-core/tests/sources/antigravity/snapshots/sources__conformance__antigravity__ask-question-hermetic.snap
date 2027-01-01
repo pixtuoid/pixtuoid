@@ -2,8 +2,11 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 602250913390988450
+    reply_id: "1"
 - ToolUseStart:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     tool_use_id: ag-2
     detail:
       Generic:
@@ -11,30 +14,30 @@ expression: events
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     reason: ask_question
     tool_use_id: ag-2
 - ToolUseEnd:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     tool_use_id: ag-2
 - SessionStart:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     source: antigravity
-    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    session_id: 7cd3b67a-bd41-4238-ae33-9b1af4cf580b
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     source: antigravity
-    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 7cd3b67a-bd41-4238-ae33-9b1af4cf580b
+    cwd: ~
 - Identity:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     source: antigravity
-    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    session_id: 7cd3b67a-bd41-4238-ae33-9b1af4cf580b
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     tool_use_id: ag-2
     detail:
       Generic:
@@ -42,16 +45,16 @@ expression: events
         target: ~
         kind: Other
 - UserActionRequest:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     reason: ask_question
     tool_use_id: ag-2
 - Identity:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     source: antigravity
-    session_id: e90027f6-41ad-4e49-9b5d-45f8b7669573
+    session_id: 7cd3b67a-bd41-4238-ae33-9b1af4cf580b
     cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450
     tool_use_id: ag-2
 - TurnEnd:
-    agent_id: 8971747800572398009
+    agent_id: 602250913390988450

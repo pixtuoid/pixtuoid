@@ -5,8 +5,7 @@ runs:
   using: 'composite'
   steps:
     - uses: ./.github/actions/setup-alsa
-    # reasonix refuses to run bash on Linux without it
-    # (https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/GUIDE.md#permissions--sandbox).
+    # For reasonix: `mise.toml`'s `apt:bubblewrap` says why.
     - uses: ./.github/actions/apt-install
       with:
         packages: bubblewrap

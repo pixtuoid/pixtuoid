@@ -1680,10 +1680,11 @@ mod tests {
 
     /// What a peer wrote beside `GOLDEN`, one sample per file; frozen as
     /// `GOLDEN` is.
-    const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/seeds/remote");
+    const SAMPLES: &str = "fuzz/seeds/remote";
 
     fn sample(name: &str) -> String {
-        std::fs::read_to_string(Path::new(SAMPLES).join(name)).expect(name)
+        let samples = crate::harness::repo_root().join(SAMPLES);
+        std::fs::read_to_string(samples.join(name)).expect(name)
     }
 
     /// `text`, the line sample `name`, still applies, and is kept by `scene`,
@@ -1811,31 +1812,14 @@ mod tests {
                 },
             ),
             answer("answer-unsupported", Answer::Unsupported),
-            changed(
-                "changed",
-                Changed::new(
-                    "openclaw",
-                    true,
-                    Outcome::Connected,
-                    true,
-                    Some("restart the gateway"),
-                    None,
-                ),
-            ),
+            changed("changed", Changed::off_path()),
             changed(
                 "changed-disconnected",
-                Changed::new(
-                    "codex",
-                    false,
-                    Outcome::Disconnected,
-                    false,
-                    None,
-                    Some("codex"),
-                ),
+                Changed::new("codex", false, Outcome::Disconnected, None, Some("codex")),
             ),
             changed(
                 "changed-no-op",
-                Changed::new("kimi", true, Outcome::NoOp, false, None, None),
+                Changed::new("kimi", true, Outcome::NoOp, None, None),
             ),
             changed("changed-no-cli", Changed::no_cli("kimi")),
             changed("changed-failed", Changed::failed("kimi", false, false)),
@@ -1852,7 +1836,7 @@ mod tests {
                 &in_ultracode(),
             ),
         ];
-        let on_disk: BTreeSet<_> = std::fs::read_dir(SAMPLES)
+        let on_disk: BTreeSet<_> = std::fs::read_dir(crate::harness::repo_root().join(SAMPLES))
             .expect("the samples")
             .map(|entry| {
                 entry
@@ -1912,7 +1896,7 @@ mod tests {
 
     /// The body of `recipe` in the workspace's justfile.
     fn recipe(recipe: &str) -> String {
-        let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../justfile");
+        let justfile = crate::harness::repo_root().join("justfile");
         let justfile = std::fs::read_to_string(justfile).expect("the justfile");
         let header = format!("\n{recipe}:\n");
         let at = justfile.find(&header).expect("the recipe") + header.len();
@@ -1927,12 +1911,12 @@ mod tests {
     #[test]
     fn wire_frozen_freezes_these_samples_and_reads_every_closed_kind() {
         let gate = recipe("wire-frozen");
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = crate::harness::repo_root();
         let freeze = (gate.lines().map(str::trim_start))
             .find(|line| line.starts_with("git diff --exit-code"))
             .expect("wire-frozen's freeze");
         let names = |path: &str| {
-            let path = Path::new(path).canonicalize().expect(path);
+            let path = root.join(path).canonicalize().expect(path);
             let named = |word: &str| root.join(word).canonicalize().is_ok_and(|p| p == path);
             freeze.split_whitespace().any(named)
         };

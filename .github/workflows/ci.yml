@@ -65,22 +65,19 @@ jobs:
 
   hermetic:
     name: Hermetic
+    if: *full
     uses: ./.github/workflows/hermetic.yml
-    with:
-      full: *full
 
   gate:
     name: ci-gate
     if: ${{ always() }}
-    needs: [lint, builds, tests, site, raycast, hermetic]
+    needs: [lint, builds, tests, site, raycast]
     # Seconds of work that can wait minutes for one of the org's hosted runners
     # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners),
     # so a repository variable can name a runner outside that limit. Every merge
     # needs this job, so leaving a dead runner is a setting to delete, not a PR to merge.
     runs-on: ${{ vars.SHORT_JOB_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
-    outputs:
-      full: *full
     steps:
       # toJSON(needs) carries every group this job needs, so a group added to
       # `needs` is judged without also being named in a verdict script.
@@ -89,18 +86,18 @@ jobs:
           results: ${{ toJSON(needs) }}
           label: "CI group failed"
 
-  # What a release waits for: skipped, so refused by wait-gate.yml, at a commit
-  # whose run left out the full tier.
+  # What a release waits for: `gate` and `hermetic`, whose skip outside the full
+  # tier would red `gate`. Skipped, so refused by wait-gate.yml, unless both passed.
   full-gate:
     name: full-gate
-    needs: gate
+    needs: [gate, hermetic]
     # `!cancelled()` stands in for the `success()` an `if` implies
     # (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions),
     # which a job skipped earlier in the chain of `needs` fails
     # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds).
     # Whether one skipped inside a call counts, as raycast's `check` is on every
     # push and dispatch, is undocumented.
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.full == 'true' }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.hermetic.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

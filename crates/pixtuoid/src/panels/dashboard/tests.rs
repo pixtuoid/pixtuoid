@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{ActivityState, AgentSlot, CalledTool, FloorDesk, ToolUse};
+use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk};
 
 use crate::panels::ui_state::UiState;
 
@@ -255,7 +255,7 @@ fn open_on_the_last_row(scene: &SceneState) -> UiState {
         None,
         crate::doctor::DriftSeen::default(),
     );
-    ui.toggle_dashboard(scene);
+    ui.toggle_dashboard();
     for _ in 1..scene.agents.len() {
         ui.dashboard_move(scene, 1);
     }
@@ -292,57 +292,39 @@ fn one_press_unfolds_the_list_after_a_plain_agent_came_in() {
 }
 
 /// A subagent the list folds away hands the selection to its root, not to the
-/// first row: under the key that folds every root, under Left on a subagent's
-/// own subagent, since only a root folds, and in a family that folds itself.
+/// first row: under the key that folds every root, and under Left on a
+/// subagent's own subagent, since only a root folds.
 #[test]
 fn a_fold_over_the_selected_subagent_selects_its_root() {
     let (plain, root) = (id("/p/plain.jsonl"), id("/p/team.jsonl"));
-    let kid = |i: usize| id(&format!("/p/team/subagents/agent-{i}.jsonl"));
-    let team = |n: usize| {
-        let kids = (0..n).map(|i| (kid(i), Some(root)));
-        seated(
-            &[(plain, None), (root, None)]
-                .into_iter()
-                .chain(kids)
-                .collect::<Vec<_>>(),
-        )
-    };
-    let nested = seated(&[
+    let (kid, grandkid) = (
+        id("/p/team/subagents/agent-0.jsonl"),
+        id("/p/team/subagents/agent-1.jsonl"),
+    );
+    let scene = seated(&[
         (plain, None),
         (root, None),
-        (kid(0), Some(root)),
-        (kid(1), Some(kid(0))),
+        (kid, Some(root)),
+        (grandkid, Some(kid)),
     ]);
     type Press = fn(&mut UiState, &SceneState);
-    let cases: [(&str, SceneState, Press, Option<SceneState>); 3] = [
-        (
-            "every root",
-            team(1),
-            |ui, s| ui.dashboard_fold_all(s),
-            None,
-        ),
-        ("Left", nested, |ui, s| ui.dashboard_fold_left(s), None),
-        (
-            "past the threshold",
-            team(AUTO_COLLAPSE_THRESHOLD),
-            |_, _| {},
-            Some(team(AUTO_COLLAPSE_THRESHOLD + 1)),
-        ),
+    let cases: [(&str, Press); 2] = [
+        ("every root", |ui, s| ui.dashboard_fold_all(s)),
+        ("Left", |ui, s| ui.dashboard_fold_left(s)),
     ];
-    for (fold, before, press, grown) in cases {
-        let mut ui = open_on_the_last_row(&before);
-        let (rows, selected) = listed(&mut ui, &before);
-        assert_eq!(rows.len(), before.agents.len(), "{fold}: premise, unfolded");
+    for (fold, press) in cases {
+        let mut ui = open_on_the_last_row(&scene);
+        let (rows, selected) = listed(&mut ui, &scene);
+        assert_eq!(rows.len(), scene.agents.len(), "{fold}: premise, unfolded");
         assert_eq!(
             selected,
             rows.last().copied(),
             "{fold}: premise, a subagent"
         );
 
-        press(&mut ui, &before);
-        let after = grown.as_ref().unwrap_or(&before);
+        press(&mut ui, &scene);
         assert_eq!(
-            listed(&mut ui, after),
+            listed(&mut ui, &scene),
             (vec![plain, root], Some(root)),
             "{fold}"
         );
@@ -468,46 +450,6 @@ fn clamp_scroll_edge_cases() {
     );
     // A zero-height viewport must not panic (saturating arithmetic).
     let _ = clamp_scroll(&rows, Some(r(5)), 0, 0);
-}
-
-#[test]
-fn build_rows_carries_requires_action_and_running_state() {
-    let w = id("/p/w.jsonl");
-    let a = id("/p/a.jsonl");
-    let mut scene = SceneState::uniform(8);
-    scene.agents.insert(
-        w,
-        mk_slot(
-            w,
-            "cc·w",
-            0,
-            0,
-            None,
-            ActivityState::RequiresAction {
-                reason: Some(Arc::from("permission")),
-            },
-        ),
-    );
-    scene.agents.insert(
-        a,
-        mk_slot(
-            a,
-            "cc·a",
-            1,
-            0,
-            None,
-            ActivityState::Running {
-                item: Some(ToolUse {
-                    tool_use_id: None,
-                    tool: CalledTool::Detail("Edit: x".into()),
-                }),
-            },
-        ),
-    );
-    let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    for (row, agent) in rows.iter().zip([w, a]) {
-        assert_eq!(row.activity.as_ref(), Some(&scene.agents[&agent].state));
-    }
 }
 
 /// A row reads its agent's name as that floor's badges do: two namesakes on a

@@ -69,8 +69,7 @@ fn plan(taken: &Path, jobs: &Path, verdicts: &Path) -> Result<(), String> {
         .map(|t| t.title)
         .collect();
     let jobs: Vec<JobsPage> = read_json(jobs).map_err(|e| e.to_string())?;
-    let files = night::leg_files(verdicts).map_err(|e| e.to_string())?;
-    let proposals = bump::plan(&files, &jobs, &taken)?;
+    let proposals = bump::plan(&night::leg_files(verdicts), &jobs, &taken)?;
     println!(
         "{}",
         serde_json::to_string(&proposals).map_err(|e| e.to_string())?
@@ -167,7 +166,7 @@ fn check(proposals: &Path, patches: &Path) -> Result<(), String> {
     for proposal in read_json::<Vec<Proposal>>(proposals).map_err(|e| e.to_string())? {
         let file = patches.join(bump::patch_name(&proposal.source));
         if !file.is_file() {
-            eprintln!("{}: no patch, so its bump job failed", proposal.source);
+            eprintln!("{}: its bump job left no patch", proposal.source);
             continue;
         }
         let p = profile(&proposal.source)?;

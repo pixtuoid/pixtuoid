@@ -1,0 +1,30 @@
+{
+  "fixtures": [
+    {
+      "match": {"systemMessage": "You are a title function for a coding agent"},
+      "response": {"content": "<title>Hermetic</title>"}
+    },
+    {
+      "match": {"userMessage": "<title-request>"},
+      "response": {"content": "<title/>"}
+    },
+    {
+      "match": {"systemMessage": "You head coding-agent session titles with a small card"},
+      "response": {"content": "<title>none</title>"}
+    },
+    {
+      "match": {"userMessage": "<composer-prediction>"},
+      "response": {"content": "NO_PREDICTION"}
+    },
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "read", "arguments": {"i": "Reading the note", "path": "NOTE.txt"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"toolResultContains": "{note}"},
+      "response": {"content": "pong"},
+      "latency": 300
+    }
+  ]
+}

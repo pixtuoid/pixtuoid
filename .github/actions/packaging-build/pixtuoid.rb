@@ -23,9 +23,7 @@ class Pixtuoid < Formula
 
     # The embedded font's license asks to travel with every copy
     # (crates/pixtuoid-scene/fonts/OFL-Fusion-Pixel.txt:59-61)
-    Dir["crates/*/fonts/**/*.txt"].each do |notice|
-      (prefix/"licenses"/notice.delete_prefix("crates/")).dirname.install notice
-    end
+    system "scripts/lib/stage-font-notices.sh", prefix/"licenses"
 
     (man1/"pixtuoid.1").write Utils.safe_popen_read(bin/"pixtuoid", "man")
     generate_completions_from_executable(bin/"pixtuoid", "completions")

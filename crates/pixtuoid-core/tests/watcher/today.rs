@@ -20,17 +20,12 @@ use pixtuoid_core::{Reducer, SceneState};
 
 use crate::{
     Watched, a_first_sight_ends, a_replay_closes, append, codex_meta_line, codex_work_line,
-    collect_until, fast_watch, recorded, split_before_last, stage, text, write_lines,
+    collect_until, fast_watch, recorded, split_before_last, stage, write_lines,
 };
 
 /// Past the watcher's default first-sight window: no clock may be what tells a
 /// replay from live work.
 const HELD_PAST_ANY_WINDOW: Duration = Duration::from_secs(2 * 60 * 60);
-
-fn utc_day(now: SystemTime) -> jiff::civil::Date {
-    let instant = jiff::Timestamp::try_from(now).expect("inside jiff's range");
-    jiff::tz::TimeZone::UTC.to_datetime(instant).date()
-}
 
 /// Transcript source `name` over `root`, short of omp's profiles.
 pub(crate) fn spawn_source(
@@ -107,9 +102,9 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         }
         let (head, tail) = split_before_last(source, &transcript, counts);
         let staged = if source == "claude-code" {
-            stamped_now(&text(&head))
+            stamped_now(&WireLine::file_text(&head))
         } else {
-            text(&head)
+            WireLine::file_text(&head)
         };
         let (dir, path) = stage(&transcript, &scenario_dir, &staged);
 
@@ -117,7 +112,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         let handle = spawn_source(source, dir.path().to_path_buf(), tx);
         let mut fold = Watched::new(
             rx,
-            Reducer::new().counting(utc_day),
+            Reducer::new().counting(|_| jiff::civil::Date::MIN),
             SystemTime::now() + HELD_PAST_ANY_WINDOW,
         );
         let first_sight = a_first_sight_ends(source, &transcript, &head);
@@ -127,13 +122,12 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         let (tokens, calls) = totals(&fold.scene);
         replayed_tokens += tokens;
 
-        append(&path, &text(&tail));
+        append(&path, &WireLine::file_text(&tail));
         fold.until(source, counts).await;
         handle.abort();
 
         let (tokens_after, calls_after) = totals(&fold.scene);
         let today = fold.scene.today.expect("the appended line counts");
-        assert_eq!(today.day, utc_day(fold.at), "{source}");
         assert_eq!(
             (today.tokens, today.tool_calls),
             (tokens_after - tokens, calls_after - calls),

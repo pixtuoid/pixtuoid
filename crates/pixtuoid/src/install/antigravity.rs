@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 
+use crate::install::hook_cmd::shell_shim;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
+use crate::install::verify::{SchemaParse, assemble};
+use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, gemini_dir};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
@@ -22,7 +23,10 @@ pub(crate) const HOST: HostRegistration = HostRegistration {
     unregister,
     is_registered,
     home: config_dir,
-    refresh: Refresh::NextStart,
+    // Observed on the 1.6.6 linux-x64 binary, whose docs don't say: a session
+    // already running runs a rewritten `hooks.json`, and a plugin that wasn't there
+    // when it started, from its next turn on.
+    refresh: Refresh::Watches,
     shim_hooks: Some(CliConfig {
         path: shared_hooks_path,
         strip: merge::strip_shim_json,
@@ -75,21 +79,10 @@ pub(crate) fn detect_installed() -> bool {
     gemini_dir().is_some_and(|dir| dir.join(CLI_APP_DATA_DIR).exists())
 }
 
-/// agy shells a hook's command (`sh -c`, `cmd /c`), so the OS forms are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
-}
-
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     Ok(serde_json::to_string_pretty(
         &json!({ NAME: hook_set(hook_cmd) }),
     )?)
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    verify_schema(content).shim
 }
 
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
@@ -177,10 +170,10 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     // `installed_primary` hands verify only a doc holding our hook (`holds_hooks`).
     let set = &doc[NAME];
     let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     for &(event, grouped) in AG_EVENTS {
         match installed_command(set, event, grouped) {
-            Some(cmd) if shim == ShimRef::Unknown => shim = shell_shim_ref(cmd),
+            Some(cmd) if shim.is_none() => shim = shell_shim(cmd),
             Some(_) => {}
             None => missing.push(event),
         }
@@ -267,16 +260,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rendered_plugin_verifies_and_names_its_shim() {
-        let parse = verify_schema(&render_hooks(CMD).expect("render"));
-        assert!(parse.issues.is_empty(), "{:?}", parse.issues);
-        assert_eq!(
-            parse.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/pixtuoid-hook"))
-        );
-    }
-
-    #[test]
     fn verify_flags_a_missing_event_a_disabled_hook_and_bad_json() {
         let mut doc = rendered();
         doc[NAME]
@@ -308,7 +291,7 @@ mod tests {
         for &(event, _) in AG_EVENTS {
             let payload = json!({
                 "hookEventName": event,
-                "_pixtuoid_source": SOURCE_NAME,
+                "_pixtuoid_source": pixtuoid_core::source::antigravity::SOURCE_NAME,
                 "conversationId": "c1",
                 "workspacePaths": ["/repo"],
                 "stepIdx": 2,

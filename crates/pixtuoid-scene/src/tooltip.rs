@@ -97,8 +97,7 @@ fn fit(spans: &mut [TipSpan], room: u16) {
     let over = width(spans).saturating_sub(room);
     let gives = (spans.iter_mut()).find_map(|s| s.gives.map(|end| (&mut s.text, end)));
     if let Some((text, end)) = gives.filter(|_| over > 0) {
-        // Its mark is kept with no room left, and the row's end pays the cell.
-        let left = usize::from(cells(text).saturating_sub(over).max(1));
+        let left = usize::from(cells(text).saturating_sub(over));
         *text = match end {
             End::First => truncate_start(text, left),
             End::Last => truncate(text, left),
@@ -315,7 +314,7 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                 }),
         }) => {
             state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-            state.push(TipSpan::new(one_line(d.tool()), TipTone::Tool(d.kind())));
+            state.push(TipSpan::new(d.tool(), TipTone::Tool(d.kind())));
             detail = d.target().map(one_line);
         }
         Some(ActivityState::RequiresAction {
@@ -681,9 +680,9 @@ mod tests {
         assert!(card.get(1, 1).is_some_and(|c| c.bold));
     }
 
-    /// A tool's name and target and a reason show their line breaks and tabs
-    /// as spaces on the card, whose cells draw no control, so a multi-line
-    /// command's words stay apart.
+    /// A tool's target and a reason show their line breaks and tabs as spaces
+    /// on the card, whose cells draw no control, so a multi-line command's
+    /// words stay apart.
     #[test]
     fn a_details_line_breaks_read_as_spaces() {
         let theme = crate::theme::ALL_THEMES[0];
@@ -702,13 +701,14 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                tool: CalledTool::Detail("run\tall: cd crates\ncargo\ttest".into()),
+                tool: CalledTool::Detail("Bash: cd crates\ncargo\ttest".into()),
             }),
         };
         let rows = rows_of(running);
-        for text in [" run all ", "  cd crates cargo test "] {
-            assert!(rows.iter().any(|r| r.contains(text)), "{rows:#?}");
-        }
+        assert!(
+            rows.iter().any(|r| r.contains("  cd crates cargo test ")),
+            "{rows:#?}"
+        );
         let asking = ActivityState::RequiresAction {
             reason: Some("allow\r\nthis".into()),
         };
@@ -756,28 +756,6 @@ mod tests {
             slot.effort = Some(EffortObservation::new("max".into(), now));
         }
         agent(&office, id, now).expect("the agent's card")
-    }
-
-    /// The room that just holds the rest of the row is where the run that gives
-    /// way has no cell of its own.
-    #[test]
-    fn a_row_shows_its_cut_at_every_room() {
-        let run = |text: &str| TipSpan::new(text, TipTone::Dim);
-        for end in [End::First, End::Last] {
-            let row = || [run("* "), run("model").giving(end), run(" max")];
-            let whole = width(&row());
-            for room in 1..=whole {
-                let mut spans = row();
-                fit(&mut spans, room);
-                let text: String = spans.iter().map(|s| s.text.as_str()).collect();
-                assert!(cells(&text) <= room, "{end:?} {room}: {text:?}");
-                assert_eq!(
-                    text.contains('\u{2026}'),
-                    room < whole,
-                    "{end:?} {room}: {text:?}"
-                );
-            }
-        }
     }
 
     /// A row wider than its card says it was cut, whatever it holds and however

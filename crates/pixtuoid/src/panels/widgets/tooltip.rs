@@ -3,7 +3,6 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use super::to_color;
-use crate::panels::clip_widget_rect;
 use pixtuoid_core::AgentId;
 use pixtuoid_scene::display::cells::{CellMap, CellRect};
 use pixtuoid_scene::display::{Badge, HostText, Icon, TextRole, TextRun};
@@ -151,18 +150,18 @@ fn line_width(line: &Line<'_>) -> u16 {
 
 /// Write `line` into scene cells `at`, clipped to `scene_rect`.
 fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect: Rect) {
-    if let Some(r) = clip_widget_rect(
-        Rect {
-            x: scene_rect.x.saturating_add(at.x),
-            y: scene_rect.y.saturating_add(at.y),
-            width: at.w,
-            height: at.h,
-        },
-        scene_rect,
-    ) {
-        super::blank_cut_halves(f.buffer_mut(), r);
-        f.buffer_mut().set_line(r.x, r.y, &line, r.width);
+    let r = Rect {
+        x: scene_rect.x.saturating_add(at.x),
+        y: scene_rect.y.saturating_add(at.y),
+        width: at.w,
+        height: at.h,
     }
+    .intersection(scene_rect);
+    if r.is_empty() {
+        return;
+    }
+    super::blank_cut_halves(f.buffer_mut(), r);
+    f.buffer_mut().set_line(r.x, r.y, &line, r.width);
 }
 
 /// Paint `tip` by the pointer at `at`: its [`card`](Tooltip::card) where
@@ -188,13 +187,11 @@ pub(crate) fn paint_tooltip(
         y: placed.y,
         width: placed.w,
         height: placed.h,
-    };
-    let Some(clipped) = clip_widget_rect(rect, scene_rect) else {
-        return;
-    };
-    super::cast_drop_shadow(f, clipped);
-    super::blank_cut_halves(f.buffer_mut(), clipped);
-    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), clipped);
+    }
+    .intersection(scene_rect);
+    super::cast_drop_shadow(f, rect);
+    super::blank_cut_halves(f.buffer_mut(), rect);
+    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), rect);
 }
 
 #[cfg(test)]

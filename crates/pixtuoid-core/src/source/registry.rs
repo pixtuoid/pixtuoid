@@ -8,8 +8,6 @@ use crate::source::decoder::DecodeResult as Result;
 #[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
-use crate::source::first_sight::HeadLabel;
-#[cfg(feature = "native")]
 use crate::source::jsonl::{ActivityRecency, CwdDeriver, PathLabel};
 use serde_json::{Map, Value};
 
@@ -165,7 +163,7 @@ pub(crate) enum ChildEndInference {
     None,
     /// Its child returned: the dispatch blocks until then, its end names no call
     /// and no end event names the child, so the end walks the parent's subtree
-    /// out (b1). Where the end names its call, the decoder ties the child to that
+    /// out. Where the end names its call, the decoder ties the child to that
     /// call with an [`AgentEvent::Dispatched`] instead.
     UntrackedTaskEnd,
     /// Nothing, and the child is a session that outlives its turns: only its
@@ -275,12 +273,12 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) meta_file: Option<MetaFile>,
-    /// First-sight cwd extractor for the walker's transcript head scan. The
-    /// walker dispatches by the SCANNED source, so one source's shape is never
-    /// tried against another's transcript.
+    /// The folder a transcript line names
+    /// ([`FolderFields`](crate::source::first_sight::FolderFields)). The walker
+    /// dispatches by the SCANNED source, so one source's shape is never tried
+    /// against another's transcript.
     pub(crate) cwd_extractor: CwdExtractor,
-    /// First-sight parent extractor for the same head scan, which stops at the
-    /// cwd's line: a parent must sit on or before it.
+    /// The parent that same line names: one on another line is never read.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
@@ -344,7 +342,8 @@ impl FocusChannel {
 pub(crate) struct Native {
     /// The primary on-disk root [`crate::source::resolved_source_root`] reports.
     pub(crate) root: Option<fn() -> Option<std::path::PathBuf>>,
-    /// The click-time pid lookup, for a source whose stamp is absent or untrusted.
+    /// The click-time pid lookup, asked before any stamp: the last process to stamp
+    /// a session need not hold it.
     pub(crate) focus_probe: Option<FocusProbe>,
 }
 
@@ -362,7 +361,6 @@ impl Native {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeTranscript {
     pub(crate) activity_recency: Option<ActivityRecency>,
-    pub(crate) head_label: Option<HeadLabel>,
     pub(crate) path_label: Option<PathLabel>,
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }
@@ -482,13 +480,6 @@ impl SourceDescriptor {
     #[cfg(feature = "native")]
     pub fn focus_probe(&self) -> Option<&FocusProbe> {
         self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
-    }
-
-    /// Whether this source has a root, so that a `None` from
-    /// [`crate::source::resolved_source_root`] means its home didn't resolve.
-    #[cfg(feature = "native")]
-    pub fn has_root(&self) -> bool {
-        self.native.root.is_some()
     }
 
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only

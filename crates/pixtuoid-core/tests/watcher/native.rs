@@ -1,6 +1,6 @@
-//! Tests that need the NATIVE watch backend. Their own binary, so they get their
-//! own process: `watcher`'s `fast_watch()` forces polling process-wide, and a
-//! polled root passes these whatever the native one does.
+//! Tests that need the NATIVE watch backend, so none calls `fast_watch()`: nextest runs
+//! each test in a process of its own
+//! (<https://nexte.st/docs/design/why-process-per-test/>), which no other test's can reach.
 
 use std::time::Duration;
 
@@ -10,18 +10,16 @@ use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Source, Transport
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
-#[path = "watcher/wait.rs"]
-mod wait;
-use wait::{collect_for, collect_until};
-
+use crate::DEADLINE;
+use crate::codex_meta_line;
+#[cfg(unix)]
+use crate::codex_work_line;
 #[cfg(target_os = "linux")]
-#[path = "watcher/sealed.rs"]
-mod sealed;
-#[cfg(target_os = "linux")]
-use sealed::Sealed;
+use crate::sealed::sealed;
+use crate::wait::{collect_for, collect_until, is_call};
 
-/// Past any native watch setup, short of hanging CI: every wait's hang guard.
-const DEADLINE: Duration = Duration::from_secs(30);
+// So a wait begun as a source starts is over before that source's first poll.
+const _: () = assert!(DEADLINE.as_secs() < DEFAULT_POLL_INTERVAL.as_secs());
 
 /// How long a check listens past its positive event: the same read's events
 /// are queued behind it.
@@ -33,32 +31,6 @@ const POLL: Duration = Duration::from_secs(3600);
 
 /// The first-sight recency window: a transcript a test just wrote is inside it.
 const INITIAL_WINDOW: Duration = Duration::from_secs(60);
-
-/// A source's run on its own poll, which brings a held-open append's event too.
-struct SourceRun {
-    handle: tokio::task::JoinHandle<anyhow::Result<()>>,
-    /// The watcher starts after this is read, so it polls no sooner.
-    first_poll: tokio::time::Instant,
-}
-
-impl SourceRun {
-    fn start<S: Source>(source: S, tx: mpsc::Sender<(Transport, AgentEvent)>) -> Self {
-        let first_poll = tokio::time::Instant::now() + DEFAULT_POLL_INTERVAL;
-        let handle = tokio::spawn(Box::new(source).run(tx));
-        Self { handle, first_poll }
-    }
-
-    /// Ends the run, whose events all came with the watcher alive and before its poll.
-    fn end_before_the_poll(self) {
-        let Self { handle, first_poll } = self;
-        assert!(
-            tokio::time::Instant::now() < first_poll,
-            "the poll may have brought an event"
-        );
-        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-        handle.abort();
-    }
-}
 
 fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "codex".to_string())
@@ -237,21 +209,16 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
     events
         .extend(collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary_id)).await);
 
-    let work = serde_json::json!({
-        "type": "response_item",
-        "payload": { "type": "function_call", "name": "exec_command", "call_id": "c1" }
-    });
     // Closed at once: on macOS the write's FSEvents event came only at close.
     std::io::Write::write_all(
         &mut std::fs::OpenOptions::new()
             .append(true)
             .open(dir.join(format!("{uuid}.jsonl")))
             .unwrap(),
-        format!("{work}\n").as_bytes(),
+        format!("{}\n", codex_work_line()).as_bytes(),
     )
     .unwrap();
-    let is_activity =
-        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
+    let is_activity = |e: &AgentEvent| is_call(e, &id);
     events.extend(collect_until(&mut rx, "the append's activity", is_activity).await);
     // A second cursor's replay would land beside the activity.
     events.extend(collect_for(&mut rx, TRAIL, "past the activity").await);
@@ -275,7 +242,7 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
     use pixtuoid_core::source::jsonl::ProbeSnapshot;
     let dir = TempDir::new().unwrap();
     // A root reads it anyway, and then this proves nothing.
-    let Some(_sealed) = Sealed::within(dir.path()) else {
+    let Some(_sealed) = sealed(dir.path()) else {
         return;
     };
     let uuid = "ff000000-0000-7000-8000-0000000000f8";
@@ -304,7 +271,7 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
 ///
 /// Not on Windows, where the first lines written to a file already held open wait for the
-/// poll. A transcript already registered is looked at sooner there:
+/// poll. A transcript already seen, its session ended or not, is looked at sooner there:
 /// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds that, and its
 /// doc says why Windows differs.
 #[cfg(unix)]
@@ -313,137 +280,34 @@ mod held_open {
     use std::path::Path;
 
     use pixtuoid_core::source::codex::CodexSource;
-    use pixtuoid_core::source::omp::OmpSource;
 
     use super::*;
 
-    /// What a source whose writer holds its transcript open writes, and where.
-    struct Wire {
-        source: &'static str,
-        id: &'static str,
-        /// The transcript, relative to the source's root.
-        path: &'static str,
-        head: serde_json::Value,
-        activity: serde_json::Value,
+    const HELD: &str = "01a10000-0000-7000-8000-0000000000a1";
+    const CANARY: &str = "01a1cafe-0000-7000-8000-0000000000a1";
+
+    /// Where codex keeps `uuid`'s transcript under its root.
+    fn rollout(uuid: &str) -> String {
+        format!("2026/10/26/rollout-2026-10-26T00-00-00-{uuid}.jsonl")
     }
 
-    impl Wire {
-        /// The same session under another id, for a canary beside it.
-        fn renamed(&self, from: &str, to: &str) -> (String, String, String) {
-            (
-                self.id.replace(from, to),
-                self.path.replace(from, to),
-                self.head.to_string().replace(from, to),
-            )
-        }
+    /// Runs codex's source on `root`, whose transcript directory exists before the
+    /// watch, as a live session's does: inotify reports nothing written into a
+    /// directory it has not yet watched. Returns once a closed write there
+    /// registers, so the watch is live before a test times its own write.
+    async fn watched(root: &Path) -> mpsc::Receiver<(Transport, AgentEvent)> {
+        std::fs::create_dir_all(root.join(rollout(HELD)).parent().unwrap()).unwrap();
+        let (tx, mut rx) = mpsc::channel(64);
+        let sessions_root = root.to_path_buf();
+        tokio::spawn(Box::new(CodexSource { sessions_root }).run(tx));
+        std::fs::write(root.join(rollout(CANARY)), meta_line(CANARY)).unwrap();
+        expect_session_start(&mut rx, CANARY, "the watch going live").await;
+        rx
     }
 
-    const CODEX_ID: &str = "01a10000-0000-7000-8000-0000000000a1";
-
-    fn codex() -> Wire {
-        Wire {
-            source: "codex",
-            id: CODEX_ID,
-            path: "2026/10/26/rollout-2026-10-26T00-00-00-01a10000-0000-7000-8000-0000000000a1.jsonl",
-            head: serde_json::json!({
-                "type": "session_meta",
-                "payload": { "id": CODEX_ID, "cwd": "/Users/me/proj" }
-            }),
-            activity: serde_json::json!({
-                "type": "response_item",
-                "payload": { "type": "function_call", "name": "exec_command", "call_id": "c1" }
-            }),
-        }
-    }
-
-    fn omp() -> Wire {
-        Wire {
-            source: "omp",
-            id: "2026-10-26T00-00-00-000Z_01a10000-0000-7000-8000-0000000000b2",
-            path: "--Users-me-proj--/2026-10-26T00-00-00-000Z_01a10000-0000-7000-8000-0000000000b2.jsonl",
-            head: serde_json::json!({
-                "type": "session", "version": 3, "id": "01a10000-0000-7000-8000-0000000000b2",
-                "timestamp": "2026-10-26T00:00:00.000Z", "cwd": "/Users/me/proj"
-            }),
-            activity: serde_json::json!({
-                "type": "message", "id": "m1", "parentId": null,
-                "timestamp": "2026-10-26T00:00:01.000Z",
-                "message": { "role": "assistant", "content": [
-                    { "type": "toolCall", "id": "call_1", "name": "read",
-                      "arguments": { "path": "NOTE.txt" } }
-                ] }
-            }),
-        }
-    }
-
-    /// A root whose transcript directory exists before the watch, as a live
-    /// session's does: inotify reports nothing written into a directory it
-    /// has not yet watched.
-    fn root_for(dir: &TempDir, wire: &Wire) -> std::path::PathBuf {
-        let root = dir.path().join("sessions");
-        std::fs::create_dir_all(root.join(wire.path).parent().unwrap()).unwrap();
-        root
-    }
-
-    /// Returns once a closed write beside the transcript registers, so the
-    /// watch is live before a test times its own write.
-    async fn live_canary(
-        root: &Path,
-        wire: &Wire,
-        rx: &mut mpsc::Receiver<(Transport, AgentEvent)>,
-    ) {
-        let (id, path, head) = wire.renamed("01a10000", "01a1cafe");
-        tokio::fs::write(root.join(path), format!("{head}\n"))
-            .await
-            .unwrap();
-        let id = AgentId::from_parts(wire.source, &id);
-        collect_until(rx, "the watch going live", |e| is_start(e, &id)).await;
-    }
-
-    fn held(path: &Path) -> std::fs::File {
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .unwrap()
-    }
-
-    async fn an_append_decodes_while_held_open<S: Source>(source: S, root: &Path, wire: Wire) {
-        let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-        let run = SourceRun::start(source, tx);
-        live_canary(root, &wire, &mut rx).await;
-
-        let mut file = held(&root.join(wire.path));
-        file.write_all(format!("{}\n", wire.head).as_bytes())
-            .unwrap();
-        let id = AgentId::from_parts(wire.source, wire.id);
-        let what = format!("{}: the held-open transcript's registration", wire.source);
-        collect_until(&mut rx, &what, |e| is_start(e, &id)).await;
-        file.write_all(format!("{}\n", wire.activity).as_bytes())
-            .unwrap();
-        file.flush().unwrap();
-        let is_activity = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
-        let what = format!("{}: an append to the still-open transcript", wire.source);
-        collect_until(&mut rx, &what, is_activity).await;
-        run.end_before_the_poll();
-    }
-
-    #[tokio::test]
-    async fn a_held_open_codex_append_decodes_without_close_or_poll() {
-        let dir = TempDir::new().unwrap();
-        let root = root_for(&dir, &codex());
-        let source = CodexSource {
-            sessions_root: root.clone(),
-        };
-        an_append_decodes_while_held_open(source, &root, codex()).await;
-    }
-
-    #[tokio::test]
-    async fn a_held_open_omp_append_decodes_without_close_or_poll() {
-        let dir = TempDir::new().unwrap();
-        let root = root_for(&dir, &omp());
-        let source = OmpSource::single_root(root.clone());
-        an_append_decodes_while_held_open(source, &root, omp()).await;
+    /// The [`HELD`] transcript, created and kept open.
+    fn held(root: &Path) -> std::fs::File {
+        std::fs::File::create_new(root.join(rollout(HELD))).unwrap()
     }
 
     /// codex opens its rollout, then runs `git` before writing the first line
@@ -451,30 +315,14 @@ mod held_open {
     /// `rust-v0.164.0`): the create event's walk finds an empty file.
     #[tokio::test]
     async fn a_late_first_line_registers_without_close_or_poll() {
-        let dir = TempDir::new().unwrap();
-        let wire = codex();
-        let root = root_for(&dir, &wire);
-        let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-        let source = CodexSource {
-            sessions_root: root.clone(),
-        };
-        let run = SourceRun::start(source, tx);
-        live_canary(&root, &wire, &mut rx).await;
-
-        let mut file = held(&root.join(wire.path));
+        let root = TempDir::new().unwrap();
+        let mut rx = watched(root.path()).await;
+        let mut file = held(root.path());
         // Past the create event's walk.
         tokio::time::sleep(Duration::from_millis(100)).await;
-        file.write_all(format!("{}\n", wire.head).as_bytes())
-            .unwrap();
-        file.flush().unwrap();
-        let id = AgentId::from_parts("codex", CODEX_ID);
-        collect_until(
-            &mut rx,
-            "a first line written after the create event",
-            |e| is_start(e, &id),
-        )
-        .await;
-        run.end_before_the_poll();
+        file.write_all(meta_line(HELD).as_bytes()).unwrap();
+        let what = "a first line written after the create event";
+        expect_session_start(&mut rx, HELD, what).await;
     }
 }
 
@@ -483,7 +331,8 @@ mod held_open {
 /// then appends to it through one handle it keeps
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L387-L391>),
 /// and NTFS reports such an append only once some handle on the file closes
-/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>).
+/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>). A resumed
+/// session appends to its ended transcript (`omp/fixtures/resume-hermetic`).
 #[tokio::test]
 async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     use std::io::Write;
@@ -506,7 +355,7 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         (path, AgentId::from_parts("omp", stem))
     };
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let run = SourceRun::start(OmpSource::single_root(root), tx);
+    tokio::spawn(Box::new(OmpSource::single_root(root)).run(tx));
 
     // Lower-case stems, which the Windows id fold leaves alone.
     let (_, canary) = publish("01a1cafe-0000-7000-8000-0000000000b2");
@@ -519,7 +368,12 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     // transcript's start shows the handle closed.
     let (_, later) = publish("01a1beef-0000-7000-8000-0000000000b2");
     collect_until(&mut rx, "a later transcript", |e| is_start(e, &later)).await;
-    let activity = serde_json::json!({
+    let mut held = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let mut append = |line: serde_json::Value| writeln!(held, "{line}").unwrap();
+    let call = serde_json::json!({
         "type": "message", "id": "m1", "parentId": null,
         "timestamp": "2026-10-26T00:00:01.000Z",
         "message": { "role": "assistant", "content": [
@@ -527,33 +381,31 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
               "arguments": { "path": "NOTE.txt" } }
         ] }
     });
-    let mut held = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap();
-    held.write_all(format!("{activity}\n").as_bytes()).unwrap();
-    let is_activity =
-        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
-    collect_until(
-        &mut rx,
-        "an append to the held-open transcript",
-        is_activity,
-    )
-    .await;
-    run.end_before_the_poll();
-    drop(held);
+    append(call.clone());
+    let what = "an append to the held-open transcript";
+    collect_until(&mut rx, what, |e| is_call(e, &id)).await;
+    append(serde_json::json!({
+        "type": "custom", "customType": "session_exit", "data": {}, "id": "x1",
+        "parentId": "m1", "timestamp": "2026-10-26T00:00:02.000Z"
+    }));
+    let is_end =
+        |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { agent_id, .. } if *agent_id == id);
+    collect_until(&mut rx, "the session's end", is_end).await;
+    append(call);
+    collect_until(&mut rx, "a resume's append", |e| is_call(e, &id)).await;
 }
 
 fn is_start(event: &AgentEvent, id: &AgentId) -> bool {
     matches!(event, AgentEvent::SessionStart { agent_id, .. } if agent_id == id)
 }
 
+/// The first line of the codex transcript `uuid`.
+fn meta_line(uuid: &str) -> String {
+    format!("{}\n", codex_meta_line(uuid, "/Users/me/proj"))
+}
+
 async fn write_session(root: &std::path::Path, uuid: &str) {
-    let meta = serde_json::json!({
-        "type": "session_meta",
-        "payload": { "id": uuid, "cwd": "/Users/me/proj" }
-    });
-    tokio::fs::write(root.join(format!("{uuid}.jsonl")), format!("{meta}\n"))
+    tokio::fs::write(root.join(format!("{uuid}.jsonl")), meta_line(uuid))
         .await
         .unwrap();
 }

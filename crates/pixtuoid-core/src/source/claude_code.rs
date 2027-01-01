@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
 
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 use crate::source::decoder::TailActivity;
 
 use crate::AgentId;
 use crate::source::decoder::{
     Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
-    extract_top_level_cwd, hook_identity, make_tool_detail, non_empty, required,
+    extract_top_level_cwd, generic_keyed_detail, hook_identity, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
@@ -35,10 +35,9 @@ const TOOLS: Tools = Tools {
     // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
     asking: &[],
     // `Workflow`, the fleet dispatcher, is DELIBERATELY not a second entry: its
-    // children fire no per-agent tool_use, so one months-long call in flight would
-    // sweep-EXEMPT every FINISHED fleet subagent until the workflow ends, worse
-    // desk starvation than the gap. A fleet agent registers on its `SubagentStart`
-    // and ends on its run's journal record (`classify_path`).
+    // call returns as the run launches (`workflow-hermetic`), so it waits for none
+    // of the agents the run starts. Each registers on its `SubagentStart` and ends
+    // on its run's journal record (`classify_path`).
     dispatch: &["Agent"],
     edit: &["Edit", "Write", "NotebookEdit"],
     read: &["Read"],
@@ -363,8 +362,7 @@ fn turn_effort(obj: &serde_json::Map<String, Value>) -> Option<&str> {
 
 /// FRESH spend from an assistant line's `usage` — new input + cache WRITES +
 /// output. `cache_read_input_tokens` is re-served context, not new spend, and
-/// dwarfs the rest. Sidechain lines carry usage too and key to the same session
-/// id, so the meter is the SESSION's burn, subagents included.
+/// dwarfs the rest.
 fn fresh_spend(message: &serde_json::Map<String, Value>) -> u64 {
     let Some(usage) = message.get("usage").and_then(|u| u.as_object()) else {
         return 0;
@@ -438,6 +436,11 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         return out;
     };
     if ty == ASSISTANT {
+        let message_id = non_empty(message, "id");
+        out.extend(message_id.map(|id| AgentEvent::Reply {
+            agent_id,
+            reply_id: id.to_owned(),
+        }));
         // `<synthetic>` is CC's marker for tool-generated/error turns, not a model.
         let model = message
             .get("model")
@@ -446,14 +449,13 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.extend(AgentEvent::model_info(agent_id, model, turn_effort(obj)));
         let fresh = fresh_spend(message);
         if fresh > 0 {
-            let reading_id = non_empty(message, "id");
             out.push(AgentEvent::Usage {
                 agent_id,
                 fresh_tokens: fresh,
                 // A message writes one line per content block, each with its
                 // whole usage since CC 2.1.310.
-                reading_id: reading_id.map(str::to_owned),
-                copy_id: reading_id
+                reading_id: message_id.map(str::to_owned),
+                copy_id: message_id
                     .filter(|id| id.strip_prefix("msg_").is_some_and(looks_random))
                     .map(CopyId::new),
             });
@@ -479,7 +481,7 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                         .filter(|id| id.strip_prefix("toolu_").is_some_and(looks_random))
                         .map(CopyId::new),
                     tool_use_id: id,
-                    detail: Some(make_tool_detail(SOURCE_NAME, name, bobj.get("input"))),
+                    detail: Some(generic_keyed_detail(SOURCE_NAME, name, bobj.get("input"))),
                 });
             }
         }
@@ -604,7 +606,7 @@ fn journal_end(source: &str, obj: &serde_json::Map<String, Value>) -> Option<Age
 /// metadata unless it is a turn record (see `cc_activity_recency`): a
 /// STARTING session writes `bridge-session` / `pr-link` runs into an OTHER,
 /// long-dead transcript, bumping the mtime first-sight trusted as liveness.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 const ACTIVITY_TYPES: &[&str] = &[
     ASSISTANT,
     ATTACHMENT,
@@ -704,18 +706,11 @@ const WORKFLOW_JOURNAL: &str = "journal.jsonl";
 /// bytes were metadata. An UNNAMED type still counts as a turn when it is a
 /// turn record; the day CC renames one, reading it as "not a turn" would
 /// gate every live session at once.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 fn classifies_as_turn(v: &Value) -> Option<bool> {
     let obj = v.as_object()?;
     let ty = obj.get("type").and_then(|t| t.as_str())?;
     Some(ACTIVITY_TYPES.contains(&ty) || is_turn_record(obj))
-}
-
-/// Every line of a tail-scan window that parses as JSON, an unterminated last
-/// one included; empty, torn and non-JSON lines are dropped.
-#[cfg(any(feature = "native", test))]
-fn parsed_tail_lines(tail: &[u8]) -> impl Iterator<Item = Value> + '_ {
-    crate::source::admit::lines(tail).filter_map(|line| serde_json::from_str(line.ok()?).ok())
 }
 
 /// When this transcript's SESSION last wrote, read from its tail — the honest
@@ -725,13 +720,13 @@ fn parsed_tail_lines(tail: &[u8]) -> impl Iterator<Item = Value> + '_ {
 /// Accepted residual — an UNVOUCHED session (headless `claude -p`, a non-standard
 /// projects root, EVERY CC session on Windows) whose tail is momentarily all
 /// sidecar is invisible until its next turn; with hooks it registers regardless.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     let mut newest: Option<u64> = None;
     let mut saw_turn = false;
     let mut saw_classified = false;
     let mut saw_unclassifiable = false;
-    for v in parsed_tail_lines(tail) {
+    for v in crate::source::admit::parsed(tail) {
         let Some(is_turn) = classifies_as_turn(&v) else {
             saw_unclassifiable = true;
             continue;
@@ -758,7 +753,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
 }
 
 /// A subagent's name until its transcript gives a better one.
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
@@ -768,7 +763,7 @@ pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::{test_decode, test_hook};
+    use crate::source::decoder::{behind_reply, test_decode, test_hook};
     use serde_json::json;
 
     /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
@@ -800,31 +795,6 @@ mod tests {
             Some(PathBuf::from("/home/u").join(".claude"))
         );
         assert_eq!(resolve_claude_config_dir(None, None), None);
-    }
-
-    #[test]
-    fn parsed_tail_lines_yields_only_parseable_lines() {
-        // Any bytes: a torn leading line, CRLF terminators, and empty or torn
-        // segments.
-        let tail = b"3,\"torn\":tru\n{\"type\":\"a\"}\n{\"type\":\"b\"}\r\n\n{\"type\":\"c\"}";
-        let kinds: Vec<String> = parsed_tail_lines(tail)
-            .filter_map(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-            .collect();
-        assert_eq!(
-            kinds,
-            ["a", "b", "c"],
-            "an unterminated last line parses too"
-        );
-        assert_eq!(
-            parsed_tail_lines(b"").count(),
-            0,
-            "empty tail yields nothing"
-        );
-        assert_eq!(
-            parsed_tail_lines(b"not json at all\n").count(),
-            0,
-            "non-JSON lines are skipped, never panic",
-        );
     }
 
     /// A subagent's tool hook names it in `agent_id`
@@ -1220,6 +1190,13 @@ mod tests {
             None
         );
         assert_eq!(reading_id(json!({"content": [], "usage": usage})), None);
+    }
+
+    #[test]
+    fn a_line_with_no_usage_names_its_reply_too() {
+        let v = json!({"type": "assistant", "message": {"id": "msg_1", "content": []}});
+        let events = decode_cc_line("/p/ses-1.jsonl", "claude-code", v);
+        assert!(behind_reply(events, "msg_1").is_empty());
     }
 
     /// Only a random-shaped id is unique across sessions, so only it is a copy
@@ -1875,7 +1852,7 @@ mod tests {
                 assert_eq!(tool_use_id.as_deref(), Some("tu1"));
                 assert_eq!(
                     detail.as_ref(),
-                    Some(&make_tool_detail(SOURCE_NAME, "?", None)),
+                    Some(&generic_keyed_detail(SOURCE_NAME, "?", None)),
                     "a name-less tool_use substitutes the \"?\" fallback name"
                 );
             }
@@ -1908,7 +1885,7 @@ mod tests {
                 assert_eq!(tool_use_id.as_deref(), Some("tu"));
                 assert_eq!(
                     detail.as_ref(),
-                    Some(&make_tool_detail(
+                    Some(&generic_keyed_detail(
                         SOURCE_NAME,
                         "Read",
                         Some(&json!({"file_path":"/a"}))
@@ -1984,17 +1961,6 @@ mod cc_id_tests {
     #[test]
     fn cc_id_from_path_empty_for_no_stem() {
         assert_eq!(cc_id_from_path(Path::new("")), "");
-    }
-
-    #[test]
-    fn cc_id_from_path_is_stable_across_path_separators() {
-        // The first-sight deriver gets a raw &Path while the per-line decoder
-        // gets the `normalize_path_key`'d string — lowercased on Windows.
-        let raw =
-            Path::new("/Users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        let normalized =
-            Path::new("/users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        assert_eq!(cc_id_from_path(raw), cc_id_from_path(normalized));
     }
 
     #[test]

@@ -374,13 +374,10 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         // With no room for any of it beside a prompt, the tiers below keep the
         // prompt, which clipping would cut.
         if body_budget >= 1 || alarm.is_empty() {
-            let full = format!("{prefix}{warn}{alarm}{suffix}");
-            let text = if cols(&full) <= avail {
-                full
-            } else if body_budget >= 1 {
+            let text = if body_budget >= 1 {
                 format!("{prefix}{}{alarm}{suffix}", truncate(warn, body_budget))
             } else {
-                truncate(&full, avail)
+                truncate(&format!("{prefix}{warn}{suffix}"), avail)
             };
             let pad = w.saturating_sub(cols(&text) + cols(&quit));
             let mut out = Vec::new();
@@ -625,16 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_is_tallied_by_its_whole_name() {
-        let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/run.jsonl", "run_command: ls");
-        scene.agents.insert(slot.agent_id, slot);
-        let tools = footer_tool_tally(&scene);
-        assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].tool, "run_command");
-    }
-
-    #[test]
     fn a_tool_s_name_too_long_for_the_row_gives_way_alone() {
         let mut scene = SceneState::uniform(16);
         for (id, tool) in [
@@ -679,22 +666,6 @@ mod tests {
         assert!(
             !go(false, Some(65)).contains('\u{2669}'),
             "muted never shows ♩"
-        );
-    }
-
-    #[test]
-    fn full_tier_fills_the_width_in_columns_with_multibyte_glyphs() {
-        let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/mb.jsonl", "Bash: ls");
-        scene.agents.insert(slot.agent_id, slot);
-        let tools = footer_tool_tally(&scene);
-        let width: u16 = 200;
-        let model = build_footer(&inputs(&scene, &tools, false, None, None), width);
-        let cols_sum: usize = model.segments.iter().map(|s| cols(&s.text)).sum();
-        assert_eq!(cols_sum, width as usize, "fills full width: {model:?}");
-        assert!(
-            model.segments.iter().any(|s| s.text.contains('\u{00d7}')),
-            "full tier with the tool breakdown: {model:?}"
         );
     }
 

@@ -3,16 +3,17 @@ use std::time::Instant;
 
 use super::health::FailureLatch;
 use super::liveness::{ProbeLadder, ProbeSnapshot, emit_session_exit, revouch_gated_files};
-use super::walk::{LOOK_BACK_BYTES, park_if_truncated_below_cursor, scan_root, walk_jsonl};
+use super::walk::{
+    decode_window, park_if_truncated_below_cursor, read_lines, scan_root, walk_jsonl,
+};
 use super::*;
 use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
 use crate::source::decoder::{
     HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
 };
-use crate::source::first_sight::{Registration, first_sight_start};
-use crate::source::{AgentEvent, Resolution, Transport};
-use crate::state::TurnKey;
+use crate::source::first_sight::{Registration, first_sight_start, holds_life};
+use crate::source::{AgentEvent, Transport};
 
 fn snap(pairs: &[(&str, i32)]) -> ProbeSnapshot {
     let mut s = ProbeSnapshot::default();
@@ -366,9 +367,21 @@ async fn walk_decoded(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
+    walk_vouched("test", path, window, decoders, &[], cursors, seen).await
+}
+
+async fn walk_vouched(
+    source: &str,
+    path: &Path,
+    window: Duration,
+    decoders: SourceDecoders,
+    live_ids: &[&str],
+    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
+    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
+) -> Vec<(Transport, AgentEvent)> {
     collected(async |tx: &TaggedSender| {
-        let source: Arc<str> = Arc::from("test");
-        let live = Arc::new(Mutex::new(HashSet::new()));
+        let source: Arc<str> = Arc::from(source);
+        let live = Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
         let ctx = WatchCtx {
             source: &source,
             cursors,
@@ -406,53 +419,6 @@ async fn a_walk_sending_past_the_channels_capacity_returns_every_event() {
     assert_eq!(calls, CALLS);
 }
 
-#[tokio::test]
-async fn first_sight_cwd_falls_back_to_the_path_deriver_when_content_has_none() {
-    fn derived_cwd(_p: &Path) -> Option<PathBuf> {
-        Some(PathBuf::from("/derived/proj"))
-    }
-    async fn first_sight_cwd(line: &str) -> PathBuf {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("updates.jsonl");
-        std::fs::write(&path, format!("{line}\n")).unwrap();
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-        let source: Arc<str> = Arc::from("test");
-        let decoders = SourceDecoders {
-            cwd_derive: derived_cwd,
-            ..t_decoders()
-        };
-        let cursors = Arc::new(Mutex::new(HashMap::new()));
-        let seen = Arc::new(Mutex::new(HashMap::new()));
-        let live = Arc::new(Mutex::new(HashSet::new()));
-        let ctx = WatchCtx {
-            source: &source,
-            cursors: &cursors,
-            seen: &seen,
-            tx: &tx,
-            window: Duration::from_secs(3600),
-            live: &live,
-            follower: None,
-        };
-        walk_jsonl(&path, decoders, &ctx, false).await;
-        drop(tx);
-        while let Ok((_, ev)) = rx.try_recv() {
-            if let AgentEvent::SessionStart { cwd, .. } = ev {
-                return cwd;
-            }
-        }
-        panic!("no SessionStart emitted for {line:?}");
-    }
-
-    assert_eq!(
-        first_sight_cwd(r#"{"x":1}"#).await,
-        PathBuf::from("/derived/proj")
-    );
-    assert_eq!(
-        first_sight_cwd(r#"{"cwd":"/content/proj"}"#).await,
-        PathBuf::from("/content/proj")
-    );
-}
-
 async fn walk_once_live(
     path: &Path,
     window: Duration,
@@ -460,27 +426,12 @@ async fn walk_once_live(
     cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
     seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
 ) -> Vec<(Transport, AgentEvent)> {
-    let live: Arc<Mutex<HashSet<String>>> =
-        Arc::new(Mutex::new(live_ids.iter().map(|s| s.to_string()).collect()));
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
     let decoders = SourceDecoders {
         decode_line: t_decode_stem_keyed,
         id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
         ..t_decoders()
     };
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window,
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    drain_events(&mut rx)
+    walk_vouched("test", path, window, decoders, live_ids, cursors, seen).await
 }
 
 fn backdate_one_hour(path: &Path) {
@@ -591,6 +542,44 @@ async fn a_turnless_tail_gates_even_though_the_newest_turn_is_off_window() {
             .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
         "a tail of nothing but sidecar lines is EVIDENCE the recent write was \
          metadata, not an absence of evidence"
+    );
+}
+
+/// Its writer's process vouches for it, so no metadata before a half-written line
+/// has the walk park past that line.
+#[tokio::test]
+async fn a_live_sessions_half_written_line_behind_metadata_is_read_once_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
+    let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}"#;
+    let (half, rest) = line.split_at(line.len() / 2);
+    let decoders = SourceDecoders {
+        decode_line: decode_cc_line,
+        activity_recency: cc_activity_recency,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
+        ..t_decoders()
+    };
+    let (cursors, seen) = (Arc::default(), Arc::default());
+    let walk = async |body: String| {
+        tokio::fs::write(&path, body).await.unwrap();
+        let window = Duration::from_secs(3600);
+        walk_vouched(
+            "test",
+            &path,
+            window,
+            decoders,
+            &[LIVE_UUID],
+            &cursors,
+            &seen,
+        )
+        .await
+    };
+    let before = cc_metadata_touched_transcript();
+    walk(format!("{before}{half}")).await;
+    let events = walk(format!("{before}{half}{rest}\n")).await;
+    assert!(
+        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
+        "{events:?}"
     );
 }
 
@@ -726,54 +715,6 @@ async fn gated_fixture(
 }
 
 #[tokio::test]
-async fn walk_jsonl_honors_the_classifier() {
-    fn skip_full(p: &Path) -> PathKind {
-        if p.file_name().and_then(|s| s.to_str()) == Some("transcript_full.jsonl") {
-            PathKind::Ignored
-        } else {
-            PathKind::Session
-        }
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let kept = dir.path().join("transcript.jsonl");
-    let dropped = dir.path().join("transcript_full.jsonl");
-    tokio::fs::write(&kept, "{\"type\":\"x\"}\n").await.unwrap();
-    tokio::fs::write(&dropped, "{\"type\":\"x\"}\n")
-        .await
-        .unwrap();
-
-    let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let decoders = SourceDecoders {
-        classifier: skip_full,
-        ..t_decoders()
-    };
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(60),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(dir.path(), decoders, &ctx, false).await;
-
-    let cursors = cursors.lock().await;
-    assert!(
-        cursors.contains_key(&kept),
-        "the admitted transcript.jsonl must be processed"
-    );
-    assert!(
-        !cursors.contains_key(&dropped),
-        "transcript_full.jsonl must be filtered before any cursor work"
-    );
-}
-
-#[tokio::test]
 async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_record() {
     // A title line decides nothing, as omp's title slot doesn't.
     fn head(bytes: &[u8]) -> HeadVerdict {
@@ -795,26 +736,13 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
         .await
         .unwrap();
 
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
+    let (cursors, seen) = (Arc::default(), Arc::default());
     let decoders = SourceDecoders {
         head_filter: Some(head),
         ..t_decoders()
     };
-    let walk = async |tx: &TaggedSender| {
-        let ctx = WatchCtx {
-            source: &source,
-            cursors: &cursors,
-            seen: &seen,
-            tx,
-            window: Duration::from_secs(60),
-            live: &live,
-            follower: None,
-        };
-        walk_jsonl(dir.path(), decoders, &ctx, false).await;
-    };
+    let window = Duration::from_secs(60);
+    let walk = || walk_decoded(dir.path(), window, decoders, &cursors, &seen);
     let started = |events: Vec<(Transport, AgentEvent)>| -> Vec<AgentId> {
         (events.into_iter())
             .filter(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }))
@@ -822,7 +750,7 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
             .collect()
     };
 
-    assert_eq!(started(collected(walk).await), []);
+    assert_eq!(started(walk().await), []);
     assert_eq!(seen.lock().await.get(&sidecar), Some(&Sight::Refused));
     assert!(
         !cursors.lock().await.contains_key(&born),
@@ -837,7 +765,7 @@ async fn a_refused_head_never_registers_and_an_undecided_one_waits_for_its_recor
     append(&sidecar, "{\"type\":\"call\"}\n");
     append(&born, "{\"type\":\"header\"}\n");
     let id = |path: &Path| AgentId::from_parts("test", &default_id_from_path(path));
-    assert_eq!(started(collected(walk).await), [id(&born)]);
+    assert_eq!(started(walk().await), [id(&born)]);
 }
 
 #[tokio::test]
@@ -851,25 +779,13 @@ async fn a_header_past_the_first_read_is_still_found() {
     )
     .await
     .unwrap();
-    let source: Arc<str> = Arc::from("test");
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let live = Arc::new(Mutex::new(HashSet::new()));
+    let (cursors, seen) = (Arc::default(), Arc::default());
     let decoders = SourceDecoders {
         head_filter: Some(crate::source::omp::omp_head),
         ..t_decoders()
     };
-    let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(60),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(dir.path(), decoders, &ctx, false).await;
+    let window = Duration::from_secs(60);
+    walk_decoded(dir.path(), window, decoders, &cursors, &seen).await;
     assert!(cursors.lock().await.contains_key(&late));
 }
 
@@ -897,393 +813,15 @@ async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
         std::fs::write(dir.path().join(name), &line).unwrap();
         let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
         let decoders = watcher.expect("it has transcripts").decoders;
-        let events = collected(async |tx: &TaggedSender| {
-            let ctx = WatchCtx {
-                source: &Arc::from(source),
-                cursors: &Default::default(),
-                seen: &Default::default(),
-                tx,
-                window: Duration::from_secs(60),
-                live: &Default::default(),
-                follower: None,
-            };
-            walk_jsonl(dir.path(), decoders, &ctx, false).await;
-        })
-        .await;
+        let window = Duration::from_secs(60);
+        let (cursors, seen) = (Arc::default(), Arc::default());
+        let events = walk_vouched(source, dir.path(), window, decoders, &[], &cursors, &seen).await;
         let started = (events.iter()).any(|(_, ev)| matches!(ev, AgentEvent::SessionStart { .. }));
         assert_eq!(started, shows, "{source}");
     }
 }
 
-#[tokio::test]
-async fn an_oversized_append_revives_an_ended_transcript_only_on_life() {
-    // The last row's final line is longer than the activity tail's window.
-    let long_tool = format!(
-        "{{\"type\":\"tool_use\",\"pad\":\"{}\"}}\n",
-        "x".repeat(super::walk::TAIL_BYTES as usize * 2)
-    );
-    for (filler, last, revives) in [
-        ("{\"type\":\"usage\"}\n", "", false),
-        ("{\"type\":\"tool_use\"}\n", "", true),
-        ("{\"type\":\"usage\"}\n", long_tool.as_str(), true),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ended-big.jsonl");
-        std::fs::write(&path, "{\"type\":\"tool_use\"}\n").unwrap();
-        let cursors = Arc::new(Mutex::new(HashMap::new()));
-        let seen = Arc::new(Mutex::new(HashMap::new()));
-        let window = Duration::from_secs(3600);
-        let append = |bytes: &[u8]| {
-            std::fs::OpenOptions::new()
-                .append(true)
-                .open(&path)
-                .unwrap()
-                .write_all(bytes)
-                .unwrap();
-        };
-        walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
-        append(b"{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
-        walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
-        assert!(
-            matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
-            "fixture: ended"
-        );
-
-        let span = filler.repeat(70_000) + last;
-        assert!(
-            span.len() as u64 > super::walk::MAX_PENDING_BYTES,
-            "fixture: oversized"
-        );
-        append(span.as_bytes());
-        let events = walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
-        assert_eq!(
-            events
-                .iter()
-                .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-            revives,
-            "an oversized {filler:?} span ending {:?} revives only on life: {events:?}",
-            last.get(..24)
-        );
-    }
-}
-
-#[tokio::test]
-async fn gated_file_registers_on_oversized_first_append() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gated-big.jsonl");
-    let initial = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-    let (cursors, seen) = gated_fixture(&path, initial).await;
-
-    let mut full = String::from(initial);
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    tokio::fs::write(&path, &full).await.unwrap();
-    assert!(
-        (full.len() - initial.len()) as u64 > super::walk::MAX_PENDING_BYTES,
-        "the appended span must exceed MAX_PENDING_BYTES"
-    );
-
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let expected = AgentId::from_parts("test", &default_id_from_path(&path));
-    assert!(
-        events.iter().any(|(_, e)| matches!(
-            e,
-            AgentEvent::SessionStart { agent_id, .. } if *agent_id == expected
-        )),
-        "a gated file's oversized first append must register the agent, got {events:?}"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "cursor must advance to EOF"
-    );
-}
-
-/// A stand-in for omp's line-1 title slot: names the session from the head.
-fn t_head_label(v: &serde_json::Value) -> Option<String> {
-    let t = v.get("title")?.as_str()?;
-    (!t.is_empty()).then(|| format!("t·{t}"))
-}
-
-async fn walk_once_with_head_label(
-    path: &Path,
-    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-) -> Vec<(Transport, AgentEvent)> {
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(64);
-    let source: Arc<str> = Arc::from("test");
-    let decoders = SourceDecoders {
-        head_label: Some(t_head_label),
-        ..t_decoders()
-    };
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    drain_events(&mut rx)
-}
-
-const CODEX_CHILD: &str = "01a14e51-6b67-7d71-bf09-674db3be3c5e";
 const CODEX_ROOT: &str = "01a14e51-5f02-7a71-aed3-a441edeac91d";
-
-/// A codex child's head: its rollout path is flat, so its parent rides this
-/// `session_meta` line (the shape a recorded 0.163.0 child rollout carries).
-fn codex_child_head() -> String {
-    format!(
-        "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{CODEX_CHILD}\",\
-         \"parent_thread_id\":\"{CODEX_ROOT}\",\"cwd\":\"/repo\"}}}}\n"
-    )
-}
-
-fn codex_child_path(dir: &Path) -> PathBuf {
-    dir.join(format!("rollout-2026-10-18T02-22-01-{CODEX_CHILD}.jsonl"))
-}
-
-/// One codex walk of `path`: each first sight's `(agent, parent)`.
-async fn codex_first_sights(
-    path: &Path,
-    cursors: &Arc<Mutex<HashMap<PathBuf, u64>>>,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-) -> Vec<(AgentId, Option<AgentId>)> {
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(64);
-    let source: Arc<str> = Arc::from(crate::source::codex::SOURCE_NAME);
-    let decoders = SourceDecoders {
-        decode_line: crate::source::codex::decode_codex_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::codex::codex_id_from_path),
-        ..t_decoders()
-    };
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors,
-        seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
-    };
-    walk_jsonl(path, decoders, &ctx, false).await;
-    drop(tx);
-    let mut starts = Vec::new();
-    while let Ok((_, e)) = rx.try_recv() {
-        if let AgentEvent::SessionStart {
-            agent_id,
-            parent_id,
-            ..
-        } = e
-        {
-            starts.push((agent_id, parent_id));
-        }
-    }
-    starts
-}
-
-fn the_parented_child() -> Vec<(AgentId, Option<AgentId>)> {
-    vec![(
-        AgentId::from_parts("codex", CODEX_CHILD),
-        Some(AgentId::from_parts("codex", CODEX_ROOT)),
-    )]
-}
-
-#[tokio::test]
-async fn a_codex_child_rollouts_first_sight_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = codex_child_path(dir.path());
-    tokio::fs::write(&path, codex_child_head()).await.unwrap();
-    let (cursors, seen) = Default::default();
-    assert_eq!(
-        codex_first_sights(&path, &cursors, &seen).await,
-        the_parented_child()
-    );
-}
-
-/// The oversized path reads only the head, which must still carry the parent.
-#[tokio::test]
-async fn an_oversized_codex_child_rollouts_first_sight_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = codex_child_path(dir.path());
-    let mut full = codex_child_head();
-    full.push_str(&"{\"type\":\"event_msg\"}\n".repeat(60_000));
-    assert!(full.len() as u64 > super::walk::MAX_PENDING_BYTES);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let (cursors, seen) = Default::default();
-    assert_eq!(
-        codex_first_sights(&path, &cursors, &seen).await,
-        the_parented_child()
-    );
-}
-
-/// A revived gated rollout reads its parent off the head too: the append
-/// carries none, though its `turn_context` carries a cwd.
-#[tokio::test]
-async fn a_revived_codex_child_rollout_names_its_parent() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = codex_child_path(dir.path());
-    let (cursors, seen) = gated_fixture(&path, &codex_child_head()).await;
-    let mut full = codex_child_head();
-    full.push_str("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n");
-    full.push_str("{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/repo\"}}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-    assert_eq!(
-        codex_first_sights(&path, &cursors, &seen).await,
-        the_parented_child()
-    );
-}
-
-fn first_rename(events: &[(Transport, AgentEvent)]) -> Option<&str> {
-    events.iter().find_map(|(_, e)| match e {
-        AgentEvent::Rename { label, .. } => Some(label.as_str()),
-        _ => None,
-    })
-}
-
-/// The oversized path skips the whole backlog, so the decoder never reaches a
-/// head-borne title — the bounded head read is its ONLY carrier. Without it a
-/// big transcript registers under the cwd basename every concurrent session in
-/// one repo shares.
-#[tokio::test]
-async fn oversized_first_sight_names_the_slot_from_the_head_label() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.jsonl");
-    let mut full = String::from("{\"type\":\"title\",\"title\":\"Ship the parser\"}\n");
-    full.push_str("{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n");
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    tokio::fs::write(&path, &full).await.unwrap();
-    assert!(
-        full.len() as u64 > super::walk::MAX_PENDING_BYTES,
-        "the span must exceed MAX_PENDING_BYTES to take the oversized path"
-    );
-
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let events = walk_once_with_head_label(&path, &cursors, &seen).await;
-    assert_eq!(
-        first_rename(&events),
-        Some("t·Ship the parser"),
-        "the head label must win over the path's, got {events:?}"
-    );
-}
-
-/// The head label is an OVERRIDE, not a requirement: a head with none leaves
-/// the path's name.
-#[tokio::test]
-async fn oversized_first_sight_falls_back_to_the_paths_name_without_a_head_label() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big-untitled.jsonl");
-    let mut full = String::from("{\"type\":\"title\",\"title\":\"\"}\n");
-    full.push_str("{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n");
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let events = walk_once_with_head_label(&path, &cursors, &seen).await;
-    assert_eq!(
-        first_rename(&events),
-        t_label(&path).as_deref(),
-        "an empty title must leave the path's name, got {events:?}"
-    );
-}
-
-/// A GATED file revived by an append reads only the tail, which is likewise
-/// past a head-borne title — the same head read has to carry it.
-#[tokio::test]
-async fn revived_gated_file_still_names_the_slot_from_the_head_label() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("revived.jsonl");
-    let initial = "{\"type\":\"title\",\"title\":\"Ship the parser\"}\n";
-    let (cursors, seen) = gated_fixture(&path, initial).await;
-
-    // The append carries NO cwd, so first-sight falls back to the head read.
-    let mut full = String::from(initial);
-    full.push_str("{\"type\":\"assistant\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let events = walk_once_with_head_label(&path, &cursors, &seen).await;
-    assert_eq!(
-        first_rename(&events),
-        Some("t·Ship the parser"),
-        "a revival must recover the head title, got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn gated_file_oversized_ended_append_stays_unregistered() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gated-big-ended.jsonl");
-    let initial = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-    let (cursors, seen) = gated_fixture(&path, initial).await;
-
-    let mut full = String::from(initial);
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    full.push_str("{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let expected = AgentId::from_parts("test", &default_id_from_path(&path));
-    assert!(
-        events.iter().any(
-            |(_, e)| matches!(e, AgentEvent::SessionEnd { agent_id, as_child: false } if *agent_id == expected)
-        ),
-        "the buried terminator must still emit SessionEnd, got {events:?}"
-    );
-    assert!(
-        !events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "an ended oversized span must not register a ghost, got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn gated_file_oversized_metadata_only_append_stays_unregistered() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gated-big-sidecar.jsonl");
-    let initial = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-    let (cursors, seen) = gated_fixture(&path, initial).await;
-
-    let mut full = String::from(initial);
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    let sidecar = "{\"type\":\"custom-title\",\"sessionId\":\"s\"}\n";
-    full.push_str(&sidecar.repeat((super::walk::TAIL_BYTES as usize / sidecar.len()) + 8));
-    tokio::fs::write(&path, &full).await.unwrap();
-    assert!(
-        (full.len() - initial.len()) as u64 > super::walk::MAX_PENDING_BYTES,
-        "the appended span must exceed MAX_PENDING_BYTES"
-    );
-
-    let events = walk_once_with_recency(
-        &path,
-        Duration::from_secs(60),
-        decode_cc_line,
-        cc_activity_recency,
-        &cursors,
-        &seen,
-    )
-    .await;
-    assert!(
-        !events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "an oversized span whose tail is pure metadata must not register, got {events:?}"
-    );
-    assert!(
-        !seen.lock().await.contains_key(&path),
-        "and it must not claim `seen` either"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "the cursor must still advance to EOF"
-    );
-}
 
 #[tokio::test]
 async fn session_end_ends_its_claim_so_later_activity_re_registers() {
@@ -1325,7 +863,7 @@ async fn session_end_ends_its_claim_so_later_activity_re_registers() {
         "the structural end must decode to SessionEnd, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "SessionEnd must END `seen` (not remove it) so a revival can \
          re-register while the re-vouch sweep still skips the path"
     );
@@ -1389,7 +927,7 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), ended_at)])));
     let seen = Arc::new(Mutex::new(HashMap::from([(
         path.clone(),
-        Sight::ended(None, None),
+        Sight::Ended(None),
     )])));
 
     let mut f = std::fs::OpenOptions::new()
@@ -1410,14 +948,13 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
     );
     assert!(matches!(
         seen.lock().await.get(&path),
-        Some(Sight::Ended { .. })
+        Some(Sight::Ended(_))
     ));
 }
 
 /// A resume a decoder bears, a child it spawns, its call and its shutdown in one
 /// read: read live, the session walks in and out with its call counted; replayed,
-/// the read registers nothing, the resume's own start included, and still sends
-/// the child's.
+/// the read seats no one, the child included.
 #[tokio::test]
 async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
     const SHUTDOWN: &str = r#"{"type":"session.shutdown","data":{"shutdownType":"routine"},"id":"s1","timestamp":"t"}"#;
@@ -1441,7 +978,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), cursor)])));
         let seen = Arc::new(Mutex::new(HashMap::from([(
             path.clone(),
-            Sight::ended(None, None),
+            Sight::Ended(None),
         )])));
 
         let mut f = std::fs::OpenOptions::new()
@@ -1463,7 +1000,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
                 .count()
         };
         if replayed {
-            assert_eq!((starts(false), starts(true)), (0, 1), "{events:?}");
+            assert_eq!((starts(false), starts(true)), (0, 0), "{events:?}");
         } else {
             assert_eq!(
                 walked_in_and_out(&office_after(&events)),
@@ -1472,7 +1009,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
             );
         }
         assert!(
-            matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+            matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
             "replayed {replayed}"
         );
     }
@@ -1500,7 +1037,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
     append(b"{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
     walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "fixture: ended"
     );
 
@@ -1515,7 +1052,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
         "a trailer that proves no life must not resurrect the ended session, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "the claim stays ended, so a real revival still re-registers"
     );
 
@@ -1677,7 +1214,6 @@ fn t_decoders() -> SourceDecoders {
         head_filter: None,
         meta_file: None,
         cwd_derive: no_cwd_from_path,
-        head_label: None,
     }
 }
 
@@ -1726,7 +1262,7 @@ async fn a_decoded_terminators_ended_claim_is_not_revouched_into_a_full_replay()
         "the decoded terminator must be forwarded, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "the claim must be ENDED (`Sight::Ended`), not removed — removal is exactly \
          what exposes the path to the re-vouch replay below"
     );
@@ -1758,59 +1294,6 @@ async fn a_decoded_terminators_ended_claim_is_not_revouched_into_a_full_replay()
         cursors.lock().await.get(&path).copied(),
         Some(file_len),
         "the ended path's cursor must stay parked at EOF (no reset-to-0 replay)"
-    );
-}
-
-#[tokio::test]
-async fn oversized_ended_skip_ends_its_claim_so_later_activity_re_registers() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big-resumed.jsonl");
-    let initial = "{\"type\":\"assistant\",\"cwd\":\"/repo\"}\n";
-    tokio::fs::write(&path, initial).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let window = Duration::from_secs(3600);
-    let events = walk_once(&path, window, &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "live first sight must register, got {events:?}"
-    );
-
-    let mut full = String::from(initial);
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    full.push_str("{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-    let events = walk_once(&path, window, &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionEnd { .. })),
-        "the buried terminator must emit SessionEnd, got {events:?}"
-    );
-    assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended { .. })),
-        "the oversized-ended skip must end `seen`"
-    );
-
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::write_all(&mut f, b"{\"type\":\"tool_use\"}\n")
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
-    drop(f);
-    let events = walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "post-end activity must re-register the agent, got {events:?}"
     );
 }
 
@@ -1859,125 +1342,190 @@ async fn walk_jsonl_gates_a_first_sight_stale_file() {
     assert_eq!(cursor, Some(len), "stale file must be seeded at EOF");
 }
 
+/// However long a transcript is, all of it is read: on the first sight of one at
+/// work, and on the next append to one met idle.
 #[tokio::test]
-async fn known_oversized_tail_emits_session_end_if_the_skipped_span_ended() {
+async fn a_long_transcript_is_read_whole() {
+    const TOOL: &str = "{\"type\":\"tool_use\"}\n";
+
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.jsonl");
-    let initial = "{\"type\":\"assistant\",\"cwd\":\"/r\"}\n";
-    tokio::fs::write(&path, initial).await.unwrap();
-    let seeded = initial.len() as u64;
-
-    let mut full = String::from(initial);
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    full.push_str("{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-    let len = full.len() as u64;
-    assert!(
-        len - seeded > super::walk::MAX_PENDING_BYTES,
-        "the appended span must exceed MAX_PENDING_BYTES"
-    );
-
-    let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), seeded)])));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
-    let source: Arc<str> = Arc::from("test");
-    let decoders = t_decoders();
-    let live = Arc::new(Mutex::new(HashSet::new()));
-    let ctx = WatchCtx {
-        source: &source,
-        cursors: &cursors,
-        seen: &seen,
-        tx: &tx,
-        window: Duration::from_secs(3600),
-        live: &live,
-        follower: None,
+    let path = dir.path().join("long.jsonl");
+    let long = format!("{TOOL}\"{}\"\n{TOOL}", "x".repeat(3 << 20));
+    let calls = async |(cursors, seen)| {
+        let window = Duration::from_secs(60);
+        let events = walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
+        let calls = events
+            .iter()
+            .filter(|(_, ev)| matches!(ev, AgentEvent::ToolUseStart { .. }));
+        calls.count()
     };
-    walk_jsonl(&path, decoders, &ctx, false).await;
-    drop(tx);
 
-    let events = drain_events(&mut rx);
-    let expected = AgentId::from_parts("test", &default_id_from_path(&path));
-    assert!(
-        events.iter().any(
-            |(_, e)| matches!(e, AgentEvent::SessionEnd { agent_id, as_child: false } if *agent_id == expected)
-        ),
-        "a buried session_end in the skipped span must still emit SessionEnd, got {events:?}"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(len),
-        "cursor must advance to EOF"
-    );
+    std::fs::write(&path, &long).unwrap();
+    assert_eq!(calls(Default::default()).await, 2);
+
+    let idle = gated_fixture(&path, &long).await;
+    std::fs::write(&path, long + TOOL).unwrap();
+    assert_eq!(calls(idle).await, 3);
 }
 
-#[tokio::test]
-async fn gated_revive_falls_back_to_head_cwd_when_tail_has_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rollout-gated.jsonl");
-    let head = "{\"type\":\"meta\",\"cwd\":\"/repo/head\",\"id\":\"u\"}\n";
-    let (cursors, seen) = gated_fixture(&path, head).await;
-
-    let mut full = String::from(head);
-    full.push_str("{\"type\":\"assistant\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let cwds: Vec<PathBuf> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => Some(cwd.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        cwds,
-        vec![PathBuf::from("/repo/head")],
-        "the revive SessionStart must carry the head cwd, got {events:?}"
-    );
+/// What each desk still taken says of its session.
+fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
+    let office = office_after(events);
+    let desk = |slot: &crate::AgentSlot| {
+        format!(
+            "{} in {:?}, {} calls, {} tokens, {:?}, a child: {}",
+            slot.label.text(),
+            slot.cwd,
+            slot.tool_call_count,
+            slot.tokens_used,
+            slot.model,
+            slot.parent_id.is_some()
+        )
+    };
+    let seated = office.agents.values().filter(|s| s.exiting_at.is_none());
+    seated.map(desk).collect()
 }
 
+/// A session whose transcript so far holds only its sidecar lines gets its desk
+/// from the next line of work, and its folder from the next that names one. Composed
+/// lines, as a recording blanks the types that tell them apart
+/// (`claude_code/fixtures/tool-run-hermetic`, whose first names no folder).
 #[tokio::test]
-async fn gated_file_revives_on_small_append_with_tail_cwd() {
+async fn a_session_met_before_its_first_line_of_work_is_seated_by_it() {
+    let lines = [
+        serde_json::json!({"type": "api-request-route", "sessionId": LIVE_UUID}),
+        serde_json::json!({"type": "queue-operation", "operation": "enqueue"}),
+        serde_json::json!({
+            "type": "user", "cwd": "/work/proj",
+            "message": {"role": "user", "content": "hi"}
+        }),
+    ];
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gated-small.jsonl");
-    let head = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-    let (cursors, seen) = gated_fixture(&path, head).await;
+    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
+    let source = crate::source::claude_code::SOURCE_NAME;
+    let watcher = JsonlWatcher::new(dir.path().to_owned(), source.to_owned());
+    let decoders = watcher.expect("it has transcripts").decoders;
+    let (cursors, seen) = Default::default();
+    let (mut written, mut events, mut desks) = (String::new(), Vec::new(), Vec::new());
+    for line in lines {
+        written += &format!("{line}\n");
+        std::fs::write(&path, &written).unwrap();
+        let (window, live) = (Duration::MAX, [LIVE_UUID]);
+        events.extend(walk_vouched(source, &path, window, decoders, &live, &cursors, &seen).await);
+        let office = office_after(&events);
+        let seated = office.agents.values();
+        desks.push(
+            seated
+                .map(|s| s.label.text().to_string())
+                .collect::<Vec<_>>(),
+        );
+    }
+    let expected = [&[][..], &["cc"], &["cc·proj"]];
+    assert_eq!(desks, expected, "{events:?}");
+}
 
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::write_all(
-        &mut f,
-        b"{\"type\":\"assistant\",\"cwd\":\"/repo/tail\"}\n",
-    )
-    .await
-    .unwrap();
-    tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
-    drop(f);
+/// However its reads cut a transcript past its session's last end, the session gets
+/// the desk that one read of it all gives: every recorded transcript up to the last
+/// line that decodes to a start or a turn's traffic, cut after that end, or its first
+/// line if it names none, and after each line since, the part before first met at
+/// work or idle past the window.
+#[tokio::test]
+async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
+    use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
 
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let expected = AgentId::from_parts("test", &default_id_from_path(&path));
-    let starts: Vec<(AgentId, PathBuf)> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { agent_id, cwd, .. } => Some((*agent_id, cwd.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        vec![(expected, PathBuf::from("/repo/tail"))],
-        "the small-append revive must register exactly once, carrying the APPEND's cwd, got {events:?}"
-    );
-    assert!(
-        events.iter().any(|(_, e)| matches!(
-            e,
-            AgentEvent::Rename { agent_id, .. } if *agent_id == expected
-        )),
-        "the revive must emit the Rename half of the registration pair, got {events:?}"
-    );
+    /// What the scans of a root send, one for each of `parts` `file` grows by.
+    async fn scanned(
+        source: &str,
+        file: &Path,
+        decoders: SourceDecoders,
+        parts: &[&[WireLine]],
+        idle: bool,
+    ) -> Vec<(Transport, AgentEvent)> {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let (cursors, seen, mut read) = <(Arc<_>, Arc<_>, RootRead)>::default();
+        let (mut written, mut sent) = (String::new(), Vec::new());
+        for (nth, part) in parts.iter().enumerate() {
+            written += &WireLine::file_text(part);
+            std::fs::write(&path, &written).unwrap();
+            if idle && nth == 0 {
+                backdate_one_hour(&path);
+            }
+            let events = collected(async |tx: &TaggedSender| {
+                let ctx = WatchCtx {
+                    source: &Arc::from(source),
+                    cursors: &cursors,
+                    seen: &seen,
+                    tx,
+                    window: Duration::from_secs(60),
+                    live: &Arc::default(),
+                    follower: None,
+                };
+                scan_root(root.path(), decoders, &ctx, &mut read).await;
+            });
+            let events = events.await;
+            assert!(!idle || nth > 0 || events.is_empty(), "premise: {events:?}");
+            sent.extend(events);
+        }
+        sent
+    }
+
+    let mut unchecked = Vec::new();
+    for row in crate::source::registry::REGISTRY {
+        let source = row.name;
+        if crate::source::registry::transcript_for(source).is_none() {
+            continue;
+        }
+        let watcher = JsonlWatcher::new(PathBuf::new(), source.to_owned());
+        let decoders = SourceDecoders {
+            // A recorded turn's timestamp is old, so the source's own reader gates a
+            // first sight of the whole file as history.
+            activity_recency: super::no_activity_recency,
+            ..watcher.expect("it has transcripts").decoders
+        };
+        let mut compared = 0;
+        for scenario in std::fs::read_dir(fixtures_dir(&sources_root(), source)).unwrap() {
+            let scenario = scenario.unwrap().path();
+            for transcript in transcripts_in(source, &scenario) {
+                let file = transcript.strip_prefix(&scenario).unwrap();
+                let mut lines = WireLine::read_recorded(&transcript).expect("recorded");
+                let drive = Drive::transcript_at(source, &transcript).expect("a transcript");
+                let last = drive.last_line_to(&lines, |e| holds_life([e]));
+                lines.truncate(last.map_or(0, |last| last + 1));
+                let whole = desks(&scanned(source, file, decoders, &[&lines], false).await);
+                // A desk still walking out of an ended life keeps its counts on a
+                // resume, so a session that resumes is cut after its end.
+                let end = drive.last_line_to(&lines, |e| {
+                    matches!(
+                        e,
+                        AgentEvent::SessionEnd {
+                            as_child: false,
+                            ..
+                        }
+                    )
+                });
+                let first = end.map_or(1, |end| end + 1);
+                for (cut, idle) in (first..lines.len()).flat_map(|cut| [(cut, false), (cut, true)])
+                {
+                    let (head, tail) = lines.split_at(cut);
+                    let events = scanned(source, file, decoders, &[head, tail], idle).await;
+                    assert_eq!(
+                        desks(&events),
+                        whole,
+                        "{transcript:?} cut after line {cut}, idle: {idle}, {events:?}"
+                    );
+                    compared += whole.len();
+                }
+            }
+        }
+        if compared == 0 {
+            unchecked.push(source);
+        }
+    }
+    // None of grok's recorded lines decodes to a start or a turn's traffic, so none
+    // of its transcripts is cut, and no desk is compared.
+    assert_eq!(unchecked, [crate::source::grok::SOURCE_NAME]);
 }
 
 #[tokio::test]
@@ -2082,48 +1630,6 @@ async fn probe_never_gates_a_recent_file() {
             .iter()
             .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
         "a recent file must register regardless of the probe, got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn probe_live_oversized_stale_file_registers_via_head_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
-    let mut full = String::from("{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n");
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    assert!(
-        full.len() > MAX_PENDING,
-        "body must exceed MAX_PENDING_BYTES"
-    );
-    tokio::fs::write(&path, &full).await.unwrap();
-    backdate_one_hour(&path);
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_once_live(
-        &path,
-        Duration::from_secs(60),
-        &[LIVE_UUID],
-        &cursors,
-        &seen,
-    )
-    .await;
-    let cwds: Vec<PathBuf> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => Some(cwd.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        cwds,
-        vec![PathBuf::from("/repo/head")],
-        "the oversized probe-live first sight must register with the head cwd, got {events:?}"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "backlog must be skipped to EOF, not replayed"
     );
 }
 
@@ -2233,50 +1739,28 @@ fn drifting(t: &str, s: &str, v: serde_json::Value) -> Vec<AgentEvent> {
 
 /// A first sight's verdict on its tail decodes silently: the read that sends
 /// those lines' events breadcrumbs each line's drift once.
-#[tokio::test]
-async fn a_first_sights_verdict_leaves_drift_to_the_read() {
-    let (logs, _guard) = crate::test_capture::capture_warns();
+#[test]
+fn a_first_sights_verdict_leaves_drift_to_the_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fresh.jsonl");
     let lines = "{\"type\":\"assistant\",\"cwd\":\"/repo\"}\n{\"type\":\"assistant\"}\n";
-    tokio::fs::write(&path, lines).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let events = walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    assert!(
-        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "{events:?}"
-    );
-    let logs = logs.contents();
-    let breadcrumbs = logs.matches(crate::source::drift::TARGET).count();
-    assert_eq!(breadcrumbs, lines.lines().count(), "{logs}");
-}
-
-/// The oversized twin: on an ended path both verdicts on the skipped span's
-/// tail, its end and its revive, decode silently, and the rescan that seeds
-/// from that tail breadcrumbs each of its lines once.
-#[tokio::test]
-async fn an_oversized_skips_verdicts_leave_drift_to_the_rescan() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("ended-big.jsonl");
-    tokio::fs::write(&path, HEAD_LINE).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    seen.lock()
-        .await
-        .insert(path.clone(), Sight::ended(None, None));
-    let full = oversized_body(&["{\"type\":\"tool_use\"}\n".to_string()]);
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let (logs, _guard) = crate::test_capture::capture_warns();
-    walk_once_with(&path, Duration::from_secs(3600), drifting, &cursors, &seen).await;
-    let window = &full.as_bytes()[full.len() - LOOK_BACK_BYTES as usize..];
-    let from_first_whole = &window[crate::source::admit::first_whole_line(window, false)..];
-    let rescanned = crate::source::admit::lines(from_first_whole).count();
-    let logs = logs.contents();
-    let breadcrumbs = logs.matches(crate::source::drift::TARGET).count();
-    assert_eq!(breadcrumbs, rescanned, "{logs}");
+    std::fs::write(&path, lines).unwrap();
+    let decoders = SourceDecoders {
+        decode_line: drifting,
+        ..t_decoders()
+    };
+    let source: Arc<str> = Arc::from("test");
+    let breadcrumbs = |decode: &dyn Fn()| {
+        let logs = crate::test_capture::capture_logs(decode);
+        logs.matches(crate::source::drift::TARGET).count()
+    };
+    let verdict = breadcrumbs(&|| {
+        decode_window(lines.as_bytes(), &path, &source, decoders);
+    });
+    let read = breadcrumbs(&|| {
+        read_lines(&path, 0..u64::MAX, &source, decoders).unwrap();
+    });
+    assert_eq!((verdict, read), (0, lines.lines().count()));
 }
 
 /// The refusal leaves the path unseen, as first sight's gate does, so a resume
@@ -2345,46 +1829,6 @@ async fn a_revouch_refuses_an_ended_transcript_until_its_next_append() {
 }
 
 #[tokio::test]
-async fn probe_live_oversized_ended_first_sight_stays_unregistered() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(format!("{LIVE_UUID}.jsonl"));
-    let mut full = String::from("{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n");
-    full.push_str(&"{\"type\":\"assistant\"}\n".repeat(60_000));
-    full.push_str("{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
-    assert!(
-        full.len() > MAX_PENDING,
-        "body must exceed MAX_PENDING_BYTES"
-    );
-    tokio::fs::write(&path, &full).await.unwrap();
-    backdate_one_hour(&path);
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_once_live(
-        &path,
-        Duration::from_secs(60),
-        &[LIVE_UUID],
-        &cursors,
-        &seen,
-    )
-    .await;
-    assert!(
-        events.is_empty(),
-        "an ended oversized probe-admitted first sight must not register a ghost \
-         (and its terminator is a reducer no-op for the unknown id it parks), got {events:?}"
-    );
-    assert!(
-        !seen.lock().await.contains_key(&path),
-        "an ended oversized probe-admitted first sight must not claim/register"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "backlog must be skipped to EOF, not replayed"
-    );
-}
-
-#[tokio::test]
 async fn probe_parent_uuid_does_not_admit_subagent_transcript() {
     let dir = tempfile::tempdir().unwrap();
     let sub_dir = dir.path().join(LIVE_UUID).join("subagents");
@@ -2417,9 +1861,7 @@ async fn probe_parent_uuid_does_not_admit_subagent_transcript() {
     );
 }
 
-const FILLER_LINE: &str = "{\"type\":\"assistant\"}\n";
 const HEAD_LINE: &str = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-const MAX_PENDING: usize = super::walk::MAX_PENDING_BYTES as usize;
 
 fn task_dispatch_line(tuid: &str) -> String {
     serde_json::json!({
@@ -2433,43 +1875,6 @@ fn task_dispatch_line(tuid: &str) -> String {
     })
     .to_string()
         + "\n"
-}
-
-fn task_result_line(tuid: &str) -> String {
-    serde_json::json!({
-        "type": "message",
-        "message": { "role": "toolResult", "toolCallId": tuid }
-    })
-    .to_string()
-        + "\n"
-}
-
-fn oversized_body(tail_lines: &[String]) -> String {
-    let mut full = String::from(HEAD_LINE);
-    while full.len() <= MAX_PENDING + 4096 {
-        full.push_str(FILLER_LINE);
-    }
-    for l in tail_lines {
-        full.push_str(l);
-    }
-    full
-}
-
-fn task_start_tuids(events: &[(Transport, AgentEvent)]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|(t, e)| match e {
-            AgentEvent::ToolUseStart {
-                tool_use_id: Some(tuid),
-                detail: Some(d),
-                ..
-            } if d.is_task() => {
-                assert_eq!(*t, Transport::Jsonl, "synthesized starts are Jsonl-tagged");
-                Some(tuid.clone())
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// A walk with omp's decoder keyed by omp's deriver, as its registry row
@@ -2490,109 +1895,6 @@ async fn walk_omp(
 
 /// omp's end line, which its decoder alone reads as the session's end.
 const OMP_EXIT_LINE: &str = "{\"type\":\"custom\",\"customType\":\"session_exit\",\"data\":{}}\n";
-
-#[tokio::test]
-async fn oversized_attach_seeds_unmatched_task_dispatch() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-big.jsonl");
-    let full = oversized_body(&[task_dispatch_line("tu_task")]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    let start_pos = events
-        .iter()
-        .position(|(_, e)| matches!(e, AgentEvent::SessionStart { .. }))
-        .expect("the oversized first sight must register the agent (#204)");
-    assert_eq!(
-        task_start_tuids(&events),
-        vec!["tu_task".to_string()],
-        "the unmatched in-flight dispatch must be re-emitted, got {events:?}"
-    );
-    let task_pos = events
-        .iter()
-        .position(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }))
-        .expect("checked above");
-    assert!(
-        start_pos < task_pos,
-        "registration must precede the synthesized Task start (a JSONL event for an unknown id is a reducer no-op)"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "cursor must land at EOF — the scan seeds tasks, it must not replay the backlog"
-    );
-}
-
-/// The skip may bury a turn's bracket; the window's last one is re-emitted,
-/// start or end, so the turn the session is in shows, and one it left ends
-/// through the ledger's in-order rule.
-#[tokio::test]
-async fn oversized_attach_re_emits_the_last_turn_bracket() {
-    let line = |inner: &str, turn: &str| {
-        serde_json::json!({"type": "event_msg", "payload": {"type": inner, "turn_id": turn}})
-            .to_string()
-            + "\n"
-    };
-    let key = |k: &str| crate::state::TurnKey::Id(k.into());
-    let ended = [line("task_started", "t1"), line("task_complete", "t1")];
-    let started = [line("task_complete", "t1"), line("task_started", "t2")];
-    for (tail, want) in [(&ended, (None, Some("t1"))), (&started, (Some("t2"), None))] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("rollout-big.jsonl");
-        tokio::fs::write(&path, oversized_body(tail)).await.unwrap();
-        let (cursors, seen) = Default::default();
-        let events = walk_once_with(
-            &path,
-            Duration::from_secs(3600),
-            crate::source::codex::decode_codex_line,
-            &cursors,
-            &seen,
-        )
-        .await;
-        let brackets: Vec<_> = events
-            .iter()
-            .filter_map(|(_, e)| match e {
-                AgentEvent::TurnStart { turn, .. } => Some((Some(turn.clone()), None)),
-                AgentEvent::TurnEnd { turn, .. } => Some((None, turn.clone())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(brackets, [(want.0.map(key), want.1.map(key))], "{events:?}");
-    }
-}
-
-/// Ultracode holds until it turns off, so a skip that buried its exit must not
-/// leave it on: the window's last setting is re-emitted.
-#[tokio::test]
-async fn oversized_attach_re_emits_the_last_ultracode_setting() {
-    let marker = |kind: &str| {
-        serde_json::json!({"type": "attachment", "attachment": {"type": kind}}).to_string() + "\n"
-    };
-    let tail = [marker("ultra_effort_enter"), marker("ultra_effort_exit")];
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc-big.jsonl");
-    tokio::fs::write(&path, oversized_body(&tail))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::claude_code::decode_cc_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let settings: Vec<bool> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Ultracode { on, .. } => Some(*on),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(settings, [false], "{events:?}");
-}
 
 fn cc_decoders() -> SourceDecoders {
     SourceDecoders {
@@ -2685,414 +1987,6 @@ async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
     assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
 }
 
-/// The same past the skip's cap, on a transcript the first-sight gate left
-/// unregistered.
-#[tokio::test]
-async fn an_oversized_read_that_sends_no_registration_sends_its_last_move() {
-    let decoders = SourceDecoders {
-        activity_recency: crate::source::claude_code::cc_activity_recency,
-        ..cc_decoders()
-    };
-    let moved =
-        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc.jsonl");
-    let mut body = String::new();
-    while body.len() as u64 <= super::walk::MAX_PENDING_BYTES {
-        body.push_str(&moved("/work/a"));
-    }
-    body.push_str(&moved("/work/b"));
-    tokio::fs::write(&path, body).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 0)])));
-    let seen = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
-    assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
-    assert!(
-        !seen.lock().await.contains_key(&path),
-        "it claims no session"
-    );
-}
-
-/// A move buried in a skip is re-emitted, and the path's every registration
-/// sends the new folder: a desk the idle sweep removed comes back
-/// from it.
-#[tokio::test]
-async fn an_oversized_backlog_keeps_its_last_move() {
-    let moved =
-        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc-big.jsonl");
-    let mut body = oversized_body(&[moved("/work/b"), moved("/work/new")]);
-    tokio::fs::write(&path, &body).await.unwrap();
-    let (cursors, seen) = Default::default();
-    let decoders = cc_decoders();
-    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let events = walk().await;
-    // The registration's two, and the move's own.
-    let new = Path::new("/work/new");
-    assert_eq!(folders(&events), [new; 3], "{events:?}");
-
-    let call = serde_json::json!({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
-    body.push_str(&format!("{call}\n"));
-    tokio::fs::write(&path, &body).await.unwrap();
-    let again = walk().await;
-    assert_eq!(folders(&again), [new; 2], "{again:?}");
-}
-
-/// The lines a skip passes over can hold a move, so the folder the head names
-/// may be one the session left: it makes a desk there, and moves none.
-#[tokio::test]
-async fn a_folder_only_the_head_names_moves_no_desk_past_a_skip() {
-    let moved =
-        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc-big.jsonl");
-    let rest = oversized_body(&[]).split_off(HEAD_LINE.len());
-    let mut body = format!("{HEAD_LINE}{}{rest}", moved("/work/b"));
-    tokio::fs::write(&path, &body).await.unwrap();
-    let (cursors, seen) = Default::default();
-    let decoders = cc_decoders();
-    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let kinds = |events: &[(Transport, AgentEvent)]| -> (usize, usize) {
-        let count = |f: fn(&AgentEvent) -> bool| events.iter().filter(|(_, e)| f(e)).count();
-        (
-            count(|e| matches!(e, AgentEvent::SessionStart { .. })),
-            count(|e| matches!(e, AgentEvent::Cwd { .. })),
-        )
-    };
-    let first = walk().await;
-    assert_eq!(kinds(&first), (1, 0), "{first:?}");
-
-    let call = serde_json::json!({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
-    body.push_str(&format!("{call}\n"));
-    tokio::fs::write(&path, &body).await.unwrap();
-    let again = walk().await;
-    assert_eq!(kinds(&again), (1, 0), "{again:?}");
-
-    body.push_str(&format!("{}{call}\n", moved("/work/c")));
-    tokio::fs::write(&path, &body).await.unwrap();
-    let last = walk().await;
-    let to = Path::new("/work/c");
-    assert_eq!(folders(&last), [to; 2], "{last:?}");
-}
-
-/// A claim made before a skip can be left by a move the skip buried, as a head
-/// can ([`a_folder_only_the_head_names_moves_no_desk_past_a_skip`]).
-#[tokio::test]
-async fn a_claims_folder_moves_no_desk_past_a_later_skip() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc.jsonl");
-    let (cursors, seen) = Default::default();
-    let decoders = cc_decoders();
-    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    tokio::fs::write(&path, HEAD_LINE).await.unwrap();
-    let head = Path::new("/repo/head");
-    assert_eq!(folders(&walk().await), [head; 2]);
-
-    let call = serde_json::json!({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
-    let moved = serde_json::json!({"type": "relocated", "relocatedCwd": "/work/b"});
-    let skipped = format!(
-        "{HEAD_LINE}{moved}\n{}",
-        oversized_body(&[format!("{call}\n")])
-    );
-    tokio::fs::write(&path, &skipped).await.unwrap();
-    let past = walk().await;
-    assert_eq!(folders(&past), [head], "{past:?}");
-}
-
-/// A resume that names no folder says nothing of where the life before it went.
-#[tokio::test]
-async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let body = [
-        line(
-            "session.start",
-            serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-        ),
-        line(
-            "session.context_changed",
-            serde_json::json!({"cwd": "/work/b"}),
-        ),
-        line("session.shutdown", serde_json::json!({})),
-        line("session.resume", serde_json::json!({})),
-        line(
-            "tool.execution_start",
-            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-        ),
-    ]
-    .concat();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sid").join("events.jsonl");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    tokio::fs::write(&path, body).await.unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
-    let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
-    assert!(events.iter().any(|(_, e)| ends(e)), "{events:?}");
-    let moves: Vec<_> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(moves, [Path::new("/work/b")], "{events:?}");
-}
-
-/// A resume that names no folder starts in the one its last life ended in, not
-/// the one its transcript opens with, however its lines fall into reads.
-#[tokio::test]
-async fn a_new_life_starts_in_the_folder_the_last_one_ended_in() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let shutdown = line("session.shutdown", serde_json::json!({}));
-    let start = line(
-        "session.start",
-        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    );
-    let moved = line(
-        "session.context_changed",
-        serde_json::json!({"cwd": "/work/b"}),
-    );
-    let resumed = line("session.resume", serde_json::json!({}))
-        + &line(
-            "tool.execution_start",
-            serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-        );
-    // The third life starts in the folder the second, which named none, kept.
-    let again = format!("{resumed}{shutdown}{resumed}");
-    let skipped = "\n".repeat(MAX_PENDING);
-    let (a, b) = (Some("/work/a"), Some("/work/b"));
-    // A cursor past the end reads the file again from its top: a replay, which
-    // registers no life that ended.
-    let replay = HashMap::from([(PathBuf::from("events.jsonl"), u64::MAX)]);
-    for (case, cursors, reads, want) in [
-        (
-            "one read",
-            HashMap::new(),
-            vec![format!("{start}{moved}{shutdown}{again}")],
-            [b, b, b],
-        ),
-        (
-            "a replay",
-            replay,
-            vec![format!("{start}{moved}{shutdown}{again}")],
-            [b, None, b],
-        ),
-        // The end in a read of its own: a first sight of an ended file is gated.
-        (
-            "an end alone",
-            HashMap::new(),
-            vec![format!("{start}{moved}"), shutdown.clone(), again.clone()],
-            [b, b, b],
-        ),
-        (
-            "a move a skip buried",
-            HashMap::new(),
-            vec![
-                start.clone(),
-                format!("{skipped}{moved}{shutdown}"),
-                again.clone(),
-            ],
-            [a, b, b],
-        ),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let sid = dir.path().join("sid");
-        std::fs::create_dir_all(&sid).unwrap();
-        let path = sid.join("events.jsonl");
-        let cursors = (cursors.into_iter()).map(|(file, at)| (sid.join(file), at));
-        let cursors = Arc::new(Mutex::new(cursors.collect()));
-        let seen = Default::default();
-        let mut events = Vec::new();
-        for read in &reads {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap()
-                .write_all(read.as_bytes())
-                .unwrap();
-            let window = Duration::from_secs(3600);
-            events.extend(walk_decoded(&path, window, decoders, &cursors, &seen).await);
-        }
-        let lives = events
-            .split(|(_, e)| matches!(e, AgentEvent::SessionEnd { .. }))
-            .map(|life| folders(life).first().cloned());
-        assert_eq!(
-            lives.collect::<Vec<_>>(),
-            want.map(|folder| folder.map(PathBuf::from)),
-            "{case}: {events:?}"
-        );
-    }
-}
-
-/// A session gated at first sight, ended or idle past the window, comes back in
-/// the last folder its transcript names, not the one it opens with, however much
-/// its next read holds, unless it was named past the look-back.
-#[tokio::test]
-async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
-    let decoders = SourceDecoders {
-        decode_line: crate::source::copilot::decode_copilot_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
-        ..t_decoders()
-    };
-    let line = |kind: &str, data: serde_json::Value| {
-        // `cwd` for the test source's extractor, on the start alone.
-        let head = (kind == "session.start").then_some("/work/a");
-        serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
-    };
-    let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
-    let start = line(
-        "session.start",
-        serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
-    );
-    let moved = changed("/work/b");
-    let shutdown = line("session.shutdown", serde_json::json!({}));
-    let call = line(
-        "tool.execution_start",
-        serde_json::json!({"toolCallId": "t", "toolName": "view"}),
-    );
-    let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
-    let skipped = "\n".repeat(MAX_PENDING);
-    let window = Duration::from_secs(60);
-    let [a, b, c] = ["/work/a", "/work/b", "/work/c"].map(Path::new);
-    let again = changed("/work/c");
-    // How much can follow the move for the look-back to still hold its line, and the
-    // line break ahead of it, without which the line reads as cut.
-    let reach = padding.len() - moved.len() - "\n".len();
-    let idle = String::new();
-    for (case, then, next, want) in [
-        ("ended", &shutdown, call.clone(), vec![b]),
-        ("idle", &idle, call.clone(), vec![b]),
-        ("a long read", &idle, format!("{padding}{call}"), vec![b]),
-        ("a skipped read", &idle, format!("{skipped}{call}"), vec![b]),
-        (
-            "a move a skip buried",
-            &idle,
-            format!("{skipped}{again}{call}"),
-            vec![c; 3],
-        ),
-        (
-            "a move the look-back just reaches",
-            &"\n".repeat(reach),
-            call.clone(),
-            vec![b],
-        ),
-        (
-            "a move one byte past the look-back",
-            &"\n".repeat(reach + 1),
-            call.clone(),
-            vec![a],
-        ),
-    ] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sid").join("events.jsonl");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, format!("{start}{moved}{then}")).unwrap();
-        if *then != shutdown {
-            backdate_one_hour(&path);
-        }
-        let (cursors, seen) = Default::default();
-        let gated = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert!(gated.is_empty(), "premise, {case}: {gated:?}");
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .unwrap();
-        file.write_all(next.as_bytes()).unwrap();
-        let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert_eq!(folders(&events), want, "{case}: {events:?}");
-    }
-}
-
-/// Only a turn's `turn_context` lines say codex's own reviewer decides it:
-/// skipped, the turn's approvals would each ask for the user, those of a cell
-/// that outlives it too.
-#[tokio::test]
-async fn oversized_attach_re_emits_each_turn_codexs_own_reviewer_decides() {
-    let context = |turn: &str| {
-        serde_json::json!({"type": "turn_context", "payload": {"turn_id": turn,
-            "approval_policy": "on-request", "approvals_reviewer": "auto_review"}})
-        .to_string()
-            + "\n"
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("codex-big.jsonl");
-    tokio::fs::write(&path, oversized_body(&[context("t1"), context("t2")]))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::codex::decode_codex_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let reviewed: Vec<&Resolution> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::UserActionResolved { by, .. } => Some(by),
-            _ => None,
-        })
-        .collect();
-    let [t1, t2] = ["t1", "t2"].map(|turn| Resolution::Reviewer(TurnKey::Id(turn.into())));
-    assert_eq!(reviewed, [&t1, &t2], "{events:?}");
-}
-
-/// A child's end its CLI recorded in its parent's transcript, a delivered
-/// notice, is re-emitted from a skipped span: nothing else would end the
-/// child before the stale sweep.
-#[tokio::test]
-async fn an_oversized_backlog_keeps_its_child_ends() {
-    let notice = serde_json::json!({"type": "user", "timestamp": "2026-11-30T18:04:29.468Z",
-        "origin": {"kind": "task-notification", "producer": "session-task"},
-        "message": {"role": "user", "content":
-            "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}})
-    .to_string()
-        + "\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc-big.jsonl");
-    tokio::fs::write(&path, oversized_body(&[notice]))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::claude_code::decode_cc_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let child = AgentId::from_parts("test", "agent-a1");
-    assert!(
-        events.iter().any(|(_, e)| matches!(e,
-            AgentEvent::SessionEnd { agent_id, as_child: true } if *agent_id == child)),
-        "{events:?}"
-    );
-}
-
 /// A file of records is read whole when the walk first meets it, its events
 /// sent as they decode, and registers nothing of its own.
 #[tokio::test]
@@ -3171,35 +2065,6 @@ async fn a_meta_file_is_read_once_its_registration_stands() {
     append(&path, "{\"type\":\"tool_use\"}\n");
     let third = walk_decoded(&path, window, decoders, &cursors, &seen).await;
     assert_eq!(links(&third), 0, "read once: {third:?}");
-}
-
-/// A FIFO where a meta file goes never holds the watcher waiting for a writer.
-#[cfg(unix)]
-#[tokio::test]
-async fn a_fifo_for_a_meta_file_holds_no_walk() {
-    let dir = tempfile::tempdir().unwrap();
-    let (path, fifo) = (dir.path().join("a.jsonl"), dir.path().join("a.meta.json"));
-    std::fs::write(&path, "{\"type\":\"tool_use\"}\n").unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-    assert!(made.unwrap().success());
-    let decoders = SourceDecoders {
-        decode_line: t_decode_lifecycle,
-        meta_file: Some(crate::source::decoder::MetaFile {
-            suffix: ".meta.json",
-            has_one: |_| true,
-            decode: |_, _, _| Vec::new(),
-        }),
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let walk = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let walked = tokio::time::timeout(Duration::from_secs(5), walk).await;
-    // Frees a reader that did wait, or the runtime's drop waits on it.
-    let _ = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&fifo);
-    assert!(walked.is_ok(), "the walk waits on the FIFO");
 }
 
 /// A meta file its CLI writes after the transcript's last line is read on a
@@ -3290,34 +2155,6 @@ async fn a_meta_file_is_read_to_the_cap_claude_codes_agent_listing_reads_one_to(
     }
 }
 
-/// A Workflow journal over the pending cap claims no slot of its own, and the
-/// rescan of its tail sends the agent ends it holds.
-#[tokio::test]
-async fn an_oversized_records_file_registers_nothing_and_keeps_its_child_ends() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("journal.jsonl");
-    let mut body = String::new();
-    while body.len() <= MAX_PENDING + 4096 {
-        body.push_str("{\"type\":\"started\",\"agentId\":\"a0\"}\n");
-    }
-    body.push_str("{\"type\":\"result\",\"agentId\":\"a1\"}\n");
-    tokio::fs::write(&path, body).await.unwrap();
-    let decoders = SourceDecoders {
-        decode_line: decode_cc_line,
-        classifier: crate::source::claude_code::classify_path,
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
-    let child = AgentId::from_parts("test", "agent-a1");
-    assert!(
-        matches!(&events[..], [(Transport::Jsonl, AgentEvent::SessionEnd { agent_id, as_child: true })]
-            if *agent_id == child),
-        "{events:?}"
-    );
-    assert_eq!(seen.lock().await.get(&path), None, "no claim");
-}
-
 /// A file of records is as old as the sessions it records: one last written
 /// past the window is seeded at its end and sends nothing, one inside it is
 /// read.
@@ -3371,441 +2208,6 @@ async fn a_fresh_journal_is_read_though_its_tail_holds_no_turn() {
         matches!(&events[..], [(Transport::Jsonl, AgentEvent::SessionEnd { agent_id, as_child: true })]
             if *agent_id == child),
         "{events:?}"
-    );
-}
-
-/// An oversized transcript that registers reads its meta file too: a finished
-/// child never appended again would otherwise never be paired with its call.
-#[tokio::test]
-async fn an_oversized_transcript_reads_its_meta_file() {
-    fn meta_file(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
-        vec![AgentEvent::ParentLink {
-            agent_id: AgentId::from_parts(s, "agent-a1"),
-            parent_id: AgentId::from_parts(s, "p"),
-        }]
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("agent-a1.jsonl");
-    tokio::fs::write(&path, oversized_body(&[])).await.unwrap();
-    tokio::fs::write(dir.path().join("agent-a1.meta.json"), "{}")
-        .await
-        .unwrap();
-    let decoders = SourceDecoders {
-        meta_file: Some(crate::source::decoder::MetaFile {
-            suffix: ".meta.json",
-            has_one: |_| true,
-            decode: meta_file,
-        }),
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
-    assert!(
-        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "{events:?}"
-    );
-    assert!(
-        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ParentLink { .. })),
-        "{events:?}"
-    );
-}
-
-/// Nothing restores a model or a level the skip buried until the session's
-/// next assistant line, so the window's last of each is re-emitted, even when
-/// the last line names only one.
-#[tokio::test]
-async fn oversized_attach_re_emits_the_last_model_and_level() {
-    let assistant = |model: &str, level: &str| {
-        serde_json::json!({"type": "assistant", "perTurnEffort": level,
-            "message": {"model": model, "content": []}})
-        .to_string()
-            + "\n"
-    };
-    let tail = [
-        assistant("claude-opus-5-5", "xhigh"),
-        assistant("<synthetic>", "max"),
-    ];
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc-big.jsonl");
-    tokio::fs::write(&path, oversized_body(&tail))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::claude_code::decode_cc_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let infos: Vec<_> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::ModelInfo { model, effort, .. } => Some((model.clone(), effort.clone())),
-            _ => None,
-        })
-        .collect();
-    let want = (Some("claude-opus-5-5".to_owned()), Some("max".to_owned()));
-    assert_eq!(infos, [want], "{events:?}");
-}
-
-/// A copilot child writes into its root's file, so the window's last model can
-/// be the child's while the root's lies further up.
-#[tokio::test]
-async fn oversized_attach_re_emits_each_agents_last_model() {
-    let usage = |agent: Option<&str>, model: &str| {
-        let mut line = serde_json::json!({"type": "session.usage_record", "id": model,
-            "data": {"usage": {"model": model, "inputTokens": 1, "outputTokens": 1}}});
-        if let Some(agent) = agent {
-            line["agentId"] = agent.into();
-        }
-        line.to_string() + "\n"
-    };
-    let tail = [usage(None, "gpt-root"), usage(Some("child"), "gpt-child")];
-    let dir = tempfile::tempdir().unwrap();
-    let session = dir.path().join("65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
-    std::fs::create_dir(&session).unwrap();
-    let path = session.join("events.jsonl");
-    tokio::fs::write(&path, oversized_body(&tail))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::copilot::decode_copilot_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let mut models: Vec<_> = (events.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::ModelInfo {
-                agent_id, model, ..
-            } => Some((*agent_id, model.clone())),
-            _ => None,
-        })
-        .collect();
-    models.sort_by(|a, b| a.1.cmp(&b.1));
-    let [(child, child_model), (root, root_model)] = &models[..] else {
-        panic!("one model per agent, got {events:?}");
-    };
-    assert_ne!(child, root);
-    assert_eq!(
-        (child_model.as_deref(), root_model.as_deref()),
-        (Some("gpt-child"), Some("gpt-root"))
-    );
-}
-
-/// The skip's start goes ahead of its turn's in-flight dispatch, so the
-/// dispatch registers in that turn, whose keyed end takes it out of the turn's
-/// requests while its subagent runs on.
-#[tokio::test]
-async fn oversized_attach_re_emits_a_turns_start_before_its_dispatch() {
-    let started = serde_json::json!({"type": "event_msg",
-        "payload": {"type": "task_started", "turn_id": "t2"}});
-    let spawn = serde_json::json!({"type": "response_item", "payload": {
-        "type": "function_call", "name": "spawn_agent", "arguments": "", "call_id": "call_s"}});
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rollout-big.jsonl");
-    let tail = [started.to_string() + "\n", spawn.to_string() + "\n"];
-    tokio::fs::write(&path, oversized_body(&tail))
-        .await
-        .unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        crate::source::codex::decode_codex_line,
-        &cursors,
-        &seen,
-    )
-    .await;
-    let at = |is: &dyn Fn(&AgentEvent) -> bool| events.iter().position(|(_, e)| is(e));
-    let start = at(&|e| matches!(e, AgentEvent::TurnStart { .. })).expect("t2's start");
-    let dispatch = at(
-        &|e| matches!(e, AgentEvent::ToolUseStart { tool_use_id: Some(c), .. } if c == "call_s"),
-    )
-    .expect("the in-flight dispatch");
-    assert!(start < dispatch, "{events:?}");
-
-    let (mut r, mut scene) = (crate::Reducer::new(), crate::SceneState::uniform(4));
-    let t0 = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let id = events[start].1.agent_id();
-    // The walk registers its slot by its `test` deriver, while codex's decoder keys
-    // these events by the rollout's own id.
-    let registration = AgentEvent::SessionStart {
-        agent_id: id,
-        source: "test".into(),
-        session_id: "s".into(),
-        cwd: "/repo".into(),
-        parent_id: None,
-    };
-    r.apply(&mut scene, registration, t0, Transport::Jsonl);
-    for (from, ev) in events {
-        r.apply(&mut scene, ev, t0, from);
-    }
-    let t2 = crate::state::TurnKey::Id("t2".into());
-    assert_eq!(r.pending_in(&id, Some(&t2)), ["call_s"]);
-    let end = AgentEvent::TurnEnd {
-        agent_id: id,
-        turn: Some(t2.clone()),
-    };
-    r.apply(&mut scene, end, t0, Transport::Jsonl);
-    assert_eq!(
-        r.pending_in(&id, Some(&t2)),
-        Vec::<String>::new(),
-        "t2's end takes its dispatch out of its requests"
-    );
-}
-
-#[tokio::test]
-async fn oversized_attach_matched_task_is_not_seeded() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-done.jsonl");
-    let full = oversized_body(&[task_dispatch_line("tu_task"), task_result_line("tu_task")]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "registration still fires, got {events:?}"
-    );
-    assert!(
-        !events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
-        "a matched (returned) dispatch must not be seeded — and no other backlog event may leak from the scan, got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn pending_span_of_exactly_max_bytes_replays_instead_of_skipping() {
-    let bash_line = serde_json::json!({
-        "type": "message",
-        "message": {
-            "role": "assistant",
-            "content": [
-                { "type": "toolCall", "id": "tu_bash", "name": "bash",
-                  "arguments": { "command": "ls" } }
-            ]
-        }
-    })
-    .to_string()
-        + "\n";
-    let target = MAX_PENDING;
-    let pad_open = "{\"type\":\"assistant\",\"pad\":\"";
-    let pad_close = "\"}\n";
-    let pad_len = target - HEAD_LINE.len() - bash_line.len() - pad_open.len() - pad_close.len();
-    let full = format!(
-        "{HEAD_LINE}{pad_open}{}{pad_close}{bash_line}",
-        "x".repeat(pad_len)
-    );
-    assert_eq!(
-        full.len(),
-        target,
-        "fixture: exactly MAX_PENDING_BYTES pending"
-    );
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("boundary.jsonl");
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
-        "an exactly-at-the-cap span must REPLAY (strict >) — the ordinary \
-         tool activity must come through, got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn oversized_attach_seeds_dispatches_across_the_full_scan_window() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-deep.jsonl");
-    let mut tail = vec![task_dispatch_line("tu_deep")];
-    tail.extend(std::iter::repeat_n(FILLER_LINE.to_string(), 200));
-    tail.push(task_dispatch_line("tu_near"));
-    let full = oversized_body(&tail);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert_eq!(
-        task_start_tuids(&events),
-        vec!["tu_deep".to_string(), "tu_near".to_string()],
-        "both in-flight dispatches across the window must be seeded once, in file order"
-    );
-}
-
-#[tokio::test]
-async fn oversized_attach_ended_session_skips_task_scan() {
-    // Pre-seeded KNOWN at the head: a recent ENDED file at FIRST sight is gated
-    // by should_seed_at_eof and never reaches the oversized branch at all.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-ended.jsonl");
-    let full = oversized_body(&[task_dispatch_line("tu_task"), OMP_EXIT_LINE.to_string()]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::from([(
-        path.clone(),
-        HEAD_LINE.len() as u64,
-    )])));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionEnd { .. })),
-        "the buried terminator must still emit SessionEnd, got {events:?}"
-    );
-    assert!(
-        !events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. })),
-        "an ended span must not seed Task starts, got {events:?}"
-    );
-    assert!(
-        !events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "an ended span must not register either (ghost), got {events:?}"
-    );
-}
-
-/// The oversized twin of a live read: a claimed path whose skipped append shows
-/// life emits its first sight's registration again, renaming nothing.
-#[tokio::test]
-async fn a_claimed_paths_oversized_live_append_emits_its_registration_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("claimed-big.jsonl");
-    tokio::fs::write(&path, HEAD_LINE).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-
-    let full = oversized_body(&[task_dispatch_line("tu_task")]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    let registration: Vec<_> = (events.iter())
-        .filter(|(_, e)| {
-            matches!(
-                e,
-                AgentEvent::SessionStart { .. } | AgentEvent::Rename { .. }
-            )
-        })
-        .collect();
-    assert!(
-        matches!(registration[..], [(_, AgentEvent::SessionStart { .. })]),
-        "{events:?}"
-    );
-    assert_eq!(task_start_tuids(&events), ["tu_task"], "{events:?}");
-}
-
-#[tokio::test]
-async fn oversized_attach_unregistered_skips_task_scan() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-stale.jsonl");
-    let full = oversized_body(&[task_dispatch_line("tu_task")]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    backdate_one_hour(&path);
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(60), &cursors, &seen).await;
-    assert!(
-        events.is_empty(),
-        "a gated unregistered oversized file must emit NOTHING — no Task seeding without a slot, got {events:?}"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "gated file must still be seeded at EOF"
-    );
-}
-
-#[tokio::test]
-async fn oversized_attach_dispatch_outside_window_is_missed() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-buried.jsonl");
-    let mut full = String::from(HEAD_LINE);
-    let dispatch = task_dispatch_line("tu_buried");
-    full.push_str(&dispatch);
-    let dispatch_end = full.len();
-    while full.len() <= MAX_PENDING + 4096 {
-        full.push_str(FILLER_LINE);
-    }
-    assert!(
-        (full.len() - dispatch_end) as u64 > LOOK_BACK_BYTES,
-        "the dispatch must sit deeper than the scan window"
-    );
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert!(
-        events
-            .iter()
-            .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
-        "registration still fires, got {events:?}"
-    );
-    assert!(
-        task_start_tuids(&events).is_empty(),
-        "a dispatch outside the tail window is consciously missed (bounded residual), got {events:?}"
-    );
-}
-
-#[tokio::test]
-async fn task_scan_handles_partial_first_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-straddle.jsonl");
-    let task_a = task_dispatch_line("tu_straddle");
-    let task_b = task_dispatch_line("tu_inside");
-
-    let mut full = String::from(HEAD_LINE);
-    // Deep enough that suffix + window keeps the total > MAX_PENDING_BYTES.
-    while full.len() < MAX_PENDING {
-        full.push_str(FILLER_LINE);
-    }
-    let offset_a = full.len();
-    full.push_str(&task_a);
-    full.push_str(&task_b);
-    let delta = task_a.len() / 2;
-    let target_len = offset_a + delta + LOOK_BACK_BYTES as usize;
-    let pad = target_len - full.len();
-    assert!(pad > FILLER_LINE.len(), "padding must fit one JSON line");
-    full.push_str("{\"type\":\"assistant\"}");
-    full.push_str(&" ".repeat(pad - FILLER_LINE.len()));
-    full.push('\n');
-    assert_eq!(full.len(), target_len);
-    let boundary = full.len() - LOOK_BACK_BYTES as usize;
-    assert!(
-        boundary > offset_a && boundary < offset_a + task_a.len(),
-        "the window boundary must split the straddled dispatch mid-line"
-    );
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert_eq!(
-        task_start_tuids(&events),
-        vec!["tu_inside".to_string()],
-        "the complete in-window dispatch seeds; the straddled fragment is skipped, got {events:?}"
-    );
-    assert_eq!(
-        cursors.lock().await.get(&path).copied(),
-        Some(full.len() as u64),
-        "cursor must land at EOF"
     );
 }
 
@@ -4192,15 +2594,11 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
         "fixture: the file must be shorter than the seeded cursor"
     );
 
-    // `seen` is pre-claimed so this takes the normal-walk truncation arm (the
-    // first-sight gate is skipped for a known file).
+    // The cursor, past the end, makes this a known file whose walk takes the
+    // truncation arm; `seen` holds the claim that its first walk made.
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
-    let claimed = Sight::Claimed(Registration {
-        start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
-        folder_unconfirmed: false,
-        label: None,
-        meta_read: false,
-    });
+    let start = first_sight_start(&path, "test", default_id_from_path, "/repo".into());
+    let claimed = Sight::Claimed(Registration::unread(start, true));
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));
 
     let events = walk_once_with(
@@ -4241,33 +2639,39 @@ async fn an_unterminated_last_record_is_held_back_by_the_watcher() {
         &seen,
     )
     .await;
-    assert_eq!(task_start_tuids(&watched), ["tu_done"]);
+    let started: Vec<_> = (watched.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["tu_done"]);
 }
 
 #[tokio::test]
 async fn a_line_the_walker_skips_costs_only_itself() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("skipped.jsonl");
-    let body = b"not json\n\xff\xfe\n{\"type\":\"tool_use\",\"cwd\":\"/r\"}\n";
-    tokio::fs::write(&path, body).await.unwrap();
     let cursors = Arc::new(Mutex::new(HashMap::new()));
     let seen = Arc::new(Mutex::new(HashMap::new()));
+    let (window, decode) = (Duration::from_secs(3600), t_decode_lifecycle);
 
-    let events = walk_once_with(
-        &path,
-        Duration::from_secs(3600),
-        t_decode_lifecycle,
-        &cursors,
-        &seen,
-    )
-    .await;
+    let mut body = b"not json\n\xff\xfe\n".to_vec();
+    tokio::fs::write(&path, &body).await.unwrap();
+    let events = walk_once_with(&path, window, decode, &cursors, &seen).await;
+    assert!(events.is_empty(), "no line shows a session, got {events:?}");
+
+    body.extend_from_within(..);
+    body.extend(b"{\"type\":\"tool_use\",\"cwd\":\"/r\"}\n");
+    tokio::fs::write(&path, &body).await.unwrap();
+    let events = walk_once_with(&path, window, decode, &cursors, &seen).await;
     let expected = AgentId::from_parts("test", &default_id_from_path(&path));
     assert!(
         events.iter().any(|(_, e)| matches!(
             e,
             AgentEvent::SessionStart { agent_id, .. } if *agent_id == expected
         )),
-        "first sight still registers, got {events:?}"
+        "the first line that parses registers, got {events:?}"
     );
     assert!(
         events
@@ -4279,35 +2683,6 @@ async fn a_line_the_walker_skips_costs_only_itself() {
         cursors.lock().await.get(&path).copied(),
         Some(body.len() as u64),
         "the cursor advances to EOF past the skipped lines"
-    );
-}
-
-fn oversized_body_bytes(tail_chunks: &[Vec<u8>]) -> Vec<u8> {
-    let mut full = oversized_body(&[]).into_bytes();
-    for c in tail_chunks {
-        full.extend_from_slice(c);
-    }
-    full
-}
-
-#[tokio::test]
-async fn task_scan_skips_empty_and_non_utf8_lines_and_still_seeds_a_dispatch() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("deleg-garbage.jsonl");
-    let full = oversized_body_bytes(&[
-        b"\n".to_vec(),
-        b"\xff\xfe garbage \xff\n".to_vec(),
-        task_dispatch_line("tu_x").into_bytes(),
-    ]);
-    tokio::fs::write(&path, &full).await.unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-
-    let events = walk_omp(&path, Duration::from_secs(3600), &cursors, &seen).await;
-    assert_eq!(
-        task_start_tuids(&events),
-        vec!["tu_x".to_string()],
-        "the garbage lines must be skipped and the valid dispatch still seed, got {events:?}"
     );
 }
 
@@ -5346,7 +3721,7 @@ mod follow {
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 3)])));
         let seen = Arc::new(Mutex::new(HashMap::from([(
             path.clone(),
-            Sight::ended(None, None),
+            Sight::Ended(None),
         )])));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
@@ -5427,12 +3802,10 @@ mod backlog {
         Rewrite(&'static str),
         /// `USAGE`, past the window: history to a first read.
         History,
-        /// A line past the walk's pending cap.
-        Oversized,
         /// A hook vouches for the session.
         Vouch,
     }
-    use Change::{Append, History, Oversized, Rewrite, Vouch};
+    use Change::{Append, History, Rewrite, Vouch};
 
     /// The pass that reads it.
     #[derive(Clone, Copy)]
@@ -5522,11 +3895,6 @@ mod backlog {
                 History => {
                     self.append(USAGE);
                     backdate_one_hour(&self.path);
-                }
-                Oversized => {
-                    let cap = super::super::walk::MAX_PENDING_BYTES;
-                    let pad = "x".repeat(usize::try_from(cap).unwrap());
-                    self.append(&format!("{{\"cwd\":\"/repo\",\"pad\":\"{pad}\"}}\n"));
                 }
                 Vouch => {
                     let id = decoders().id_derive.id_for(&self.path);
@@ -5687,7 +4055,7 @@ mod backlog {
 
     #[tokio::test]
     async fn a_read_declares_around_what_it_replays() {
-        let rows: [(&str, &[Step]); 11] = [
+        let rows: [(&str, &[Step]); 10] = [
             (
                 "an end alone on a gated path registers nothing",
                 &[(History, Boot, &[]), (Append(END), Walk, &[Opens, End])],
@@ -5725,10 +4093,16 @@ mod backlog {
             ),
             (
                 "a file gated as history declares nothing at its seed, which would fill the \
-                 set with every transcript on disk, and opens at its first later read",
+                 set with every transcript on disk, and replays ahead of its first later read",
                 &[
                     (History, Boot, &[]),
-                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
+                    (
+                        Append(TOOL),
+                        Walk,
+                        &[
+                            Start, Cwd, Rename, Closes, Usage, Opens, Start, Cwd, Hint, Opens, Tool,
+                        ],
+                    ),
                 ],
             ),
             (
@@ -5779,13 +4153,6 @@ mod backlog {
                         Walk,
                         &[Opens, End, Start, Rename, Opens, Tool],
                     ),
-                ],
-            ),
-            (
-                "an oversized skip replays nothing and its next read opens",
-                &[
-                    (Oversized, Boot, &[Start, Rename]),
-                    (Append(TOOL), Walk, &[Start, Hint, Opens, Tool]),
                 ],
             ),
         ];
@@ -5880,53 +4247,6 @@ async fn a_life_after_its_own_end_registers_again_within_one_read() {
         seen.lock().await.get(&path),
         Some(Sight::Claimed(_))
     ));
-}
-
-/// A life after its own end on a claimed path takes its name from the
-/// transcript's head, the one place omp keeps it.
-#[tokio::test]
-async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
-    const HEAD: &str =
-        "{\"type\":\"title\",\"title\":\"Named\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
-    const TOOL: &str = "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"tu-1\",\"name\":\"bash\",\"arguments\":{}}]}}\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("claimed.jsonl");
-    tokio::fs::write(&path, format!("{HEAD}{TOOL}"))
-        .await
-        .unwrap();
-    let cursors = Arc::new(Mutex::new(HashMap::new()));
-    let seen = Arc::new(Mutex::new(HashMap::new()));
-    let decoders = SourceDecoders {
-        decode_line: crate::source::omp::decode_omp_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::omp::omp_id_from_path),
-        head_label: Some(crate::source::omp::omp_head_title),
-        ..t_decoders()
-    };
-    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    walk().await;
-    assert!(matches!(
-        seen.lock().await.get(&path),
-        Some(Sight::Claimed(_))
-    ));
-
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::write_all(&mut f, format!("{OMP_EXIT_LINE}{TOOL}").as_bytes())
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
-    drop(f);
-    let live = walk().await;
-    let names: Vec<&str> = (live.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::Rename { label, .. } => Some(label.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(names, ["om·Named"], "{live:?}");
 }
 
 /// A claimed path's re-registration hints the last name a read gave its own

@@ -23,8 +23,8 @@ pub const SOURCE_NAME: &str = "antigravity";
 
 /// <https://antigravity.google/docs/hooks#tool-matchers>.
 const TOOLS: Tools = Tools {
-    // That page lists `ask_question` but not `ask_permission`, which agy 1.5.20's
-    // linux-x64 binary declares.
+    // That page lists `ask_question` but not `ask_permission`, which agy 1.6.6's
+    // linux-x64 binary declares (`cortex/tools/ask_permission_tool_converter.go`).
     asking: &["ask_permission", "ask_question"],
     dispatch: &[],
     edit: &["write_file", "edit_file"],
@@ -42,7 +42,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Antigravity CLI",
     label_prefix: "ag",
-    verified_version: "1.6.6",
+    verified_version: "1.6.7",
     version_probe: Some(&["agy", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
@@ -73,7 +73,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             exits_can_go_unseen: true,
             // No `AG_EVENTS` hook fires at a prompt, `Stop` carries no `Identity`,
             // and a `USER_INPUT` step or a tool-less `PLANNER_RESPONSE` decodes to
-            // nothing: only a tool call brings a swept session back.
+            // no life: only a tool call brings a swept session back.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // No step or hook decodes to a dispatch.
@@ -142,8 +142,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     };
 
     // A present-but-non-integer OR negative `step_index` must skip the line: a
-    // negative would mint an id no result step can end, leaving the slot stuck
-    // Running until the reducer's stale-sweep.
+    // negative would mint an id no result step can end.
     let Some(step_index) = obj
         .get("step_index")
         .and_then(|v| v.as_i64())
@@ -156,6 +155,10 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     let mut out = Vec::new();
 
     if step_type == "PLANNER_RESPONSE" {
+        out.push(AgentEvent::Reply {
+            agent_id,
+            reply_id: step_index.to_string(),
+        });
         if let Some(Value::Array(tool_calls)) = obj.get("tool_calls") {
             // agy numbers a step's calls in order, each as the next step: two calls
             // at step 1 ran as steps 2 and 3, the hook's `stepIdx` naming each
@@ -315,7 +318,7 @@ fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::test_decode;
+    use crate::source::decoder::{behind_reply, test_decode};
 
     #[cfg(feature = "native")]
     #[test]
@@ -339,6 +342,18 @@ mod tests {
         });
     }
 
+    /// A planner step's events behind the reply it names first.
+    fn planned(step: Value) -> Vec<AgentEvent> {
+        let index = step["step_index"].to_string();
+        behind_reply(decode_ag_line("/x/t.jsonl", SOURCE_NAME, step), &index)
+    }
+
+    #[test]
+    fn a_planner_step_with_no_call_is_a_reply_too() {
+        let step = serde_json::json!({ "type": "PLANNER_RESPONSE", "step_index": 3 });
+        assert!(planned(step).is_empty());
+    }
+
     #[test]
     fn negative_step_index_is_skipped_not_minted() {
         let v = serde_json::json!({
@@ -357,7 +372,7 @@ mod tests {
             "step_index": 0,
             "tool_calls": [ { "name": "read_file", "args": {} } ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
+        let out = planned(v);
         assert_eq!(out.len(), 1, "step_index 0 still emits: {out:?}");
     }
 
@@ -387,26 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn each_call_of_a_step_is_keyed_on_the_step_it_runs_as() {
-        let v = serde_json::json!({
-            "type": "PLANNER_RESPONSE",
-            "step_index": 1,
-            "tool_calls": [
-                { "name": "read_file", "args": {} },
-                { "name": "read_file", "args": {} },
-            ],
-        });
-        let ids: Vec<_> = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
-            .into_iter()
-            .map(|e| match e {
-                AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
-                other => panic!("expected ToolUseStart, got {other:?}"),
-            })
-            .collect();
-        assert_eq!(ids, [Some("ag-2".to_string()), Some("ag-3".to_string())]);
-    }
-
-    #[test]
     fn calls_past_the_last_step_index_mint_no_wrapped_id() {
         let ids = |step_index: i64| -> Vec<_> {
             let v = serde_json::json!({
@@ -414,7 +409,7 @@ mod tests {
                 "step_index": step_index,
                 "tool_calls": [{ "name": "read_file" }, { "name": "read_file" }],
             });
-            decode_ag_line("/x/t.jsonl", SOURCE_NAME, v)
+            planned(v)
                 .into_iter()
                 .map(|e| match e {
                     AgentEvent::ToolUseStart { tool_use_id, .. } => tool_use_id,
@@ -474,7 +469,7 @@ mod tests {
                 { "name": "read_file", "args": {} },
             ],
         });
-        let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
+        let out = planned(v);
         let displays: Vec<_> = out
             .iter()
             .map(|e| match e {

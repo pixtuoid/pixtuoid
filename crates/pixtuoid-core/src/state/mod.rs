@@ -280,8 +280,9 @@ pub struct AgentSlot {
     /// Its desk; `None` while it is unseated, counted but drawn nowhere. A new
     /// layout ([`SceneState::set_capacities`]) or a remote lender's return moves it.
     pub desk: Option<FloorDesk>,
-    /// Monotonic count of the tool calls pixtuoid has read from this agent, short
-    /// of its session's own when the first read skipped a long transcript.
+    /// Monotonic count of the tool calls pixtuoid has read from this agent, subagent
+    /// dispatches aside; short of its session's own where this slot began after an
+    /// end its transcript names, or after a sweep.
     pub tool_call_count: u32,
     /// Milliseconds spent in the `Running` spans that have ended;
     /// [`Self::running_ms_at`] adds the open one.
@@ -292,11 +293,11 @@ pub struct AgentSlot {
     pub unknown_cwd: bool,
     /// The dispatching parent, for a subagent slot (`None` for a top-level session).
     pub parent_id: Option<AgentId>,
-    /// The agent process's pid + recycle marker — the focus-jump channel for
-    /// hook-only sources, refreshed per event and never downgraded to `None`.
+    /// The agent process's pid + recycle marker — the focus-jump channel for sources
+    /// a shim or plugin stamps, refreshed per event and never downgraded to `None`.
     /// The click-time guard re-reads the marker and refuses a recycled pid
-    /// (#527). Transcript-family sources stay `None` here — their pid channel
-    /// is the liveness probe, queried at click time.
+    /// (#527). Sources whose channel is `TranscriptProbe` stay `None` here: their
+    /// probe is queried at click time.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub pid: Option<crate::source::PidIdentity>,
     /// The RAW model string, uninterpreted wire truth: the last

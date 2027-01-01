@@ -29,7 +29,7 @@ mod recorder {
 
     use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
     use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir, lifeline};
-    use pixtuoid_core::harness::plan::{Argv, CapturePlan, DaemonPlan, Invocation, Word};
+    use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
@@ -269,7 +269,6 @@ mod recorder {
                 &run,
                 &sources_root(),
                 |d| identity_needles(git_config, true, Some(d)),
-                today(),
                 &mut std::io::stderr(),
             ) {
                 Ok(promoted) => promoted,
@@ -302,29 +301,20 @@ mod recorder {
         })
     }
 
-    /// The longest [`run`] may last from its daemon's start to the end of its last
-    /// turn.
-    fn reach(daemon: Option<&DaemonPlan>, second_turn: Option<&Argv<Word>>) -> Duration {
-        let boot = daemon.map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
-        let turn = *TURN_BUDGET.here();
-        let second = second_turn.map_or(Duration::ZERO, |_| Tap::LONGEST_SETTLE + turn);
-        boot + turn + second
-    }
-
     /// How long a run that would start at `now` waits, so that no UTC midnight
-    /// falls within its `reach`. omp sends the new date in a message of its own
+    /// falls within [`LONGEST_RUN`]. omp sends the new date in a message of its own
     /// after the tool result (`can1357/oh-my-pi` v19.8.6,
     /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), and
     /// aimock looks for the tool result a script line names only in the last
     /// message (`CopilotKit/aimock` v1.62.0, `src/router.ts:592-603`), so past
     /// midnight no line of the script matches.
-    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
+    fn midnight_hold(now: SystemTime) -> Option<Duration> {
         const DAY: Duration = Duration::from_hours(24);
         let since = now
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default();
         let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
-        (left <= reach).then_some(left)
+        (left <= LONGEST_RUN).then_some(left)
     }
 
     /// One capture, as `plan` spells it.
@@ -369,10 +359,7 @@ mod recorder {
 
         // Asked again after each sleep, as the system clock isn't monotonic
         // (https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html).
-        while let Some(hold) = midnight_hold(
-            SystemTime::now(),
-            reach(plan.daemon.as_ref(), plan.second_turn.as_ref()),
-        ) {
+        while let Some(hold) = midnight_hold(SystemTime::now()) {
             println!("holding for {hold:.0?}, until UTC midnight has passed");
             std::thread::sleep(hold);
         }
@@ -504,10 +491,9 @@ mod recorder {
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
-        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
-        promote_unless_refused(CORPUS_REFUSAL, run, root, needles, captured, notices)
+        promote_unless_refused(CORPUS_REFUSAL, run, root, needles, notices)
     }
 
     /// [`promote`], unless `refusal` says this host may not write the corpus; the
@@ -517,23 +503,21 @@ mod recorder {
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
-        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
         match refusal {
             Some(why) => Err(why),
-            None => Ok(promote(run, root, needles, captured, notices)),
+            None => Ok(promote(run, root, needles, notices)),
         }
     }
 
     /// Replaces the fixture's bytes whole: the old ones are git's. A run whose record equals theirs but
-    /// for `captured` and `deidentified`, the strip's tally of what it took, and
-    /// whose bytes and reads match theirs up to ids and clocks, leaves both be.
+    /// for `deidentified`, the strip's tally of what it took, and whose bytes and
+    /// reads match theirs up to ids and clocks, leaves both be.
     fn promote(
         run: &Path,
         root: &Path,
         needles: impl Fn(&registry::SourceDescriptor) -> BTreeSet<String>,
-        captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> std::io::Result<()> {
         let manifest: Manifest =
@@ -593,7 +577,6 @@ mod recorder {
         let fresh_record = Recorded {
             cli: filled("cli", &manifest.capture.cli)?,
             version: filled("version", &manifest.capture.version)?,
-            captured: filled("captured", &captured.to_string())?,
             command: filled("command", &command)?,
             note: None,
             deidentified,
@@ -608,7 +591,6 @@ mod recorder {
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
                 == (Recorded {
-                    captured: old.captured.clone(),
                     deidentified: old.deidentified.clone(),
                     sentinel_reads: old.sentinel_reads.clone(),
                     ..fresh_record.clone()
@@ -914,6 +896,11 @@ mod recorder {
         unix: BOOT,
         windows: Duration::from_secs(120),
     };
+    /// The longest any plan's run lasts, to the end of its last turn.
+    const LONGEST_RUN: Duration = DAEMON_BOOT
+        .here()
+        .saturating_add(TURN_BUDGET.here().saturating_mul(2))
+        .saturating_add(Tap::LONGEST_SETTLE);
     /// How long a daemon may take to exit once its stdin closed, or a server once
     /// its CLI's stop returned: a kill would lose its shutdown hooks' last sends,
     /// and openclaw's Windows stop, `process.exit` included, outlasts the Unix grace.
@@ -1088,12 +1075,6 @@ mod recorder {
         Ok(at)
     }
 
-    fn today() -> jiff::civil::Date {
-        jiff::tz::TimeZone::UTC
-            .to_datetime(jiff::Timestamp::now())
-            .date()
-    }
-
     /// Strings this machine would leak into a capture, the git identity included:
     /// a CLI that renders `git status` embeds the committer's real name, which no
     /// value shape can match (`.gitleaks-identity.toml` carries the committed-tree half).
@@ -1248,19 +1229,12 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
+        use pixtuoid_core::harness::plan::Argv;
         use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
         const OPERATOR: &str = "Ada Lovelace";
-
-        /// The day a promotion is handed, so no test reads the clock: past, so a
-        /// stamp read off the clock never matches it.
-        const CAPTURED: &str = "2026-06-01";
-
-        fn captured() -> jiff::civil::Date {
-            CAPTURED.parse().expect("an ISO date")
-        }
 
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
             let raw = std::fs::read_to_string(run.join(MANIFEST))?;
@@ -1269,7 +1243,7 @@ mod recorder {
                 assert_eq!(d.name, manifest.source, "the run's own source");
                 needles()
             };
-            promote(run, root, needles, captured(), &mut std::io::sink())
+            promote(run, root, needles, &mut std::io::sink())
         }
 
         #[test]
@@ -1370,7 +1344,6 @@ mod recorder {
                 "origin": "recorded",
                 "cli": "dsh",
                 "version": "0.2.0-rc.1",
-                "captured": "2026-01-01",
                 "command": "just hermetic --record dsh",
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
                 "aimock": AIMOCK,
@@ -1422,10 +1395,9 @@ mod recorder {
             );
         }
 
-        /// The baseline is taken before the strip: after it, a type the decoder
-        /// drops is gone from the bytes it would be read off.
-        #[test]
-        fn a_promoted_run_records_the_types_its_decoders_dropped() {
+        /// As [`promotable`], of copilot's transcripts, with a line of the type
+        /// `planted`, which its decoder drops.
+        fn promotable_dropping(planted: &str) -> Promotable {
             let d = tempfile::tempdir().expect("tempdir");
             let (run, root) = (d.path().join("run"), d.path().join("sources"));
             let fixture = hermetic::profile("copilot")
@@ -1440,7 +1412,8 @@ mod recorder {
                 std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
                 let mut text = std::fs::read_to_string(&from).expect("read");
                 if from.ends_with("events.jsonl") {
-                    text.push_str("{\"type\":\"assistant.zz_dropped\",\"data\":{\"x\":\"y\"}}\n");
+                    let line = serde_json::json!({"type": planted, "data": {"x": "y"}});
+                    text.push_str(&format!("{line}\n"));
                 }
                 std::fs::write(&to, text).expect("write");
             }
@@ -1475,8 +1448,21 @@ mod recorder {
                 complete_record(serde_json::json!({"origin": "recorded"})).to_string(),
             )
             .expect("record");
-            promoted(&run, &root).expect("promote");
-            let record = Provenance::read(&dest.join(PROVENANCE)).expect("record");
+            Promotable {
+                _dir: d,
+                run,
+                root,
+                dest,
+            }
+        }
+
+        /// The baseline is taken before the strip: after it, a type the decoder
+        /// drops is gone from the bytes it would be read off.
+        #[test]
+        fn a_promoted_run_records_the_types_its_decoders_dropped() {
+            let p = promotable_dropping("assistant.zz_dropped");
+            promoted(&p.run, &p.root).expect("promote");
+            let record = Provenance::read(&p.dest.join(PROVENANCE)).expect("record");
             let json = serde_json::to_value(record.dropped()).expect("json");
             assert!(
                 json["at"]["/type"]
@@ -1494,7 +1480,7 @@ mod recorder {
             text.push_str("not json\n");
             std::fs::write(&raw, text).expect("write");
             let mut notices = Vec::new();
-            promote(&p.run, &p.root, |_| needles(), captured(), &mut notices).expect("promote");
+            promote(&p.run, &p.root, |_| needles(), &mut notices).expect("promote");
             let notices = String::from_utf8(notices).expect("text");
             let named = format!("not stripping {}:", p.dest.join(HOOK_PAYLOADS).display());
             assert!(
@@ -1507,16 +1493,8 @@ mod recorder {
         /// so the bytes' scan alone cannot see it.
         #[test]
         fn the_operator_in_the_written_record_is_refused_like_one_in_the_bytes() {
-            let d = tempfile::tempdir().expect("tempdir");
-            let refusal =
-                |record: &Path| refuse_on_pii(d.path(), d.path(), &[record.into()], &needles());
-            let record = d.path().join(PROVENANCE);
-            let dropped =
-                serde_json::json!({"dropped": {"at": {"/title": [format!("{OPERATOR}'s note")]}}});
-            std::fs::write(&record, dropped.to_string()).expect("record");
-            assert!(refusal(&record).is_err());
-            std::fs::write(&record, "{}").expect("record");
-            assert!(refusal(&record).is_ok());
+            let p = promotable_dropping(OPERATOR);
+            assert!(promoted(&p.run, &p.root).is_err());
         }
 
         #[test]
@@ -1524,17 +1502,12 @@ mod recorder {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |lines| {
                 lines[0]["cwd"] = format!("/Users/{OPERATOR}/proj").into();
             });
-            for turn in ["first", "second"] {
-                assert!(
-                    promoted(&p.run, &p.root).is_err(),
-                    "the {turn} promotion accepted the operator's name"
-                );
-                assert!(
-                    p.dest.join("old").join("old.jsonl").is_file()
-                        && !p.dest.join(HOOK_PAYLOADS).exists(),
-                    "the {turn} promotion left the fixture whole"
-                );
-            }
+            assert!(promoted(&p.run, &p.root).is_err());
+            assert!(
+                p.dest.join("old").join("old.jsonl").is_file()
+                    && !p.dest.join(HOOK_PAYLOADS).exists(),
+                "the fixture is left whole"
+            );
         }
 
         #[test]
@@ -1697,16 +1670,7 @@ mod recorder {
         fn kept(p: &Promotable) -> bool {
             let before = snapshot(&p.dest);
             promoted(&p.run, &p.root).expect("promote");
-            let after = snapshot(&p.dest);
-            if after != before {
-                let record = Provenance::read(&p.dest.join(PROVENANCE)).expect("record");
-                assert_eq!(
-                    record.recorded().captured.as_str(),
-                    CAPTURED,
-                    "a rewrite is the run's own record"
-                );
-            }
-            after == before
+            snapshot(&p.dest) == before
         }
 
         fn unchanged(text: String) -> String {
@@ -2016,7 +1980,6 @@ mod recorder {
                 &p.run,
                 &p.root,
                 |_| needles(),
-                captured(),
                 &mut std::io::sink(),
             );
             assert_eq!(refused.err(), Some("not this host"));
@@ -2030,13 +1993,7 @@ mod recorder {
         #[test]
         fn a_promotion_on_this_host_is_refused_only_where_the_corpus_is_not_its_to_write() {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |_| {});
-            let here = promote_here(
-                &p.run,
-                &p.root,
-                |_| needles(),
-                captured(),
-                &mut std::io::sink(),
-            );
+            let here = promote_here(&p.run, &p.root, |_| needles(), &mut std::io::sink());
             assert_eq!(here.is_err(), !cfg!(unix), "{here:?}");
             assert_eq!(p.dest.join(HOOK_PAYLOADS).exists(), cfg!(unix));
         }
@@ -2862,7 +2819,6 @@ mod recorder {
         #[cfg(unix)]
         #[test]
         fn a_signal_that_ends_the_recorder_ends_its_turn() {
-            use pixtuoid_core::harness::BOOT;
             const TEST: &str = "a_signal_that_ends_the_recorder_ends_its_turn";
             if let Some(dir) = as_fake_turn(TEST) {
                 if std::env::args().any(|a| a == FAKE_RECORDER) {
@@ -2950,34 +2906,17 @@ mod recorder {
 
         #[test]
         fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
-            let reach = Duration::from_secs(240);
-            for (now, hold) in [
-                ("12:00:00", None),
-                ("23:55:59", None),
+            const SECOND: Duration = Duration::from_secs(1);
+            let midnight = SystemTime::UNIX_EPOCH + Duration::from_hours(24);
+            for (left, hold) in [
+                (LONGEST_RUN + SECOND, None),
                 // Midnight falls on the last moment the run may last to.
-                ("23:56:00", Some(240)),
-                ("23:59:56", Some(4)),
-                ("00:00:00", None),
+                (LONGEST_RUN, Some(LONGEST_RUN)),
+                (SECOND, Some(SECOND)),
+                (Duration::ZERO, None),
             ] {
-                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
-                assert_eq!(
-                    midnight_hold(at.try_into().expect("a system time"), reach),
-                    hold.map(Duration::from_secs),
-                    "{now}"
-                );
+                assert_eq!(midnight_hold(midnight - left), hold, "{left:?} left");
             }
-        }
-
-        #[test]
-        fn a_run_reaches_over_its_daemons_boot_every_turn_and_the_wait_between_two() {
-            let daemon = daemon_of(&["serve"], &["probe"], &[]);
-            let second = Argv::try_from(vec![Word::Session]).expect("a word");
-            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
-            let two = turn * 2 + Tap::LONGEST_SETTLE;
-            assert_eq!(reach(None, None), turn);
-            assert_eq!(reach(None, Some(&second)), two);
-            assert_eq!(reach(Some(&daemon), None), boot + turn);
-            assert_eq!(reach(Some(&daemon), Some(&second)), boot + two);
         }
 
         #[test]

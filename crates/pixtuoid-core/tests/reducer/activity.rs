@@ -86,6 +86,69 @@ fn an_end_of_a_call_not_shown_keeps_the_shown_one() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
+/// A call whose CLI died under it has no end: the next reply ends it, and the
+/// wait it held. A call only its hook has named can be that reply's own.
+#[test]
+fn a_new_reply_ends_the_calls_of_the_ones_before() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_transcript_path("/p/killed.jsonl");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
+    let reply = |r: &mut Reducer, scene: &mut SceneState, reply_id: &str| {
+        let reply_id = reply_id.to_owned();
+        let line = AgentEvent::Reply {
+            agent_id: id,
+            reply_id,
+        };
+        r.apply(scene, line, t0, Transport::Jsonl);
+    };
+    let call = |r: &mut Reducer, scene: &mut SceneState, call: &str, on: Transport| {
+        tool_use_start(r, scene, id, Some(call), Some("Bash: sleep"), t0, on);
+    };
+    let shown = |scene: &SceneState| match &scene.agents[&id].state {
+        ActivityState::Running { item: Some(item) } => {
+            item.tool_use_id.as_deref().map(str::to_owned)
+        }
+        state => Some(format!("{state:?}")),
+    };
+
+    reply(&mut r, &mut scene, "one");
+    call(&mut r, &mut scene, "killed", Transport::Jsonl);
+    reply(&mut r, &mut scene, "one");
+    assert_eq!(
+        shown(&scene).as_deref(),
+        Some("killed"),
+        "the reply's own line"
+    );
+
+    call(&mut r, &mut scene, "next", Transport::Hook);
+    reply(&mut r, &mut scene, "two");
+    assert_eq!(shown(&scene).as_deref(), Some("next"));
+    call(&mut r, &mut scene, "next", Transport::Jsonl);
+    tool_use_end(&mut r, &mut scene, id, Some("next"), t0, Transport::Jsonl);
+    assert_eq!(
+        scene.agents[&id].state,
+        ActivityState::Idle,
+        "`killed` is over"
+    );
+
+    call(&mut r, &mut scene, "asks", Transport::Hook);
+    call(&mut r, &mut scene, "asks", Transport::Jsonl);
+    user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
+    reply(&mut r, &mut scene, "one");
+    reply(&mut r, &mut scene, "two");
+    assert!(
+        matches!(
+            scene.agents[&id].state,
+            ActivityState::RequiresAction { .. }
+        ),
+        "a transcript read again from its top"
+    );
+    reply(&mut r, &mut scene, "three");
+    assert_eq!(scene.agents[&id].state, ActivityState::Idle, "nobody waits");
+}
+
 /// A request holding no call leaves on the agent's next start; one holding a
 /// call leaves on that call, and another call's start only counts.
 #[test]
@@ -2771,9 +2834,9 @@ fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
     );
 }
 
-/// After an oversized skip or a late attach no turn is open, so the rollout's
-/// start of a call registers it turnless; the hook's pre-use then names its
-/// turn, which the prompt is scoped to.
+/// After a late attach no turn is open, so the rollout's start of a call
+/// registers it turnless; the hook's pre-use then names its turn, which the
+/// prompt is scoped to.
 #[test]
 fn a_call_first_seen_turnless_takes_its_pre_uses_turn() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));

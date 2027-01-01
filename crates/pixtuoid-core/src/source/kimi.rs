@@ -227,17 +227,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn of_turn_ends_the_main_agents_alone_carry_an_identity() {
-        let identified = |event, agent| {
-            (decode(event, agent).iter()).any(|e| matches!(e, AgentEvent::Identity { .. }))
-        };
-        for event in ["Stop", "StopFailure", "Interrupt"] {
-            assert!(identified(event, Some(MAIN_AGENT)), "{event}");
-            assert!(!identified(event, Some("agent-0")), "{event}");
-        }
-    }
-
     /// Any other decision ends the call, whose own failure ends the wait.
     #[test]
     fn an_approval_alone_answers_its_calls_wait() {

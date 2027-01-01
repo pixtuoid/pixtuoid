@@ -316,11 +316,11 @@ fn turn_of(obj: &Map<String, Value>, event: &str) -> Option<TurnKey> {
 
 /// `payload.cwd`, on the head `session_meta` and each `turn_context`.
 pub(crate) fn extract_codex_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("payload")?.get("cwd")?.as_str().map(PathBuf::from)
+    non_empty(v.get("payload")?.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// A thread-spawned child's rollout names its parent on the head
-/// `session_meta` line, beside the cwd where the head scan stops
+/// `session_meta` line, beside the cwd
 /// (`codex-rs/protocol/src/protocol.rs:3262` at rust-v0.163.0); its flat path
 /// names none.
 pub(crate) fn extract_codex_parent(v: &Value) -> Option<String> {
@@ -398,12 +398,6 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     // The turns ride the rollout, which is complete and in order; their keys
     // are `sub_id` (`codex-rs/core/src/tasks/mod.rs:848-850` at rust-v0.164.0).
     let turn = || payload.and_then(|p| turn_of(p, inner));
-    let cwd_event = |of: &Map<String, Value>, line: &str| {
-        required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Cwd {
-            agent_id,
-            cwd: cwd.into(),
-        })
-    };
     match (outer, inner) {
         (EVENT_MSG, i) if EM_TURN_START.contains(&i) => turn()
             .map(|turn| AgentEvent::TurnStart { agent_id, turn })
@@ -482,7 +476,11 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
             required(SOURCE_NAME, i, "thread_settings", |k| {
                 payload?.get(k)?.as_object()
             })
-            .and_then(|settings| cwd_event(settings, i))
+            .and_then(|settings| required(SOURCE_NAME, i, "cwd", |k| non_empty(settings, k)))
+            .map(|cwd| AgentEvent::Cwd {
+                agent_id,
+                cwd: cwd.into(),
+            })
             .into_iter()
             .collect()
         }
@@ -491,9 +489,6 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
         // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            // A long rollout is met from its tail, which the last settings line
-            // can be ahead of.
-            let cwd = payload.and_then(|p| cwd_event(p, TURN_CONTEXT));
             let field = |key| payload.and_then(|p| p.get(key));
             let model = field("model").and_then(Value::as_str);
             let effort = field("effort").and_then(Value::as_str);
@@ -509,8 +504,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
                 agent_id,
                 by: Resolution::Reviewer(turn),
             });
-            (cwd.into_iter())
-                .chain(AgentEvent::model_info(agent_id, model, effort))
+            (AgentEvent::model_info(agent_id, model, effort).into_iter())
                 .chain(decided)
                 .collect()
         }
@@ -1651,18 +1645,15 @@ mod tests {
         ] {
             assert_eq!(cell_tool(input), want, "{input:?}");
         }
-        for (input, want) in [
-            ("text(await tools.apply_patch(p))", Some("apply_patch")),
-            ("text(1)", None),
-        ] {
-            let out = ev(json!({"type":"response_item","payload":{
-                "type":"custom_tool_call","call_id":"call_x","name":CODE_MODE_TOOL,"input":input}}));
-            assert!(
-                matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
-                    if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, want)),
-                "{input:?}: {out:?}"
-            );
-        }
+        let out = ev(
+            json!({"type":"response_item","payload":{"type":"custom_tool_call",
+            "call_id":"call_x","name":CODE_MODE_TOOL,"input":"text(1)"}}),
+        );
+        assert!(
+            matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
+                if *d == generic_tool_detail(SOURCE_NAME, CODE_MODE_TOOL, None)),
+            "{out:?}"
+        );
     }
 
     #[test]

@@ -96,8 +96,7 @@ fn a_delegated_child_works_nested_under_its_parent_until_its_stop_ends_it_alone(
 
 /// The same lines in an interactive session's order: its dispatch returns a
 /// handle (`run_agent.py:1444-1447` at v1.1.2) while the child it started runs
-/// on (`agent/subagents/batch.py:586-590` at v1.1.2): the child still stands
-/// past the b1 grace, which the fold's tick after each event crosses.
+/// on (`agent/subagents/batch.py:586-590` at v1.1.2): the child still stands.
 #[test]
 fn a_dispatch_that_returns_before_its_child_leaves_the_child_working_until_its_stop() {
     let Recording {

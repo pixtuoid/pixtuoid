@@ -228,7 +228,7 @@ impl World {
     fn new() -> Self {
         let home = tempfile::tempdir().expect("tempdir");
         let endpoint = Endpoint::in_dir(home.path(), "hook");
-        let mut env = SandboxEnv::new(home.path(), [], &[]).expect("a sandbox");
+        let mut env = SandboxEnv::new(home.path(), [], None).expect("a sandbox");
         // Where `just coverage` collects a child's profile.
         if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
             env.set("LLVM_PROFILE_FILE", profile);

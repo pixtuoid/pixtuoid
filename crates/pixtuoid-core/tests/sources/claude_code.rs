@@ -210,9 +210,9 @@ fn a_background_child_leaves_on_its_notice() {
 #[test]
 fn a_busy_parents_child_leaves_on_the_notice_it_takes_mid_turn() {
     let r = recorded("subagent-busy-parent-hermetic");
-    let root = std::fs::read_to_string(&r.root).expect("a committed recording");
     assert!(
-        root.lines().any(|l| l.contains("\"queued_command\"")),
+        (super::captures::fixture_lines(&r.root).iter())
+            .any(|l| l.as_str().contains("\"queued_command\"")),
         "the notice rides an attachment here"
     );
     let mut transcripts: Vec<&std::path::Path> = r.children.iter().map(PathBuf::as_path).collect();

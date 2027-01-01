@@ -56,7 +56,9 @@ pub mod dev {
     };
     pub use crate::panels::welcome::{OnboardingFrame, WelcomeRow, dim_opening};
     pub use crate::panels::widgets::grid_of;
-    pub use crate::snapshot_flags::{ClockArgs, named_parser, parse_pair, parse_size, pet_parser};
+    pub use crate::snapshot_flags::{
+        ClockArgs, named_parser, parse_pair, parse_size, pet_parser, weather_parser,
+    };
     pub use crate::sources::{ConnState, ConnectionRow};
     #[cfg(unix)]
     pub use crate::term::{QUERY_TIMEOUT, TTY_READ_CHUNK};
@@ -84,10 +86,9 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
-/// A path as a terminal shows it, stripped. A path from config, env or a
-/// hand-editable hook command is stripped where it enters the text that
-/// quotes it; per-output-site stripping already missed the `doctor` stdout
-/// path once.
+/// A path as a terminal shows it, stripped, for a text that prints as it is. An error
+/// quotes a path raw instead: it quotes more than paths, so whatever prints one
+/// strips all of it.
 pub(crate) fn display_path(p: &std::path::Path) -> String {
     strip_control_chars(&p.display().to_string())
 }

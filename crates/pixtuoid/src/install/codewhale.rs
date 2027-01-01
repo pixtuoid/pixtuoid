@@ -6,8 +6,8 @@
 //!
 //! - **Per-event command.** CodeWhale sets no event env var
 //!   (`crates/engine/src/hooks/executor.rs:366-451`), so the event name
-//!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
-//!   returns the BASE command and `merge_install` appends the suffix.
+//!   is BAKED into each entry's command as ` --event <name>`, which
+//!   `merge_install` appends.
 //! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
 //!   defaulting true (`crates/config/src/hooks.rs:364-365`, `:386-388`, `:500-503`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
@@ -149,7 +149,7 @@ fn resolve_config_path(
         // text `:59-64`).
         Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
             "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
-            crate::display_path(&home)
+            home.display()
         ),
         Err(CwHomeUnresolved::NoHome) => {
             let inputs = [
@@ -184,14 +184,6 @@ pub(crate) fn detect_installed() -> bool {
         Some(h) => h.is_absolute() && h.exists(),
         None => home.is_some_and(|h| h.join(".codewhale").exists() || h.join(".deepseek").exists()),
     }
-}
-
-/// The BASE hook command — no `--event`, which `merge_install` appends per event.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    // `_explicit` is Claude's bare-name-vs-absolute switch — CodeWhale always
-    // embeds the absolute path, so the flag changes nothing here.
-    let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, pixtuoid_core::source::codewhale::SOURCE_NAME)
 }
 
 pub(crate) fn merge_install(content: &str, base_cmd: &str) -> Result<MergeOutcome> {
@@ -261,7 +253,7 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 /// gates ALL hooks, so entries present under `enabled = false` is a silent-dead
 /// the other checks miss.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
+    use crate::install::verify::{SchemaParse, assemble_toml};
     let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
@@ -272,26 +264,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         .and_then(merge::open_toml_tables)
         .map(|a| a.iter().filter(|e| merge::is_toml_managed(e)).collect())
         .unwrap_or_default();
-    let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
-    for &(ev, _) in CODEWHALE_EVENTS {
-        match entries
-            .iter()
-            .find(|e| e.get("event").and_then(|v| v.as_str()) == Some(ev))
-        {
-            Some(e) => {
-                if shim == ShimRef::Unknown {
-                    shim = e
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(ev),
-        }
-    }
-    let mut parse = assemble(&missing, shim, vec![]);
+    let mut parse = assemble_toml(CODEWHALE_EVENTS.iter().map(|&(event, _)| event), &entries);
     // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))
@@ -686,51 +659,23 @@ command = "echo hi"
         assert!(merge_install("not = valid = toml", BASE).is_err());
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_base_env_prefix_form_without_event() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=codewhale '/opt/bin/pixtuoid-hook'");
-        assert!(
-            !cmd.contains("--event"),
-            "the event is appended by merge_install"
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codewhale");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
-    }
-
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
-        use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[test]
     fn verify_schema_flags_partial_install_missing_events() {
-        use crate::install::verify::ShimRef;
         let absent: Vec<&str> = CODEWHALE_EVENTS
             .iter()
             .map(|&(ev, _)| ev)
             .filter(|ev| *ev != "session_start")
             .collect();
         for cfg in [
-            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n",
-            "hooks = { hooks = [{ event = \"session_start\", command = \"x\", _pixtuoid = true }] }\n",
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"PIXTUOID_SOURCE=codewhale '/x/hook'\"\n_pixtuoid = true\n",
+            "hooks = { hooks = [{ event = \"session_start\", command = \"PIXTUOID_SOURCE=codewhale '/x/hook'\", _pixtuoid = true }] }\n",
         ] {
             let res = verify_schema(cfg);
             assert_eq!(
@@ -742,41 +687,8 @@ command = "echo hi"
                 )],
                 "{cfg}"
             );
-            assert_ne!(res.shim, ShimRef::Unknown, "{cfg}");
+            assert_ne!(res.shim, None, "{cfg}");
         }
-    }
-
-    #[test]
-    fn verify_schema_flags_enabled_false_and_passes_full_install() {
-        use crate::install::verify::ShimRef;
-        let full = merge_install("", BASE).unwrap().content;
-        let sound = verify_schema(&full);
-        assert!(
-            sound.issues.is_empty() && sound.by_hand.is_empty(),
-            "a full install must be issue-free, got {:?}",
-            sound
-        );
-        assert_ne!(
-            sound.shim,
-            ShimRef::Unknown,
-            "a full install must resolve a shim ref from its managed commands"
-        );
-
-        let disabled = full.replacen("enabled = true", "enabled = false", 1);
-        assert!(
-            disabled.contains("enabled = false"),
-            "the test fixture must actually flip the flag"
-        );
-        let res = verify_schema(&disabled);
-        assert!(res.issues.is_empty(), "{:?}", res.issues);
-        assert_eq!(
-            res.by_hand,
-            [
-                "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
-              to true by hand"
-            ],
-            "the merge keeps the user's own switch"
-        );
     }
 
     #[test]

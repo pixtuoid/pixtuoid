@@ -12,7 +12,7 @@ expression: events
     agent_id: 11028499046527892232
     source: codewhale
     session_id: sess_bd8b0eb0
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - SessionStart:
     agent_id: 11028499046527892232
     source: codewhale
@@ -23,7 +23,7 @@ expression: events
     agent_id: 11028499046527892232
     source: codewhale
     session_id: sess_bd8b0eb0
-    cwd: /tmp/pixtuoid-capture/proj
+    cwd: ~
 - Identity:
     agent_id: 11028499046527892232
     source: codewhale

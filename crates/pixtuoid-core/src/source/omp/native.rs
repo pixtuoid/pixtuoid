@@ -7,7 +7,7 @@ use anyhow::Result;
 use notify::RecursiveMode;
 
 use super::{
-    SOURCE_NAME, omp_head_title, omp_id_from_path, omp_path_label, omp_profile_sessions_dirs,
+    SOURCE_NAME, omp_activity_recency, omp_id_from_path, omp_path_label, omp_profile_sessions_dirs,
     omp_profiles_dir, omp_sessions_dir,
 };
 use crate::platform::NO_HOME;
@@ -239,14 +239,15 @@ fn omp_recognize(path: &Path) -> bool {
 }
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
-    activity_recency: None,
-    head_label: Some(omp_head_title),
+    activity_recency: Some(omp_activity_recency),
     path_label: Some(omp_path_label),
     cwd_derive: None,
 };
 
-/// Its probe is the fallback for a session its bridge never stamped
-/// (`--no-extensions`, or one predating the install).
+/// Its probe finds who holds a session's file open, where its bridge's last stamp
+/// can be another omp's that opened it, or none (`--no-extensions`, or a session
+/// predating the install). Accepted residual: a `bun` tool reading the file holds
+/// it too, and the largest pid wins.
 pub(crate) const NATIVE: Native = Native {
     root: Some(sessions_root),
     focus_probe: Some(FocusProbe {

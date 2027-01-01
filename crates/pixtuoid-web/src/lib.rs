@@ -34,7 +34,7 @@ use pixtuoid_scene::pack::PackError;
 use pixtuoid_scene::pack::load_bundled_pack;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::screen::{ManualClock, Screen, ScreenClock};
-use pixtuoid_scene::sky::WeatherPolicy;
+use pixtuoid_scene::sky::{Weather, WeatherPolicy};
 use pixtuoid_scene::theme::{NORMAL, Theme};
 
 /// A visitor hire's one-shot cue, queued OUTSIDE the loop machinery so a
@@ -386,10 +386,11 @@ impl Office {
         self.hires.try_hire(base, &self.scene)
     }
 
-    /// Force the weather [`WeatherPolicy::from_name`] names, or `None` (or an
-    /// unrecognized name) to follow the clock-based cycle.
+    /// Force the weather whose [`Weather::name`] is exactly `name`; `None` or any
+    /// other name follows the clock-based cycle.
     pub fn set_weather(&mut self, name: Option<String>) {
-        self.weather = WeatherPolicy::from_name(name.as_deref()).unwrap_or_default();
+        let named = (Weather::ALL.into_iter()).find(|w| name.as_deref() == Some(w.name()));
+        self.weather = named.map_or(WeatherPolicy::Clock, WeatherPolicy::Forced);
     }
 
     /// Recolor the whole office to one of the [`ALL_THEMES`](pixtuoid_scene::theme::ALL_THEMES) by name. Unknown

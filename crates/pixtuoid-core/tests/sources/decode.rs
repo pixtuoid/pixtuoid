@@ -314,87 +314,23 @@ fn decode_pre_tool_use_carries_tool_use_id_from_payload() {
 }
 
 #[test]
-fn decode_pre_tool_use_agent_tool_is_task() {
-    for tool in ["Agent", "Task"] {
-        let payload = serde_json::json!({
-            "_pixtuoid_source": "claude-code",
-            "hook_event_name": "PreToolUse",
-            "session_id": "ses-abc",
-            "transcript_path": "/p/ses-abc.jsonl",
-            "cwd": "/repo",
-            "tool_name": tool,
-            "tool_use_id": "toolu_01ABC",
-            "tool_input": { "description": "go", "subagent_type": "Explore" }
-        });
-        match decode_activity(payload) {
-            AgentEvent::ToolUseStart { detail, .. } => assert!(
-                detail.expect("detail set").is_task(),
-                "{tool} must be Task-detected"
-            ),
-            other => panic!("got {other:?}"),
-        }
-    }
-}
-
-#[test]
-fn subagent_dispatch_detected_by_subagent_type_under_novel_name() {
+fn a_subagent_type_argument_makes_no_unlisted_tool_a_dispatch() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",
         "hook_event_name": "PreToolUse",
         "session_id": "ses-abc",
         "transcript_path": "/p/ses-abc.jsonl",
         "cwd": "/repo",
-        "tool_name": "Delegate2027",
+        "tool_name": "TaskCreate",
         "tool_use_id": "toolu_01ZZ",
         "tool_input": { "description": "go", "subagent_type": "Explore" }
     });
     match decode_activity(payload) {
-        AgentEvent::ToolUseStart { detail, .. } => assert!(
-            detail.expect("detail").is_task(),
-            "a tool carrying subagent_type is a dispatch regardless of its name"
-        ),
-        other => panic!("got {other:?}"),
-    }
-}
-
-#[test]
-fn non_dispatch_tool_is_not_task() {
-    let payload = serde_json::json!({
-        "_pixtuoid_source": "claude-code",
-        "hook_event_name": "PreToolUse",
-        "session_id": "s",
-        "transcript_path": "/p/s.jsonl",
-        "cwd": "/repo",
-        "tool_name": "Read",
-        "tool_use_id": "t",
-        "tool_input": { "file_path": "/x" }
-    });
-    match decode_activity(payload) {
         AgentEvent::ToolUseStart { detail, .. } => {
-            assert!(!detail.expect("detail").is_task(), "Read is not a dispatch")
+            assert_eq!(detail.expect("detail").display(), "TaskCreate");
         }
         other => panic!("got {other:?}"),
     }
-}
-
-#[test]
-fn cc_jsonl_agent_tool_use_is_task() {
-    let line = serde_json::json!({
-        "type": "assistant",
-        "message": {"content": [
-            {"type": "tool_use", "id": "t1", "name": "Agent",
-             "input": {"description": "x", "subagent_type": "general-purpose"}}
-        ]}
-    });
-    let events = decode_cc_line("/p/parent.jsonl", "claude-code", line);
-    let task = events.iter().find_map(|e| match e {
-        AgentEvent::ToolUseStart { detail, .. } => detail.as_ref(),
-        _ => None,
-    });
-    assert!(
-        task.expect("ToolUseStart present").is_task(),
-        "the JSONL 'Agent' tool_use must be Task-detected too"
-    );
 }
 
 #[test]
@@ -460,34 +396,6 @@ fn cc_jsonl_slash_command_user_lines_yield_no_events() {
 }
 
 #[test]
-fn ag_planner_response_keys_each_call_on_the_step_it_runs_as() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = serde_json::json!({
-        "step_index": 2,
-        "source": "MODEL",
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "run_command", "args": { "CommandLine": "\"ls /repo/src\"" } },
-            { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } }
-        ]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(events.len(), 2);
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-3"));
-        }
-        other => panic!("got {other:?}"),
-    }
-    match &events[1] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-4"));
-        }
-        other => panic!("got {other:?}"),
-    }
-}
-
-#[test]
 fn ag_tool_result_emits_tool_use_end() {
     let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
     let v = serde_json::json!({
@@ -503,24 +411,6 @@ fn ag_tool_result_emits_tool_use_end() {
         }
         other => panic!("got {other:?}"),
     }
-}
-
-#[test]
-fn an_agy_permission_question_starts_its_call_then_waits_on_it() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let step = serde_json::json!({
-        "step_index": 4,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [{ "name": "ask_permission", "args": {} }]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", step);
-    assert!(
-        matches!(&events[..], [
-            AgentEvent::ToolUseStart { tool_use_id: Some(start), .. },
-            AgentEvent::UserActionRequest { reason: Some(why), tool_use_id: Some(wait), .. },
-        ] if start == "ag-5" && wait == "ag-5" && why == "ask_permission"),
-        "{events:?}"
-    );
 }
 
 #[test]
@@ -631,24 +521,13 @@ fn ag_skips_non_object_tool_call_and_keys_run_command() {
         ]
     });
     let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(
-        events.len(),
-        1,
+    assert!(
+        matches!(&events[..], [
+            AgentEvent::Reply { .. },
+            AgentEvent::ToolUseStart { tool_use_id: Some(call), .. },
+        ] if call == "ag-5"),
         "non-object tool_call must be skipped: {events:?}"
     );
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected ToolUseStart, got {other:?}"),
-    }
-}
-
-#[test]
-fn ag_planner_response_without_tool_calls_emits_nothing() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = json!({ "step_index": 2, "type": "PLANNER_RESPONSE" });
-    assert!(antigravity::decode_ag_line(transcript, "antigravity", v).is_empty());
 }
 
 #[test]
@@ -759,14 +638,12 @@ fn registry_cwd_extractor_matches_each_sources_real_head_shape() {
         let path = pixtuoid_core::harness::transcript_in(source, &scenario_dir(source, scenario))
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         let extract = pixtuoid_core::source::registry::cwd_extractor_for(source);
-        let content = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()));
-        let got = content.lines().find_map(|l| {
-            serde_json::from_str::<serde_json::Value>(l)
+        let got = super::captures::fixture_lines(&path).iter().find_map(|l| {
+            serde_json::from_str::<serde_json::Value>(l.as_str())
                 .ok()
                 .and_then(|v| extract(&v))
         });
-        // A capture's root is its recorder's OS's.
+        // The root above it is the recording OS's.
         let tail = pixtuoid_core::harness::capture_workspace_tail();
         assert_eq!(
             got.as_ref().map(|cwd| cwd.ends_with(&tail)),

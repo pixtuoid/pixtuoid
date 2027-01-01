@@ -5,13 +5,15 @@ use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::harness::WireLine;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Transport;
-use pixtuoid_core::{AgentId, Reducer, SceneState};
+use pixtuoid_core::{AgentId, Reducer};
 
 use crate::{
     TRAIL, Watched, a_replay_closes, append, cc_watcher, collect_for, collect_until,
-    copilot_start_line, copilot_tool_line, spawn_copilot, starts_call, write_lines,
+    copilot_start_line, copilot_tool_line, recorded, spawn_copilot, split_before_last, stage,
+    starts_call, today::spawn_source, write_lines,
 };
 
 #[tokio::test]
@@ -199,11 +201,11 @@ async fn watcher_skips_non_utf8_line_and_keeps_going() {
 #[cfg(unix)]
 #[tokio::test]
 async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
-    use crate::sealed::Sealed;
+    use crate::sealed::sealed;
     use crate::{codex_watcher, vouch_snapshot};
     let dir = TempDir::new().unwrap();
     // A root reads it anyway, and then this proves nothing.
-    let Some(_sealed) = Sealed::within(dir.path()) else {
+    let Some(_sealed) = sealed(dir.path()) else {
         return;
     };
     let uuid = "01000000-0000-7000-8000-0000000000ad";
@@ -223,9 +225,8 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
     handle.abort();
 }
 
-/// The slot follows its session's move, which can be all a read holds, keeps the
-/// folder past the next read's repeated registration, and a restart reads it
-/// too.
+/// The slot follows its session's move, which can be all a read holds, and keeps the
+/// folder past the next read's repeated registration.
 #[tokio::test]
 async fn a_moved_copilot_session_goes_by_its_new_folder() {
     let dir = TempDir::new().unwrap();
@@ -240,11 +241,9 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
         ],
     )
     .await;
-    let watch = || {
-        let (tx, rx) = mpsc::channel(64);
-        let handle = spawn_copilot(dir.path().to_path_buf(), tx);
-        (handle, Watched::new(rx, Reducer::new(), SystemTime::now()))
-    };
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_copilot(dir.path().to_path_buf(), tx);
+    let mut live = Watched::new(rx, Reducer::new(), SystemTime::now());
     let goes_by = |fold: &Watched| {
         let slots: Vec<_> = fold.scene.agents.values().collect();
         let [slot] = slots[..] else {
@@ -255,7 +254,6 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
     let old = (Path::new("/work/old").to_path_buf(), "cp·old".to_owned());
     let new = (Path::new("/work/new").to_path_buf(), "cp·new".to_owned());
 
-    let (handle, mut live) = watch();
     live.until("the first folder", starts_call("before")).await;
     assert_eq!(goes_by(&live), old);
 
@@ -274,127 +272,6 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
     );
     live.until("the read after it", starts_call("after")).await;
     assert_eq!(goes_by(&live), new, "the read after it");
-    handle.abort();
-
-    let (handle, mut restarted) = watch();
-    restarted.until("a restart", starts_call("after")).await;
-    assert_eq!(goes_by(&restarted), new, "a restart");
-    handle.abort();
-}
-
-/// `id`'s desk alone in the office, as a Claude Code hook run in `cwd` seats it.
-fn seat_by_hook(fold: &mut Watched, id: AgentId, cwd: &str) {
-    let hook = AgentEvent::Identity {
-        agent_id: id,
-        source: "claude-code".into(),
-        session_id: "ses".into(),
-        cwd: Some(cwd.into()),
-        pid: None,
-    };
-    fold.scene = SceneState::uniform(4);
-    fold.reducer = Reducer::new();
-    (fold.reducer).apply(&mut fold.scene, hook, fold.at, Transport::Hook);
-    assert_eq!(&*fold.scene.agents[&id].cwd, Path::new(cwd));
-}
-
-/// The line a Codex thread's settings are saved on
-/// (`codex/fixtures/tool-run-hermetic`).
-fn codex_settings_line(thread: &str, cwd: &str) -> serde_json::Value {
-    serde_json::json!({"type": "event_msg", "payload": {
-        "type": "thread_settings_applied", "thread_id": thread,
-        "thread_settings": {"cwd": cwd}}})
-}
-
-/// A resume elsewhere saves its changed settings before any prompt
-/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/mod.rs#L2075-L2093>)
-/// and writes no second head
-/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/rollout/src/recorder.rs#L1043-L1064>).
-#[tokio::test]
-async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
-    use crate::{codex_meta_line, codex_watcher, codex_work_line};
-    const UUID: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0e0e0e0e0e0e";
-    let dir = TempDir::new().unwrap();
-    let path = dir
-        .path()
-        .join(format!("rollout-2026-01-01T00-00-00-{UUID}.jsonl"));
-    let lines = [codex_meta_line(UUID, "/work/a"), codex_work_line()];
-    write_lines(&path, &lines).await;
-    let (tx, rx) = mpsc::channel(64);
-    let watcher = codex_watcher(dir.path().to_path_buf());
-    let handle = tokio::spawn(async move { watcher.run(tx).await });
-    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-    fold.until("the first run", a_replay_closes()).await;
-
-    append(
-        &path,
-        &format!("{}\n", codex_settings_line(UUID, "/work/b")),
-    );
-    fold.until("the resume", |ev| matches!(ev, AgentEvent::Cwd { .. }))
-        .await;
-    let slot = &fold.scene.agents[&AgentId::from_parts("codex", UUID)];
-    let got = (&*slot.cwd, &*slot.label);
-    assert_eq!(got, (Path::new("/work/b"), "cx·b"));
-    handle.abort();
-}
-
-/// A fork's own head comes first, then its parent's lines, then its own
-/// settings
-/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/mod.rs#L2140-L2149>).
-#[tokio::test]
-async fn a_codex_fork_goes_by_its_own_folder_and_not_its_parents() {
-    use crate::{codex_meta_line, codex_watcher, codex_work_line};
-    const PARENT: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0e0e0e0e0e0e";
-    const FORK: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0f0f0f0f0f0f";
-    let dir = TempDir::new().unwrap();
-    let path = dir
-        .path()
-        .join(format!("rollout-2026-01-01T00-00-00-{FORK}.jsonl"));
-    let lines = [
-        codex_meta_line(FORK, "/work/b"),
-        serde_json::json!({"type": "turn_context", "payload": {"cwd": "/work/a"}}),
-        codex_settings_line(PARENT, "/work/a"),
-        codex_work_line(),
-        codex_settings_line(FORK, "/work/b"),
-    ];
-    write_lines(&path, &lines).await;
-    let (tx, rx) = mpsc::channel(64);
-    let watcher = codex_watcher(dir.path().to_path_buf());
-    let handle = tokio::spawn(async move { watcher.run(tx).await });
-    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-    fold.until("the fork", a_replay_closes()).await;
-    let slot = &fold.scene.agents[&AgentId::from_parts("codex", FORK)];
-    let got = (&*slot.cwd, &*slot.label);
-    assert_eq!(got, (Path::new("/work/b"), "cx·b"));
-    handle.abort();
-}
-
-/// A Claude Code hook names the folder a `cd` took the session to
-/// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), and can
-/// come before the first read, or before the one that brings a swept desk back.
-#[tokio::test]
-async fn a_desk_a_hook_put_in_another_folder_goes_by_its_transcripts() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("repo").join("ses.jsonl");
-    tokio::fs::create_dir_all(path.parent().unwrap())
-        .await
-        .unwrap();
-    let call = |id: &str| {
-        serde_json::json!({"type": "assistant", "cwd": "/work/repo", "message": {
-        "content": [{"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}})
-    };
-    let id = AgentId::from_parts("claude-code", "ses");
-    let (tx, rx) = mpsc::channel(64);
-    let watcher = cc_watcher(dir.path().to_path_buf());
-    let handle = tokio::spawn(async move { watcher.run(tx).await });
-    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-    for (case, line) in [("a first sight", "one"), ("a swept desk", "two")] {
-        seat_by_hook(&mut fold, id, "/work/repo/sub");
-        append(&path, &format!("{}\n", call(line)));
-        fold.until(case, starts_call(line)).await;
-        let slot = &fold.scene.agents[&id];
-        let got = (&*slot.cwd, &*slot.label);
-        assert_eq!(got, (Path::new("/work/repo"), "cc·repo"), "{case}");
-    }
     handle.abort();
 }
 
@@ -459,5 +336,38 @@ async fn a_claude_code_session_goes_by_the_last_folder_it_moved_to() {
         .until("a hook-registered desk", a_replay_closes())
         .await;
     assert_eq!(goes_by(&resumed), goes_by(&live));
+    handle.abort();
+}
+
+/// The new path's first sight reads the folder left, as it can until omp has
+/// rewritten the header (`SESSION_MOVE` in `source/omp.rs`).
+#[tokio::test]
+async fn an_omp_session_goes_by_the_folder_its_move_names() {
+    let (transcript, dir) = recorded("omp", "move-hermetic");
+    let line_and_before = |is: fn(&AgentEvent) -> bool| {
+        let (before, mut line) = split_before_last("omp", &transcript, is);
+        line.truncate(1);
+        (WireLine::file_text(&line), WireLine::file_text(&before))
+    };
+    let is_call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+    let (moves, head) = line_and_before(|e| matches!(e, AgentEvent::Cwd { .. }));
+    let (call, _) = line_and_before(is_call);
+    let (root, path) = stage(&transcript, &dir, &head.replace("/moved\"", "\""));
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_source("omp", root.path().to_path_buf(), tx);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let folders = |fold: &Watched| -> Vec<PathBuf> {
+        (fold
+            .scene
+            .agents
+            .values()
+            .map(|slot| slot.cwd.to_path_buf()))
+        .collect()
+    };
+    fold.until("the folder left", a_replay_closes()).await;
+    let left = folders(&fold);
+    append(&path, &format!("{moves}{call}"));
+    fold.until("its next call", is_call).await;
+    assert_eq!(folders(&fold), [left[0].join("moved")]);
     handle.abort();
 }

@@ -300,11 +300,8 @@ fn decode_cw_subagent(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     }]))
 }
 
-/// CodeWhale-side tool detail: the dispatch is keyed on tool name and action,
-/// because CodeWhale args carry no `subagent_type` for the shared semantic
-/// detection to see. `tool_args` arrives as the raw `DEEPSEEK_TOOL_ARGS` JSON
-/// STRING, so it is parsed first.
 fn cw_tool_detail(tool: &str, raw_args: Option<&Value>) -> ToolDetail {
+    // `tool_args` arrives as the raw `DEEPSEEK_TOOL_ARGS` JSON STRING.
     let parsed: Option<Value> = raw_args
         .and_then(Value::as_str)
         .and_then(|s| serde_json::from_str(s).ok());
@@ -364,18 +361,6 @@ mod tests {
         for tool in ["agent_spawn", "spawn_agent", "read_file"] {
             assert!(!is_task(tool, json!({"prompt": "x"})), "{tool}");
         }
-    }
-
-    #[test]
-    fn a_tool_s_end_registers_no_session() {
-        let thread_end = json!({
-            "event": "tool_call_after", "session_id": "thr_1", "cwd": "/r", "tool_call_id": "c1"
-        });
-        let events = decode_all(thread_end);
-        assert!(
-            matches!(events.as_slice(), [AgentEvent::ToolUseEnd { .. }]),
-            "{events:?}"
-        );
     }
 
     #[test]

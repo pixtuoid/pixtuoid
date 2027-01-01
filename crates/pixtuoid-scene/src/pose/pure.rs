@@ -250,11 +250,10 @@ pub(crate) fn pick_aimless_dest(layout: &SceneLayout, seed: u64, home_desk: Home
     let x_jitter = (seed as u16) % c.width.max(1);
     let base_x = c.x + x_jitter;
     let mid_y = c.y + c.height / 2;
-    let in_band = |x: u16| (c.x..c.right()).contains(&x);
     for d in 0..c.width {
         for x in [base_x.saturating_add(d), base_x.saturating_sub(d)] {
             let p = Point { x, y: mid_y };
-            if in_band(x) && layout.may_stop_at(p) {
+            if layout.may_stop_at(p) {
                 return p;
             }
         }
@@ -393,6 +392,19 @@ pub(crate) fn resolve_wander_target(
         };
     }
     amble()
+}
+
+/// Agents whose first trip, from `layout`'s first desk, is to its waypoint `to`.
+#[cfg(test)]
+pub(crate) fn first_trips_to(layout: &SceneLayout, to: usize) -> impl Iterator<Item = AgentId> {
+    (0..8_000)
+        .map(|i| AgentId::from_transcript_path(&format!("/p/trip{i}.jsonl")))
+        .filter(move |&id| {
+            let desk = layout.home_desks[0];
+            let target = resolve_wander_target(id, 0, layout, desk, &SpotClaims::default());
+            takes_trip(id, 0)
+                && matches!(target.kind, WanderKind::Named { wp_idx, .. } if wp_idx == to)
+        })
 }
 
 #[cfg(test)]

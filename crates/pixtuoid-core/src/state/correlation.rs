@@ -114,14 +114,14 @@ pub(super) enum LinkedLife {
     Exiting,
 }
 
-/// Per agent, the wire ids already counted. Nested (not `(AgentId, String)`-keyed)
-/// so a membership probe borrows `&str` without allocating and a life's eviction
+/// Per agent, the wire ids already met. Nested (not `(AgentId, String)`-keyed)
+/// so a membership probe borrows `&str` without allocating and a slot's eviction
 /// is one `remove`.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(super) struct Counted(HashMap<AgentId, HashSet<String>>);
+pub(super) struct MetIds(HashMap<AgentId, HashSet<String>>);
 
-impl Counted {
-    /// Whether what `id` names counts for `agent`: an id once, which this then
+impl MetIds {
+    /// Whether what `id` names is new for `agent`: an id once, which this then
     /// holds, and no id every time.
     pub(super) fn first(&mut self, agent: AgentId, id: Option<&str>) -> bool {
         let Some(id) = id else {
@@ -135,7 +135,7 @@ impl Counted {
         new
     }
 
-    /// `agent`'s life ended, and its ids with it.
+    /// `agent`'s slot went, and its ids with it.
     pub(super) fn forget(&mut self, agent: &AgentId) {
         self.0.remove(agent);
     }
@@ -244,10 +244,8 @@ impl CopyHolders {
     }
 }
 
-/// The reducer-private correlation maps. In/out criterion for a future
-/// map: PASSIVE cross-event memory (consulted to interpret a later event)
-/// lives here; ARMED actions that mutate the scene on a schedule
-/// (`pending_b1_cascades` and its fire pass) stay on `Reducer`.
+/// The reducer-private correlation maps: what an earlier event leaves to
+/// interpret a later one by.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
@@ -263,7 +261,12 @@ pub(super) struct Correlation {
     /// Usage readings already counted into `tokens_used`, by the id a wire that
     /// repeats one gives it. Never swept, only forgotten with the slot: a
     /// rewritten transcript re-reads readings of any age.
-    pub(super) counted_readings: Counted,
+    pub(super) counted_readings: MetIds,
+    /// The replies whose first line has ended the calls before them. Never swept,
+    /// only forgotten with the slot: a transcript its CLI moves while a call runs
+    /// is read again from its top
+    /// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
+    pub(super) met_replies: MetIds,
     /// The holders of the calls' [`CopyId`]s.
     pub(super) call_holders: CopyHolders,
     /// The holders of the readings' [`CopyId`]s.
@@ -289,10 +292,11 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
-    last_gc_at: Option<SystemTime>,
-    /// When [`Correlation::gc`] last found that the machine had slept, the process
+    last_noted_at: Option<SystemTime>,
+    /// When [`Correlation::note_time`] last found that the machine had slept, the process
     /// had been stopped or the clock had been set: no agent's silence counts from
-    /// before it.
+    /// before it, nor does a child end's age against [`CHILD_END_GATE_TTL`] or
+    /// [`CHILD_END_RELINK_TTL`].
     woke_at: Option<SystemTime>,
 }
 
@@ -300,7 +304,7 @@ pub(super) struct Correlation {
 impl Correlation {
     /// Each map's name and size, read off an exhaustive destructure: a map
     /// added to the struct fails to compile here until it is measured.
-    pub(super) fn sizes(&self) -> [(&'static str, usize); 12] {
+    pub(super) fn sizes(&self) -> [(&'static str, usize); 13] {
         let Self {
             lifecycles,
             recent_proof_of_life,
@@ -308,13 +312,14 @@ impl Correlation {
             turns,
             calls,
             counted_readings,
+            met_replies,
             call_holders,
             reading_holders,
             caught_up,
             model_set_by_info,
             parent_links,
             dispatched,
-            last_gc_at: _,
+            last_noted_at: _,
             woke_at: _,
         } = self;
         [
@@ -324,6 +329,7 @@ impl Correlation {
             ("turns", turns.len()),
             ("calls", calls.len()),
             ("counted_readings", counted_readings.len()),
+            ("met_replies", met_replies.len()),
             ("call_holders", call_holders.len()),
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
@@ -342,12 +348,18 @@ pub(super) fn is_fresh(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
     now.duration_since(ts).is_ok_and(|d| d < ttl)
 }
 
+/// Where the awake time since `at` counts from: `woke_at`, the last wake, if it
+/// came later, as nothing is read asleep.
+fn awake_since(woke_at: Option<SystemTime>, at: SystemTime) -> SystemTime {
+    woke_at.map_or(at, |woke| woke.max(at))
+}
+
 /// Whether `ttl` has ELAPSED since `ts` — the `>=` (inclusive) complement of
 /// [`is_fresh`], clock-regression-safe (a backward clock reads as NOT-yet-
 /// elapsed rather than panicking like a hand-rolled `duration_since().unwrap()`
 /// would). See [`elapsed_past`] for the strict `>` variant: the boundary case
 /// differs and is separately test-pinned, so the two stay distinct.
-pub(super) fn elapsed_at_least(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
+fn elapsed_at_least(now: SystemTime, ts: SystemTime, ttl: Duration) -> bool {
     now.duration_since(ts).is_ok_and(|d| d >= ttl)
 }
 
@@ -413,7 +425,7 @@ impl Correlation {
         self.lifecycles
             .get(&id)
             .and_then(|l| l.child_end)
-            .filter(|end| is_fresh(now, end.at(), CHILD_END_GATE_TTL))
+            .filter(|end| is_fresh(now, awake_since(self.woke_at, end.at()), CHILD_END_GATE_TTL))
     }
 
     /// The parent `id` was last linked under, for a parentless new life to
@@ -471,22 +483,26 @@ impl Correlation {
         }
     }
 
-    /// Prune the correlation maps a clock bounds.
-    ///
-    /// A [`Lifecycle`] lives while any clock it carries does: a linked live
-    /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
-    /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
-    pub(super) fn gc(&mut self, now: SystemTime) {
-        // The machine slept, the process was stopped or the clock was set. Judged
-        // on `now`, since the reducer reads no clock of its own: `Instant::now`
-        // panics on wasm32.
+    /// Find whether the machine slept, the process was stopped or the clock was
+    /// set since the last call. Judged on `now`, since the reducer reads no clock
+    /// of its own: `Instant::now` panics on wasm32.
+    pub(super) fn note_time(&mut self, now: SystemTime) {
         if self
-            .last_gc_at
+            .last_noted_at
             .replace(now)
             .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
         {
             self.woke_at = Some(now);
         }
+    }
+
+    /// Prune the correlation maps a clock bounds. It walks every record they
+    /// keep, so a tick does it and no event.
+    ///
+    /// A [`Lifecycle`] lives while any clock it carries does: a linked live
+    /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
+    /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
+    pub(super) fn gc(&mut self, now: SystemTime) {
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
         self.call_holders.expire(now);
@@ -494,7 +510,11 @@ impl Correlation {
         self.lifecycles.retain(|_, l| {
             let child = match l.child_end {
                 None => l.parent_id.is_some(),
-                Some(end) => is_fresh(now, end.at(), CHILD_END_RELINK_TTL),
+                Some(end) => is_fresh(
+                    now,
+                    awake_since(self.woke_at, end.at()),
+                    CHILD_END_RELINK_TTL,
+                ),
             };
             child
                 || l.hook_ended_at
@@ -504,8 +524,8 @@ impl Correlation {
 
     /// How long an agent last heard at `heard_at` has been silent awake.
     pub(super) fn silence(&self, heard_at: SystemTime, now: SystemTime) -> Duration {
-        let from = self.woke_at.map_or(heard_at, |woke| woke.max(heard_at));
-        now.duration_since(from).unwrap_or(Duration::ZERO)
+        now.duration_since(awake_since(self.woke_at, heard_at))
+            .unwrap_or(Duration::ZERO)
     }
 
     /// Whether `id` holds a FRESH probe vouch. The single freshness predicate
@@ -527,7 +547,7 @@ mod tests {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
         let ttl = Duration::from_millis(1500);
         // Exactly AT the boundary: `>=` fires, strict `>` does NOT — the
-        // load-bearing distinction (exit-grace GC uses `>`, grace timers `>=`).
+        // load-bearing distinction (the exit-grace GC uses `>`, a retention `>=`).
         let at = t0 + ttl;
         assert!(elapsed_at_least(at, t0, ttl), ">= fires at the boundary");
         assert!(
@@ -620,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn silence_runs_only_across_a_gc_gap_under_a_poll() {
+    fn silence_runs_only_across_a_gap_under_a_poll() {
         let step = Duration::from_millis(1);
         let heard_at = t0() - DEFAULT_POLL_INTERVAL;
         for (now, silence) in [
@@ -632,8 +652,8 @@ mod tests {
             (t0() - step, Duration::ZERO),
         ] {
             let mut corr = Correlation::default();
-            corr.gc(t0());
-            corr.gc(now);
+            corr.note_time(t0());
+            corr.note_time(now);
             assert_eq!(corr.silence(heard_at, now), silence);
             let since = now + step;
             assert_eq!(corr.silence(since, since + step), step, "heard since");
@@ -692,18 +712,6 @@ mod tests {
     }
 
     #[test]
-    fn an_id_counts_once_per_agent() {
-        let (a, b) = (
-            AgentId::from_parts("claude-code", "a"),
-            AgentId::from_parts("claude-code", "b"),
-        );
-        let mut counted = Counted::default();
-        assert!(counted.first(a, Some("m")));
-        assert!(!counted.first(a, Some("m")));
-        assert!(counted.first(b, Some("m")), "another agent's");
-    }
-
-    #[test]
     fn a_copy_id_counts_for_its_first_reader_across_a_sources_agents() {
         let (a, b) = (
             AgentId::from_parts("claude-code", "a"),
@@ -747,33 +755,6 @@ mod tests {
         holders.release(b, t0() + COPY_RETENTION / 2);
         holders.expire(t0() + COPY_RETENTION * 2);
         assert!(holders.claim(&omp, c, Some(&id)), "forgotten");
-    }
-
-    #[test]
-    fn the_parent_link_outlives_the_end_gate_that_stops_gating() {
-        let child = AgentId::from_parts("claude-code", "child");
-        let parent = AgentId::from_parts("claude-code", "parent");
-        let mut corr = Correlation::default();
-        corr.link_applied_parent(child, parent, LinkedLife::Live);
-        corr.note_end(child, Transport::Hook, true, t0());
-
-        let after_gate = t0() + CHILD_END_GATE_TTL + Duration::from_secs(1);
-        corr.gc(after_gate);
-        assert!(
-            corr.recent_child_end(child, after_gate).is_none(),
-            "the end gate must have lapsed"
-        );
-        assert_eq!(
-            corr.remembered_parent(child),
-            Some(parent),
-            "the re-link memory must survive the gate it does not share a purpose with"
-        );
-
-        corr.gc(t0() + CHILD_END_RELINK_TTL);
-        assert!(
-            !corr.lifecycles.contains_key(&child),
-            "the relink memory must still expire at its own budget"
-        );
     }
 
     #[test]

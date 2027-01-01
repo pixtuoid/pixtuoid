@@ -39,7 +39,6 @@ impl Source for CopilotSource {
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: None,
-    head_label: None,
     path_label: None,
     cwd_derive: None,
 };

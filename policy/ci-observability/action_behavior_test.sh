@@ -18,8 +18,7 @@ step_script() {
 }
 workflow_step_script() {
     # shellcheck disable=SC2016  # jq variables, not shell ones
-    step_script "$1" '.defaults.run.shell as $all | .jobs[] | (.defaults.run.shell // $all) as $job
-        | .steps[]? | select(.name == $name) | .shell //= $job' "$2" ||
+    step_script "$1" '.jobs[].steps[]? | select(.name == $name)' "$2" ||
         fail "$1 has no single step named \"$2\" to run"
 }
 
@@ -285,27 +284,25 @@ printf 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubu
 run_apt() {
     rm -f "$apt_dir/log" "$apt_dir/log.n"
     cp "$apt_dir/mirrors.image" "$apt_dir/mirrors"
-    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES=$'pkg-a pkg-b\npkg-c' \
+    PATH="$apt_dir/bin:$PATH" APT_LOG="$apt_dir/log" APT_FAIL_ON="$1" APT_FAILS="$2" PACKAGES="pkg-a pkg-b" \
         RECOMMENDS="${3:-true}" ATTEMPTS="$apt_attempts" ATTEMPT_TIMEOUT="$apt_bound" APT_MIRRORS="$apt_dir/mirrors" \
-        bash -c "$apt_script" >"$apt_dir/out" 2>&1
+        bash -c "$apt_script" >/dev/null 2>&1
 }
 apt_count() { grep -c -e "$1" "$apt_dir/log" || true; }
 run_apt none 0 || fail "apt-install failed with a healthy mirror"
-[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b pkg-c$")" == 1 ]] ||
+[[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*install -y --download-only pkg-a pkg-b$")" == 1 ]] ||
     fail "apt-install did not bound the package download by its ATTEMPT_TIMEOUT: $(<"$apt_dir/log")"
-[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b pkg-c$')" == 1 ]] ||
+[[ "$(apt_count '^apt-get .*install -y --no-download pkg-a pkg-b$')" == 1 ]] ||
     fail "apt-install did not install the downloaded packages: $(<"$apt_dir/log")"
 if grep -q '^timeout .*--no-download' "$apt_dir/log"; then fail "apt-install bounded the install itself"; fi
 for kind in update download; do
     run_apt "$kind" $((apt_attempts - 1)) || fail "apt-install did not recover from a failed $kind on its last attempt"
     pattern=" update\$"
-    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b pkg-c\$"
+    [[ "$kind" == download ]] && pattern=" --download-only pkg-a pkg-b\$"
     [[ "$(apt_count "^timeout -k 10 $apt_bound sudo apt-get .*$pattern")" == "$apt_attempts" ]] ||
         fail "apt-install did not retry each failed $kind: $(<"$apt_dir/log")"
     run_apt "$kind" "$apt_attempts" && fail "apt-install passed after every $kind failed"
     [[ "$(apt_count '--no-download')" == 0 ]] || fail "apt-install installed after every $kind failed"
-    grep -q '^::error .*::pkg-a pkg-b pkg-c after' "$apt_dir/out" ||
-        fail "apt-install's error does not name each package on its one line: $(<"$apt_dir/out")"
 done
 # Each attempt leads with the next mirror, and the rest of the list keeps its
 # place.
@@ -324,6 +321,9 @@ run_apt none 0 false || fail "apt-install failed without recommends"
 [[ "$(apt_count '^apt-get .*install -y --no-install-recommends')" == 2 ]] ||
     fail "apt-install did not drop recommends from both the download and the install: $(<"$apt_dir/log")"
 
+# The tracked files stdin names.
+tracked_files() { comm -12 <(grep -oE '[[:alnum:]_./-]+' | sort -u) <(git ls-files | sort); }
+
 # ── path-changed: a PR's merge commit against its base parent; anything it
 # cannot diff counts as changed.
 changed_script="$(step_script .github/actions/path-changed/action.yml '.runs.steps[0]')" ||
@@ -335,71 +335,36 @@ git -C "$repo" checkout -qb pr && echo b >"$repo/other" && git -C "$repo" rm -q 
 git -C "$repo" checkout -q - && git -C "$repo" merge -q --no-ff --no-edit pr
 changed() {
     : >"$test_dir/changed-output"
-    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" bash -c "$changed_script") ||
+    (cd "$1" && GITHUB_EVENT_NAME="$2" GITHUB_OUTPUT="$test_dir/changed-output" CHANGED_PATHS="$3" NPM="${4:-false}" bash -c "$changed_script") ||
         fail "path-changed exited non-zero"
     sed -n 's/^changed=//p' "$test_dir/changed-output"
 }
-[[ "$(changed "$repo" pull_request $'lock\nother')" == true ]] || fail "path-changed read the first line of its paths alone"
 [[ "$(changed "$repo" pull_request other)" == true ]] || fail "path-changed missed a path the PR changes"
 [[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed reported a path the PR leaves alone"
 [[ "$(changed "$repo" pull_request "lock other")" == true ]] || fail "path-changed missed one changed path among several"
-for absent in gone no-such-file; do
-    if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock $absent" bash -c "$changed_script") >/dev/null 2>&1; then
-        fail "path-changed judged $absent, which the PR deletes or never had"
-    fi
-done
+if (cd "$repo" && GITHUB_EVENT_NAME=pull_request GITHUB_OUTPUT=/dev/null CHANGED_PATHS="lock gone" NPM=false bash -c "$changed_script") >/dev/null 2>&1; then
+    fail "path-changed judged a path the PR deletes"
+fi
 [[ "$(changed "$repo" push other)" == false ]] || fail "path-changed judged a push as a PR"
+# Read from setup-npm, so a new version file fails here until `npm` compares it.
+npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
+    fail "cannot read the files setup-npm reads Node's and npm's versions from"
+[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
+npm_sources+=$'\n'.github/actions/setup-npm/action.yml
+mkdir -p "$repo/.github/actions/setup-npm"
+for source in $npm_sources; do echo a >"$repo/$source"; done
+git -C "$repo" add . && git -C "$repo" commit -qm sources
+for source in $npm_sources; do
+    echo b >"$repo/$source" && git -C "$repo" commit -qam "$source"
+    [[ "$(changed "$repo" pull_request lock true)" == true ]] || fail "path-changed's \`npm\` missed $source"
+done
+[[ "$(changed "$repo" pull_request lock)" == false ]] || fail "path-changed compared setup-npm with \`npm\` false"
 git init -q "$test_dir/no-parent" && echo a >"$test_dir/no-parent/lock" && git -C "$test_dir/no-parent" add lock &&
     git -C "$test_dir/no-parent" -c user.email=t@t -c user.name=t commit -q -m only
 [[ "$(changed "$test_dir/no-parent" pull_request lock 2>"$test_dir/no-parent.err")" == true ]] ||
     fail "path-changed passed a diff it could not run: $(<"$test_dir/no-parent.err")"
 grep -q 'bad revision' "$test_dir/no-parent.err" ||
     fail "the parentless repo's diff did not fail on its missing parent: $(<"$test_dir/no-parent.err")"
-
-# The tracked files stdin names.
-tracked_files() { comm -12 <(grep -oE '[[:alnum:]_./-]+' | sort -u) <(git ls-files | sort); }
-
-# ── ci-lint.yml: a PR that changes no path the `licenses` step compares skips the
-# notices, so those paths cover each file the recipes name and each workspace
-# manifest: Cargo.lock lists a dependency whether or not a feature turns it on
-# (https://doc.rust-lang.org/1.100.0/cargo/reference/resolver.html#features).
-license_paths="$(yq -e -r '.jobs.hygiene.steps[] | select(.id == "licenses") | .with.paths' .github/workflows/ci-lint.yml | tr ' ' '\n')" ||
-    fail "ci-lint.yml has no \`licenses\` step with paths"
-member_manifests="$(yq -e -p toml -o=json '.workspace.members' Cargo.toml | jq -r '.[] + "/Cargo.toml"')" ||
-    fail "Cargo.toml lists no workspace members"
-notice_recipes="$(just --show crate-licenses && just --show stage-notices)" || fail "a notices recipe is gone"
-notice_files="$(tracked_files <<<"$notice_recipes")"
-[[ -n "$notice_files" ]] || fail "the notices recipes name no tracked file"
-unlisted_inputs="$(comm -23 <(sort -u <<<"$member_manifests"$'\n'"$notice_files") <(sort <<<"$license_paths"))"
-[[ -z "$unlisted_inputs" ]] || fail "ci-lint.yml's \`licenses\` paths lack these inputs of the notices: $unlisted_inputs"
-
-# ── setup-npm: a Node or npm bump must run what installs through it, so a
-# path-changed list that gates a job calling setup-npm, or a step whose recipe
-# needs `_npm`, names setup-npm and each file it reads those versions from.
-npm_sources="$(yq -o=json '.' .github/actions/setup-npm/action.yml | jq -r '.runs.steps[] | (.with["node-version-file"], .run) // empty' | tracked_files)" ||
-    fail "cannot read the files setup-npm reads Node's and npm's versions from"
-[[ -n "$npm_sources" ]] || fail "setup-npm names no tracked file"
-npm_sources+=$'\n'.github/actions/setup-npm
-npm_recipes="$(just --dump --dump-format json | jq -c '[.recipes[] | select(any(.dependencies[]; .recipe == "_npm")) | .name]')" ||
-    fail "cannot read the recipes that need _npm"
-[[ "$npm_recipes" != '[]' ]] || fail "no recipe needs _npm"
-npm_gates="$(
-    for f in .github/workflows/*.yml; do
-        yq -o=json '.' "$f" | jq -r --arg f "$f" --argjson recipes "$npm_recipes" '
-            .jobs as $jobs | $jobs | to_entries[] | .key as $job | .value.steps[]?
-            | select(.uses == "./.github/actions/path-changed") | . as $gate
-            | select(any($jobs[]; ((.if // "") | contains("needs.\($job).outputs."))
-                                  and any(.steps[]?; .uses == "./.github/actions/setup-npm"))
-                     or any($jobs[$job].steps[]; ((.if // "") | contains("steps.\($gate.id).outputs."))
-                                                 and any((.run // "") | scan("just ([a-z-]+)")[]; IN($recipes[]))))
-            | "\($f) \(.id) \(.with.paths)"' || exit 1
-    done
-)" || fail "cannot read the lists that gate setup-npm"
-[[ -n "$npm_gates" ]] || fail "no path-changed list gates setup-npm"
-while read -r f id paths; do
-    unlisted_sources="$(comm -23 <(sort <<<"$npm_sources") <(tr ' ' '\n' <<<"$paths" | sort))"
-    [[ -z "$unlisted_sources" ]] || fail "$f's \`$id\` paths lack setup-npm or a file it reads Node's or npm's version from: $unlisted_sources"
-done <<<"$npm_gates"
 
 # ── nightly.yml: the file job carries out the plan `hermetic::issues` made ──
 file_script="$(workflow_step_script .github/workflows/nightly.yml "File the planned issues")"
@@ -516,17 +481,14 @@ prune() { # the listing gh answers with: the step's status
     PATH="$prune_bin:$PATH" GH_LOG="$test_dir/prune.log" FAKE_CACHES="$1" bash -eo pipefail -c "$prune_script" >"$test_dir/prune.out" 2>&1
 }
 # The newest is listed first in one family and last in another, so listing order
-# isn't what keeps it. 20 and 21 differ from the 1x family in the env hash alone,
-# and 40 and 41 end in no hash.
+# isn't what keeps it. 20 and 21 differ from the 1x family in the env hash alone.
 caches='[
 {"id":10,"key":"v1-rust-test-Linux-x64-aaaa1111-00000001","createdAt":"2026-10-03T00:00:00Z"},
 {"id":11,"key":"v1-rust-test-Linux-x64-aaaa1111-00000002","createdAt":"2026-10-01T00:00:00Z"},
 {"id":12,"key":"v1-rust-test-Linux-x64-aaaa1111-00000003","createdAt":"2026-10-02T00:00:00Z"},
 {"id":20,"key":"v1-rust-test-Linux-x64-bbbb2222-00000001","createdAt":"2026-09-01T00:00:00Z"},
 {"id":21,"key":"v1-rust-test-Linux-x64-bbbb2222-00000002","createdAt":"2026-09-02T00:00:00Z"},
-{"id":30,"key":"v1-rust-lint-Linux-x64-aaaa1111-00000001","createdAt":"2026-08-01T00:00:00Z"},
-{"id":40,"key":"v1-rust-test-Linux-x64-main","createdAt":"2026-07-01T00:00:00Z"},
-{"id":41,"key":"v1-rust-test-Linux-x64-next","createdAt":"2026-07-02T00:00:00Z"}]'
+{"id":30,"key":"v1-rust-lint-Linux-x64-aaaa1111-00000001","createdAt":"2026-08-01T00:00:00Z"}]'
 prune "$caches" || fail "the cache prune failed: $(<"$test_dir/prune.out")"
 [[ "$(sort "$test_dir/prune.log")" == $'cache delete 11\ncache delete 12\ncache delete 20' ]] ||
     fail "the cache prune deleted other than each family's older generations: $(<"$test_dir/prune.log")"

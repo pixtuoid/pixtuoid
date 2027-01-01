@@ -4,8 +4,9 @@
 //! mark a reused call id on one ordered stream ([`CallLedger::observe`]), whose
 //! order no merge reorders. A round opens the same way, where gates name their
 //! requests. The reducer gates each of a call's state changes on the rise
-//! `observe` reports, but two answers to a wait: an approval, once, since it
-//! ends its request, and a call's first start on a transport
+//! `observe` reports, but three: an end, whose repeat finds its call already
+//! released and no longer shown; an approval, once, since it ends its request;
+//! and a call's first start on a transport
 //! ([`ActionRequests::start`](crate::state::requests::ActionRequests::start)).
 //! A fact that does not raise its record otherwise only merges idempotently (its
 //! registration, its count flag), so a fact applied twice applies once, but for a
@@ -114,6 +115,7 @@ impl<'a> Fact<'a> {
                 tool_use_id: None, ..
             }
             | AgentEvent::SessionStart { .. }
+            | AgentEvent::Reply { .. }
             | AgentEvent::TurnStart { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::TurnNamed { .. }
@@ -389,8 +391,8 @@ impl Calls {
         if p.tool_name.is_none() {
             p.tool_name = tool_name.map(Arc::from);
         }
-        // A call first seen while no turn was open (an oversized skip, a late
-        // attach) takes the turn a later fact names.
+        // A call first seen while no turn was open (a late attach) takes the
+        // turn a later fact names.
         if p.turns.is_none() {
             p.turns = turns;
         }
@@ -467,14 +469,6 @@ impl CallLedger {
             observed.first_here = first_here;
         }
         observed
-    }
-
-    /// `agent`'s `call` ended by what no record met: a later call that proves it
-    /// over. A call the ledger never met stays unrecorded.
-    pub(crate) fn end(&mut self, agent: &AgentId, call: &str) {
-        if let Some(calls) = self.calls.get_mut(agent) {
-            calls.end(call);
-        }
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending

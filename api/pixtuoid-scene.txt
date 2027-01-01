@@ -2087,6 +2087,9 @@ pub pixtuoid_scene::sky::Weather::Smog
 pub pixtuoid_scene::sky::Weather::Snow
 pub pixtuoid_scene::sky::Weather::Storm
 pub pixtuoid_scene::sky::Weather::Windy
+impl pixtuoid_scene::sky::Weather
+pub const pixtuoid_scene::sky::Weather::ALL: [pixtuoid_scene::sky::Weather; 8]
+pub const fn pixtuoid_scene::sky::Weather::name(self) -> &'static str
 impl core::clone::Clone for pixtuoid_scene::sky::Weather
 pub fn pixtuoid_scene::sky::Weather::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::Weather
@@ -2108,8 +2111,6 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::sky::Weather
 pub enum pixtuoid_scene::sky::WeatherPolicy
 pub pixtuoid_scene::sky::WeatherPolicy::Clock
 pub pixtuoid_scene::sky::WeatherPolicy::Forced(pixtuoid_scene::sky::Weather)
-impl pixtuoid_scene::sky::WeatherPolicy
-pub fn pixtuoid_scene::sky::WeatherPolicy::from_name(core::option::Option<&str>) -> core::result::Result<Self, alloc::vec::Vec<&'static str>>
 impl core::clone::Clone for pixtuoid_scene::sky::WeatherPolicy
 pub fn pixtuoid_scene::sky::WeatherPolicy::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::sky::WeatherPolicy

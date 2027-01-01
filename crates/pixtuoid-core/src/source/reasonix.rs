@@ -101,7 +101,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A child's session fires no end, and is keyed by a call id its
             // parent's tool hooks don't carry
             // (`internal/assembly/boot/delegation.go:96-108`,
-            // `internal/ext/hook/hook.go:828-834` @ v2.61.0).
+            // `internal/ext/hook/hook.go:828-834` @ v2.61.0). Its last hook
+            // is over before the dispatch returns, since a call waits for its hooks
+            // (`internal/runtime/agent/execute_one.go:705`,
+            // `internal/ext/hook/hook.go:1115`).
             child_end_inference: ChildEndInference::UntrackedTaskEnd,
             brackets_turns: false,
             asking_calls_run_alone: false,
@@ -339,24 +342,6 @@ mod tests {
     }
 
     #[test]
-    fn a_start_and_a_prompt_register_their_session_and_trail_the_pid_carrier() {
-        for event in ["SessionStart", "UserPromptSubmit"] {
-            let cwd = "/Users/dev/zirs";
-            let evs = decode_all(json!({"event": event, "sessionId": "s", "cwd": cwd}));
-            let agent_id = AgentId::from_parts(SOURCE_NAME, "s");
-            let start = AgentEvent::SessionStart {
-                agent_id,
-                source: SOURCE_NAME.to_string(),
-                session_id: "s".to_string(),
-                cwd: cwd.into(),
-                parent_id: None,
-            };
-            let identity = AgentEvent::identity(agent_id, SOURCE_NAME, "s", Some(cwd.into()));
-            assert_eq!(evs, [start, identity], "{event}");
-        }
-    }
-
-    #[test]
     fn tool_target_uses_reasonix_arg_vocabulary() {
         let bash = decode(json!({
             "event": "PreToolUse", "sessionId": "s", "cwd": "/r",
@@ -571,19 +556,6 @@ mod tests {
         assert!(
             matches!(ev, AgentEvent::ToolUseStart { detail: Some(d), .. }
             if d.display() == "?")
-        );
-    }
-
-    #[test]
-    fn tool_args_spoofed_subagent_type_does_not_make_task() {
-        let ev = decode(json!({
-            "event": "PreToolUse", "sessionId": "s", "cwd": "/r",
-            "toolName": "read_file",
-            "toolArgs": {"path": "x.go", "subagent_type": null}
-        }));
-        assert!(
-            matches!(&ev, AgentEvent::ToolUseStart { detail: Some(d), .. } if !d.is_task()),
-            "spoofed subagent_type must stay Generic"
         );
     }
 

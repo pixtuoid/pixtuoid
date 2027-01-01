@@ -888,43 +888,8 @@ mod tests {
         assert!(!squash(&screen).contains(&squash(&detail)), "{screen}");
     }
 
-    /// A live word the column can't hold says it was cut, as the CLI's name does.
-    #[test]
-    fn a_cut_live_word_ends_in_an_ellipsis_on_a_narrow_panel() {
-        let live = LiveInfo {
-            facet: daemon_facet(1, DaemonState::Down),
-            dead: false,
-            in_flight: None,
-        };
-        let frame = ConnectionFrame {
-            open: true,
-            // The first row is the selected one, so the gateway's rests.
-            rows: vec![
-                (
-                    row("claude", "cc", ConnState::Connected),
-                    LiveInfo::default(),
-                ),
-                (row("openclaw", "ok", ConnState::Connected), live),
-            ],
-            ..Default::default()
-        };
-        let word = pixtuoid_scene::neon_sign::gateway_label(DaemonState::Down);
-        for cols in [70, 55] {
-            let screen = painted(&frame, cols, 24);
-            let line = screen
-                .iter()
-                .find(|l| l.contains("\u{258c}ok"))
-                .expect("the gateway's row")
-                .trim_end();
-            assert!(
-                line.ends_with(word) || line.ends_with('\u{2026}'),
-                "cut with no mark at {cols} columns: {line:?}"
-            );
-        }
-    }
-
     /// A row whose live word is cut fills the panel to its edge: a column that
-    /// drifts from its width leaves a gap there or is cut with no mark.
+    /// drifts from its width leaves a gap there, or overruns it and is cut again.
     #[test]
     fn a_row_with_a_cut_live_word_is_as_wide_as_the_panel() {
         let bounds = Rect::new(0, 0, 55, 24);

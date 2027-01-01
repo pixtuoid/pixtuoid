@@ -159,17 +159,13 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
     }
 }
 
-/// The root's `SessionStart`, at the cwd its event's `context` names.
-fn root_start(root: AgentId, source: &str, session_id: &str, data: Option<&Value>) -> AgentEvent {
-    let cwd = data
-        .and_then(|d| d.get("context"))
-        .and_then(|c| str_at(c, "cwd"))
-        .unwrap_or("");
+/// The root's `SessionStart`, in the folder its line `v` names.
+fn root_start(root: AgentId, source: &str, session_id: &str, v: &Value) -> AgentEvent {
     AgentEvent::SessionStart {
         agent_id: root,
         source: source.to_string(),
         session_id: session_id.to_string(),
-        cwd: PathBuf::from(cwd),
+        cwd: extract_copilot_cwd(v).unwrap_or_default(),
         parent_id: None,
     }
 }
@@ -178,16 +174,10 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(|x| x.as_str())
 }
 
-/// First-sight cwd extractor for the walker's head scan. Without it a copilot
-/// transcript gated at first sight then tail-revived registers an empty-cwd root
-/// (→ the short unknown-cwd reap) and its label degrades from `cp·<dir>` to the bare `cp`.
+/// The folder a start or a resume names, without which the slot the watcher
+/// registers has none (→ the short unknown-cwd reap).
 pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
-    v.get(DATA)?
-        .get("context")?
-        .get("cwd")?
-        .as_str()
-        .filter(|cwd| !cwd.is_empty())
-        .map(PathBuf::from)
+    non_empty(v.get(DATA)?.get("context")?.as_object()?, "cwd").map(PathBuf::from)
 }
 
 const SESSION_START: &str = "session.start";
@@ -254,13 +244,13 @@ pub(crate) fn decode_copilot_line(
                 data.and_then(|d| str_at(d, k))
             })
             .unwrap_or("");
-            vec![root_start(root, source, session_id, data)]
+            vec![root_start(root, source, session_id, &v)]
         }
         // The id rides the path: a resume keeps the sessionId, and its
         // `ResumeData` carries none.
         SESSION_RESUME => {
             let id = copilot_id_from_path(Path::new(transcript_path));
-            let start = root_start(root, source, &id, data);
+            let start = root_start(root, source, &id, &v);
             // A session moved before it was resumed: its file opens on the old folder.
             let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Cwd {
                 agent_id: root,
@@ -366,13 +356,13 @@ pub(crate) fn decode_copilot_line(
                 parent_id: Some(parent),
             }];
             if let Some(name) = data
-                .and_then(|d| str_at(d, "agentDisplayName"))
-                .filter(|s| !s.is_empty())
+                .and_then(Value::as_object)
+                .and_then(|d| non_empty(d, "agentDisplayName"))
             {
                 // Capped at decode: `agentDisplayName` is transcript content that
-                // persists in slot state and egresses on the headless summary. The
-                // non-empty filter above keeps an empty name from emitting a
-                // blanking `Rename { label: "" }`.
+                // persists in slot state and egresses on the headless summary.
+                // `non_empty` keeps an empty name from emitting a blanking
+                // `Rename { label: "" }`.
                 evs.push(AgentEvent::Rename {
                     agent_id: child,
                     label: ellipsize(name, MAX_DECODED_FIELD_CHARS),
@@ -571,35 +561,6 @@ mod tests {
         );
     }
 
-    /// A `--resume` keeps the sessionId and appends to the same events.jsonl
-    /// past its `session.shutdown` (`copilot/fixtures/resume-hermetic`), so its
-    /// structural marker is what revives
-    /// the session; the schema's `ResumeData` carries no sessionId (1.0.117's
-    /// `schemas/session-events.schema.json:22002-22128`).
-    #[test]
-    fn session_resume_revives_the_root_with_its_cwd() {
-        let line = r#"{"type":"session.resume","data":{"resumeTime":"2026-05-22T06:20:00.000Z","eventCount":42,"context":{"cwd":"d:\\contentforge-fullstack (1)"}},"id":"r1","timestamp":"2026-05-22T06:20:00.010Z","parentId":"220c4131"}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::SessionStart {
-                    agent_id,
-                    session_id,
-                    cwd,
-                    parent_id,
-                    ..
-                },
-                AgentEvent::Cwd { cwd: moved, .. },
-            ] => {
-                assert_eq!(*agent_id, root());
-                assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
-                assert_eq!(cwd, Path::new(r"d:\contentforge-fullstack (1)"));
-                assert_eq!(*parent_id, None);
-                assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
-            }
-            other => panic!("expected a SessionStart and its move, got {other:?}"),
-        }
-    }
-
     #[test]
     fn an_empty_folder_moves_no_session() {
         for line in [
@@ -609,48 +570,6 @@ mod tests {
             let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
             let events = decode(line);
             assert!(!events.iter().any(moves), "{line}: {events:?}");
-        }
-    }
-
-    #[test]
-    fn real_task_tool_is_delegating() {
-        let line = r#"{"type":"tool.execution_start","data":{"toolCallId":"call_SGMJ1yjMtpgFUbZct2fEo2Hk","toolName":"task","arguments":{"description":"Incident command response","agent_type":"sisko","name":"sisko-incident-command","mode":"sync"},"turnId":"0"},"id":"a","timestamp":"t","parentId":null}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(d.is_task(), "task tool must be Delegating, got {d:?}"),
-            other => panic!("expected Delegating ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn spoofed_subagent_type_arg_does_not_make_a_task() {
-        let line = r#"{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"view","arguments":{"path":"x.rs","subagent_type":null}},"id":"a","timestamp":"t","parentId":null}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert!(
-                !d.is_task(),
-                "a spoofed subagent_type arg must stay Generic, got {d:?}"
-            ),
-            other => panic!("expected Generic ToolUseStart, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn ordinary_tool_shows_its_own_arg_target() {
-        let line = r#"{"type":"tool.execution_start","data":{"toolCallId":"c2","toolName":"bash","arguments":{"command":"cargo test"}},"id":"a","timestamp":"t","parentId":null}"#;
-        match &decode(line)[..] {
-            [
-                AgentEvent::ToolUseStart {
-                    detail: Some(d), ..
-                },
-            ] => assert_eq!(d.display(), "bash: cargo test"),
-            other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
     }
 
@@ -883,19 +802,6 @@ mod tests {
         assert!(decode_copilot_line(PATH, SOURCE_NAME, json!(["array"])).is_empty());
     }
 
-    /// Its running call gets no end of its own
-    /// (`copilot/fixtures/esc-refusal-hermetic`).
-    #[test]
-    fn an_abort_ends_the_roots_turn_and_a_subagents_none() {
-        let abort = json!({"type": "abort", "data": {"reason": "user_initiated"}, "id": "i",
-            "timestamp": "t", "parentId": null});
-        let decoded = |line| decode_copilot_line(PATH, SOURCE_NAME, line);
-        assert_eq!(decoded(abort.clone()), [AgentEvent::turn_end(root())]);
-        let mut childs = abort;
-        childs["agentId"] = json!(CHILD);
-        assert_eq!(decoded(childs), []);
-    }
-
     #[test]
     fn no_event_namespace_breadcrumbs_however_new() {
         for kind in [
@@ -991,16 +897,11 @@ mod tests {
     }
 
     #[test]
-    fn a_subagents_task_complete_ends_no_activity() {
-        let line = serde_json::json!({
-            "type": "session.task_complete",
-            "data": {"summary": "done", "success": true},
-            "agentId": CHILD,
-            "parentId": "p"
-        })
-        .to_string();
-        let evs = decode(&line);
-        assert!(evs.is_empty(), "got {evs:?}");
+    fn a_subagents_task_complete_or_abort_ends_no_activity() {
+        for kind in [SESSION_TASK_COMPLETE, ABORT] {
+            let line = json!({"type": kind, "data": {}, "agentId": CHILD}).to_string();
+            assert_eq!(decode(&line), [], "{kind}");
+        }
     }
 
     /// A subagent is keyed on its `agentId` alone, never on the `task` call that

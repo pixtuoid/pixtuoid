@@ -70,13 +70,13 @@ jobs:
       # A tester tag's commit has only its PR's light tier.
       check: ${{ contains(github.ref_name, '-') && 'ci-gate' || 'full-gate' }}
 
-  # A job of its own, so the tools a release installs beside just run with a
+  # A job of its own, so the one tool a release installs beside just runs with a
   # token that only reads and no program to change. `release` and `npm` still take
-  # every artifact of the run, so `crate-licenses` checks each such tool first.
+  # every artifact of the run, so `crate-licenses` checks that tool first.
   notices:
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -85,12 +85,12 @@ jobs:
           persist-credentials: false
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
-          tools: just yq github:EmbarkStudios/cargo-about
-      - run: just crate-licenses notices
+          tools: just github:EmbarkStudios/cargo-about
+      - run: just crate-licenses crates.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notices
-          path: notices/
+          path: crates.txt
           if-no-files-found: error
 
   build:
@@ -132,7 +132,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: notices
-          path: notices
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
@@ -142,7 +141,7 @@ jobs:
           mkdir "$DIR"
           cp "target/${{ matrix.target }}/release/pixtuoid" "$DIR/"
           cp "target/${{ matrix.target }}/release/pixtuoid-hook" "$DIR/"
-          just stage-notices "$DIR" "notices/${{ matrix.target }}.txt"
+          just stage-notices "$DIR" crates.txt
           tar czf "${DIR}.tar.gz" "$DIR"
 
       - name: Package (Windows)
@@ -155,7 +154,7 @@ jobs:
           mkdir "$DIR"
           cp "target/${{ matrix.target }}/release/pixtuoid.exe" "$DIR/"
           cp "target/${{ matrix.target }}/release/pixtuoid-hook.exe" "$DIR/"
-          just stage-notices "$DIR" "notices/${{ matrix.target }}.txt"
+          just stage-notices "$DIR" crates.txt
           ( cd "$DIR" && 7z a "../${DIR}.zip" . )
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -270,7 +269,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           TAG="${GITHUB_REF_NAME}"
-          # npm/generate.mjs fails on a target whose binary is absent.
+          # npm/generate.mjs fails on a target whose archive is absent.
           for tgz in artifacts/pixtuoid-"${TAG}"-*.tar.gz; do
             target="${tgz#artifacts/pixtuoid-"${TAG}"-}"
             dest="npm/dist/${target%.tar.gz}"
@@ -294,8 +293,7 @@ jobs:
           # Idempotent: swallow "cannot publish over previously published" so a
           # re-run of a partially-published tag is safe.
           publish_one() {
-            local dir="$1" name out
-            name=$(node -p "require('./${dir}/package.json').name")
+            local dir="$1" name="${1#./npm/}" out
             if out=$(npm publish "$dir" --access public --provenance 2>&1); then
               printf '%s\n' "$out"; echo "::notice::${name} published"; return 0
             elif grep -qiE 'cannot publish over|previously published' <<<"$out"; then
@@ -316,7 +314,7 @@ jobs:
           # (https://docs.npmjs.com/cli/v11/configuring-npm/package-json#optionaldependencies),
           # so a launcher live before its platform package installs no program.
           for dir in ./npm/@pixtuoid/cli-*; do
-            name=$(node -p "require('./${dir}/package.json').name")
+            name="${dir#./npm/}"
             # Fetches the tarball, as an install does
             # (https://docs.npmjs.com/cli/v11/commands/npm-pack#description);
             # `npm view` would read the metadata alone.

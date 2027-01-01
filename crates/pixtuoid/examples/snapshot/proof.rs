@@ -46,10 +46,9 @@ const ANNOTATION_MAX_HOLD_MS: u64 = 4200;
 const CODA_LINE_H: u32 = 18;
 const CODA_PAD: u32 = 10;
 // The "captured"/"happened in a terminal" framing (here + the panel title below)
-// is DELIBERATE: the timeline is authored, so that
-// `the_panel_shares_no_phrase_with_the_statusline_ticker` holds, and the
-// load-bearing half of the claim is engine truth (the right pane replays through
-// the real decode_cc_line → Reducer).
+// is DELIBERATE: the timeline is authored, and the load-bearing half of the claim
+// is engine truth (the right pane replays through the real decode_cc_line →
+// Reducer).
 const CODA_TEXT: &str = "the left pane happened in a terminal. the right pane is the same \
 event stream, drawn by the same engine -- nothing is mocked.";
 
@@ -698,29 +697,15 @@ mod tests {
 
     #[test]
     fn a_tool_row_shows_the_decoded_target() {
-        let texts = |s: &ProofScript| s.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        let script = build_script(&session_path()).unwrap();
+        let rows: Vec<&str> = script.lines[3..6].iter().map(|l| l.text.as_str()).collect();
         assert_eq!(
-            texts(&build_script(&session_path()).unwrap())[3..6],
+            rows,
             [
                 "[Read] ElevatorShaft.astro",
                 "[Edit] ElevatorShaft.astro",
                 "[Bash] just site-check"
             ]
-        );
-        let fetch = serde_json::json!({
-            "type": "assistant",
-            "timestamp": "2026-06-30T14:32:09.000Z",
-            "message": { "role": "assistant", "content": [{
-                "type": "tool_use", "id": "t1", "name": "WebFetch",
-                "input": { "url": "https://pixtuoid.dev" }
-            }] }
-        });
-        let dir = tempfile::tempdir().unwrap();
-        let session = dir.path().join("s.jsonl");
-        fs::write(&session, fetch.to_string()).unwrap();
-        assert_eq!(
-            texts(&build_script(&session).unwrap())[2],
-            "[WebFetch] https://pixtuoid.dev"
         );
     }
 

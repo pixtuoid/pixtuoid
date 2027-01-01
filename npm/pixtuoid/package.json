@@ -11,12 +11,9 @@
     "visualizer"
   ],
   "bin": {
-    "pixtuoid": "bin/pixtuoid.js",
-    "pixtuoid-hook": "bin/pixtuoid-hook.js"
+    "pixtuoid": "bin/pixtuoid.js"
   },
   "files": [
-    "bin/",
-    "LICENSE",
-    "licenses/"
+    "bin/"
   ]
 }

@@ -43,12 +43,13 @@ just test -p <crate> <filter>   # fast loop while iterating on one crate
 > builds carry over only build scripts and proc-macros, so iterate with one of
 > them.
 
-`just hermetic [--cli pinned|latest] [source [scenario]]` runs each profiled CLI
-against a scripted model (aimock), then its install's lifecycle and a daemon's
-live run, all with a headless pixtuoid. [The full tier](#the-ci-tiers) runs it
-at each `verified_version`; the nightly at each CLI's latest.
-`just hermetic --record [[--cli latest] source]` skips the lifecycle and writes
-the scenarios' fixtures.
+`just hermetic [source [scenario]]` runs each profiled CLI against a scripted
+model (aimock), then its install's lifecycle and a daemon's live tier, all with a
+headless pixtuoid. [The full tier](#the-ci-tiers) runs it at each
+`verified_version`; the nightly at each CLI's latest. `--record` skips the
+lifecycle and writes the scenarios' fixtures;
+[the runner's header](../crates/pixtuoid-core/examples/hermetic.rs) has every
+flag.
 
 ## Releasing
 
@@ -263,15 +264,15 @@ A PR merges only when, at its final head:
 - and what no check can confirm holds:
   - every review of that head is posted and read;
   - every finding's thread is resolved by its [disposition](#dispositions);
-  - no confirmed blocking finding is open;
   - the must-run results are in the PR body.
 
 Two special cases:
 
 - Open a thread for a bot's finding posted only in its review body.
-- A refuted blocking finding needs no push. Resolve its thread with the
-  disposition and re-run the review (`gh run rerun <id> --failed`); its
-  verifier judges the refutation once.
+- A CI review finding answered without a push, by a refutation or a linked PR,
+  leaves that review's check red: resolve its thread with the disposition and
+  re-run the review (`gh run rerun <id> --failed`), whose verifier judges the
+  answer.
 
 #### Queueing
 
@@ -293,14 +294,14 @@ dispatch, but for the site's in the full tier.
 
 | Tier | Runs | On |
 | --- | --- | --- |
-| Light | The jobs of `ci.yml`'s groups with no tier `if:` | Every push to a PR |
+| Light | The jobs of `ci.yml`'s groups that no tier's `if:` holds back | Every push to a PR |
 | Merge | Those a runner shortage or a long build keeps off a push (`inputs.merge`) | The queue's draft PR, and `main` |
-| Full | The real CLIs, Homebrew's build and the site's e2e (`inputs.full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
+| Full | The real CLIs, Homebrew's build and the site's e2e (`ci.yml`'s `full`) | A release's merge commit, before it publishes, and a `ci.yml` dispatch |
 
 - `nightly.yml` runs those on `main` too, the CLIs at their latest release, and
-  files the issues `hermetic::issues` plans. A job cancelled for want of a
-  runner files none, but a leg is judged by the verdicts file an earlier attempt
-  of its run left, if there is one.
+  files the issues `hermetic::issues` plans. A job no runner took files
+  none, but a leg is judged by the verdicts file an earlier attempt of its run
+  left, if there is one.
 - So a break only the full tier sees can reach `main`, and the site's deploy,
   until a nightly's job runs and files it, or until a release's run where only a
   CLI's pinned release shows it. That is why
@@ -352,24 +353,25 @@ the reply that resolves it, and the reply starts with its state:
 | State | Rule | Reply starts with |
 | --- | --- | --- |
 | FIXED | Fixed in this PR. | `FIXED: …` |
-| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. | `REFUTED: … — <mechanism>` |
-| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: split it off into #N. | `RE-SCOPED → #N: …` |
-| FOLLOW-UP → #N | Real and reachable at the base, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
+| REFUTED | Its premise fails. As this repo applies [the org rules' Review findings](../AGENTS.md#org-rules): cite the mechanism, adding one where none exists, and add a code comment only for an external fact (another CLI's wire bytes, an OS semantic), on the narrowest thing it constrains. A Proportion or One source finding is also refuted, with no mechanism added, on a ground that [the review's verifier](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) drops one on. | `REFUTED: … — <mechanism or cite>` |
+| RE-SCOPED → #N | Real, introduced or first made reachable by this change, and bigger than the PR: the part of the change that brings it in moves to #N, so the head no longer has it. | `RE-SCOPED → #N: …` |
+| FOLLOW-UP → #N | `pre-existing`, as [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml) defines it, and not fixed in place: fixed in #N. | `FOLLOW-UP → #N: …` |
 
-- **Reachable first.** Before adding code for a finding, establish that its
-  case is reachable. When a test or sweep shows it isn't, that test is the
+- **Shown first.** Before a finding's fix adds a mechanism, establish that its
+  case is met, or that it is one of the exceptions
+  [the CI review's contract](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)
+  names. When a test or sweep shows the case can't be met, that test is the
   mechanism, and no defensive code lands.
 - **A redesign** that brings a RE-SCOPED finding into scope ends FIXED.
 - **In place**, so FIXED rather than FOLLOW-UP, fits a small defect whose fix
-  pulls in no new must-run item. A breach of a written rule in code this
-  change touches is fixed in place whatever it pulls in (AGENTS.md's org
-  rules: Refactor).
+  pulls in no new must-run item. A defect in an item this change touches is
+  fixed in place whatever it pulls in, unless it is RE-SCOPED.
 - **Another session's tree**: a FOLLOW-UP for a defect there cites that
   session's PR.
 - **#N** is a PR other than this one: open, merged, or closed under
-  [the open-PR cap](../AGENTS.md#workflow) with the fix on its branch.
-- **A re-flag** of an already-dispositioned finding replies with the
-  original's disposition, linked.
+  [the open-PR cap](../AGENTS.md#workflow), with the fix at its head.
+- **A re-flag** by the CI review means that the answer didn't hold, so it gets a
+  new one. Another bot's gets the original's disposition, linked.
 - "Acknowledged" and "surfaced" are not states.
 - At the final merge head, sweep every finding for its disposition. Before
   re-litigating a bot's re-flag, check which commit it was raised against.
@@ -398,10 +400,10 @@ but a `pre-existing` one fixed in place gets its own
   - The loop converges because a re-review judges only the PR's own change
     since the last reviewed head (the
     [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml)'s
-    scope), so a fold's findings are the fold's, but for a `pre-existing` one,
-    which is never `blocking`.
-  - A blocking issue confirmed in a fold stops the loop: revert the fold and
-    re-land smaller, or re-scope.
+    scope), so a fold's findings are the fold's, but for one in the PR's title or
+    body, a `pre-existing` one and an earlier one that the head still has.
+  - A fold that breaks what worked stops the loop: revert it and re-land
+    smaller, or re-scope.
 - **A fold's behavior change ships a test that fails without it.** A
   user-visible string is a behavior change, a doc comment clap renders as
   `--help` included.
@@ -443,6 +445,10 @@ that fails without it.
      - **How does a hook get its payload?** When not on stdin, the shim needs
        an arm and `shim_stamp_parity.rs` a pin, and it forwards only what a
        decoder reads.
+     - **What ends a call the CLI was killed in?** Where neither an end of its
+       own nor a new turn does once the session is resumed, the transcript's
+       decoder names each reply (`AgentEvent::Reply`), which ends the calls its
+       transcript named before it.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
    `PathLabel` where a path names its agent, and unit tests for mappings no
@@ -473,10 +479,9 @@ that fails without it.
      which only step 8's install target can record, and a
      `harness::reads::WRITE_STAMPS` row for its write stamp, or, for a
      transcript of no events, a `harness::EVENTLESS_TRANSCRIPTS` row, by
-     `tests/sources/merge.rs`; with a transcript alone, the `WRITE_STAMPS`
-     row, by `tests/sources/captures.rs`, which dates a capture by its stamps.
-     Add that row before recording: the strip blanks a stamp no row names,
-     and `just restrip-fixtures` can't restore it;
+     `tests/sources/merge.rs`. Add the `WRITE_STAMPS` row before recording:
+     the strip blanks a stamp no row names, and `just restrip-fixtures` can't
+     restore it;
    - a `PROFILES` row, by `harness/hermetic/mod.rs`;
    - the name in the `sources --json` golden
      (`crates/pixtuoid/tests/snapshots/cli/sources.json`):

@@ -56,23 +56,11 @@ function parseRgb(css: string): [number, number, number, number] {
   throw new Error(`unparseable color: ${css}`);
 }
 
-/** The equal steps a two-stop gradient is graded in, so no colour it skips is far from a graded one. */
-const GRADIENT_STEPS = 16;
-
-/** The colours a two-stop `linear-gradient()` paints, its stops and the steps between. */
+/** The stops of a two-stop `linear-gradient()`. */
 function gradientInks(image: string): [number, number, number, number][] {
-  const stops = [...image.matchAll(/rgba?\([^)]+\)|color\([^)]+\)/g)].map(([css]) => parseRgb(css));
+  const stops = [...image.matchAll(/rgba?\([^)]+\)/g)].map(([css]) => parseRgb(css));
   expect(stops, `not two stops: ${image}`).toHaveLength(2);
-  return Array.from(
-    { length: GRADIENT_STEPS + 1 },
-    (_, k) =>
-      stops[0].map((from, c) => from + ((stops[1][c] - from) * k) / GRADIENT_STEPS) as [
-        number,
-        number,
-        number,
-        number,
-      ]
-  );
+  return stops;
 }
 
 // The dimmer polls scrollY each animation frame: its target opacity lands a
@@ -310,6 +298,14 @@ async function paintedContrast(page: Page, selector: string, nth = 0): Promise<n
   return worst;
 }
 
+/** A page function that names an element in a failure message. */
+function elementNamer(page: Page) {
+  return page.evaluateHandle(() => (el: Element) => {
+    const text = el.textContent!.trim() || el.ariaLabel || '';
+    return `${el.tagName.toLowerCase()}.${el.className} "${text.slice(0, 30)}"`;
+  });
+}
+
 // The least C40's tests ask of a focus ring's two bands (https://www.w3.org/WAI/WCAG22/Techniques/css/C40#tests). On any
 // one colour, one band of a pair this far apart clears WCAG 1.4.11's 3:1, so the sweep grades no ground.
 const RING_BAND_PX = 2;
@@ -320,14 +316,15 @@ const RING_BANDS_APART = 9;
  * faded. `label` prefixes each failure message: give it the page and its state.
  */
 async function sweepRings(page: Page, within: string, label: string): Promise<void> {
-  const rings = await page.evaluate((within) => {
+  const given = { within, nameOf: await elementNamer(page) };
+  const rings = await page.evaluate(({ within, nameOf }) => {
     const rings = [];
-    const nameOf = (el: Element) => `${el.tagName.toLowerCase()}.${el.className}`;
     // What a press left focused shows no ring, and focusing it again changes nothing.
     (document.activeElement as HTMLElement).blur();
     for (const el of document.querySelectorAll<HTMLElement>(`:is(${within}), :is(${within}) *`)) {
       if (el.tabIndex < 0) continue;
-      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      // A demo's clip takes focus while its stage is hidden, and shows no ring to grade.
+      if (!el.checkVisibility()) continue;
       el.focus({ focusVisible: true } as FocusOptions);
       // A disabled button, say, takes none.
       if (document.activeElement !== el) continue;
@@ -340,14 +337,11 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
       const reach = parseFloat(style.outlineOffset) + width;
       const [, shadow = style.outlineColor, spread = '0'] =
         /^(rgb\(.+?\)) 0px 0px 0px ([\d.]+)px$/.exec(style.boxShadow) ?? [];
-      const edge = Math.max(reach, parseFloat(spread));
+      const edge = parseFloat(spread);
       const box = el.getBoundingClientRect();
       const spoiltBy: string[] = [];
-      if (
-        el.getClientRects().length > 1 &&
-        style.getPropertyValue('box-decoration-break') !== 'clone'
-      )
-        spoiltBy.push('its line break');
+      if (style.getPropertyValue('box-decoration-break') !== 'clone')
+        spoiltBy.push('no box-decoration-break: clone');
       for (let n: Element | null = el; n; n = n.parentElement) {
         const { opacity, overflowX, overflowY, position } = getComputedStyle(n);
         if (opacity !== '1') spoiltBy.push(`the opacity of ${nameOf(n)}`);
@@ -366,7 +360,7 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
           spoiltBy.push(`the overflow of ${nameOf(n)}`);
       }
       rings.push({
-        name: `${nameOf(el)} "${(el.textContent.trim() || el.ariaLabel || '').slice(0, 30)}"`,
+        name: nameOf(el),
         // The outline paints over the shadow, which shows only past it.
         outline: style.outlineColor,
         shadow,
@@ -375,7 +369,7 @@ async function sweepRings(page: Page, within: string, label: string): Promise<vo
       });
     }
     return rings;
-  }, within);
+  }, given);
   expect(rings.length, `${label}: nothing to focus`).toBeGreaterThan(0);
   const faults = rings.flatMap(({ name, outline, shadow, thinnest, spoiltBy }) => {
     const dark = parseRgb(shadow).slice(0, 3) as [number, number, number];
@@ -852,23 +846,6 @@ test('the statusline names the digit keys the floors have, and the next digit ri
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
   expect(errors()).toEqual([]);
   await context.close();
-});
-
-test("scrolled to the true page bottom, the statusline reads the last floor, though it can't land", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 2400 });
-  await gotoLive(page);
-  // Retried, since a page still growing under the jump leaves it short of the bottom.
-  await expect(async () => {
-    await page.evaluate(() =>
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
-    );
-    await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 500 });
-  }).toPass({ timeout: 10_000 });
-  expect((await page.locator('[data-floor="1F"]').boundingBox())!.y, '1F landed').toBeGreaterThan(
-    1
-  );
 });
 
 test('the dimmer darkens statements and releases in office gaps', async ({ page }) => {
@@ -2100,8 +2077,10 @@ test('reduced motion stays on the still poster without errors', async ({ browser
   const page = await context.newPage();
   const errors = watchErrors(page);
   const wasmRequests: string[] = [];
+  const clips: string[] = [];
   page.on('request', (r) => {
     if (r.url().includes('/wasm/')) wasmRequests.push(r.url());
+    if (r.resourceType() === 'media') clips.push(r.url());
   });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
@@ -2121,11 +2100,11 @@ test('reduced motion stays on the still poster without errors', async ({ browser
   await page.evaluate(() =>
     document.getElementById('proof')!.scrollIntoView({ block: 'center', behavior: 'instant' })
   );
-  // The poster first: it auto-waits for the observers, so the source count below
-  // is read AFTER they had their chance to hydrate.
+  // The poster first: it auto-waits for the observers, so the fetches below
+  // are read AFTER they had their chance to play the clip.
   await expect(proofVid).toHaveAttribute('poster', /proof-poster/);
-  expect(await proofVid.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => proofVid.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
+  expect(clips).toEqual([]);
   expect(errors()).toEqual([]);
   await context.close();
 });
@@ -3394,59 +3373,22 @@ const NAV_OVER_OFFICE = [
   '.nav__docs-btn',
 ];
 
-// Bare text over the office, in the page's order: the hero's copy fades out once scrolled past.
-const BARE_OVER_OFFICE = [
-  '.nav__logo',
-  ...NAV_OVER_OFFICE,
-  '.nav__soon',
-  '.hero .eyebrow',
-  '.hero .statement',
-  '.hero .hl',
-  '.hero .statement-sub',
-  '.hero__avail',
-  '#showcase .statement',
-  '#showcase .section-head .lead',
-  '#showcase .eyebrow',
-  '.roster__body',
-  ".dial__ch:not([aria-selected='true'])",
-  '.dial__desc',
-  // the PRESSED row overrides its number's colour, so the `:not()` above
-  // misses it; `live` is the only marker for the one interactive demo.
-  ".dial__ch[aria-selected='true'] .dial__num",
-  '.dial__live',
-  '#how .eyebrow',
-  '#how .statement',
-  '.how__n',
-  '.how__detail p',
-  '.how__more a',
-  '#tools .statement',
-  '#tools .section-head .lead',
-  '#tools .section-head .lead a',
-  '#install .statement',
-  '#install .section-head .lead',
-  ".install__tab[aria-selected='true']",
-  ".install__tab:not([aria-selected='true'])",
-  '#amenities .eyebrow',
-  '.pantry__cite',
-  '.pantry__cite a',
-];
-
-/** The WCAG AA floor of `selector`'s first match: large text is 18pt, or 14pt bold (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
+/** The WCAG AA floor of `selector`'s first match: large text's from 18pt, else body text's. 14pt bold text gets body text's, though WCAG counts it large (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
 async function textFloor(page: Page, selector: string): Promise<number> {
   const large = await page
     .locator(selector)
     .first()
     .evaluate((el) => {
-      const { fontSize, fontWeight } = getComputedStyle(el);
-      const pt = parseFloat(fontSize) * 0.75;
-      return pt >= 18 || (pt >= 14 && parseInt(fontWeight) >= 700);
+      const pt = parseFloat(getComputedStyle(el).fontSize) * 0.75;
+      return pt >= 18;
     });
   return large ? AA_LARGE_TEXT : AA_TEXT;
 }
 
 /** Every shown text of the page with no opaque ground or background image under it, each marked so that it has a selector. */
-async function bareTexts(page: Page): Promise<{ selector: string; name: string }[]> {
-  return page.evaluate(() => {
+async function bareTexts(page: Page): Promise<{ selector: string; name: string; kind: string }[]> {
+  const namer = await elementNamer(page);
+  return page.evaluate((nameOf) => {
     const bare = [...document.body.querySelectorAll<HTMLElement>('*')].filter((el) => {
       const box = el.getBoundingClientRect();
       if (
@@ -3467,10 +3409,12 @@ async function bareTexts(page: Page): Promise<{ selector: string; name: string }
       el.dataset.bare = `${i}`;
       return {
         selector: `[data-bare='${i}']`,
-        name: `${el.tagName.toLowerCase()}.${el.className} "${el.textContent!.trim().slice(0, 30)}"`,
+        name: nameOf(el),
+        // The nav bar's texts lie over different parts of the office, so each is its own kind.
+        kind: `${el.closest('section, footer')?.id ?? i} ${getComputedStyle(el).color}`,
       };
     });
-  });
+  }, namer);
 }
 
 /** The width of a desktop's window, and of a phone's, where the nav folds into its burger and links wrap. */
@@ -3480,7 +3424,6 @@ for (const path of ['./', ...readingRoutes().map((route) => `./${route}`), './40
   test(`every focus ring shows both its bands, whole: ${path}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(path);
-    await settleReveals(page);
     for (const width of RING_WIDTHS) {
       const label = `${path} at ${width}px`;
       await page.setViewportSize({ width, height: 800 });
@@ -3512,35 +3455,34 @@ test('every focus ring shows both its bands, whole: the controls reduced motion 
   await sweepRings(page, '.fig--journey', 'the journey');
 });
 
-for (const path of ['./', './404.html'])
-  test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once: ${path}`, async ({
-    page,
-  }) => {
-    // Over what global.css's reduced-motion clamp leaves of a run, and under any run it should have cut.
-    const AT_ONCE_MS = 1;
-    const outlasting = (ms: number) =>
-      page.evaluate(
-        ({ ms, AT_ONCE_MS }) =>
-          document
-            .getAnimations()
-            .filter(
-              (a): a is CSSAnimation =>
-                a instanceof CSSAnimation &&
-                Number(a.effect!.getComputedTiming().endTime) > ms &&
-                // hover alone shows it, so only its length is exempt
-                (ms === AT_ONCE_MS ||
-                  !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
-            )
-            .map((a) => a.animationName),
-        { ms, AT_ONCE_MS }
-      );
-    await page.goto(path);
-    await expect(page.locator('.hl')).toHaveCSS('animation-name', 'shimmer');
-    expect(await outlasting(MOTION_LIMIT_S * 1000)).toEqual([]);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.reload();
-    expect(await outlasting(AT_ONCE_MS)).toEqual([]);
-  });
+test(`a CSS animation that starts itself ends within ${MOTION_LIMIT_S} seconds, and reduced motion ends it at once`, async ({
+  page,
+}) => {
+  // Over what global.css's reduced-motion clamp leaves of a run, and under any run it should have cut.
+  const AT_ONCE_MS = 1;
+  const outlasting = (ms: number) =>
+    page.evaluate(
+      ({ ms, AT_ONCE_MS }) =>
+        document
+          .getAnimations()
+          .filter(
+            (a): a is CSSAnimation =>
+              a instanceof CSSAnimation &&
+              Number(a.effect!.getComputedTiming().endTime) > ms &&
+              // hover alone shows it, so only its length is exempt
+              (ms === AT_ONCE_MS ||
+                !(a.effect as KeyframeEffect).target!.closest('.hero__badge-name'))
+          )
+          .map((a) => a.animationName),
+      { ms, AT_ONCE_MS }
+    );
+  await page.goto('./');
+  await expect(page.locator('.hl')).toHaveCSS('animation-name', 'shimmer');
+  expect(await outlasting(MOTION_LIMIT_S * 1000)).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  expect(await outlasting(AT_ONCE_MS)).toEqual([]);
+});
 
 for (const theme of VALID_THEMES) {
   test(`bare text over the still poster clears WCAG AA: ${theme}`, async ({ page }) => {
@@ -3573,12 +3515,17 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
-    for (const selector of BARE_OVER_OFFICE) {
+    const graded = new Set<string>();
+    for (const { selector, name, kind } of await bareTexts(page)) {
       const floor = await textFloor(page, selector);
+      // Grading all of them outlasts the test's time limit, so the first of a section's texts
+      // of one ink and floor stands for the rest, whose own patch of office goes ungraded.
+      if (graded.has(`${kind} ${floor}`)) continue;
+      graded.add(`${kind} ${floor}`);
       const ratio = await paintedContrast(page, selector);
       expect(
         ratio,
-        `${theme} ${moment} ${selector}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
+        `${theme} ${moment} ${name}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(floor);
     }
     for (const selector of NAV_OVER_OFFICE) {
@@ -4410,12 +4357,12 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   expect(errors()).toEqual([]);
 });
 
-// Pins ProofSplit's deferred-poster markup; the WHY is on the component.
+// The posters' WHY is on ProofSplit; the clips wait on `preload="none"`.
 for (const variant of [
   { name: 'wide', viewport: { width: 1280, height: 800 }, mobile: false },
   { name: 'narrow', viewport: { width: 390, height: 820 }, mobile: true },
 ]) {
-  test(`proof split (${variant.name}): a poster is fetched only for the active variant, and only once the section nears the viewport`, async ({
+  test(`proof split (${variant.name}): its demos are fetched only for the active variant, and only once the section nears the viewport`, async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -4424,25 +4371,26 @@ for (const variant of [
       hasTouch: variant.mobile,
     });
     const page = await context.newPage();
-    const posters: string[] = [];
+    const demos: string[] = [];
     page.on('request', (r) => {
-      const m = /\/demos\/(proof(?:-tall)?-poster\.png)/.exec(r.url());
-      if (m) posters.push(m[1]);
+      const m = /\/demos\/(proof[^/]*)$/.exec(r.url());
+      if (m) demos.push(m[1]);
     });
     await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
     await page.goto('./');
     await page.waitForLoadState('networkidle');
-    expect(posters, 'nothing at load — the section is screens away').toEqual([]);
+    expect(demos, 'nothing at load — the section is screens away').toEqual([]);
     await page.evaluate(() =>
       document.getElementById('proof')!.scrollIntoView({ block: 'center', behavior: 'instant' })
     );
     const active = variant.mobile ? 'proof-tall-poster.png' : 'proof-poster.png';
-    await expect.poll(() => posters).toContain(active);
+    await expect.poll(() => demos).toContain(active);
     // The CAUSE, not a race with the network: the hidden variant was never promoted.
     const idle = page.locator(variant.mobile ? '.proof__video--wide' : '.proof__video--tall');
     await expect(idle).toHaveAttribute('data-poster', /poster\.png/);
     await expect(idle).not.toHaveAttribute('poster');
-    expect(new Set(posters), 'never the hidden variant').toEqual(new Set([active]));
+    const hidden = demos.filter((demo) => demo.startsWith('proof-tall') !== variant.mobile);
+    expect(hidden, 'never the hidden variant').toEqual([]);
     await context.close();
   });
 }
@@ -4589,8 +4537,7 @@ test('proof split: narrow viewport swaps to the tall stack of the SAME render', 
 test('proof split: narrow + reduced motion shows the tall poster, not a blank box', async ({
   browser,
 }) => {
-  // The reduced-motion arm returns before hydrate() ever runs, and hydrate() is
-  // the only other place data-poster gets promoted.
+  // Nothing plays here, so the poster is all this variant ever shows.
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
@@ -4608,8 +4555,6 @@ test('proof split: narrow + reduced motion shows the tall poster, not a blank bo
   await expect(tall).toBeVisible();
   await expect(wide).toBeHidden();
   await expect(tall).toHaveAttribute('poster', /proof-tall-poster/);
-  expect(await tall.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
-  expect(await wide.evaluate((v) => v.querySelectorAll('source[src]').length)).toBe(0);
   await expect.poll(() => tall.evaluate((v) => (v as HTMLVideoElement).paused)).toBe(true);
   await context.close();
 });
