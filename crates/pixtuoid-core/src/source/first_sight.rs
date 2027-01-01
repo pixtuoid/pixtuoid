@@ -104,7 +104,8 @@ pub(crate) struct SessionRead {
 }
 
 impl SessionRead {
-    /// [`Sight::registers`] for `events` of this read after `prev`.
+    /// [`Sight::registers`] for `events` of this read after `prev`, and never where
+    /// the read shows no activity.
     pub(crate) fn registers(self, prev: Option<&Sight>, events: &[AgentEvent]) -> bool {
         let verdict = last_life(events, self.own);
         self.shows_activity && Sight::registers(prev, holds_life(events), verdict, self.replays)
