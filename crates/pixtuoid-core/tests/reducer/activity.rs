@@ -422,6 +422,7 @@ fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
             tool_use_id: "t1".into(),
             tool_name: Some("Bash".into()),
             turn: None,
+            parent_tool_use_id: None,
         },
         t0,
         Transport::Hook,
@@ -1219,6 +1220,7 @@ fn pending(id: AgentId, call: &str, tool: &str, k: &str) -> AgentEvent {
         tool_use_id: call.into(),
         tool_name: Some(tool.into()),
         turn: Some(turn(k)),
+        parent_tool_use_id: None,
     }
 }
 
@@ -2051,6 +2053,7 @@ fn a_keyless_hook_wait_takes_a_calls_first_hook_start_in_either_order() {
                     tool_use_id: call.into(),
                     tool_name: Some("Bash".into()),
                     turn: None,
+                    parent_tool_use_id: None,
                 };
                 r.apply(scene, pending, t0, Transport::Hook);
                 tool_use_start(r, scene, id, Some(call), Some(detail), t0, Transport::Hook);

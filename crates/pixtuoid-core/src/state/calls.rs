@@ -39,8 +39,12 @@ enum Phase {
 /// What a fact says of its call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fact<'a> {
-    /// It is about to run, under its tool's wire name, where its wire names it.
-    PreUse { tool_name: Option<&'a str> },
+    /// It is about to run, under its tool's wire name and inside another call,
+    /// where its wire names each.
+    PreUse {
+        tool_name: Option<&'a str>,
+        parent: Option<&'a str>,
+    },
     /// It started, under its copy id where its wire names one.
     Start {
         copy: Option<&'a CopyId>,
@@ -80,11 +84,13 @@ impl<'a> Fact<'a> {
             AgentEvent::ToolUsePending {
                 tool_use_id,
                 tool_name,
+                parent_tool_use_id,
                 ..
             } => (
                 tool_use_id,
                 Fact::PreUse {
                     tool_name: tool_name.as_deref(),
+                    parent: parent_tool_use_id.as_deref(),
                 },
             ),
             AgentEvent::UserActionRequest {
@@ -249,6 +255,8 @@ impl Call {
 struct Registration {
     /// Its tool's wire name, which a request naming that tool binds it by.
     tool_name: Option<Arc<str>>,
+    /// The call that runs it, whose end ends it too.
+    parent: Option<Arc<str>>,
     turns: Option<CallTurns>,
     /// What its first start shows, and that start's place among its agent's.
     shows: Option<(u64, ToolUse)>,
@@ -372,9 +380,9 @@ impl Calls {
         on: Transport,
         turns: Option<CallTurns>,
     ) -> Option<bool> {
-        let (tool_name, detail) = match fact {
-            Fact::PreUse { tool_name } => (tool_name, None),
-            Fact::Start { detail, .. } => (None, Some(detail)),
+        let (tool_name, parent, detail) = match fact {
+            Fact::PreUse { tool_name, parent } => (tool_name, parent, None),
+            Fact::Start { detail, .. } => (None, None, Some(detail)),
             Fact::Gate(_) | Fact::Resume | Fact::End => return None,
         };
         let Self {
@@ -391,6 +399,9 @@ impl Calls {
         let p = &mut record.registration;
         if p.tool_name.is_none() {
             p.tool_name = tool_name.map(Arc::from);
+        }
+        if p.parent.is_none() {
+            p.parent = parent.map(Arc::from);
         }
         // A call first seen while no turn was open (a late attach) takes the
         // turn a later fact names.
@@ -423,6 +434,8 @@ pub(crate) struct PendingCall<'a> {
     pub(crate) call: &'a Arc<str>,
     /// Its tool's wire name.
     pub(crate) tool_name: Option<&'a str>,
+    /// The call that runs it.
+    pub(crate) parent: Option<&'a str>,
     /// Its [`CallTurns::own`].
     own: Option<&'a TurnKey>,
     seen_on: &'a [Transport],
@@ -519,6 +532,7 @@ impl CallLedger {
                 Some(PendingCall {
                     call,
                     tool_name: p.tool_name.as_deref(),
+                    parent: p.parent.as_deref(),
                     own: p.turns.as_ref().map(|t| &t.own),
                     seen_on: &p.seen_on,
                 })
@@ -627,7 +641,10 @@ mod tests {
         TurnKey::Id(k.into())
     }
 
-    const PRE_USE: Fact<'static> = Fact::PreUse { tool_name: None };
+    const PRE_USE: Fact<'static> = Fact::PreUse {
+        tool_name: None,
+        parent: None,
+    };
 
     fn start(copy: Option<&CopyId>) -> Fact<'_> {
         Fact::Start { copy, detail: None }
@@ -870,6 +887,7 @@ mod tests {
         let mut ledger = CallLedger::default();
         let bash = Fact::PreUse {
             tool_name: Some("Bash"),
+            parent: None,
         };
         let turns = Some(CallTurns::of(&t1));
         assert!(!ledger.observe(agent(), "a", bash, HOOK, turns).first_here);

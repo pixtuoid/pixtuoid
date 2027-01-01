@@ -493,6 +493,7 @@ fn a_lap_names_every_merge_key_apart() {
         tool_use_id: id(),
         tool_name: None,
         turn: Some(turn_id()),
+        parent_tool_use_id: None,
     };
     for mut event in [
         AgentEvent::tool_use_start(agent_id, Some(id()), None),

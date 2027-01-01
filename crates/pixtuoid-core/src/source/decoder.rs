@@ -871,6 +871,7 @@ pub(crate) fn shared_hook_arms(
                 tool_use_id: call,
                 tool_name: tool_name.clone(),
                 turn: None,
+                parent_tool_use_id: None,
             });
             let tool = tool_name.as_deref().unwrap_or_default();
             let keys = RequestKeys::ended_by(tool_use_id.as_deref());

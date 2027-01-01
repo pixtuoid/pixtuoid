@@ -194,6 +194,9 @@ pub enum AgentEvent {
         /// the one that started the cell.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
+        /// The call that runs this one, whose end ends it too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_tool_use_id: Option<String>,
     },
     /// A turn started.
     TurnStart {
@@ -819,7 +822,11 @@ impl AgentEvent {
                 tool_use_id,
                 tool_name: _,
                 turn,
-            } => (Some(tool_use_id), turn.as_mut()),
+                parent_tool_use_id,
+            } => {
+                parent = parent_tool_use_id.as_mut();
+                (Some(tool_use_id), turn.as_mut())
+            }
             AgentEvent::UserActionRequest {
                 agent_id: _,
                 reason: _,
