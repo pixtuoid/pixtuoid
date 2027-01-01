@@ -674,7 +674,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             return; // already created — a re-resume must not spawn a second window
         }
         let min = super::geometry::min_window(self.pack.max_density_variant());
-        let size = LogicalSize::new(self.cfg.width, self.cfg.height);
+        let size = LogicalSize::new(self.cfg.geometry.width, self.cfg.geometry.height);
         let mut attrs = window_attributes(self.cfg.title_bar)
             .with_inner_size(size)
             .with_min_inner_size(min);
@@ -686,6 +686,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // A spot on a disconnected monitor would put the window out of reach.
         let spot = self
             .cfg
+            .geometry
             .position
             .filter(|&spot| DESKTOP_UNIT.on_a_monitor(spot, size, monitors))
             .map(|spot| DESKTOP_UNIT.place(spot));
@@ -749,11 +750,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         self.saved_window = Some(SavedWindow::new(
             floating_save(&window, self.zoom),
             sized_by(&window),
-            config::FloatingGeometry {
-                width: self.cfg.width,
-                height: self.cfg.height,
-                position: self.cfg.position,
-            },
+            self.cfg.geometry,
         ));
         self.window = Some(window);
         self.gpu = Some(gpu);

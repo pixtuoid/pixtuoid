@@ -542,7 +542,9 @@ mod tests {
         let min = min_window(density());
         let cfg: crate::config::AppConfig =
             toml::from_str("[floating]\nwidth = 1\nheight = 1\n").expect("parses");
-        let f = crate::config::resolve_floating(&cfg).at_least(min.width, min.height);
+        let f = crate::config::resolve_floating(&cfg)
+            .at_least(min.width, min.height)
+            .geometry;
         assert_eq!((f.width, f.height), (min.width, min.height));
         let caps =
             boot_capacities_for_window(window_1x(f.width, f.height), density(), Zoom::default());

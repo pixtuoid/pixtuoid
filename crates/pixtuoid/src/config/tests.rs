@@ -816,7 +816,7 @@ fn save_version_inserts_new_key_before_pets_section() {
 #[test]
 fn half_a_floating_position_places_nothing() {
     let cfg: AppConfig = toml::from_str("[floating]\nx = 10\n").unwrap();
-    assert_eq!(resolve_floating(&cfg).position, None);
+    assert_eq!(resolve_floating(&cfg).geometry.position, None);
 }
 
 #[test]
@@ -840,7 +840,10 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     )
     .unwrap();
     let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!(f.position, None, "stale position keys were dropped");
+    assert_eq!(
+        f.geometry.position, None,
+        "stale position keys were dropped"
+    );
 }
 
 #[test]
@@ -852,7 +855,7 @@ fn floating_zoom_roundtrips_and_a_hand_edited_one_is_clamped() {
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\nwidth = 600\n").unwrap();
     let f = resolve_floating(&cfg);
     assert_eq!(
-        (f.zoom, f.width),
+        (f.zoom, f.geometry.width),
         (Zoom::new(i8::MAX), 600),
         "clamped, and the rest of the table still loads"
     );
@@ -896,7 +899,7 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
         };
         save_floating(&path, &save).unwrap();
         let f = resolve_floating(&load(&path, &mut Vec::new()));
-        assert_eq!((f.width, f.height), (width, height));
+        assert_eq!((f.geometry.width, f.geometry.height), (width, height));
         std::fs::read_to_string(&path).unwrap()
     };
     let has_a_size = |text: &str| text.contains("width") || text.contains("height");
@@ -924,7 +927,7 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     )
     .unwrap();
     let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!((f.width, f.height), (500, 310));
+    assert_eq!((f.geometry.width, f.geometry.height), (500, 310));
     save_floating(
         &path,
         &FloatingSave {
@@ -962,7 +965,10 @@ fn the_floating_title_bar_key_loads_and_survives_a_save() {
     )
     .unwrap();
     let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!((f.title_bar, f.width, f.height), (true, 520, 330));
+    assert_eq!(
+        (f.title_bar, f.geometry.width, f.geometry.height),
+        (true, 520, 330)
+    );
 }
 
 #[test]
@@ -1196,7 +1202,7 @@ fn the_docs_state_each_settings_values_and_default() {
         format!("{} when left out", pets.join(" or ")),
         format!(
             "At the default size, {}×{}, pixtuoid leaves",
-            floating.width, floating.height
+            floating.geometry.width, floating.geometry.height
         ),
         format!(
             "`kind` is {}",

@@ -63,10 +63,7 @@ pub(crate) struct FloatingConfigRaw {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FloatingConfig {
-    pub width: u32,
-    pub height: u32,
-    /// `None` lets the OS place the window.
-    pub position: Option<DesktopSpot>,
+    pub geometry: FloatingGeometry,
     pub zoom: Zoom,
     /// Whether the desktop draws the window's title bar and controls.
     pub title_bar: bool,
@@ -78,8 +75,11 @@ impl FloatingConfig {
     #[must_use]
     pub(crate) fn at_least(self, min_w: u32, min_h: u32) -> Self {
         Self {
-            width: self.width.max(min_w),
-            height: self.height.max(min_h),
+            geometry: FloatingGeometry {
+                width: self.geometry.width.max(min_w),
+                height: self.geometry.height.max(min_h),
+                ..self.geometry
+            },
             ..self
         }
     }
@@ -88,9 +88,11 @@ impl FloatingConfig {
 pub(crate) fn resolve_floating(config: &AppConfig) -> FloatingConfig {
     let raw = config.floating.clone().unwrap_or_default();
     FloatingConfig {
-        width: raw.width.unwrap_or(FLOATING_DEFAULT_W),
-        height: raw.height.unwrap_or(FLOATING_DEFAULT_H),
-        position: raw.x.zip(raw.y).map(|(x, y)| DesktopSpot { x, y }),
+        geometry: FloatingGeometry {
+            width: raw.width.unwrap_or(FLOATING_DEFAULT_W),
+            height: raw.height.unwrap_or(FLOATING_DEFAULT_H),
+            position: raw.x.zip(raw.y).map(|(x, y)| DesktopSpot { x, y }),
+        },
         zoom: Zoom::new(
             raw.zoom
                 .map_or(0, |z| z.clamp(i64::from(i8::MIN), i64::from(i8::MAX)) as i8),
@@ -447,6 +449,7 @@ pub(crate) struct FloatingSave {
 pub(crate) struct FloatingGeometry {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// `None` lets the OS place the window.
     pub(crate) position: Option<DesktopSpot>,
 }
 

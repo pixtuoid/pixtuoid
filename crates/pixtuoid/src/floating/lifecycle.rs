@@ -457,7 +457,7 @@ mod tests {
             crate::panels::noted::saved(&self.saves, &mut self.landed)
                 .into_iter()
                 .map(|SaveOutcome { setting, written }| {
-                    assert_eq!(setting.name(), "window");
+                    assert_eq!(setting, Setting::Window);
                     written
                 })
                 .collect()
@@ -467,11 +467,7 @@ mod tests {
         fn held(&self) -> FloatingSave {
             let held = config::resolve_floating(&config::load(&self.path, &mut Vec::new()));
             FloatingSave {
-                geometry: FloatingGeometry {
-                    width: held.width,
-                    height: held.height,
-                    position: held.position,
-                },
+                geometry: held.geometry,
                 zoom: held.zoom,
             }
         }
