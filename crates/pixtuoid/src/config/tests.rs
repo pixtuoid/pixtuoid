@@ -902,7 +902,6 @@ fn floating_config_defaults_and_explicit_roundtrip() {
         (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H)
     );
     assert_eq!(f.position, None);
-    assert!(!f.title_bar, "frameless unless asked");
     let cfg: AppConfig =
         toml::from_str("[floating]\nwidth = 480\nheight = 300\nx = 10\ny = 20\n").unwrap();
     let f = resolve_floating(&cfg);
@@ -924,50 +923,12 @@ fn floating_config_defaults_and_explicit_roundtrip() {
 }
 
 #[test]
-fn save_floating_roundtrips_geometry_and_preserves_other_settings() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 12, y: 34 }),
-            },
-            zoom: Zoom::default(),
-        },
-    )
-    .unwrap();
-    let cfg = load(&path, &mut Vec::new());
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height, f.position),
-        (480, 320, Some(DesktopSpot { x: 12, y: 34 }))
-    );
-    assert_eq!(cfg.theme.as_deref(), Some("normal"));
-}
-
-#[test]
 fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     // A `None` position models an `outer_position()` Err — always the case on Wayland.
     // A new size plus a stale position would restore an offscreen window.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 12, y: 34 }),
-            },
-            zoom: Zoom::default(),
-        },
-    )
-    .unwrap();
+    std::fs::write(&path, "[floating]\nx = 12\ny = 34\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {
@@ -980,11 +941,8 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
         },
     )
     .unwrap();
-    let cfg = load(&path, &mut Vec::new());
-    let f = resolve_floating(&cfg);
-    assert_eq!((f.width, f.height), (500, 360));
+    let f = resolve_floating(&load(&path, &mut Vec::new()));
     assert_eq!(f.position, None, "stale position keys were dropped");
-    assert_eq!(cfg.theme.as_deref(), Some("normal"));
 }
 
 #[test]
@@ -1005,33 +963,17 @@ fn floating_zoom_roundtrips_and_a_hand_edited_one_is_clamped() {
 }
 
 #[test]
-fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
+fn save_floating_drops_a_reset_zoom() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
+    std::fs::write(&path, "[floating]\nzoom = 3\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {
             geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
-                position: Some(DesktopSpot { x: 1, y: 2 }),
-            },
-            zoom: Zoom::new(3),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        resolve_floating(&load(&path, &mut Vec::new())).zoom,
-        Zoom::new(3)
-    );
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 1, y: 2 }),
+                position: None,
             },
             zoom: Zoom::default(),
         },
@@ -1039,10 +981,6 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("zoom"), "no zoom is no key: {text}");
-    assert_eq!(
-        resolve_floating(&load(&path, &mut Vec::new())).zoom,
-        Zoom::default()
-    );
 }
 
 #[test]

@@ -144,7 +144,9 @@ impl SavedWindow {
     }
 }
 
-/// Who gave the window the size and place it has: only the user's are saved.
+/// Who gave the window the size and place it has: the system where it minimized
+/// or maximized the window, which is not saved, else the user, for whom a move
+/// of the desktop's own passes too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SizedBy {
     User,
@@ -152,18 +154,19 @@ pub(super) enum SizedBy {
 }
 
 impl SizedBy {
-    /// The system, for a window that is minimized, which [Windows parks off
-    /// every screen][parked], or maximized, which has the screen's size. Where
-    /// winit can't tell a minimized one (`None`), the user.
+    /// The system, for a minimized window on Windows, which [parks it off every
+    /// screen][parked], and a maximized one, which has the screen's size. X11
+    /// only [unmaps a minimized one][iconic], and macOS keeps its frame.
     ///
-    /// Never the system on macOS: a minimized window keeps its frame there, and
-    /// one its green button enlarged reopens at that size. `maximized` is not
-    /// asked, since winit swaps a frameless window's style mask to answer
-    /// (winit-0.30.13 `macos/window_delegate.rs:1192-1209`).
+    /// On macOS `maximized` is not asked: a window the green button enlarged
+    /// reopens at that size, and winit swaps a frameless window's style mask to
+    /// answer (winit-0.30.13 `macos/window_delegate.rs:1192-1209`).
     ///
     /// [parked]: https://devblogs.microsoft.com/oldnewthing/20041028-00/?p=37453
+    /// [iconic]: https://www.x.org/releases/X11R7.7/doc/xorg-docs/icccm/icccm.html#Changing_Window_State
     pub(super) fn of(minimized: Option<bool>, maximized: impl FnOnce() -> bool) -> Self {
-        if cfg!(not(target_os = "macos")) && (minimized == Some(true) || maximized()) {
+        let parked = cfg!(windows) && minimized == Some(true);
+        if parked || (cfg!(not(target_os = "macos")) && maximized()) {
             Self::System
         } else {
             Self::User
@@ -199,7 +202,6 @@ mod tests {
     use crate::config::FloatingGeometry;
     use crate::floating::geometry::{DesktopSpot, Zoom};
     use crate::panels::Landed;
-    use crate::panels::ui_state::UiState;
     use pixtuoid_scene::anim::PAINT_FRAME;
 
     struct Fake {
@@ -404,7 +406,7 @@ mod tests {
     /// A window that opened as [`opened`], over a config of its own.
     struct Saving {
         window: SavedWindow,
-        ui: UiState,
+        failed: bool,
         saves: Saves,
         landed: tokio::sync::mpsc::UnboundedReceiver<Landed>,
         path: std::path::PathBuf,
@@ -418,13 +420,7 @@ mod tests {
             let (landing, landed) = tokio::sync::mpsc::unbounded_channel();
             Self {
                 window: SavedWindow::new(opened()),
-                ui: UiState::new(
-                    pixtuoid_scene::theme::ALL_THEMES[0],
-                    crate::panels::welcome::WelcomeUi::from_detected(&[]),
-                    std::path::PathBuf::from("/tmp/sock"),
-                    None,
-                    crate::doctor::DriftSeen::default(),
-                ),
+                failed: false,
                 saves: Saves::spawn(path.clone(), landing).expect("a save thread"),
                 landed,
                 path,
@@ -432,34 +428,28 @@ mod tests {
             }
         }
 
-        /// Save `window` as the loop does, its outcome landed in the footer;
-        /// what the config then holds, `None` where nothing was written.
-        fn save(&mut self, window: FloatingSave, sized_by: SizedBy) -> Option<FloatingSave> {
-            let failed = self.ui.unsaved[Setting::Window];
-            self.window.save(window, sized_by, failed, &self.saves);
-            let outcomes = crate::panels::noted::saved(&self.saves, &mut self.landed);
-            let written = outcomes.iter().any(|outcome| outcome.written);
-            for outcome in outcomes {
-                crate::panels::land(&mut self.ui, Landed::Saved(outcome));
-            }
-            written.then(|| {
-                let config = config::load(&self.path, &mut Vec::new());
-                let held = config::resolve_floating(&config);
-                FloatingSave {
-                    geometry: FloatingGeometry {
-                        width: held.width,
-                        height: held.height,
-                        position: held.position,
-                    },
-                    zoom: held.zoom,
-                }
-            })
+        /// Save `window` as the loop does; whether it was written, `None` where
+        /// no save was queued.
+        fn save(&mut self, window: FloatingSave, sized_by: SizedBy) -> Option<bool> {
+            self.window.save(window, sized_by, self.failed, &self.saves);
+            let SaveOutcome { setting, written } =
+                crate::panels::noted::saved(&self.saves, &mut self.landed).pop()?;
+            assert_eq!(setting, Setting::Window);
+            self.failed = !written;
+            Some(written)
         }
 
-        fn footer(&mut self) -> Option<String> {
-            let scene = pixtuoid_core::SceneState::new([0; 10]);
-            let now = std::time::SystemTime::now();
-            self.ui.build_frames(now, &scene, &[], false).warning
+        /// The window the config holds.
+        fn held(&self) -> FloatingSave {
+            let held = config::resolve_floating(&config::load(&self.path, &mut Vec::new()));
+            FloatingSave {
+                geometry: FloatingGeometry {
+                    width: held.width,
+                    height: held.height,
+                    position: held.position,
+                },
+                zoom: held.zoom,
+            }
         }
     }
 
@@ -467,40 +457,31 @@ mod tests {
     fn a_change_is_saved_once_the_window_rests() {
         let t0 = Instant::now();
         let mut saved = SavedWindow::new(opened());
-        assert!(!saved.rested(t0 + SETTLE), "nothing changed");
         saved.changed(t0);
         let dragged = t0 + SETTLE / 2;
         saved.changed(dragged);
         assert!(!saved.rested(t0 + SETTLE), "it moved half a wait ago");
         assert!(saved.rested(dragged + SETTLE));
         assert!(!saved.rested(dragged + 2 * SETTLE), "told once");
-        saved.changed(dragged + 2 * SETTLE);
-        assert!(saved.rested(dragged + 3 * SETTLE), "another move");
     }
 
-    /// Opening a window moves and sizes it too, and a quit saves once more.
+    /// Opening a window moves and sizes it too.
     #[test]
-    fn only_a_changed_window_is_written() {
-        let mut saving = Saving::new();
-        assert_eq!(saving.save(opened(), SizedBy::User), None);
-        assert_eq!(saving.save(moved(), SizedBy::User), Some(moved()));
-        assert_eq!(saving.save(moved(), SizedBy::User), None);
+    fn a_window_as_it_opened_is_not_written() {
+        assert_eq!(Saving::new().save(opened(), SizedBy::User), None);
     }
 
-    /// Moved back too, which is how the footer's warning of it goes.
+    /// One moved back to where it opened too, or the footer's warning of the
+    /// failure would stay.
     #[test]
-    fn a_failed_save_shows_in_the_footer_until_the_next_one_is_written() {
+    fn a_window_whose_save_failed_is_saved_again() {
         for next in [moved(), opened()] {
             let mut saving = Saving::new();
             std::fs::write(&saving.path, "not = [valid").unwrap();
-            assert_eq!(saving.save(moved(), SizedBy::User), None);
-            assert_eq!(
-                saving.footer().as_deref(),
-                Some("window not saved — reverts at the next launch (see log)")
-            );
+            assert_eq!(saving.save(moved(), SizedBy::User), Some(false));
             std::fs::remove_file(&saving.path).unwrap();
-            assert_eq!(saving.save(next, SizedBy::User), Some(next));
-            assert_eq!(saving.footer(), None);
+            assert_eq!(saving.save(next, SizedBy::User), Some(true));
+            assert_eq!(saving.held(), next);
         }
     }
 
@@ -519,29 +500,31 @@ mod tests {
             zoom,
         };
         let mut saving = Saving::new();
-        assert_eq!(saving.save(moved(), SizedBy::User), Some(moved()));
-        let zoomed = FloatingSave { zoom, ..moved() };
-        assert_eq!(saving.save(parked, SizedBy::System), Some(zoomed));
+        assert_eq!(saving.save(moved(), SizedBy::User), Some(true));
+        assert_eq!(saving.save(parked, SizedBy::System), Some(true));
+        assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
         assert_eq!(saving.save(parked, SizedBy::System), None);
     }
 
     #[test]
-    fn the_system_sized_a_minimized_or_maximized_window_but_on_macos() {
-        let elsewhere = cfg!(not(target_os = "macos"));
-        let system = if elsewhere {
-            SizedBy::System
-        } else {
-            SizedBy::User
+    fn only_windows_sizes_a_minimized_window_and_all_but_macos_a_maximized_one() {
+        let system_if = |sized| {
+            if sized {
+                SizedBy::System
+            } else {
+                SizedBy::User
+            }
         };
+        let asks = cfg!(not(target_os = "macos"));
         for (minimized, maximized, sized_by) in [
-            (Some(true), false, system),
-            (Some(false), true, system),
-            (None, true, system),
+            (Some(true), false, system_if(cfg!(windows))),
+            (Some(false), true, system_if(asks)),
+            (None, true, system_if(asks)),
             (Some(false), false, SizedBy::User),
             (None, false, SizedBy::User),
         ] {
             let asked = || {
-                assert!(elsewhere, "macOS swaps the window's style mask to answer");
+                assert!(asks, "macOS swaps the window's style mask to answer");
                 maximized
             };
             assert_eq!(

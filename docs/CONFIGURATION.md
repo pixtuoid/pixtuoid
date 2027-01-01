@@ -122,8 +122,8 @@ still for a moment, or as it closes. `title-bar` stays as you set it.
   next launch lets the OS place it.
 - A window closed while minimized opens again at the size and place it had
   before. So does one closed while maximized on Windows and Linux, though a
-  change made just before you minimized or maximized it may be lost there. On
-  macOS a window enlarged with its green button opens at that size.
+  change made just before you maximized it, or on Windows minimized it, may be
+  lost. On macOS a window enlarged with its green button opens at that size.
 - `zoom` is how many density steps the office is zoomed from its automatic
   scale: Cmd/Ctrl `+` and `-` change it, and Cmd/Ctrl `0` resets it. At zero
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the
@@ -132,7 +132,8 @@ still for a moment, or as it closes. `title-bar` stays as you set it.
 - On Wayland the window can't keep itself on top, which
   [winit doesn't support there](https://docs.rs/winit/0.30.13/winit/window/enum.WindowLevel.html#platform-specific):
   use the compositor's own always-on-top action or window rule.
-- The [Wayland client-side decoration](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/Cargo.toml#L72-L74)
+- On Wayland, a title bar the compositor leaves to the app shows no title: its
+  [decoration](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/Cargo.toml#L72-L74)
   is built without a title-text renderer.
 
 Desktop previews can show agent labels. If those are private, close the

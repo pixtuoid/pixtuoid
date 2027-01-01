@@ -557,7 +557,7 @@ impl FloatingApp {
             return;
         };
         saved.save(
-            as_saved(window, self.zoom),
+            floating_save(window, self.zoom),
             SizedBy::of(window.is_minimized(), || window.is_maximized()),
             self.ui.unsaved[config::Setting::Window],
             &self.saves,
@@ -566,7 +566,7 @@ impl FloatingApp {
 }
 
 /// `window` as the config keeps it, the office at `zoom`.
-fn as_saved(window: &Window, zoom: Zoom) -> config::FloatingSave {
+fn floating_save(window: &Window, zoom: Zoom) -> config::FloatingSave {
     let scale = window.scale_factor();
     let size = window.inner_size().to_logical::<u32>(scale);
     config::FloatingSave {
@@ -743,7 +743,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 .map(|h| h.as_raw()),
         );
         window.request_redraw();
-        self.saved_window = Some(SavedWindow::new(as_saved(&window, self.zoom)));
+        self.saved_window = Some(SavedWindow::new(floating_save(&window, self.zoom)));
         self.window = Some(window);
         self.gpu = Some(gpu);
     }
