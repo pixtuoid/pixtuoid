@@ -1586,8 +1586,8 @@ impl Reducer {
             self.remove_agent_correlation(&id);
             // Evict with the slot, else a same-id ghost inherits the vouch.
             self.corr.recent_proof_of_life.remove(&id);
-            // A resurrect keeps `tokens_used`, `tool_call_count` and `model`, so
-            // it keeps the records behind them.
+            // A resurrect keeps `tokens_used`, `tool_call_count` and `model` and refuses
+            // its last life's replays, so it keeps the records behind both.
             self.corr.counted_readings.forget(&id);
             self.corr.met_replies.forget(&id);
             self.corr.calls.forget(&id);
