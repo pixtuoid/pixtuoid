@@ -166,5 +166,5 @@ updates:
     // Every turn runs in a gateway the CLI starts and leaves up
     // (`hermes_cli/main.py:2507-2512`, `hermes_cli/gateway_runtime_start.py:140-193`).
     server_stop: Some(&["hermes", "gateway", "stop"]),
-    turn_exits: &[],
+    turn_exits: None,
 };

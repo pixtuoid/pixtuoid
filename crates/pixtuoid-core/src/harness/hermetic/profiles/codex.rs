@@ -1,7 +1,7 @@
 use super::{SECOND_TURN, hook_event_name};
 use crate::harness::hermetic::{
     ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
-    TurnExit, tui,
+    TurnExit, TurnExits, tui,
 };
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
@@ -531,21 +531,21 @@ trust_level = "trusted"
     // A finished task writes `task_complete`, its error inside when it
     // failed, and an aborted one `turn_aborted`
     // (`core/src/tasks/mod.rs:645-669`, `:831-870` at rust-v0.164.0).
-    turn_exits: &[
-        TurnExit {
+    turn_exits: Some(TurnExits {
+        finished: TurnExit {
             exit: "task_complete",
             with: None,
             scenario: "tool-run",
         },
-        TurnExit {
+        failed: TurnExit {
             exit: "task_complete",
             with: Some("error"),
             scenario: "model-error",
         },
-        TurnExit {
+        cancelled: TurnExit {
             exit: "turn_aborted",
             with: None,
             scenario: "cancel",
         },
-    ],
+    }),
 };

@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::dropped;
 use super::{
     LIFECYCLE_RECORD, MANIFEST, Manifest, Profile, SCENE_LOG, STEPS, Scenario, Shape, StepRecord,
-    Surface, TURN_BUDGET, literals, profile, tui,
+    Surface, TURN_BUDGET, TurnExits, literals, profile, tui,
 };
 use crate::harness::captures::{json_units, jsonl_files_under};
 use crate::harness::provenance::Dropped;
@@ -1124,7 +1124,8 @@ fn bracketed(
     if !open.is_empty() {
         let by = p
             .turn_exits
-            .iter()
+            .into_iter()
+            .flat_map(TurnExits::each)
             .find(|e| e.scenario == scenario.name)
             .map_or_else(String::new, |e| format!(" by its {e} exit"));
         findings.push((
