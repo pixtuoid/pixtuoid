@@ -202,6 +202,14 @@ pub enum AgentEvent {
         /// The turn.
         turn: TurnKey,
     },
+    /// A hook blocked an end of the agent's turn and sent the agent on in it,
+    /// whether that [`TurnEnd`](Self::TurnEnd) comes before this or after.
+    TurnSentOn {
+        /// The agent sent on.
+        agent_id: AgentId,
+        /// The turn that goes on.
+        turn: TurnKey,
+    },
     /// The agent's foreground work ended: its turn, or a wait outside one
     /// (codewhale `session_idle`). It names no call.
     TurnEnd {
@@ -735,6 +743,7 @@ impl AgentEvent {
             AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
+            AgentEvent::TurnSentOn { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
             AgentEvent::TurnNamed { agent_id, .. } => *agent_id,
             AgentEvent::UserActionRequest { agent_id, .. } => *agent_id,
@@ -765,6 +774,7 @@ impl AgentEvent {
             | AgentEvent::ToolUseEnd { .. }
             | AgentEvent::ToolUsePending { .. }
             | AgentEvent::TurnStart { .. }
+            | AgentEvent::TurnSentOn { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
@@ -834,6 +844,7 @@ impl AgentEvent {
                 }
             },
             AgentEvent::TurnStart { agent_id: _, turn }
+            | AgentEvent::TurnSentOn { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
             AgentEvent::TurnEnd { agent_id: _, turn } => (None, turn.as_mut()),
             AgentEvent::Usage {

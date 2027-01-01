@@ -9,7 +9,7 @@ use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
-use crate::state::turns::{End, Start};
+use crate::state::turns::{End, Start, TurnLedger};
 use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
@@ -413,7 +413,10 @@ impl Reducer {
                 ..
             } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
             AgentEvent::TurnStart { agent_id, turn } => {
-                self.apply_turn_start(scene, agent_id, turn, from, now);
+                self.open_turn(scene, agent_id, turn, TurnLedger::start, from, now);
+            }
+            AgentEvent::TurnSentOn { agent_id, turn } => {
+                self.open_turn(scene, agent_id, turn, TurnLedger::send_on, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
@@ -831,15 +834,16 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// The `TurnStart` arm: the turn scopes the agent's later requests and
-    /// calls, and on a source that brackets its turns an Idle agent works. A
-    /// thread runs one turn at a time, so a start of another turn ends the open
-    /// one.
-    fn apply_turn_start(
+    /// The `TurnStart` and `TurnSentOn` arms, each by its own `opens`: the turn
+    /// scopes the agent's later requests and calls, and on a source that brackets
+    /// its turns an Idle agent works. A thread runs one turn at a time, so a start
+    /// of another turn ends the open one.
+    fn open_turn(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: TurnKey,
+        opens: fn(&mut TurnLedger, AgentId, TurnKey) -> Start,
         from: Transport,
         now: SystemTime,
     ) {
@@ -871,7 +875,7 @@ impl Reducer {
             }
             self.revive_in_place(scene, agent_id, now);
         }
-        let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
+        let Start::Opened { superseded } = opens(&mut self.corr.turns, agent_id, turn) else {
             return;
         };
         if let Some(open) = superseded {
@@ -901,7 +905,7 @@ impl Reducer {
         let brackets = brackets_turns(slot).unwrap_or(Brackets::Split);
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
         let resolved = self.close_turn(agent_id, turn.as_ref(), end);
-        let applies = end != End::Stale;
+        let applies = matches!(end, End::Applied | End::StartUnseen);
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead

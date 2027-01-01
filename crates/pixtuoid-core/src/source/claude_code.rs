@@ -321,6 +321,11 @@ const RELOCATED: &str = "relocated";
 /// [`PROMPT_ID`]. A tool's result, a slash command's own line and a prompt taken
 /// mid-turn carry none.
 const TURN_PROMPT_ID: &str = "turnPromptId";
+/// The turn a line belongs to, by the same id.
+const LINE_PROMPT_ID: &str = "promptId";
+/// Set on the line that sends Claude back with what a blocking hook said, its
+/// `event` the one that hook answered.
+const HOOK_FEEDBACK: &str = "hookFeedback";
 const MESSAGE: &str = "message";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
@@ -486,6 +491,16 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.push(AgentEvent::TurnStart {
             agent_id,
             turn: TurnKey::Id(prompt.into()),
+        });
+    }
+    let blocked = (obj.get(HOOK_FEEDBACK)).and_then(|f| f.get("event")?.as_str());
+    if ty == USER
+        && blocked == Some("Stop")
+        && let Some(turn) = required(source, HOOK_FEEDBACK, LINE_PROMPT_ID, |k| non_empty(obj, k))
+    {
+        out.push(AgentEvent::TurnSentOn {
+            agent_id,
+            turn: TurnKey::Id(turn.into()),
         });
     }
     let content = message.get("content");

@@ -24,6 +24,30 @@ pub(crate) enum Start {
     Stale,
 }
 
+/// An agent's turns, each by how far its ends outnumber the times a hook sent the
+/// agent on past one ([`AgentEvent::TurnSentOn`]): it is over where they do. A
+/// count, since the two come on two transports, in no order.
+///
+/// [`AgentEvent::TurnSentOn`]: crate::AgentEvent::TurnSentOn
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Ends(HashMap<TurnKey, i32>);
+
+impl Ends {
+    fn over(&self, key: &TurnKey) -> bool {
+        self.0.get(key).is_some_and(|ends| *ends > 0)
+    }
+
+    fn count(&mut self, key: TurnKey, by: i32) {
+        *self.0.entry(key).or_default() += by;
+    }
+
+    /// `key` is over, whatever its own ends say.
+    fn close(&mut self, key: TurnKey) {
+        let ends = self.0.entry(key).or_default();
+        *ends = (*ends).max(1);
+    }
+}
+
 /// What a turn's end did, which [`TurnLedger::end`] returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum End {
@@ -37,6 +61,8 @@ pub(crate) enum End {
     /// The turn is over, a replay or an older turn's end, or another turn is
     /// open on [`Brackets::Split`]: it ends only what runs in the turn it names.
     Stale,
+    /// A hook sent the agent on past it, which was heard first: it ends nothing.
+    Overruled,
 }
 
 /// What a turn's end closes.
@@ -44,8 +70,8 @@ pub(crate) enum End {
 pub(crate) struct Closing<'a> {
     /// The turn the end names.
     turn: Option<&'a TurnKey>,
-    /// The agent's closed turns, where it ends the one running.
-    closed: Option<&'a HashSet<TurnKey>>,
+    /// The agent's turns, where it ends the one running.
+    ends: Option<&'a Ends>,
     /// It also closes what no turn scoped: it names none, or its start went
     /// unseen.
     turnless: bool,
@@ -55,11 +81,11 @@ impl Closing<'_> {
     /// Whether it closes what belongs to `turns`, or, for `None`, what no turn
     /// scoped.
     pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
-        let over = |t| self.closed.is_some_and(|closed| closed.contains(t));
+        let over = |t| self.ends.is_some_and(|ends| ends.over(t));
         match turns {
             None => self.turnless,
             Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
-            Some(CallTurns { own, runs: None }) => over(own),
+            Some(CallTurns { own, runs: None }) => Some(own) == self.turn || over(own),
         }
     }
 }
@@ -92,7 +118,7 @@ impl CallTurns {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
-    closed: HashMap<AgentId, HashSet<TurnKey>>,
+    ends: HashMap<AgentId, Ends>,
     /// The newest position each agent's ordered stream has named, start or
     /// end: what is older belongs to a turn already over.
     newest: HashMap<AgentId, TurnKey>,
@@ -116,13 +142,14 @@ impl TurnLedger {
     pub(crate) fn len(&self) -> usize {
         let Self {
             open,
-            closed,
+            ends,
             newest,
             named,
             reviewed,
         } = self;
-        let sets = closed.values().chain(reviewed.values());
-        open.len() + sets.map(HashSet::len).sum::<usize>() + newest.len() + named.len()
+        let ends = ends.values().map(|ends| ends.0.len()).sum::<usize>();
+        let reviewed = reviewed.values().map(HashSet::len).sum::<usize>();
+        open.len() + ends + newest.len() + named.len() + reviewed
     }
 
     /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
@@ -148,6 +175,12 @@ impl TurnLedger {
         Start::Opened { superseded }
     }
 
+    /// A hook sent `id` on past an end of its turn `key`, heard or still to come.
+    pub(crate) fn send_on(&mut self, id: AgentId, key: TurnKey) -> Start {
+        self.ends.entry(id).or_default().count(key.clone(), -1);
+        self.start(id, key)
+    }
+
     /// `id`'s turn `key` ended, its brackets arriving as `brackets`; `None` is
     /// an end naming no turn, which ends whatever is open.
     pub(crate) fn end(&mut self, id: AgentId, key: Option<&TurnKey>, brackets: Brackets) -> End {
@@ -157,10 +190,14 @@ impl TurnLedger {
             }
             return End::Applied;
         };
-        if self.is_closed(id, key) {
+        let was_over = self.is_closed(id, key);
+        self.ends.entry(id).or_default().count(key.clone(), 1);
+        if was_over {
             return End::Stale;
         }
-        self.close(id, key.clone());
+        if !self.is_closed(id, key) {
+            return End::Overruled;
+        }
         let older = self.is_older_than_newest(id, key);
         self.note_newest(id, key);
         match self.open.remove(&id) {
@@ -195,14 +232,15 @@ impl TurnLedger {
         turn: Option<&'a TurnKey>,
         end: End,
     ) -> Closing<'a> {
-        let (closed, turnless) = match end {
-            End::Applied => (self.closed.get(id), turn.is_none()),
-            End::StartUnseen => (self.closed.get(id), true),
-            End::Stale => (None, false),
+        let (turn, ends, turnless) = match end {
+            End::Applied => (turn, self.ends.get(id), turn.is_none()),
+            End::StartUnseen => (turn, self.ends.get(id), true),
+            End::Stale => (turn, None, false),
+            End::Overruled => (None, None, false),
         };
         Closing {
             turn,
-            closed,
+            ends,
             turnless,
         }
     }
@@ -277,18 +315,18 @@ impl TurnLedger {
     /// Keep the turns of the agents `keep` names.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&AgentId) -> bool) {
         self.open.retain(|id, _| keep(id));
-        self.closed.retain(|id, _| keep(id));
+        self.ends.retain(|id, _| keep(id));
         self.newest.retain(|id, _| keep(id));
         self.named.retain(|id, _| keep(id));
         self.reviewed.retain(|id, _| keep(id));
     }
 
     fn close(&mut self, id: AgentId, key: TurnKey) {
-        self.closed.entry(id).or_default().insert(key);
+        self.ends.entry(id).or_default().close(key);
     }
 
     fn is_closed(&self, id: AgentId, key: &TurnKey) -> bool {
-        self.closed.get(&id).is_some_and(|keys| keys.contains(key))
+        self.ends.get(&id).is_some_and(|ends| ends.over(key))
     }
 
     fn is_older_than_newest(&self, id: AgentId, key: &TurnKey) -> bool {
@@ -459,6 +497,39 @@ mod tests {
         turns.start(id(), key("a"));
         assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
+    }
+
+    /// An end and the word that a hook sent the agent on past it come on two
+    /// transports, in no order.
+    #[test]
+    fn a_turn_sent_on_is_over_once_its_ends_outnumber_the_times_it_was() {
+        let (ends, sent_on) = ('e', 's');
+        for (heard, over) in [
+            ("es", false),
+            ("se", false),
+            ("ese", true),
+            ("see", true),
+            ("ees", true),
+            ("eses", false),
+            ("sees", false),
+            ("esese", true),
+        ] {
+            let mut turns = TurnLedger::default();
+            turns.start(id(), key("a"));
+            for word in heard.chars() {
+                if word == ends {
+                    turns.end(id(), Some(&key("a")), Brackets::Split);
+                } else {
+                    assert_eq!(word, sent_on);
+                    turns.send_on(id(), key("a"));
+                }
+            }
+            let open = (!over).then(|| key("a"));
+            assert_eq!(turns.open(&id()), open.as_ref(), "{heard}");
+            let next = turns.start(id(), key("b"));
+            assert_eq!(next, Start::Opened { superseded: open }, "{heard}");
+            assert_eq!(turns.start(id(), key("a")), Start::Stale, "{heard}");
+        }
     }
 
     #[test]

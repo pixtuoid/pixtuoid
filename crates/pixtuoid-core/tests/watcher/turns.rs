@@ -88,6 +88,17 @@ impl Session {
         self.reads_reply(&answer).await;
     }
 
+    /// A hook blocks the end of `turn`, which the line sending Claude back says.
+    async fn is_sent_on(&mut self, turn: &str, block: &str) {
+        let line = json!({"type": "user", "promptId": turn, "uuid": block, "cwd": "/repo",
+                          "timestamp": jiff::Timestamp::now().to_string(),
+                          "hookFeedback": {"event": "Stop", "text_at": 0},
+                          "message": {"role": "user", "content": "Stop hook feedback:"}});
+        let answer = format!("r-{turn}-{block}");
+        append(&self.file("proj"), &text(&[line, reply(&answer)]));
+        self.reads_reply(&answer).await;
+    }
+
     async fn reads_reply(&mut self, id: &str) {
         let is_it =
             |e: &AgentEvent| matches!(e, AgentEvent::Reply { reply_id, .. } if reply_id == id);
@@ -100,8 +111,10 @@ impl Session {
         if let Some(turn) = turn {
             payload["prompt_id"] = json!(turn);
         }
-        if event == "Notification" {
-            payload["notification_type"] = json!("idle_prompt");
+        match event {
+            "Notification" => payload["notification_type"] = json!("idle_prompt"),
+            "PermissionRequest" => payload["tool_name"] = json!("Bash"),
+            _ => {}
         }
         let Watched {
             reducer, scene, at, ..
@@ -243,6 +256,46 @@ async fn a_prompt_queued_in_a_turn_keeps_the_agent_at_work_until_its_own_end() {
         session.hook("Stop", Some(queued));
         session.rests("the last end");
     }
+}
+
+/// Another hook that blocks a `Stop` keeps the agent at work in the same turn.
+#[tokio::test]
+async fn a_turn_whose_stop_a_hook_blocks_runs_on_to_its_last_end() {
+    let mut session = Session::heard().await;
+    for (turn, stop_first) in [("p1", true), ("p2", false)] {
+        session.prompts(turn).await;
+        for block in ["b1", "b2"] {
+            if stop_first {
+                session.hook("Stop", Some(turn));
+                session.rests("its stop, still to be blocked");
+                session.is_sent_on(turn, block).await;
+            } else {
+                session.is_sent_on(turn, block).await;
+                session.hook("Stop", Some(turn));
+            }
+            session.works(block);
+        }
+        session.hook("PermissionRequest", Some(turn));
+        session.hook("Interrupt", Some(turn));
+        session.rests("its last end, which answers its wait");
+    }
+    session.prompts("p3").await;
+    session.hook("Stop", Some("p3"));
+    session.hook("Stop", Some("p3"));
+    session.is_sent_on("p3", "b1").await;
+    session.rests("its first stop's block, read past its last stop");
+}
+
+/// A session that writes no file says nowhere that a hook sent it on.
+#[tokio::test]
+async fn a_wait_raised_past_a_blocked_stop_ends_with_its_turns_next_end() {
+    let mut session = Session::heard().await;
+    session.hook("Stop", Some("p1"));
+    session.hook("PermissionRequest", Some("p1"));
+    let asks = matches!(session.state(), ActivityState::RequiresAction { .. });
+    assert!(asks, "{:?}", session.state());
+    session.hook("Interrupt", Some("p1"));
+    session.rests("the end of the turn it was raised in");
 }
 
 /// A session begun before its hooks were installed sends no end.

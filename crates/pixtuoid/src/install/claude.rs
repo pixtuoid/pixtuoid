@@ -28,8 +28,8 @@ pub(crate) const EVENTS: &[&str] = &[
     "PostModelSwitch",
     // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
-    // the calls the turn left open. A `Stop` another hook blocks reads as an end
-    // too: the turn goes on, and its next call shows it working.
+    // the calls the turn left open. A `Stop` another hook blocks is taken back by
+    // the transcript (`AgentEvent::TurnSentOn`).
     "Stop",
     "StopFailure",
     "Interrupt",
