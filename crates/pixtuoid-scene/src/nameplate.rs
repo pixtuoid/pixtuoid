@@ -1,9 +1,8 @@
 //! What the office calls each agent: its label, and its own [`Suffix`] where
-//! another agent wears the same label (`cc·api·3f2a`). A badge shows it
-//! [fit](Nameplate::fit) to its cells; a device listing agents beside the
-//! office, whole.
+//! another agent's badge would read the same (`cc·api·3f2a`). A badge shows it
+//! cut to its cells; a list's row [marks the cut](Nameplate::truncate), and a
+//! device listing agents beside the office shows it whole.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -11,6 +10,8 @@ use std::sync::Arc;
 use pixtuoid_core::id::splitmix64;
 use pixtuoid_core::state::SlotLabel;
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
+
+use crate::display::text;
 
 /// What tells an agent from its namesakes: 16 bits of its [`AgentId`], which
 /// crosses the wire, so a device and its host show one. Displays as its 4 hex
@@ -56,7 +57,7 @@ impl Nameplate {
         }
     }
 
-    /// Its suffix, where a namesake shares the label.
+    /// Its suffix, where it has a namesake.
     pub fn suffix(&self) -> Option<Suffix> {
         self.suffix
     }
@@ -64,21 +65,32 @@ impl Nameplate {
     /// It in `cells` terminal cells, and as many chars. A suffix is kept by
     /// cutting the label, as a suffix cut short tells nothing
     /// (`TikTok-Android·a`); a name with none is cut from its end.
-    pub fn fit(&self, cells: u16) -> Cow<'_, str> {
+    pub(crate) fn fit(&self, cells: u16) -> String {
         let Some(suffix) = self.suffix else {
-            return Cow::Borrowed(take_span(&self.label, cells));
+            return bare(&self.label, cells).to_owned();
         };
         let whole = self.to_string();
         if span(&whole) <= cells {
-            return Cow::Owned(whole);
+            return whole;
         }
         let tail = suffix.tail();
         let tail_span = span(&tail);
         if tail_span < cells {
             let base = take_span(&self.label, cells - tail_span);
-            return Cow::Owned(format!("{base}{tail}"));
+            return format!("{base}{tail}");
         }
-        Cow::Owned(take_span(&whole, cells).to_owned())
+        take_span(&whole, cells).to_owned()
+    }
+
+    /// It in at most `max` cells, for a list's row: a `…` marks where it is cut,
+    /// and a suffix is kept by cutting the label before it.
+    pub fn truncate(&self, max: usize) -> String {
+        let tail = self.suffix.map(Suffix::tail).unwrap_or_default();
+        let tail_cells = usize::from(text::cells(&tail));
+        if tail_cells < max {
+            return text::truncate(&self.label, max - tail_cells) + &tail;
+        }
+        text::truncate(&self.to_string(), max)
     }
 }
 
@@ -96,7 +108,7 @@ impl fmt::Display for Nameplate {
 /// zero-width marks has more.
 fn span(text: &str) -> u16 {
     let chars = u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
-    crate::display::text::cells(text).max(chars)
+    text::cells(text).max(chars)
 }
 
 /// The longest start of `text` whose [`span`] fits `budget`, its clusters
@@ -112,29 +124,43 @@ fn take_span(text: &str, budget: u16) -> &str {
     &text[..end]
 }
 
-/// The labels a set of agents wear, counted, so each agent's
-/// [`nameplate`](Self::nameplate) tells it from its namesakes.
+/// What `cells` show of a `label` with no suffix. [`Nameplate::fit`] draws it
+/// and [`Namesakes`] counts it, so two agents never wear one badge uncounted.
+fn bare(label: &str, cells: u16) -> &str {
+    take_span(label, cells)
+}
+
+/// The labels a set of agents wear, counted as their badges cut them, so each
+/// agent's [`nameplate`](Self::nameplate) tells it from its namesakes, the
+/// agents whose badges would read as its own.
 #[derive(Debug)]
 pub struct Namesakes<'a>(HashMap<&'a str, usize>);
 
 impl<'a> Namesakes<'a> {
     /// `agents`' labels, counted: the agents a frame draws together, as its
-    /// badges count them, agents it does not draw included. A list of a whole
-    /// multi-floor office counts each floor with [`FloorNamesakes`].
+    /// badges count them, agents it does not draw included. A list that names each
+    /// agent as its floor's badges do counts with [`FloorNamesakes`]; one that must
+    /// tell every agent in the office apart counts them all here.
     pub fn of(agents: impl IntoIterator<Item = &'a AgentSlot>) -> Self {
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for agent in agents {
-            *counts.entry(&*agent.label).or_insert(0) += 1;
+            *counts.entry(Self::cut(agent)).or_insert(0) += 1;
         }
         Self(counts)
     }
 
-    fn shares(&self, agent: &AgentSlot) -> bool {
-        self.0.get(&*agent.label).is_some_and(|&n| n > 1)
+    /// `agent`'s label as a badge with no suffix cuts it. A list with room for
+    /// the whole label counts this too, so it shows the suffix a badge does.
+    fn cut(agent: &AgentSlot) -> &str {
+        bare(&agent.label, crate::badge::name_cells())
     }
 
-    /// `agent`'s name, whole: its label, with its suffix when another counted
-    /// agent wears that label.
+    fn shares(&self, agent: &AgentSlot) -> bool {
+        self.0.get(Self::cut(agent)).is_some_and(|&n| n > 1)
+    }
+
+    /// `agent`'s name, whole: its label, with its suffix when a namesake is
+    /// counted.
     pub fn nameplate(&self, agent: &AgentSlot) -> Nameplate {
         Nameplate::of(agent, self.shares(agent))
     }
@@ -216,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_no_other_agent_wears_reads_bare() {
+    fn a_name_with_no_namesake_reads_bare() {
         let lone = agent("cc\u{b7}web", "c");
         let all = [
             agent("cc\u{b7}api", "a"),
@@ -246,35 +272,46 @@ mod tests {
         }
     }
 
-    /// A device names each namesake as its host does.
+    /// A device names each namesake as its host does, those whose folder names
+    /// nothing too.
     #[test]
     fn a_device_reads_its_hosts_nameplates() {
-        use pixtuoid_core::remote::{RemoteOffice, encode};
+        use pixtuoid_core::remote::{Machine, Os, RemoteOffice, encode};
         use pixtuoid_core::state::MAX_FLOORS;
+        use pixtuoid_core::{AgentEvent, Reducer, Transport};
         let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        let mut host = pixtuoid_core::SceneState::uniform(4);
-        for key in ["a", "b"] {
-            let mut a = agent("cc\u{b7}api", key);
-            a.cwd = std::sync::Arc::from(std::path::Path::new("/work/api"));
-            a.session_id = format!("host-session-{key}").into();
-            host.agents.insert(a.agent_id, a);
-        }
-        let machine =
-            pixtuoid_core::remote::Machine::new("host", pixtuoid_core::remote::Os::here());
-        let line = encode(&host, &machine, now).expect("a scene encodes");
-        let mut device = RemoteOffice::new([4; MAX_FLOORS]);
-        device.apply(line.as_bytes(), now).expect("it applies");
-        let (on_host, on_device) = (
-            Namesakes::of(host.agents.values()),
-            Namesakes::of(device.scene().agents.values()),
-        );
-        for agent in host.agents.values() {
-            let named = on_host.nameplate(agent);
-            assert!(named.suffix().is_some(), "premise: {named:?}");
-            assert_eq!(
-                on_device.nameplate(&device.scene().agents[&agent.agent_id]),
-                named
+        for cwd in ["/work/api", "/", ""] {
+            let mut host = pixtuoid_core::SceneState::uniform(4);
+            let mut reducer = Reducer::new();
+            for key in ["a", "b"] {
+                let start = AgentEvent::SessionStart {
+                    agent_id: AgentId::from_parts("claude-code", key),
+                    source: "claude-code".into(),
+                    session_id: key.into(),
+                    cwd: cwd.into(),
+                    parent_id: None,
+                };
+                reducer.apply(&mut host, start, now, Transport::Hook);
+            }
+            let line = encode(&host, &Machine::new("host", Os::here()), now);
+            let mut device = RemoteOffice::new([4; MAX_FLOORS]);
+            device
+                .apply(line.expect("a scene encodes").as_bytes(), now)
+                .expect("it applies");
+            let (on_host, on_device) = (
+                Namesakes::of(host.agents.values()),
+                Namesakes::of(device.scene().agents.values()),
             );
+            assert_eq!(host.agents.len(), 2, "premise: {cwd:?}");
+            for agent in host.agents.values() {
+                let named = on_host.nameplate(agent);
+                assert!(named.suffix().is_some(), "{cwd:?}: {named:?}");
+                assert_eq!(
+                    on_device.nameplate(&device.scene().agents[&agent.agent_id]),
+                    named,
+                    "{cwd:?}"
+                );
+            }
         }
     }
 
@@ -307,6 +344,16 @@ mod tests {
         let cells = 4;
         let start: String = name.to_string().chars().take(usize::from(cells)).collect();
         assert_eq!(name.fit(cells), start);
+    }
+
+    /// At the tail's own width, which leaves the label no cell, a list's row is
+    /// cut the same way and shows that it is cut.
+    #[test]
+    fn a_truncate_too_narrow_for_the_tail_marks_the_whole_names_cut() {
+        let name = plate("x", true);
+        let room = name.suffix().expect("suffixed").tail().chars().count();
+        let start: String = name.to_string().chars().take(room - 1).collect();
+        assert_eq!(name.truncate(room), start + "\u{2026}");
     }
 
     /// The budget is in cells, which a CJK character takes two of: a wide name

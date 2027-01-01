@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use yaml_edit::{Document, Mapping, Sequence, YamlFile, YamlNode};
 
 use crate::install::target::MergeOutcome;
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 use crate::install::{io, merge};
 
 /// The mount entry's `id` — uninstall and the one-entry verify key on it.
@@ -81,12 +81,6 @@ pub(crate) fn plugin_path() -> Result<PathBuf> {
 /// writes only.
 pub(crate) fn detect_installed() -> bool {
     dsh_home().is_ok_and(|h| h.is_absolute() && h.exists())
-}
-
-/// dsh runs plugins under Node and the plugin spawns the shim by embedded
-/// path — always absolute, `_explicit` is irrelevant.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    merge::hook_path_str(resolved).map(str::to_string)
 }
 
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
@@ -311,7 +305,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 }
 
 /// The patch file carries the MOUNT, not the shim (that is baked inside the
-/// plugin file) — so `shim` stays `Unknown` here. The schema's own, stat-free half
+/// plugin file) — so `shim` stays `None` here. The schema's own, stat-free half
 /// is the row-vs-home path match below.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let rows = match patch_file(content).and_then(|file| rows(&file)) {
@@ -320,10 +314,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         Err(e) => return SchemaParse::broken(e.to_string()),
     };
     let ours = our_entries(&rows);
-    let mut parse = SchemaParse {
-        shim: ShimRef::Unknown,
-        ..Default::default()
-    };
+    let mut parse = SchemaParse::default();
     // The one early return in an accumulate-into-issues fn: ours.len() is
     // not trustworthy here — a mapping-shaped row can HOLD our entry, so
     // falling through would report "no mount entry" about an entry that is
@@ -342,7 +333,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             .push("no pixtuoid mount entry — dsh never loads the plugin".to_string()),
         1 => {
             match name_of(&ours[0]) {
-                // PURE over the content (`target.rs` schema contract): file
+                // Touches no file (`target.rs` schema contract): file
                 // existence is `verify_beside`'s stat and staleness
                 // `owned_state`'s, never checked here. The HOME match is
                 // this check's own: `verify_beside` stats only the path
@@ -385,21 +376,23 @@ mod tests {
     /// dsh expands a leading `~` (`expandHomePath`), and a relative home names no
     /// dir the probe can find.
     #[test]
-    fn dsh_home_expands_its_tilde_and_a_relative_one_is_no_install() {
+    fn dsh_home_is_the_env_override_tilde_expanded_else_dot_dsh() {
         let home = tempfile::tempdir().unwrap();
-        temp_env::with_vars(
-            [
-                ("DSH_HOME", Some(std::path::Path::new("~/dsh"))),
-                ("HOME", Some(home.path())),
-                ("USERPROFILE", Some(home.path())),
-            ],
-            || {
-                assert_eq!(
-                    default_config_path().unwrap(),
-                    home.path().join("dsh").join("cordis.patch.yml")
-                );
-            },
-        );
+        for (set, dir) in [(Some("~/dsh"), "dsh"), (None, ".dsh")] {
+            temp_env::with_vars(
+                [
+                    ("DSH_HOME", set.map(std::path::Path::new)),
+                    ("HOME", Some(home.path())),
+                    ("USERPROFILE", Some(home.path())),
+                ],
+                || {
+                    assert_eq!(
+                        default_config_path().unwrap(),
+                        home.path().join(dir).join("cordis.patch.yml")
+                    );
+                },
+            );
+        }
         // `.` exists wherever the probe runs, so only the probe's absolute-path check keeps it out.
         temp_env::with_var("DSH_HOME", Some("."), || assert!(!detect_installed()));
     }
@@ -452,20 +445,10 @@ mod tests {
     fn the_plugin_sends_exactly_what_the_decoder_reads() {
         // The registered-events↔decoder-arms guard: a wire name only one side
         // knows is a silently dead event (sent-and-dropped, or read-and-never-sent).
-        let decoder_reads: std::collections::BTreeSet<String> = [
-            "session_start",
-            "session_end",
-            "turn_end",
-            "tool_call",
-            "tool_result",
-            "approval_asked",
-            "approval_decided",
-            "model",
-            "usage",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+        let decoder_reads: std::collections::BTreeSet<String> =
+            (pixtuoid_core::source::dsh::DECODED_EVENTS.iter())
+                .map(|e| e.to_string())
+                .collect();
         assert_eq!(plugin_wire_types(), decoder_reads);
     }
 
@@ -477,8 +460,7 @@ mod tests {
             let payload = serde_json::json!({
                 SOURCE_STAMP: pixtuoid_core::source::dsh::SOURCE_NAME,
                 "type": ty, "sessionId": sid, "cwd": "/r",
-                "callId": "c1", "toolName": "bash",
-                "outcome": "allowed-once", "model": "m",
+                "id": "a1", "callId": "c1", "toolName": "bash", "model": "m",
                 "inputTokens": 1, "outputTokens": 1,
             });
             let evs = decode_hook_payload(payload)
@@ -557,10 +539,9 @@ mod tests {
 
     #[test]
     fn the_plugin_forwards_parent_session_only_for_subagent_headers() {
-        // `parentSession` alone is upstream's seed-lineage field — an ordinary
-        // user branch (`ctx.sessions.fork()`) stamps it too (`dsh_plugin.mjs`'s
-        // `base` cites it); forwarded ungated, a branched conversation renders as a
-        // delegation child.
+        // A side conversation and a rewind child carry `parentSession` too
+        // (`dsh_plugin.mjs`'s `base` cites upstream); forwarded ungated, each
+        // renders as a delegation child.
         assert!(
             PLUGIN_TEMPLATE.contains(r#"header.origin === "subagent" && header.parentSession"#),
             "base() lost the subagent-discriminator gate on parentSession"
@@ -826,7 +807,7 @@ mod tests {
             );
 
             // The plugin file does not exist on disk, yet the schema reads
-            // clean: verify_schema is PURE over the content — a missing file is
+            // clean: verify_schema touches no file — a missing one is
             // `verify_beside`'s finding, pinned by the shared
             // missing-beside-file test in `install/tests.rs`.
             let merged = merge_install("", "/unused").unwrap();

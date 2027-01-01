@@ -373,13 +373,7 @@ where
     let id = AgentId::from_transcript_path("/click/0.jsonl");
     let scene = scene_with(vec![running("/click/0.jsonl", 0, "Edit", t0())], 16);
     r.render(&scene, now).unwrap();
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let cell = |r: &TuiRenderer<B>, hits: &dyn Fn(&SceneHit<'_>) -> bool| {
         r.frame_buffer()
             .area()
@@ -397,13 +391,13 @@ where
     let click = |r: &mut TuiRenderer<B>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at,
-                 focus: fn(&AgentSlot),
+                 focus: fn(&SceneState, &AgentSlot),
                  now| {
         crate::tui::handle_mouse_event(
             event(MouseEventKind::Down(MouseButton::Left), at),
             ui,
             r,
-            click_cx(&scene, |_| panic!("a press acts on nothing")),
+            click_cx(&scene, |_, _| panic!("a press acts on nothing")),
             now,
         );
         crate::tui::handle_mouse_event(
@@ -433,7 +427,7 @@ where
     assert_eq!(names(r), pets, "premise: a click there pets the cat");
     assert_eq!(names(r), pets, "premise: and naming it records nothing");
     let mut pet = |r: &mut TuiRenderer<B>, at| {
-        click(r, &mut ui, on_pet, |_| panic!("the pet is no agent"), at);
+        click(r, &mut ui, on_pet, |_, _| panic!("the pet is no agent"), at);
         names(r)
     };
     assert_eq!(pet(r, now), None, "the click pets the cat: it purrs");
@@ -450,7 +444,7 @@ where
             event(kind, at),
             ui,
             r,
-            click_cx(&scene, |_| panic!("a drag focuses nothing")),
+            click_cx(&scene, |_, _| panic!("a drag focuses nothing")),
             now,
         );
     };
@@ -501,13 +495,7 @@ fn a_petting_upstairs_leaves_the_pet_downstairs_to_pet() {
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     use pixtuoid_scene::hit::HitAction;
     let scene = two_floor_scene();
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![PetKind::Cat]);
     let on_pet = |r: &TuiRenderer<TestBackend>| {
         r.frame_buffer()
@@ -547,7 +535,7 @@ fn a_petting_upstairs_leaves_the_pet_downstairs_to_pet() {
             },
             &mut ui,
             &mut r,
-            click_cx(&scene, |_| panic!("the cat is no agent")),
+            click_cx(&scene, |_, _| panic!("the cat is no agent")),
             now,
         );
     }
@@ -578,19 +566,13 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
     let now = t0() + Duration::from_secs(20);
     let id = AgentId::from_transcript_path("/carry/0.jsonl");
     let scene = scene_with(vec![running("/carry/0.jsonl", 0, "Edit", t0())], 16);
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at: SystemTime| {
-        r.set_frames(ui.build_frames(at, &scene, &[]), at);
+        r.set_frames(ui.build_frames(at, &scene, &[], false));
         r.render(&scene, at).unwrap();
     };
     let send = |r: &mut TuiRenderer<TestBackend>,
@@ -606,7 +588,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
             },
             ui,
             r,
-            click_cx(&scene, |_| panic!("nothing under a panel focuses")),
+            click_cx(&scene, |_, _| panic!("nothing under a panel focuses")),
             now,
         );
     };
@@ -640,7 +622,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
         away,
     );
     assert!(r.pointer.carrying(), "the drag lifts the agent");
-    ui.toggle_dashboard(&scene);
+    ui.toggle_dashboard();
     send(
         &mut r,
         &mut ui,

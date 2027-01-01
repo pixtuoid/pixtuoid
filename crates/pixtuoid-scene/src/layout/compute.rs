@@ -1,5 +1,6 @@
 //! Layout computation helpers for `SceneLayout`.
 
+use super::approach::{Footing, approach_cells};
 use super::decor::{DESK_GROUND_H, DESK_GROUND_W};
 use super::mask;
 use super::*;
@@ -328,26 +329,21 @@ impl FloorPlan {
         };
         let cubicle_aisle = Bounds {
             x: right_x,
-            y: top_margin + cubicle_h,
+            y: cubicle_band.bottom(),
             width: right_w,
             height: cubicle_aisle_h,
         };
 
-        let pod_w = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X;
-        let pod_h = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y;
-        let pod_stride_x = pod_w + INTER_POD_AISLE_X;
-        let pod_stride_y = pod_h + INTER_POD_AISLE_Y;
         let couch_to_desk_extra = couch_to_desk_extra(inner.bottom());
-        let pod_cols = ((right_w.saturating_sub(INTER_POD_AISLE_X / 2)) / pod_stride_x).max(1);
-        let pod_rows = ((cubicle_h.saturating_sub(couch_to_desk_extra) + INTER_POD_AISLE_Y)
-            / pod_stride_y)
-            .max(1);
+        let pod_cols = ((right_w.saturating_sub(INTER_POD_AISLE_X / 2)) / POD_STRIDE_X).max(1);
+        // Every pod row whose first desk row fits, `seats_a_desk` vouching for one.
+        let pod_rows = cubicle_h
+            .checked_sub(couch_to_desk_extra + DESK_BAND_MIN_H)
+            .map_or(0, |below_the_first| below_the_first / POD_STRIDE_Y + 1);
         let pod_grid = PodGrid {
             band: cubicle_band,
             cols: pod_cols,
             rows: pod_rows,
-            stride_x: pod_stride_x,
-            stride_y: pod_stride_y,
             couch_to_desk_extra,
         };
 
@@ -572,7 +568,13 @@ pub(super) fn compute(
         }
     }
 
-    let mut wall_decor = place_wall_decor(&plan, door, &desk_art, &pod_decor);
+    let wall_decor = place_wall_decor(&plan, door, &desk_art, &pod_decor);
+
+    let coat_racks: Vec<Option<Point>> = plan
+        .meeting_rooms
+        .iter()
+        .map(|r| r.place_coat_rack(&doorways, &wall_decor))
+        .collect();
 
     // The island pushes its 4 slots BEFORE the shelf's — the push order the goldens pin.
     let kitchen_island = plan.pantry.and_then(|pr| {
@@ -620,105 +622,45 @@ pub(super) fn compute(
     }
 
     let wall_pieces = rooms::walls::wall_pieces(&room_walls, &doorways, plan.top_margin);
-    let build_mask = |plants: &[PlantItem], wall_decor: &[WallDecorItem]| {
-        mask::build_walkable_mask(&mask::MaskObstacles {
-            buf_w,
-            buf_h,
-            inner,
-            top_margin: plan.top_margin,
-            home_desks: &desk_points,
-            meeting_rooms: &plan.meeting_rooms,
-            kitchen_island,
-            waypoints: &waypoints,
-            plants,
-            floor_lamp: lounge.map(|l| l.floor_lamp),
-            lounge_side_table: lounge.map(|l| l.side_table),
-            fish_tank: lounge.and_then(|l| l.fish_tank),
-            wall_decor,
-            pod_decor: &pod_decor,
-            wall_pieces: &wall_pieces,
-            pantry_counter_size: plan.pantry_counter_size,
-        })
+    let walkable = mask::build_walkable_mask(&mask::MaskObstacles {
+        buf_w,
+        buf_h,
+        inner,
+        top_margin: plan.top_margin,
+        home_desks: &desk_points,
+        meeting_rooms: &plan.meeting_rooms,
+        coat_racks: &coat_racks,
+        kitchen_island,
+        waypoints: &waypoints,
+        plants: &plants,
+        floor_lamp: lounge.map(|l| l.floor_lamp),
+        lounge_side_table: lounge.map(|l| l.side_table),
+        fish_tank: lounge.and_then(|l| l.fish_tank),
+        wall_decor: &wall_decor,
+        pod_decor: &pod_decor,
+        wall_pieces: &wall_pieces,
+        pantry_counter_size: plan.pantry_counter_size,
+    });
+    // From the door, where agents enter, so always in the main component.
+    let reachable = ReachSet::from_mask(&walkable, door_threshold);
+
+    let footing = Footing {
+        mask: &walkable,
+        reachable: &reachable,
+        pantry_counter_size: plan.pantry_counter_size,
     };
-    // The door, where agents enter, so always in the main component.
-    let conn_seed = door_threshold;
-
-    // ROUTER granularity, not just the pixel flood's — a ≤3 px channel is
-    // pixel-connected and coarse-IMPASSABLE (#566).
-    // The router's reach of a connected `mask`; `None` while it is severed.
-    let connected = |mask: &WalkableMask| -> Option<ReachSet> {
-        if !unreachable_walkable_cells(mask, conn_seed).is_empty() {
-            return None;
-        }
-        let reach = ReachSet::from_mask(mask, conn_seed);
-        // South is where the demotion pass below retreats, so a reachable south seat
-        // proves no decor arrangement strands a desk.
-        let stranded = desk_points.iter().any(|&d| {
-            let chair = desk_walk_anchor_facing(d, crate::layout::Facing::South, inner);
-            approach_point(
-                Furniture::Desk,
-                chair,
-                Facing::South,
-                plan.pantry_counter_size,
-                mask,
-                chair,
-                &reach,
-            ) == chair
-        });
-        (!stranded).then_some(reach)
-    };
-
-    let mut walkable = build_mask(&plants, &wall_decor);
-    // Connectivity guard (#566): a decorative plant may NEVER disconnect the office. The
-    // flood runs on EVERY compute — the check IS the guard, a net for ANY sealing decor.
-    let mut reach = connected(&walkable);
-    if reach.is_none() {
-        // The pocket cells sit ACROSS the drain from the seal-causing plant, so target
-        // by "settled into the aisle", not "borders the pocket".
-        plants.retain(|p| !plant_ground_in_bounds(p, &plan.cubicle_aisle));
-        walkable = build_mask(&plants, &wall_decor);
-        reach = connected(&walkable);
-        // Next rung — only a wall decor that TOUCHES THE FLOOR can seal a lane, so drop
-        // those (by footprint, not by kind) before the drastic clear-all-plants.
-        if reach.is_none() {
-            wall_decor.retain(|d| !d.kind.stands_on_floor());
-            walkable = build_mask(&plants, &wall_decor);
-            reach = connected(&walkable);
-        }
-        if reach.is_none() {
-            plants.clear();
-            walkable = build_mask(&plants, &wall_decor);
-            reach = connected(&walkable);
-        }
-    }
-    let reachable = reach.expect(
-        "#566 connectivity guard: a pocket (or a coarse-unroutable home desk) survived \
-         dropping every scatter plant AND every floor-standing wall decor — a new NON-decor \
-         seal cause needs its own fix",
-    );
-
-    // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
     let home_desks: Vec<HomeDesk> = pod_desks
         .iter()
-        .map(|&HomeDesk { at, facing }| {
-            let facing = if facing == Facing::North && {
-                // `approach_point` returns the probed cell itself as its "no side" sentinel.
-                let chair = desk_walk_anchor_facing(at, facing, inner);
-                approach_point(
-                    Furniture::Desk,
-                    chair,
-                    facing,
-                    plan.pantry_counter_size,
-                    &walkable,
-                    chair,
-                    &reachable,
-                ) == chair
-            } {
+        .map(|&desk| {
+            let (kind, chair, facing) = desk.approached(inner);
+            let mut ways_in = approach_cells(footing, kind, chair, facing);
+            // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
+            let facing = if facing == Facing::North && ways_in.next().is_none() {
                 Facing::South
             } else {
                 facing
             };
-            HomeDesk { at, facing }
+            HomeDesk { facing, ..desk }
         })
         .collect();
 
@@ -737,6 +679,7 @@ pub(super) fn compute(
         door,
         door_threshold,
         meeting_rooms: plan.meeting_rooms,
+        coat_racks,
         pantry: plan.pantry.map(|bounds| PantryRoom {
             bounds,
             counter_size: plan.pantry_counter_size,
@@ -777,13 +720,13 @@ fn place_wall_decor(
     // is the same degradation as the bare meeting room.
     let meeting_screen_x = meeting_room.and_then(|mr| {
         let sx = mr.bounds.x + 1;
-        (sx + screen.w < mr.bounds.x + mr.bounds.width).then_some(sx)
+        (sx + screen.w < mr.bounds.right()).then_some(sx)
     });
     let bookshelf_x = bookshelf_x(inner, screen.w, bookshelf.w, meeting_screen_x, meeting_room);
     // WEST of the vertical divider too: on narrow trio rooms the drain clamp can push it
     // onto the wall's top segment, where it pierces the glass. Dropping reopens the apron.
     let bookshelf_east_limit = meeting_room
-        .map_or(u16::MAX, |mr| mr.bounds.x + mr.bounds.width)
+        .map_or(u16::MAX, |mr| mr.bounds.right())
         .min(door.x);
     let mut wall_decor = Vec::new();
     if bookshelf_x + bookshelf.w < bookshelf_east_limit {
@@ -822,9 +765,9 @@ fn place_wall_decor(
                 }
             )
         })
-        .map(|f| (f.visual.x, f.visual.x + f.visual.width))
+        .map(|f| (f.visual.x, f.visual.right()))
         .collect();
-    let band_east = pod_grid.band.x + pod_grid.band.width;
+    let band_right = pod_grid.band.right();
     // The westmost spot in the aisle east of the divider that hides no desk, chair,
     // cabinet or pod decor behind the board, or no board.
     let snapped = wb_def
@@ -833,7 +776,7 @@ fn place_wall_decor(
             let y = pod_grid
                 .snap_inter_pod_ground_y(ground.y, size.h)?
                 .saturating_sub(ground.y - hint.y);
-            (hint.x..=band_east.saturating_sub(wb_def.visual.w))
+            (hint.x..=band_right.saturating_sub(wb_def.visual.w))
                 .map(|x| Point { x, y })
                 .find(|&at| {
                     let east = at.x + wb_def.visual.w;
@@ -900,7 +843,7 @@ fn bookshelf_x(
                 /// walkable channel plus slack.
                 const BOOKSHELF_DRAIN_GAP: u16 = furniture_def(Furniture::Bookshelf).pad + 4;
                 let spread = x.max(flush_east).max(sofa_pad_east + BOOKSHELF_DRAIN_GAP);
-                if spread + bookshelf_w < mr.bounds.x + mr.bounds.width {
+                if spread + bookshelf_w < mr.bounds.right() {
                     spread
                 } else {
                     // Falls back to FLUSH, NOT the `BOOKSHELF_X_PCT` anchor, which at these widths
@@ -1197,66 +1140,12 @@ fn plant_spot_clear(
     first_blocking_waypoint(kind, pos, waypoints).is_none()
 }
 
-/// Walkable cells NOT reachable from `seed` by 4-connected flood (a sealed
-/// pocket). Empty when the office is one region OR when `seed` itself is blocked
-/// — a bad seed can't judge connectivity, so the guard stays a no-op rather than
-/// falsely condemning every cell.
-pub(super) fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Vec<Point> {
-    let (w, h) = (mask.width(), mask.height());
-    if !mask.is_walkable(seed.x, seed.y) {
-        return Vec::new();
-    }
-    let idx = |x: u16, y: u16| y as usize * w as usize + x as usize;
-    let mut seen = vec![false; w as usize * h as usize];
-    let mut stack = vec![seed];
-    seen[idx(seed.x, seed.y)] = true;
-    while let Some(p) = stack.pop() {
-        for (dx, dy) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-            let (nx, ny) = (i32::from(p.x) + dx, i32::from(p.y) + dy);
-            if nx < 0 || ny < 0 || nx >= i32::from(w) || ny >= i32::from(h) {
-                continue;
-            }
-            let (nx, ny) = (nx as u16, ny as u16);
-            if !seen[idx(nx, ny)] && mask.is_walkable(nx, ny) {
-                seen[idx(nx, ny)] = true;
-                stack.push(Point { x: nx, y: ny });
-            }
-        }
-    }
-    (0..h)
-        .flat_map(|y| (0..w).map(move |x| Point { x, y }))
-        .filter(|p| mask.is_walkable(p.x, p.y) && !seen[idx(p.x, p.y)])
-        .collect()
-}
-
-/// Does scatter plant `p`'s ground rect fall inside `b` (the cubicle aisle)? A
-/// plant `settle_plant` relocated onto an obstacle's aisle row lands here and can
-/// plug the drain — THE seal-causer selector for the #566 connectivity guard.
-fn plant_ground_in_bounds(p: &PlantItem, b: &Bounds) -> bool {
-    let def = furniture_def(p.kind.furniture());
-    let Some(ground) = def.ground_rect(Pivot::Center, p.pos) else {
-        return false;
-    };
-    super::placement::rects_overlap(
-        ground,
-        (
-            Point { x: b.x, y: b.y },
-            Size {
-                w: b.width,
-                h: b.height,
-            },
-        ),
-    )
-}
-
 /// The [`POD_SIDE`]-square pod lattice over the cubicle band.
 #[derive(Clone, Copy)]
 pub(super) struct PodGrid {
     band: Bounds,
     cols: u16,
     rows: u16,
-    stride_x: u16,
-    stride_y: u16,
     couch_to_desk_extra: u16,
 }
 
@@ -1264,9 +1153,9 @@ impl PodGrid {
     /// NW origin (top-left of the first desk) of pod `(pod_c, pod_r)` within the
     /// cubicle band.
     fn pod_origin(self, pod_c: u16, pod_r: u16) -> (u16, u16) {
-        let x = self.band.x + INTER_POD_AISLE_X / 2 + pod_c * self.stride_x;
+        let x = self.band.x + INTER_POD_AISLE_X / 2 + pod_c * POD_STRIDE_X;
         let y =
-            self.band.y + INTER_POD_AISLE_Y / 2 + self.couch_to_desk_extra + pod_r * self.stride_y;
+            self.band.y + INTER_POD_AISLE_Y / 2 + self.couch_to_desk_extra + pod_r * POD_STRIDE_Y;
         (x, y)
     }
 
@@ -1274,27 +1163,25 @@ impl PodGrid {
     /// floor a free-standing piece may stand on. NOT "every pod-free strip": the north
     /// margin and south remainder hold the lounge and the door's approach.
     fn inter_pod_y_bands(self) -> Vec<(u16, u16)> {
-        // NOT `stride_y - INTER_POD_AISLE_Y`: that prices the SLOT, and a desk's blocked
+        // NOT `POD_STRIDE_Y - INTER_POD_AISLE_Y`: that prices the SLOT, and a desk's blocked
         // ground runs to `DESK_GROUND_H` below its corner, so the overhang rows look free.
         let pod_h = (POD_SIDE - 1) * (DESK_H + INTRA_POD_GAP_Y) + DESK_GROUND_H;
         (0..self.rows.saturating_sub(1))
             .map(|pod_r| {
                 let (_, top) = self.pod_origin(0, pod_r);
-                (top + pod_h, top + self.stride_y)
+                (top + pod_h, top + POD_STRIDE_Y)
             })
-            .filter(|&(start, end)| end > start)
             .collect()
     }
 
     /// Top row for a ground strip `h` px tall, centred in the inter-pod aisle nearest
-    /// `desired` — `None` when no aisle can hold it. Centred, not flush: flush against a
+    /// `desired` — `None` with fewer than two pod rows. Centred, not flush: flush against a
     /// pod the strip piles all its clearance on one side and can seal the lane.
     fn snap_inter_pod_ground_y(self, desired: u16, h: u16) -> Option<u16> {
         let distance_to = |(start, end): (u16, u16)| (start + (end - start) / 2).abs_diff(desired);
         let (start, end) = self
             .inter_pod_y_bands()
             .into_iter()
-            .filter(|&(start, end)| end - start >= h)
             .min_by_key(|&band| distance_to(band))?;
         Some(start + (end - start - h) / 2)
     }
@@ -1406,13 +1293,13 @@ impl FloorGeometry {
 }
 
 /// Which way a desk on pod row `r` seats its occupant — a pod's two rows face EACH
-/// OTHER across the inner gap. A partial bottom row is the next pod's row 0.
+/// OTHER across the inner gap.
 fn pod_row_facing(r: u16) -> Facing {
     if r == 0 { Facing::South } else { Facing::North }
 }
 
-/// Pod-grid desk placement: full pods, partial columns at right edge,
-/// partial row at bottom edge.
+/// Pod-grid desk placement: pods, the last row's cut to its first desk row where
+/// the band ends, then partial columns at the right edge.
 pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<HomeDesk> {
     let cubicle_band = &grid.band;
     let PodGrid {
@@ -1427,12 +1314,14 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
     let mut home_desks = Vec::with_capacity(n.min(grid_desk_cap.max(1)));
     // Ground, not slot, on BOTH axes: a walk-behind desk's blocked ground runs
     // DESK_GROUND_H/W past its Point, and the slot dims let it spill past the band.
-    let desk_y_max =
-        (cubicle_band.y + cubicle_band.height).saturating_sub(super::decor::DESK_GROUND_H);
+    let desk_y_max = cubicle_band
+        .bottom()
+        .saturating_sub(super::decor::DESK_GROUND_H);
     // `pod_cols` floors at 1, so a narrow band's forced pod puts its 2nd desk column
     // past the edge — an invisible desk whose walk anchor sits outside the mask.
-    let desk_x_max =
-        (cubicle_band.x + cubicle_band.width).saturating_sub(super::decor::DESK_GROUND_W);
+    let desk_x_max = cubicle_band
+        .right()
+        .saturating_sub(super::decor::DESK_GROUND_W);
     let push_desk = |desks: &mut Vec<HomeDesk>, x: u16, y: u16, facing: Facing| -> bool {
         if desks.len() >= n || y > desk_y_max || x > desk_x_max {
             return desks.len() >= n;
@@ -1472,8 +1361,7 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
     let partial_col_count = (0..POD_SIDE)
         .take_while(|&i| partial_col_x(i) <= desk_x_max)
         .count() as u16;
-    let partial_col_at_right = partial_col_count > 0;
-    if partial_col_at_right {
+    if partial_col_count > 0 {
         'partial_x: for pod_r in 0..pod_rows {
             let (_, pod_origin_y) = grid.pod_origin(0, pod_r);
             for r in 0..POD_SIDE {
@@ -1488,37 +1376,6 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
                         break 'partial_x;
                     }
                 }
-            }
-        }
-    }
-
-    // The Y twin: the row IS the first row of the (pod_rows)-th pod, so the rhythm holds.
-    let (_, partial_y) = grid.pod_origin(0, pod_rows);
-    let partial_row_at_bottom = partial_y <= desk_y_max;
-    if partial_row_at_bottom {
-        'partial_y: for pod_c in 0..pod_cols {
-            let (pod_origin_x, _) = grid.pod_origin(pod_c, 0);
-            for c in 0..POD_SIDE {
-                let full = push_desk(
-                    &mut home_desks,
-                    pod_origin_x + c * (DESK_W + INTRA_POD_GAP_X),
-                    partial_y,
-                    pod_row_facing(0),
-                );
-                if full {
-                    break 'partial_y;
-                }
-            }
-        }
-        for i in 0..partial_col_count {
-            let full = push_desk(
-                &mut home_desks,
-                partial_col_x(i),
-                partial_y,
-                pod_row_facing(0),
-            );
-            if full {
-                break;
             }
         }
     }
@@ -1583,20 +1440,18 @@ pub(super) fn compute_pod_decor(
     let PodGrid {
         cols: pod_cols,
         rows: pod_rows,
-        stride_x: pod_stride_x,
-        stride_y: pod_stride_y,
         ..
     } = grid;
-    let pod_w = pod_stride_x - INTER_POD_AISLE_X;
-    let pod_h = pod_stride_y - INTER_POD_AISLE_Y;
+    let pod_w = POD_STRIDE_X - INTER_POD_AISLE_X;
+    let pod_h = POD_STRIDE_Y - INTER_POD_AISLE_Y;
     let mut pod_decor: Vec<PodDecorItem> = Vec::new();
     let mut slot_idx: usize = 0;
     // Mirror of push_desk's x clamp: a slot centre past the band edge would promote a
     // PhoneBooth/StandingDesk to a waypoint, sending idle agents to invisible furniture.
-    let band_right = cubicle_band.x + cubicle_band.width;
+    let band_right = cubicle_band.right();
     // Vertical twin: the LAST POD ROW's slot centre can sit close enough to the bottom
     // that a tall centred visual crosses into cubicle_aisle and blocks its cells.
-    let band_bottom = cubicle_band.y + cubicle_band.height;
+    let band_bottom = cubicle_band.bottom();
     let mut push_slot = |pod_decor: &mut Vec<PodDecorItem>, x: u16, slot_y: u16, across: Point| {
         let kind = decor_for_slot(floor_seed, slot_idx);
         // The cycle advances even when the slot drops, so survivors keep the kinds
@@ -1671,9 +1526,10 @@ fn clears_the_workstations(
         && home_desks.iter().all(|&desk| {
             [Facing::North, Facing::South].into_iter().all(|facing| {
                 let foot = desk_walk_anchor_facing(desk, facing, inner);
+                let at = upright_top_left(foot, CHARACTER_SPRITE_W);
                 let sitter = Bounds {
-                    x: foot.x.saturating_sub(CHARACTER_SPRITE_W / 2),
-                    y: foot.y.saturating_sub(WALKING_Y_OFF),
+                    x: at.x,
+                    y: at.y,
                     width: CHARACTER_SPRITE_W,
                     height: CHARACTER_SPRITE_H,
                 };
@@ -1695,19 +1551,13 @@ fn corridor_art(kind: Furniture, pos: Point) -> Bounds {
 }
 
 /// Where the corridor's vending machine stands: slid east from the band's
-/// `west` edge, a pod's `stride` at most, off a workstation standing over it;
+/// `west` edge, a pod's stride at most, off a workstation standing over it;
 /// `None` in an aisle too small for it, so nothing keeps off a machine that
 /// isn't there.
-fn vending_spot(
-    aisle: &Bounds,
-    west: u16,
-    stride: u16,
-    home_desks: &[Point],
-    inner: Bounds,
-) -> Option<Point> {
+fn vending_spot(aisle: &Bounds, west: u16, home_desks: &[Point], inner: Bounds) -> Option<Point> {
     let fits = aisle.height >= VENDING_MIN_AISLE_H && aisle.width > VENDING_MIN_AISLE_W;
     let art = furniture_def(Furniture::VendingMachine).visual;
-    (0..=stride)
+    (0..=POD_STRIDE_X)
         .filter(|_| fits)
         .map(|dx| Point {
             x: west + VENDING_WEST_GAP + art.w / 2 + dx,
@@ -1727,7 +1577,7 @@ const VENDING_WEST_GAP: u16 = 3;
 /// The centre `y` of a corridor piece `h` tall: its base one row off the aisle's
 /// south edge, its art overhanging north (invariant #6).
 fn corridor_centre_y(aisle: &Bounds, h: u16) -> u16 {
-    super::placement::centre_y_standing_on((aisle.y + aisle.height).saturating_sub(2), h)
+    super::placement::centre_y_standing_on(aisle.bottom().saturating_sub(2), h)
 }
 
 /// Every waypoint but the pantry's island and snack-shelf slots (pushed by `rooms::pantry`);
@@ -1785,13 +1635,7 @@ fn compute_waypoints(
         }
     }
 
-    let vending = vending_spot(
-        cubicle_aisle,
-        right_x,
-        pod_grid.stride_x,
-        home_desks,
-        plan.inner,
-    );
+    let vending = vending_spot(cubicle_aisle, right_x, home_desks, plan.inner);
     if let Some(vending) = vending {
         waypoints.push(Waypoint {
             pos: vending,
@@ -1804,7 +1648,7 @@ fn compute_waypoints(
     // Slid west from its corner, a pod's stride at most, into the gap between
     // two pods' seats when a south-row sitter stands over it, and off the
     // vending machine's columns.
-    let printer = (0..=pod_grid.stride_x)
+    let printer = (0..=POD_STRIDE_X)
         .map(|dx| Point {
             x: (right_x + right_w).saturating_sub(PRINTER_CORNER_INSET + dx),
             y: corridor_centre_y(cubicle_aisle, furniture_def(Furniture::Printer).visual.h),
@@ -2013,7 +1857,7 @@ mod tests {
             height,
         };
         let wide = VENDING_MIN_AISLE_W + 1;
-        let spot = |a| vending_spot(&a, 0, 0, &[], crate::layout::BARE_OFFICE);
+        let spot = |a| vending_spot(&a, 0, &[], crate::layout::BARE_OFFICE);
         assert!(spot(aisle(VENDING_MIN_AISLE_H, wide)).is_some());
         assert_eq!(spot(aisle(VENDING_MIN_AISLE_H - 1, wide)), None);
         assert_eq!(spot(aisle(VENDING_MIN_AISLE_H, VENDING_MIN_AISLE_W)), None);
@@ -2244,8 +2088,6 @@ mod tests {
     /// would advertise a minimum the placer disagrees with.
     #[test]
     fn min_band_w_is_the_placers_own_first_desk_boundary() {
-        let pod_h =
-            super::POD_SIDE * super::DESK_H + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_Y;
         let grid = super::PodGrid {
             band: super::Bounds {
                 x: 0,
@@ -2253,13 +2095,9 @@ mod tests {
                 width: 0,
                 height: 0,
             },
-            // The forced single pod of a narrow band (`pod_cols`/`pod_rows` floor at 1).
+            // The forced single pod of a narrow band (`pod_cols` floors at 1).
             cols: 1,
             rows: 1,
-            stride_x: super::POD_SIDE * super::DESK_W
-                + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_X
-                + super::INTER_POD_AISLE_X,
-            stride_y: pod_h + super::INTER_POD_AISLE_Y,
             couch_to_desk_extra: 0,
         };
         for (width, seats) in [
@@ -2311,16 +2149,10 @@ mod tests {
             width: 400,
             height: 400,
         };
-        let pod_h =
-            super::POD_SIDE * super::DESK_H + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_Y;
         let grid = super::PodGrid {
             band,
             cols: 2,
             rows: 3,
-            stride_x: super::POD_SIDE * super::DESK_W
-                + (super::POD_SIDE - 1) * super::INTRA_POD_GAP_X
-                + super::INTER_POD_AISLE_X,
-            stride_y: pod_h + super::INTER_POD_AISLE_Y,
             couch_to_desk_extra: 0,
         };
         let desks = super::compute_pod_desks(None, grid);
@@ -2338,27 +2170,44 @@ mod tests {
         }
     }
 
+    /// A row of desks past the grid's last pod row would have a bare aisle above it:
+    /// what stands between pods is placed off [`super::PodGrid::rows`].
+    #[test]
+    fn the_pod_grid_ends_at_its_last_row_of_desks() {
+        for h in super::MIN_LAYOUT_H..=300 {
+            let inner = super::office_area(super::Viewport::full(160, h)).expect("lays out");
+            let grid = super::FloorPlan::new(inner, h, 0).pod_grid;
+            let desks = super::compute_pod_desks(None, grid);
+            let last_desk_y = desks.iter().map(|d| d.at.y).max().expect("seats a desk");
+            let (_, last_pod_y) = grid.pod_origin(0, grid.rows - 1);
+            let its_rows = [
+                last_pod_y,
+                last_pod_y + super::DESK_H + super::INTRA_POD_GAP_Y,
+            ];
+            assert!(
+                its_rows.contains(&last_desk_y),
+                "160x{h}: desks at row {last_desk_y}, the last pod's at {its_rows:?}"
+            );
+        }
+    }
+
     /// A slot slides its piece to the nearest spot clear of `desk_art`, and an aisle
     /// narrower than the piece drops the slot without skipping the next slot's kind.
     #[test]
     fn a_pod_slot_slides_clear_of_the_desk_art_or_drops() {
         use super::{
-            Bounds, DESK_H, DESK_W, INTER_POD_AISLE_X, INTER_POD_AISLE_Y, INTRA_POD_GAP_X,
-            INTRA_POD_GAP_Y, POD_SIDE, PodGrid, Point, Size, compute_pod_decor, furniture_def,
+            Bounds, INTER_POD_AISLE_X, POD_STRIDE_X, POD_STRIDE_Y, PodGrid, Point, Size,
+            compute_pod_decor, furniture_def,
         };
-        let stride_x = POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
-        let stride_y = POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
         let grid = |cols: u16| PodGrid {
             band: Bounds {
                 x: 0,
                 y: 0,
-                width: cols * stride_x,
-                height: stride_y,
+                width: cols * POD_STRIDE_X,
+                height: POD_STRIDE_Y,
             },
             cols,
             rows: 1,
-            stride_x,
-            stride_y,
             couch_to_desk_extra: 0,
         };
         let wall = |x: u16, east: u16| {
@@ -2366,7 +2215,7 @@ mod tests {
                 Point { x, y: 0 },
                 Size {
                     w: east - x,
-                    h: stride_y,
+                    h: POD_STRIDE_Y,
                 },
             )
         };

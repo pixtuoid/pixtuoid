@@ -32,7 +32,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     <div class="install__box reveal">
       <div class="install__tabs" role="tablist" aria-label="Install method">
         {tabs.map((t, i) => <button
-          class:list={['install__tab', { 'is-active': i === 0 }]}
+          class="install__tab"
           id={`install-tab-${t.id}`}
           role="tab"
           data-tab={t.id}
@@ -51,7 +51,21 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
         aria-labelledby={`install-tab-${t.id}`}
         data-panel={t.id}
       >
-        <Code code={t.cmds.join('\n')} lang="bash" theme="css-variables" />
+        {/* Drops each ink's alpha (https://shiki.style/guide/transformers): the theme's
+              see-through comments miss WCAG 1.4.3's floor on this box
+              (https://www.w3.org/TR/WCAG22/#contrast-minimum). */}
+        <Code
+          code={t.cmds.join('\n')}
+          lang="bash"
+          theme="vesper"
+          transformers={[
+            {
+              tokens(lines) {
+                for (const token of lines.flat()) token.color = token.color?.slice(0, 7);
+              },
+            },
+          ]}
+        />
         {/* no aria-label: the visible "Copy" text IS the accessible name
               (https://www.w3.org/TR/html-aam-1.0/#button-element-accessible-name-computation),
               so the textContent swap stays exposed. A name change alone isn't
@@ -76,41 +90,12 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
 <script is:inline>
   (function () {
     const box = document.querySelector('.install__box');
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
-    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
-    const tabs = Array.from(box.querySelectorAll('.install__tab'));
-    function select(tab) {
-      const id = tab.dataset.tab;
-      function swap() {
-        tabs.forEach(function (t) {
-          const on = t === tab;
-          t.classList.toggle('is-active', on);
-          t.setAttribute('aria-selected', on ? 'true' : 'false');
-          t.tabIndex = on ? 0 : -1;
-        });
+    const markPicked = window.__pixTabs(box.querySelectorAll('.install__tab'), function (tab) {
+      window.__pixTransition(function () {
+        markPicked(tab);
         box.querySelectorAll('.install__panel').forEach(function (p) {
-          p.classList.toggle('is-active', p.dataset.panel === id);
+          p.classList.toggle('is-active', p.dataset.panel === tab.dataset.tab);
         });
-      }
-      if (!mq.matches && document.startViewTransition) document.startViewTransition(swap);
-      else swap();
-    }
-    tabs.forEach(function (tab, i) {
-      tab.addEventListener('click', function () {
-        select(tab);
-      });
-      tab.addEventListener('keydown', function (e) {
-        const to = {
-          ArrowLeft: (i - 1 + tabs.length) % tabs.length,
-          ArrowRight: (i + 1) % tabs.length,
-          Home: 0,
-          End: tabs.length - 1,
-        }[e.key];
-        if (to === undefined) return;
-        e.preventDefault();
-        tabs[to].focus();
-        select(tabs[to]);
       });
     });
     box.querySelectorAll('.install__copy').forEach(function (btn) {
@@ -146,7 +131,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
           sel.removeAllRanges();
           sel.addRange(range);
         }
-        flash('Select & copy', 'Couldn’t copy. The command is selected for you to copy.');
+        flash('Select & copy', 'Command selected; copy it to use it');
       }
       btn.addEventListener('click', function () {
         if (!navigator.clipboard || !navigator.clipboard.writeText) {
@@ -190,24 +175,14 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     color: var(--office-ink);
     cursor: pointer;
   }
-  .install__tab.is-active {
+  .install__tab[aria-selected='true'] {
     color: var(--office-ink-accent);
-    /* The two inks look alike to some readers
-       (https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html). */
-    text-decoration: underline;
-    text-underline-offset: 0.35em;
   }
   .install__panel {
     display: none;
     position: relative;
     border: 1px solid var(--chip-line);
     background: var(--screen);
-    /* The code theme's inks (https://docs.astro.build/en/guides/syntax-highlighting/). */
-    --astro-code-background: transparent;
-    --astro-code-foreground: #fff;
-    --astro-code-token-comment: var(--chip-dim);
-    --astro-code-token-function: #ffc799;
-    --astro-code-token-string: #99ffe4;
     /* lifted off the office, but the edge stays sharp: it's a terminal screen */
     box-shadow: var(--shadow-lg);
   }
@@ -215,13 +190,12 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     display: block;
   }
   .install__panel :global(pre) {
-    /* Inside the panel, whose dark ground the ring's ink is chosen for. */
-    --focus-ring-room: 0px;
     margin: 0;
     padding: clamp(1.2rem, 3vw, 2.2rem) clamp(1.2rem, 3.4vw, 2.6rem);
     overflow-x: auto;
     font-size: clamp(1.1rem, 2.6vw, 2rem);
     line-height: 1.5;
+    background: transparent !important;
   }
   .install__panel :global(pre code) {
     font-family: var(--font-mono);

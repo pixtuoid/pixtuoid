@@ -1,36 +1,31 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::future::Future;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
-use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict, MetaFile};
+use crate::id::path_key;
+use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
-    first_sight_start, holds_life, last_life, transcript_session,
+    FolderFields, Life, Registration, SessionRead, Sight, each_life, first_sight_start, last_life,
+    last_lives, past_registration, transcript_session,
 };
-use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
-use crate::source::{AgentEvent, TaggedSender, Transport};
+use crate::source::{AgentEvent, Transport};
 
 use super::health::FailureLatch;
 use super::liveness::{probe_admits, revouch_gated_files};
 use super::root_watch::{DirId, dir_id};
 use super::{SourceDecoders, TailActivity, WatchCtx};
 
-/// Oversized-span skip threshold: a pending span past this is never replayed.
-pub(super) const MAX_PENDING_BYTES: u64 = 1 << 20;
-
 /// The path form EVERY id derivation runs on. The `normalize_path_key` fold
 /// lives HERE at the seam, not inside each deriver, so every lane mints ONE id
 /// per file on Windows while the fixture-fed conformance goldens stay
 /// platform-invariant. Identity on Unix.
 pub(super) fn id_path(path: &Path) -> std::path::PathBuf {
-    std::path::PathBuf::from(crate::id::normalize_path_key(&path.to_string_lossy()))
+    std::path::PathBuf::from(path_key(path))
 }
 
 /// First-sight decision, shared by EVERY path that can be the first to see a
@@ -56,7 +51,7 @@ async fn should_seed_at_eof(
     if !mtime_recent && !probe_live {
         return true;
     }
-    let Some(tail) = read_tail(path, TAIL_BYTES).await else {
+    let Some(tail) = read_tail(path).await else {
         // An unreadable tail is no evidence that the session is over.
         return false;
     };
@@ -89,36 +84,44 @@ fn within(t: std::time::SystemTime, window: Duration) -> bool {
 /// transcript be "ended" and "active" over different bytes.
 pub(super) const TAIL_BYTES: u64 = 8192;
 
-/// [`last_life`] of a tail `window`'s lines, an unterminated last one included,
-/// decoded by the source's own decoder, the one authority on its end.
+/// [`last_life`] of a tail `window`, as [`decode_window`] reads it.
 fn window_life(
     window: &[u8],
     path: &Path,
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<Life> {
-    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
-    // A verdict, not a read: the read that sends these lines' events
-    // breadcrumbs their drift, and a line no read sends costs no events
-    // (`source::drift`: "Breadcrumb the condition that costs events").
-    let decoded: Vec<AgentEvent> =
-        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-            crate::source::admit::lines(window)
-                .filter_map(|line| serde_json::from_str(line.ok()?).ok())
-                .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
-                .collect()
-        });
+    let decoded = decode_window(window, path, source, decoders);
     last_life(&decoded, own_agent(path, source, decoders))
 }
 
-/// [`window_life`] of `path`'s last `bytes`; `None` when they can't be read.
+/// A tail `window`'s lines, an unterminated last one included, decoded by the
+/// source's own decoder, the one authority on what they say of its session.
+pub(super) fn decode_window(
+    window: &[u8],
+    path: &Path,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Vec<AgentEvent> {
+    let transcript = path_key(path);
+    // A verdict, not a read: the read that sends these lines' events
+    // breadcrumbs their drift, and a line no read sends costs no events
+    // (`source::drift`: "Breadcrumb the condition that costs events"): past a
+    // gate, a drifted folder line costs the desk's folder alone.
+    tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+        crate::source::admit::parsed(window)
+            .flat_map(|v| (decoders.decode_line)(&transcript, source, v))
+            .collect()
+    })
+}
+
+/// [`window_life`] of `path`'s tail; `None` when it can't be read.
 pub(super) async fn tail_life(
     path: &Path,
-    bytes: u64,
     source: &Arc<str>,
     decoders: SourceDecoders,
 ) -> Option<Life> {
-    window_life(&read_tail(path, bytes).await?, path, source, decoders)
+    window_life(&read_tail(path).await?, path, source, decoders)
 }
 
 /// The row's session-id deriver: hook slots carry the bare session UUID and
@@ -141,6 +144,12 @@ pub(super) struct RootRead {
 }
 
 impl RootRead {
+    /// Whether a listing ends a failure. An uninstalled CLI's root is absent:
+    /// nothing to discover yet, not a failure. A truncated listing is one.
+    pub(super) fn recovers(&mut self, dir: Option<&DirId>, truncated: bool) -> bool {
+        dir.is_some() && !truncated && self.health.on_success()
+    }
+
     pub(super) fn replays(&mut self, dir: Option<DirId>, truncated: bool) -> bool {
         // Any directory but `last` may hold what no read has seen.
         let replaying = dir != self.last;
@@ -208,8 +217,7 @@ pub(super) async fn scan_root(
             entries,
             truncated_by,
         }) => {
-            // An uninstalled CLI's root is absent: nothing to discover yet, not a failure.
-            if dir.is_some() && read.health.on_success() {
+            if read.recovers(dir.as_ref(), truncated_by.is_some()) {
                 tracing::info!(root = ?root, "watched root is readable again");
             }
             let replaying = read.replays(dir, truncated_by.is_some());
@@ -257,7 +265,6 @@ pub(super) async fn walk_jsonl(
         live: _,
         follower,
     } = *ctx;
-    let SourceDecoders { decode_line, .. } = decoders;
     // symlink_metadata, not metadata: a directory symlink under the root would
     // recurse unboundedly, or walk foreign `.jsonl` trees into this source's id
     // space. The ROOT itself may still be a symlink — only entries are checked.
@@ -320,7 +327,18 @@ pub(super) async fn walk_jsonl(
         if !cursors.lock().await.contains_key(path) {
             match judge_head(path, filter).await {
                 HeadVerdict::Admits => {}
-                HeadVerdict::Undecided => return,
+                HeadVerdict::Undecided => {
+                    // The file's writer may hold it open before its first line,
+                    // which FSEvents then reports only at close: codex can run
+                    // `git` in between
+                    // (`codex-rs/rollout/src/recorder.rs:2127-2129,2229-2238` at
+                    // rust-v0.180.0). Walked again once followed, for a write
+                    // that beat the knote.
+                    if follower.is_some_and(|follower| follower.follow(path)) {
+                        Box::pin(walk_jsonl(path, decoders, ctx, replaying)).await;
+                    }
+                    return;
+                }
                 HeadVerdict::Refuses => {
                     seen.lock().await.insert(path.to_path_buf(), Sight::Refused);
                     return;
@@ -352,9 +370,8 @@ pub(super) async fn walk_jsonl(
         return;
     }
     // A first sight may be a transcript its writer holds open, whose later
-    // writes FSEvents reports only at close: codex's first line among them,
-    // written after it runs `git`. Re-measured once followed, so a write that
-    // landed before the knote is this walk's to read.
+    // writes FSEvents reports only at close. Re-measured once followed, so a
+    // write that landed before the knote is this walk's to read.
     let file_len = match follower {
         Some(follower) if !known && follower.follow(path) => tokio::fs::symlink_metadata(path)
             .await
@@ -380,133 +397,17 @@ pub(super) async fn walk_jsonl(
         read_meta_file(path, decoders, ctx).await;
         return;
     }
-    if file_len - cursor_now > MAX_PENDING_BYTES {
-        warn!(
-            path = ?path,
-            pending = file_len - cursor_now,
-            max = MAX_PENDING_BYTES,
-            "pending bytes over the cap; skipping backlog to end"
-        );
-        if records {
-            cursors.lock().await.insert(path.to_path_buf(), file_len);
-            rescan_skipped_tail(path, decoders, ctx).await;
-            return;
-        }
-        // A skipped span may bury the session's end, leaving the slot to the
-        // slow stale-sweep. Unconditional (a KNOWN file's span can end mid-skip) and
-        // cursor-independent, so it must run before the seed below.
-        let verdict = tail_life(path, TAIL_BYTES, source, decoders).await;
-        // Seed to EOF BEFORE the awaited head-read below, so a concurrent
-        // walk_jsonl sees `known` and won't re-enter this branch.
-        cursors.lock().await.insert(path.to_path_buf(), file_len);
-        if verdict == Some(Life::Ended) {
-            // An already-ENDED span stays unregistered: a SessionStart or seeded
-            // Task after the SessionEnd just sent would animate a ghost.
-            let id = own_agent(path, source, decoders);
-            let _ = tx
-                .send((
-                    Transport::Jsonl,
-                    AgentEvent::SessionEnd {
-                        agent_id: id,
-                        as_child: false,
-                    },
-                ))
-                .await;
-            // Ended AFTER the terminator, as a decoded end is below: a pinned
-            // claim kept the path "registered" until a watcher restart.
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
-            return;
-        }
-        // The span is too big to hold, so the tail is the instrument — a
-        // metadata run always lands at the end.
-        let tail = read_tail(path, TAIL_BYTES).await;
-        let metadata_only = matches!(
-            tail.as_deref().map(decoders.activity_recency),
-            Some(super::TailActivity::SidecarOnly)
-        );
-        // Judged on the window `rescan_skipped_tail` reads, wide enough to hold
-        // a tool result's whole line.
-        let lives = tail_life(path, SKIP_RESCAN_BYTES, source, decoders).await == Some(Life::Lives);
-        // #204: register even on an oversized first sight, or a >1 MB transcript
-        // stays invisible until its next small append; the backlog is not replayed.
-        // Keys on `seen`, NOT `!known` — a first-sight-GATED file is already `known`,
-        // and keying on `!known` left it invisible until a later ≤1 MiB append.
-        let registers = Sight::registers(seen.lock().await.get(path), lives, verdict, false);
-        if registers && !metadata_only {
-            // The decoder never reaches a head-borne title once the backlog is
-            // skipped, so this bounded read is its only carrier.
-            let head = async {
-                match read_head(path).await {
-                    Some(head) => extract_head_fields(
-                        &head,
-                        cwd_extractor_for(source),
-                        decoders.head_label,
-                        parent_extractor_for(source),
-                    ),
-                    None => HeadFields::default(),
-                }
-            };
-            emit_registration(path, source, decoders, seen, tx, head).await;
-        }
-        // #222: the skipped span may bury what `rescan_skipped_tail`
-        // re-emits. Only when registered — JSONL events for an unknown id are
-        // reducer no-ops.
-        if matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
-            rescan_skipped_tail(path, decoders, ctx).await;
-        }
-        read_meta_file(path, decoders, ctx).await;
+    let Some(read) = read_span(path, cursor_now..u64::MAX, source, decoders).await else {
         return;
-    }
-
-    let mut file = match tokio::fs::File::open(path).await {
-        Ok(f) => f,
-        Err(e) => {
-            warn!(path = ?path, error = %e, "open failed");
-            return;
-        }
     };
-    if let Err(e) = file.seek(SeekFrom::Start(cursor_now)).await {
-        warn!(path = ?path, error = %e, "seek failed");
-        return;
-    }
-    let mut new_chunk = Vec::with_capacity((file_len - cursor_now) as usize);
-    if let Err(e) = file.read_to_end(&mut new_chunk).await {
-        warn!(path = ?path, error = %e, "read tail failed");
+    if read.end == cursor_now {
         return;
     }
 
-    let new_bytes = crate::source::admit::whole(&new_chunk);
-    if new_bytes.is_empty() {
-        return;
-    }
-    let new_cursor = cursor_now + new_bytes.len() as u64;
-    {
-        let mut cursors_g = cursors.lock().await;
-        cursors_g.insert(path.to_path_buf(), new_cursor);
-    }
-
-    // Normalized like `id_derive` above, or on Windows the hook key and the
-    // per-line key disagree and every JSONL event lands on a phantom id.
-    let transcript_path_str = crate::id::normalize_path_key(&path.to_string_lossy());
-
-    let mut decoded = Vec::new();
-    for line in crate::source::admit::lines(new_bytes) {
-        let Ok(s) = line else {
-            warn!(path = ?path, "non-utf8 line skipped");
-            continue;
-        };
-        let v: serde_json::Value = match serde_json::from_str(s) {
-            Ok(v) => v,
-            Err(e) => {
-                debug!(path = ?path, error = %e, "non-json line skipped");
-                continue;
-            }
-        };
-        decoded.extend(decode_line(&transcript_path_str, source, v));
-    }
     // A file of records holds no life of its own to register or judge.
     if records {
-        for ev in decoded {
+        cursors.lock().await.insert(path.to_path_buf(), read.end);
+        for ev in read.decoded {
             if tx.send((Transport::Jsonl, ev)).await.is_err() {
                 return;
             }
@@ -514,78 +415,139 @@ pub(super) async fn walk_jsonl(
         return;
     }
 
-    let own = own_agent(path, source, decoders);
-    let sidecar_only = matches!(
-        (decoders.activity_recency)(new_bytes),
-        super::TailActivity::SidecarOnly
-    );
-    // A known file's read from the top follows a truncation or a re-vouch.
-    let replays = if known { cursor_now == 0 } else { replaying };
+    let session_read = SessionRead {
+        own: own_agent(path, source, decoders),
+        shows_activity: read.shows_activity,
+        // A known file's read from the top follows a truncation or a re-vouch.
+        replays: if known { cursor_now == 0 } else { replaying },
+    };
+    // A session with no claim, never registered or un-claimed by an exit, and now
+    // at work: what comes before this read says its folder, its name and its
+    // counts, as a re-vouch's replay of the same file does.
+    let revives = cursor_now > 0 && {
+        let seen = seen.lock().await;
+        let sight = seen.get(path);
+        sight.cloned().and_then(Sight::claim).is_none()
+            && session_read.registers(sight, &read.decoded)
+    };
+    let past = match revives {
+        true => match read_span(path, 0..cursor_now, source, decoders).await {
+            Some(past) => Some(past),
+            None => return,
+        },
+        false => None,
+    };
+    cursors.lock().await.insert(path.to_path_buf(), read.end);
+    let claim = || first_claim(path, decoders, source);
+    let mut first = (cursor_now == 0).then(claim);
+    if let Some(past) = past {
+        // At work, as this read shows, even where it holds sidecar lines alone: Claude
+        // Code 2.1.358 writes those apart from a new session's first line of work.
+        let past_read = SessionRead {
+            replays: true,
+            ..session_read
+        };
+        send_read(path, past, past_read, Some(claim()), decoders, ctx).await;
+        // Its past's end is no news, and a resume's first lines may show no life
+        // (omp's text-only turn), which registers a path unseen but not one ended.
+        let mut seen = seen.lock().await;
+        if let Some(Sight::Ended(claim)) = seen.get(path) {
+            first.clone_from(claim);
+            seen.remove(path);
+        }
+    }
+    send_read(path, read, session_read, first, decoders, ctx).await;
+    read_meta_file(path, decoders, ctx).await;
+}
+
+/// [`read_lines`] off the runtime's own threads; `None` when `path` can't be
+/// read.
+async fn read_span(
+    path: &Path,
+    span: Range<u64>,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Option<SpanRead> {
+    let read = {
+        let (path, source) = (path.to_path_buf(), source.clone());
+        move || read_lines(&path, span, &source, decoders)
+    };
+    let read = tokio::task::spawn_blocking(read).await;
+    match read.map_err(std::io::Error::other).flatten() {
+        Ok(read) => Some(read),
+        Err(e) => {
+            warn!(path = ?path, error = %e, "transcript read failed");
+            None
+        }
+    }
+}
+
+/// Send one `read` of `path`'s session, judged as `session_read`: each life it
+/// holds, led by the registration it makes, if it makes one, on the claim of an
+/// earlier read or else on `first`.
+async fn send_read(
+    path: &Path,
+    read: SpanRead,
+    session_read: SessionRead,
+    mut first: Option<Registration>,
+    decoders: SourceDecoders,
+    ctx: &WatchCtx<'_>,
+) {
+    let WatchCtx { seen, tx, .. } = ctx;
+    let SpanRead {
+        decoded,
+        mut folder_fields,
+        ..
+    } = read;
+    let SessionRead { own, replays, .. } = session_read;
     // Declared per read, and per agent a read names: a transcript carries its
     // children's events, and the reducer drops a declaration once no slot holds
     // it, after ends this watcher never hears of (a hook's, a sweep's).
-    let agents: BTreeSet<AgentId> = decoded.iter().map(AgentEvent::agent_id).collect();
+    let agents = last_lives(&decoded);
     let backlog = |replaying| {
-        (agents.iter()).map(move |&agent_id| AgentEvent::Backlog {
+        (agents.keys()).map(move |&agent_id| AgentEvent::Backlog {
             agent_id,
             replaying,
         })
     };
-    for (nth, mut life) in each_life(decoded, own).into_iter().enumerate() {
-        let verdict = last_life(&life, own);
-        let registers = Sight::registers(
-            seen.lock().await.get(path),
-            holds_life(&life),
-            verdict,
-            replays,
-        );
-        if registers && !sidecar_only {
-            // A revived GATED file reads only the tail, which may lack what only a
-            // head carries: Codex's `session_meta` cwd and parent, and the title.
-            // Without them the revive registers empty-cwd onto the short reap, or a
-            // child as a root.
-            let head = async {
-                let extract = cwd_extractor_for(source);
-                let parent = parent_extractor_for(source);
-                let read = extract_head_fields(new_bytes, extract, None, parent);
-                if read.lack_the_head(parent)
-                    && let Some(head) = read_head(path).await
-                {
-                    return extract_head_fields(&head, extract, decoders.head_label, parent);
-                }
-                read
-            };
-            emit_registration(path, source, decoders, seen, tx, head).await;
+    // A replay starts no child it also ends, which would walk in only to leave.
+    let walks_in = |ev: &AgentEvent| match ev {
+        AgentEvent::SessionStart { agent_id, .. } => {
+            let verdict = agents.get(agent_id).copied().flatten();
+            Sight::registers(None, true, verdict, replays)
         }
-        if let Some(label) = (life.iter().rev()).find_map(|ev| match ev {
-            AgentEvent::Rename { agent_id, label } if *agent_id == own => Some(label),
-            _ => None,
-        }) && let Some(Sight::Claimed(registration)) = seen.lock().await.get_mut(path)
-        {
-            registration.label = Some(label.clone());
-        }
-        // A read that registers nothing sends no `SessionStart` of its own, a
-        // start a decoder bears (copilot's `session.resume`) refused as the
-        // watcher's is.
-        life.retain(|event| {
-            registers
-                || !matches!(event, AgentEvent::SessionStart { .. })
-                || event.agent_id() != own
-        });
-        let ended = verdict == Some(Life::Ended);
+        _ => true,
+    };
+    for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
+        let (claimed, (registration, folder)) = {
+            let mut seen = seen.lock().await;
+            let mut sight = seen.remove(path);
+            let claimed = matches!(sight, Some(Sight::Claimed(_)));
+            let (fields, first) = (folder_fields.take(), first.take());
+            let sent = Sight::take_in(&mut sight, session_read, &life, fields, first);
+            seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
+            (claimed, sent)
+        };
+        let registers = registration.is_some();
+        let ahead = registration
+            .into_iter()
+            .flat_map(|registration| registration_events(path, registration, claimed, decoders))
+            .chain(folder);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
         // sight.
-        for ev in backlog(replays)
-            .filter(|_| !replays || nth == 0)
-            .chain(life)
+        let declared = backlog(replays).filter(|_| !replays || nth == 0);
+        // A replayed life that is over, on a path that seats no one, would end the
+        // desk a hook has given the life after it.
+        let over = replays && !claimed && last_life(&life, own) == Some(Life::Ended);
+        let life = past_registration(life, own, registers).into_iter();
+        for ev in ahead
+            .chain(declared)
+            .chain(life.filter(|ev| !over && walks_in(ev)))
         {
             if tx.send((Transport::Jsonl, ev)).await.is_err() {
                 return;
             }
-        }
-        if ended {
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -593,7 +555,54 @@ pub(super) async fn walk_jsonl(
             return;
         }
     }
-    read_meta_file(path, decoders, ctx).await;
+}
+
+/// What one read decoded of its whole lines, and where it ended.
+#[derive(Default)]
+pub(super) struct SpanRead {
+    decoded: Vec<AgentEvent>,
+    folder_fields: Option<FolderFields>,
+    /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
+    shows_activity: bool,
+    /// Where in the file the next read starts.
+    end: u64,
+}
+
+/// Decodes `path`'s whole lines in `span`, holding one at a time: a live
+/// session's transcript can hold hundreds of megabytes, its events a fraction of
+/// that.
+pub(super) fn read_lines(
+    path: &Path,
+    span: Range<u64>,
+    source: &str,
+    decoders: SourceDecoders,
+) -> std::io::Result<SpanRead> {
+    use std::io::{BufReader, Read, Seek};
+
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(span.start))?;
+    let file = BufReader::new(file.take(span.end - span.start));
+    let transcript = path_key(path);
+    let mut read = SpanRead::default();
+    let taken = crate::source::admit::read_whole(file, |line| {
+        let Ok(line) = line else {
+            warn!(path = ?path, "non-utf8 line skipped");
+            return;
+        };
+        let v: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                debug!(path = ?path, error = %e, "non-json line skipped");
+                return;
+            }
+        };
+        FolderFields::keep_first(&mut read.folder_fields, &v, source);
+        (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
+        read.shows_activity = read.shows_activity
+            || (decoders.activity_recency)(line.as_bytes()) != TailActivity::SidecarOnly;
+    })?;
+    read.end = span.start + taken;
+    Ok(read)
 }
 
 /// Send what `path`'s meta file holds, once: on a walk its registration stands
@@ -607,7 +616,7 @@ async fn read_meta_file(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_
         return;
     };
     let read = read_prefix(&file, MetaFile::MAX_BYTES).await;
-    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+    let transcript = path_key(path);
     let events = match ctx.seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(claim)) => meta_file.take(claim, read, &transcript, ctx.source),
         _ => return,
@@ -639,94 +648,48 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// Emit `path`'s registration as a `SessionStart`: the one its first sight
-/// claimed, else one resolved from `head`, awaited only then, which its label
-/// follows. Shared by the normal tail-read path and the oversized path so the
-/// two emit IDENTICAL events from one place.
-async fn emit_registration(
-    path: &Path,
-    source: &Arc<str>,
-    decoders: SourceDecoders,
-    seen: &Arc<Mutex<HashMap<PathBuf, Sight>>>,
-    tx: &TaggedSender,
-    head: impl Future<Output = HeadFields>,
-) {
-    let claimed = match seen.lock().await.get(path) {
-        Some(Sight::Claimed(registration)) => Some(registration.clone()),
-        _ => None,
-    };
-    let (registration, first_sight) = match claimed {
-        Some(registration) => (registration, false),
-        None => {
-            let head = head.await;
-            // Content-derived cwd wins; the PATH deriver covers sources carrying
-            // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
-            let cwd = head
-                .cwd
-                .or_else(|| (decoders.cwd_derive)(path))
-                .unwrap_or_default();
-            // A head-read name beats the cwd deriver: it is the session's OWN
-            // title, while the cwd basename is shared by every concurrent session
-            // in a repo.
-            let label = head
-                .label
-                .unwrap_or_else(|| (decoders.derive_label)(path, source, &cwd));
-            let registration = Registration {
-                start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-                label: Some(label),
-                meta_read: false,
-            };
-            seen.lock()
-                .await
-                .insert(path.to_path_buf(), Sight::Claimed(registration.clone()));
-            (registration, true)
-        }
-    };
-    let id = registration.start.agent_id();
-    let _ = tx.send((Transport::Jsonl, registration.start)).await;
-    let Some(label) = registration.label else {
-        return;
-    };
-    // A first sight renames even a slot a hook created first. A claimed path
-    // only hints: a `Rename` on every live read would clobber a name another
-    // producer gave the session since, which `Registration.label` never holds
-    // (`SlotLabel::yields_to_hint`).
-    let named = if first_sight {
-        AgentEvent::Rename {
-            agent_id: id,
-            label,
-        }
-    } else {
-        AgentEvent::LabelHint {
-            agent_id: id,
-            label,
-        }
-    };
-    let _ = tx.send((Transport::Jsonl, named)).await;
+/// The claim `path` alone makes, before a read from its top.
+fn first_claim(path: &Path, decoders: SourceDecoders, source: &str) -> Registration {
+    let folder = (decoders.cwd_derive)(path);
+    let folder_known = folder.is_some();
+    let folder = folder.unwrap_or_default();
+    let start = first_sight_start(path, source, id_deriver(decoders), folder);
+    Registration::unread(start, folder_known)
 }
 
-/// Read a file's first [`HEAD_BYTES`]. Returned raw because first-sight pulls
-/// TWO fields out of the same bytes (`cwd`, and the head label for a source
-/// that names its session there) — one read, not one per field.
-async fn read_head(path: &Path) -> Option<Vec<u8>> {
-    read_prefix(path, HEAD_BYTES).await
+/// What a read sends of `registration`, of a path `claimed` before it or not,
+/// with the name its desk wears.
+fn registration_events(
+    path: &Path,
+    registration: Registration,
+    claimed: bool,
+    decoders: SourceDecoders,
+) -> impl Iterator<Item = AgentEvent> {
+    let agent_id = registration.start.agent_id;
+    // The session's own name beats its folder's, which every concurrent session
+    // in a repo shares.
+    let label = (registration.label.clone()).or_else(|| (decoders.path_label)?(path));
+    let named = label.map(|label| match claimed {
+        // A `Rename` on every live read would clobber a name another producer
+        // gave the session since, which `Registration.label` never holds.
+        true => AgentEvent::LabelHint { agent_id, label },
+        // A first sight renames even a slot a hook created first.
+        false => AgentEvent::Rename { agent_id, label },
+    });
+    registration.into_events().chain(named)
 }
 
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
-    let file_len = tokio::fs::metadata(path).await.ok()?.len();
-    let mut file = tokio::fs::File::open(path).await.ok()?;
-    let len = usize::try_from(file_len).map_or(cap, |len| len.min(cap));
-    let mut head = vec![0u8; len];
-    let n = file.read(&mut head).await.ok()?;
-    head.truncate(n);
-    Some(head)
+    let path = path.to_path_buf();
+    let read = move || crate::source::read_bounded_bytes(&path, cap as u64);
+    tokio::task::spawn_blocking(read).await.ok()?.ok()
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the
-/// boot scan of every old transcript stays cheap. omp's own header read starts
-/// at the same size (`SESSION_HEADER_FIRST_READ`, `session/session-loader.ts:185`
-/// at v18.20.2).
-pub(super) const HEAD_FIRST_READ: usize = 16 * 1024;
+/// boot scan of every old transcript stays cheap. codex's is the longest: it
+/// holds its model's `instructions_template`
+/// (`codex-rs/models-manager/models.json` at rust-v0.180.0).
+pub(super) const HEAD_FIRST_READ: usize = 64 * 1024;
 
 /// `path`'s opening bytes judged by `filter`: the first [`HEAD_FIRST_READ`], then
 /// up to [`HEAD_BYTES`] only when those hold no deciding record. A read that
@@ -736,133 +699,26 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
         return HeadVerdict::Undecided;
     };
     match filter(&first) {
-        HeadVerdict::Undecided if first.len() == HEAD_FIRST_READ => read_head(path)
+        HeadVerdict::Undecided if first.len() == HEAD_FIRST_READ => read_prefix(path, HEAD_BYTES)
             .await
             .map_or(HeadVerdict::Undecided, |head| filter(&head)),
         verdict => verdict,
     }
 }
 
-/// At most the last `bytes` of a file from a line start (clamped to file size),
+/// At most the last [`TAIL_BYTES`] of a file from a line start (clamped to file size),
 /// its last line possibly unterminated, so every reader of a tail judges the
 /// same lines. `None` on any I/O error — callers treat that as "nothing to scan".
-async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
-    let meta = tokio::fs::metadata(path).await.ok()?;
-    let file_len = meta.len();
+async fn read_tail(path: &Path) -> Option<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await.ok()?;
-    let start = file_len.saturating_sub(bytes);
+    let file_len = file.metadata().await.ok()?.len();
+    let start = file_len.saturating_sub(TAIL_BYTES);
     file.seek(SeekFrom::Start(start)).await.ok()?;
-    let mut buf = Vec::with_capacity(bytes.min(file_len) as usize);
-    file.read_to_end(&mut buf).await.ok()?;
+    let mut buf = Vec::with_capacity((file_len - start) as usize);
+    file.take(file_len - start)
+        .read_to_end(&mut buf)
+        .await
+        .ok()?;
     buf.drain(..crate::source::admit::first_whole_line(&buf, start == 0));
     Some(buf)
-}
-
-/// How far back from EOF an oversized skip is rescanned for what it buried.
-pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
-
-/// Tail-scan an oversized skipped span and re-emit what the skip buried: its
-/// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, and each
-/// agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
-/// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
-/// reducer no Task in flight: the parent never shows Delegating and the b1
-/// completion cascade never arms. A re-emitted start shows the turn the session
-/// is in; a re-emitted end closes its own turn, and on one ordered stream (the
-/// turn ledger's `Brackets::OneStream`) whatever turn the skip buried the end
-/// of.
-///
-/// Tail-window geometry guarantees no false leak: a completion is always LATER
-/// in the file than its start, so any windowed start's completion is also in
-/// the window. A dispatch buried deeper than [`SKIP_RESCAN_BYTES`] keeps the
-/// pre-#222 skip behavior — bounded, documented residual.
-///
-/// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
-/// not a replay — replaying the window's activity would animate a burst of
-/// stale tools.
-async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
-    let Some(buf) = read_tail(path, SKIP_RESCAN_BYTES).await else {
-        return;
-    };
-    let transcript_path_str = crate::id::normalize_path_key(&path.to_string_lossy());
-    let mut pending: Vec<(String, AgentEvent)> = Vec::new();
-    let mut last_bracket = None;
-    let mut last_ultracode = None;
-    let mut child_ends: Vec<AgentId> = Vec::new();
-    let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
-    let parsed = crate::source::admit::lines(&buf)
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line.ok()?).ok());
-    for v in parsed {
-        for ev in (decoders.decode_line)(&transcript_path_str, ctx.source, v) {
-            match &ev {
-                AgentEvent::ToolUseStart {
-                    tool_use_id: Some(tuid),
-                    detail: Some(d),
-                    ..
-                } if d.is_task() => {
-                    if !pending.iter().any(|(t, _)| t == tuid) {
-                        pending.push((tuid.clone(), ev));
-                    }
-                }
-                AgentEvent::ToolUseEnd {
-                    tool_use_id: Some(tuid),
-                    ..
-                } => {
-                    pending.retain(|(t, _)| t != tuid);
-                }
-                AgentEvent::TurnStart { .. } | AgentEvent::TurnEnd { turn: Some(_), .. } => {
-                    last_bracket = Some(ev);
-                }
-                // A child's end its CLI recorded here (a delivered notice, a
-                // journal's result), which nothing else re-sends: buried, it
-                // would leave the child to the stale sweep.
-                AgentEvent::SessionEnd {
-                    agent_id,
-                    as_child: true,
-                } => {
-                    if !child_ends.contains(agent_id) {
-                        child_ends.push(*agent_id);
-                    }
-                }
-                // No TTL ends ultracode, so a buried exit would leave it on.
-                AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
-                // Nothing else restores a buried model or level until the
-                // source names it again, and a line may name only one. Kept per
-                // agent: a copilot child writes into its root's file.
-                AgentEvent::ModelInfo {
-                    agent_id,
-                    model,
-                    effort,
-                } => {
-                    let (was_model, was_effort) = last_info.entry(*agent_id).or_default();
-                    *was_model = model.clone().or(was_model.take());
-                    *was_effort = effort.clone().or(was_effort.take());
-                }
-                _ => {}
-            }
-        }
-    }
-    // A start precedes the dispatches of its turn, and an end follows them.
-    let (start, end) = match last_bracket {
-        Some(start @ AgentEvent::TurnStart { .. }) => (Some(start), None),
-        end => (None, end),
-    };
-    let info = (last_info.into_iter()).filter_map(|(agent_id, (model, effort))| {
-        AgentEvent::model_info(agent_id, model.as_deref(), effort.as_deref())
-    });
-    let ended = (child_ends.into_iter()).map(|agent_id| AgentEvent::SessionEnd {
-        agent_id,
-        as_child: true,
-    });
-    let rest = (pending.into_iter().map(|(_, ev)| ev))
-        .chain(end)
-        .chain(ended)
-        .chain(last_ultracode)
-        .chain(info);
-    for ev in start.into_iter().chain(rest) {
-        debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");
-        if ctx.tx.send((Transport::Jsonl, ev)).await.is_err() {
-            return;
-        }
-    }
 }

@@ -42,36 +42,58 @@ pub(crate) const OPENCLAW_EVENTS: &[&str] = &[
 ];
 
 /// OpenClaw's state dir (holds `openclaw.json` + `plugins/`), mirroring its own
-/// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/state-dir.ts#L19-L29>):
-/// the `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`.
+/// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/state-dir.ts#L27-L55>):
+/// the `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`, suffixed
+/// with `-<profile>` under a [`named_profile`].
 fn openclaw_state_dir() -> Result<PathBuf> {
     let home = effective_home();
+    let profile = pixtuoid_core::platform::text_env(PROFILE_ENV);
     resolve_openclaw_state_dir(
         pixtuoid_core::platform::path_env(STATE_DIR_ENV)
             .map(|v| io::expand_tilde(&v, home.as_deref())),
+        profile.as_deref().and_then(named_profile),
         home,
     )
 }
 
+/// Upstream's `normalizeProfileName`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/cli/profile-utils.ts#L5-L23>):
+/// `default` and a name it finds invalid are no profile.
+fn named_profile(raw: &str) -> Option<&str> {
+    const LONGEST: usize = 64;
+    let name = js_trim(raw);
+    let valid = name.len() <= LONGEST
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    (valid && !name.eq_ignore_ascii_case("default")).then_some(name)
+}
+
 const STATE_DIR_ENV: &str = "OPENCLAW_STATE_DIR";
+const PROFILE_ENV: &str = "OPENCLAW_PROFILE";
 const HOME_ENV: &str = "OPENCLAW_HOME";
 const OS_HOME_ENV: &str = "HOME";
-const PROFILE_ENV: &str = "USERPROFILE";
+const OS_PROFILE_ENV: &str = "USERPROFILE";
 
 /// Pure core for [`openclaw_state_dir`] — inputs injected so the precedence is
 /// unit-testable without env mutation.
 fn resolve_openclaw_state_dir(
     state_dir_env: Option<PathBuf>,
+    profile: Option<&str>,
     effective_home: Option<PathBuf>,
 ) -> Result<PathBuf> {
     if let Some(d) = state_dir_env {
         return Ok(d);
     }
     let home = effective_home.ok_or_else(|| {
-        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, PROFILE_ENV];
+        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, OS_PROFILE_ENV];
         io::home_unset("OpenClaw's home", &inputs.join("/"))
     })?;
-    Ok(home.join(STATE_DIR))
+    Ok(home.join(match profile {
+        Some(name) => format!("{STATE_DIR}-{name}"),
+        None => STATE_DIR.to_string(),
+    }))
 }
 
 /// OpenClaw's effective home, its `resolveEffectiveHomeDir`
@@ -107,7 +129,7 @@ fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
         path_env_trimmed(OS_HOME_ENV),
-        path_env_trimmed(PROFILE_ENV),
+        path_env_trimmed(OS_PROFILE_ENV),
         user_home_opt,
     )
 }
@@ -156,12 +178,6 @@ pub(crate) fn detect_installed() -> bool {
     openclaw_state_dir().is_ok_and(|d| d.exists())
 }
 
-/// The shim's absolute path, baked into the plugin — the gateway runs it under
-/// Node, so there is no PATH to rely on.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    crate::install::merge::hook_path_str(resolved).map(str::to_string)
-}
-
 pub(crate) fn plugin_artifacts(hook_path: &str) -> Result<Vec<(PathBuf, String)>> {
     let dir = plugin_dir()?;
     let manifest = json!({
@@ -191,12 +207,9 @@ fn render_plugin(hook_path: &str) -> Result<String> {
     crate::install::merge::bake_hook_path(PLUGIN_TEMPLATE, hook_path, "openclaw")
 }
 
-/// The advice the JSON5 refusal and the schema notes point at.
-const OWNER_CLI_ADVICE: &str = "register it with OpenClaw's own CLI instead: \
-     `openclaw plugins install --link <dir>` + `openclaw plugins enable pixtuoid`";
-
-/// OpenClaw's config-include key — its presence means the EFFECTIVE `plugins`
-/// block may not be the one in this document.
+/// OpenClaw's config-include key
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/includes.ts#L16>): its
+/// presence means the EFFECTIVE `plugins` block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
 /// The key upstream compares every `allow`, `deny` and `entries` id by
@@ -296,16 +309,16 @@ fn contains_include(v: &Value) -> bool {
 /// Our read→merge→write round-trip re-serializes through
 /// `serde_json`, which cannot represent any of that: parsing it would mean silently
 /// DELETING the user's comments on their next `connect`. So a non-strict document
-/// is refused with the owner-CLI path instead of being rewritten. Upstream's own
-/// `openclaw config patch` re-serializes strict and loses them too — measured, so
-/// don't re-propose it as the fix without re-measuring. Pinned by
-/// `merge_refuses_a_json5_document_instead_of_dropping_its_comments`.
+/// is refused instead of being rewritten, and the refusal names no OpenClaw command:
+/// each one drops the comments too
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/config.md?plain=1#L698>).
+/// Pinned by `merge_refuses_a_json5_document_instead_of_dropping_its_comments`.
 fn parse_for_merge(content: &str) -> Result<Value> {
     parse_json_or_empty(content).map_err(|e| {
         anyhow!(
             "openclaw.json is not strict JSON ({}). OpenClaw parses it as JSON5, so \
              comments/trailing commas/single quotes are legal there and pixtuoid will not \
-             rewrite the file rather than drop them — {OWNER_CLI_ADVICE}",
+             rewrite the file rather than drop them — make it strict JSON, then try again",
             e.root_cause()
         )
     })
@@ -481,27 +494,28 @@ fn restart_step(root: &Value) -> Option<&'static str> {
     // and reads every `gateway.reload.mode` but `off` as `hybrid`
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
     // so only `off` leaves a RUNNING gateway without pixtuoid's config changes.
-    (root["gateway"]["reload"]["mode"] == "off").then_some(
-        "openclaw.json `gateway.reload.mode = \"off\"`: a RUNNING gateway applies pixtuoid's \
-         changes only when restarted (`openclaw gateway restart`)",
-    )
+    (root["gateway"]["reload"]["mode"] == "off")
+        .then_some("`gateway.reload.mode = \"off\"`: changes wait for `openclaw gateway restart`")
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
-/// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
-/// `Unknown` and `verify_target` reads it from that file instead. The HARD checks
-/// are the two config-level facts only WE write: ONE enabled entry, under any key
-/// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
+/// in the SEPARATE plugin `index.js`, NOT this config, so `shim` is `None`
+/// and `verify_target` reads it from that file instead. A HARD
+/// check is a config fact only this plugin's loading needs: ONE enabled
+/// entry, under any key [`is_plugin_id`] accepts, its `load.paths` dir
+/// registration, and no `allow` or `deny` list that shuts it out. The user's own
+/// `plugins.enabled = false` is a NOTE.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef};
+    use crate::install::verify::SchemaParse;
     let Ok(root) = serde_json::from_str::<Value>(content) else {
-        // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine.
+        // NOT "broken": OpenClaw may load a document our strict parser rejects, as
+        // `parse_for_merge`'s doc cites.
         return SchemaParse {
-            notes: vec![format!(
+            notes: vec![
                 "openclaw.json is not strict JSON (OpenClaw reads it as JSON5), so pixtuoid \
-                 cannot verify the plugin registration — {OWNER_CLI_ADVICE}"
-            )],
+                 cannot verify the plugin registration"
+                    .into(),
+            ],
             ..Default::default()
         };
     };
@@ -601,7 +615,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         issues,
         by_hand,
         notes,
-        shim: ShimRef::Unknown,
+        shim: None,
     }
 }
 
@@ -644,10 +658,45 @@ mod tests {
 
     #[test]
     fn openclaw_state_dir_override_wins_outright() {
-        let p =
-            resolve_openclaw_state_dir(Some("/custom/state".into()), Some("/ignored/home".into()))
-                .unwrap();
+        let p = resolve_openclaw_state_dir(
+            Some("/custom/state".into()),
+            None,
+            Some("/ignored/home".into()),
+        )
+        .unwrap();
         assert_eq!(p, PathBuf::from("/custom/state"));
+    }
+
+    #[test]
+    fn a_named_profile_has_a_state_dir_of_its_own() {
+        let home = Path::new("/home/u");
+        let longest = "a".repeat(64);
+        let suffixed = format!(".openclaw-{longest}");
+        for (profile, dir) in [
+            ("work", ".openclaw-work"),
+            (" Work_2 ", ".openclaw-Work_2"),
+            (&longest, &suffixed),
+            (&"a".repeat(65), ".openclaw"),
+            ("", ".openclaw"),
+            ("Default", ".openclaw"),
+            ("-work", ".openclaw"),
+            ("../work", ".openclaw"),
+        ] {
+            let state = temp_env::with_vars(
+                [
+                    ("HOME", Some(home.as_os_str())),
+                    ("OPENCLAW_HOME", None),
+                    ("OPENCLAW_STATE_DIR", None),
+                    ("OPENCLAW_PROFILE", Some(std::ffi::OsStr::new(profile))),
+                ],
+                openclaw_state_dir,
+            );
+            assert_eq!(state.unwrap(), home.join(dir), "{profile:?}");
+        }
+        let state = temp_env::with_var("OPENCLAW_PROFILE", Some("work"), || {
+            in_state_dir(openclaw_state_dir)
+        });
+        assert_eq!(state.unwrap(), Path::new(STATE));
     }
 
     #[test]
@@ -736,6 +785,7 @@ mod tests {
                     ("USERPROFILE", None),
                     ("OPENCLAW_HOME", openclaw_home),
                     ("OPENCLAW_STATE_DIR", None),
+                    ("OPENCLAW_PROFILE", None),
                     ("OPENCLAW_CONFIG_PATH", None),
                 ],
                 || {
@@ -777,7 +827,7 @@ mod tests {
         let home = tempfile::tempdir().expect("temp home");
         std::fs::create_dir(home.path().join(".clawdbot")).expect("a leftover pre-rename dir");
         assert_eq!(
-            resolve_openclaw_state_dir(None, Some(home.path().to_path_buf())).unwrap(),
+            resolve_openclaw_state_dir(None, None, Some(home.path().to_path_buf())).unwrap(),
             home.path().join(".openclaw"),
             "upstream's resolveStateDir never falls back to .clawdbot"
         );
@@ -798,6 +848,7 @@ mod tests {
                 ("USERPROFILE", None),
                 ("OPENCLAW_HOME", None),
                 ("OPENCLAW_STATE_DIR", None),
+                ("OPENCLAW_PROFILE", None),
                 ("OPENCLAW_CONFIG_PATH", Some(custom)),
             ],
             || assert_eq!(default_config_path().unwrap(), PathBuf::from(custom)),
@@ -808,6 +859,7 @@ mod tests {
                 ("USERPROFILE", None),
                 ("OPENCLAW_HOME", None),
                 ("OPENCLAW_STATE_DIR", None),
+                ("OPENCLAW_PROFILE", None),
                 ("OPENCLAW_CONFIG_PATH", None),
             ],
             || assert_eq!(default_config_path().unwrap(), state.join("openclaw.json")),
@@ -837,7 +889,7 @@ mod tests {
     fn an_unresolved_home_names_exactly_what_this_platform_reads() {
         let read = ["OPENCLAW_STATE_DIR", "OPENCLAW_HOME", "HOME", "USERPROFILE"];
         assert_eq!(
-            resolve_openclaw_state_dir(None, None)
+            resolve_openclaw_state_dir(None, None, None)
                 .unwrap_err()
                 .to_string(),
             io::home_unset("OpenClaw's home", &read.join("/")).to_string()
@@ -1230,7 +1282,7 @@ mod tests {
     /// A JSON5 config is no break alone, but a connect can't repair the rest of a
     /// broken install in it.
     #[test]
-    fn a_broken_install_in_a_json5_config_is_repaired_through_openclaw() {
+    fn a_broken_install_in_a_json5_config_is_repaired_by_hand() {
         in_state_dir(|| {
             let shim = std::env::current_exe().unwrap();
             let tmp = tempfile::TempDir::new().unwrap();
@@ -1254,7 +1306,6 @@ mod tests {
             );
             let refusal = merge_install(json5, "").unwrap_err();
             assert_eq!(v.by_hand, [format!("a connect fails: {refusal}")]);
-            assert!(v.by_hand[0].ends_with(OWNER_CLI_ADVICE), "{v:?}");
             assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
         });
     }
@@ -1635,8 +1686,9 @@ mod tests {
             ] {
                 let msg = err.to_string();
                 assert!(
-                    msg.contains("not strict JSON") && msg.contains("openclaw plugins install"),
-                    "the refusal must name the reason AND the owner CLI: {msg}"
+                    msg.contains("not strict JSON")
+                        && msg.ends_with("make it strict JSON, then try again"),
+                    "the refusal must name the reason AND the step that works: {msg}"
                 );
             }
         });
@@ -1659,13 +1711,5 @@ mod tests {
             assert!(out.changed);
             assert!(serde_json::from_str::<Value>(&out.content).is_ok());
         });
-    }
-
-    #[test]
-    fn hook_command_returns_absolute_path() {
-        assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
-            "/opt/bin/pixtuoid-hook"
-        );
     }
 }

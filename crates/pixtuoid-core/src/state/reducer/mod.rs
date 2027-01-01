@@ -1,19 +1,16 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
-use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
+use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
-use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
+use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
-use crate::state::requests::{Ended, Raise};
+use crate::state::requests::{Raise, Seen};
 use crate::state::turns::{Brackets, End, Start};
-use crate::state::{
-    ActivityState, AgentSlot, SceneState, Today, ToolKind, ToolUse, TurnKey, fsm, scope,
-};
+use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
 pub use crate::state::correlation::{
@@ -28,20 +25,19 @@ pub const EXIT_GRACE_WINDOW: Duration = Duration::from_millis(4500);
 // spans, or an exiting slot's end would expire before its slot does.
 const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 
-/// Defers a drained parent's b1 cascade (#151): one FSEvents coalescing hop,
-/// deliberately NOT the `DEFAULT_POLL_INTERVAL` backstop.
+/// Silence mid-tool past this reads as death. It outlasts the ten minutes Claude
+/// Code lets a foreground command ask for by default
+/// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
 #[doc(hidden)]
-pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
-
-/// Stale windows: `STALE_TOOL_TIMEOUT` (silence mid-tool is death), `STALE_IDLE_TIMEOUT` (never
-/// reap a human on a break), `STALE_BLOCKED_TIMEOUT` (a prompt, a hook-silent delegation);
-/// unknown-cwd is a seeding ghost.
-#[doc(hidden)]
-pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Never reaps a human on a break.
 #[doc(hidden)]
 pub const STALE_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// For a prompt that waits for its person, and a hook-silent delegation.
 #[doc(hidden)]
 pub const STALE_BLOCKED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// For a slot whose [`AgentSlot::unknown_cwd`] holds: most likely a ghost, registered
+/// from a transcript whose session is gone.
 #[doc(hidden)]
 pub const STALE_UNKNOWN_CWD_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
@@ -60,38 +56,21 @@ fn brackets_turns(slot: &AgentSlot) -> bool {
     caps_of(slot).is_some_and(|c| c.brackets_turns)
 }
 
-/// Which Task end arms b1 for `slot`; an unregistered source keeps the drain.
-fn child_end_inference(slot: &AgentSlot) -> ChildEndInference {
-    caps_of(slot).map_or(ChildEndInference::TaskDrain, |c| c.child_end_inference)
+/// Whether `slot`'s source ends a child by `inference`.
+fn infers_child_ends(slot: &AgentSlot, inference: ChildEndInference) -> bool {
+    caps_of(slot).is_some_and(|c| c.child_end_inference == inference)
 }
 
 /// Whether `slot` is a child its own turn end ends
 /// ([`ChildEndInference::OwnTurnEnd`]).
 fn ends_with_own_turn(slot: &AgentSlot) -> bool {
-    slot.parent_id.is_some() && child_end_inference(slot) == ChildEndInference::OwnTurnEnd
+    slot.parent_id.is_some() && infers_child_ends(slot, ChildEndInference::OwnTurnEnd)
 }
 
-fn shows_untracked_task(slot: &AgentSlot) -> bool {
-    matches!(
-        slot.state,
-        ActivityState::Running {
-            item: Some(ToolUse {
-                kind: ToolKind::Task,
-                tool_use_id: None,
-                ..
-            })
-        }
-    )
-}
-
-fn starts_untracked_task(event: &AgentEvent) -> Option<AgentId> {
-    match event {
-        AgentEvent::ToolUseStart {
-            agent_id,
-            tool_use_id: None,
-            detail: Some(d),
-            ..
-        } if d.is_task() => Some(*agent_id),
+/// The Task `slot` shows.
+fn shown_task(slot: &AgentSlot) -> Option<&ToolUse> {
+    match &slot.state {
+        ActivityState::Running { item: Some(item) } if item.tool.is_task() => Some(item),
         _ => None,
     }
 }
@@ -111,19 +90,15 @@ fn stale_threshold_with_caps(
         return STALE_UNKNOWN_CWD_TIMEOUT;
     }
     match &slot.state {
-        // A Delegating slot on a source whose delegations are hook-silent
-        // (in-process subagents that fire no hooks) emits NOTHING until the
-        // dispatch tool's PostToolUse — `last_event_at` freezes for the whole
-        // delegation, so a long run would be swept mid-turn on
-        // `STALE_TOOL_TIMEOUT`. Keyed on the typed `ToolKind::Task`, never the display string:
+        // `STALE_TOOL_TIMEOUT` would sweep a long delegation mid-turn.
+        // Keyed on the typed `ToolKind::Task`, never the display string:
         // a Generic tool spelling "Delegating" is not a delegation.
-        ActivityState::Running {
-            item:
-                Some(ToolUse {
-                    kind: ToolKind::Task,
-                    ..
-                }),
-        } if caps.is_some_and(|c| c.delegations_are_hook_silent) => STALE_BLOCKED_TIMEOUT,
+        ActivityState::Running { .. }
+            if shown_task(slot).is_some()
+                && caps.is_some_and(|c| c.delegations_are_hook_silent) =>
+        {
+            STALE_BLOCKED_TIMEOUT
+        }
         ActivityState::Running {
             item: Some(ToolUse { .. }),
         } => STALE_TOOL_TIMEOUT,
@@ -140,20 +115,6 @@ fn idle_threshold(caps: Option<crate::source::registry::SourceCaps>) -> Duration
         STALE_SHORT_IDLE_TIMEOUT
     } else {
         STALE_IDLE_TIMEOUT
-    }
-}
-
-/// Exactly the registry prefix (a `LabelDeriver`'s empty-cwd fallback) is a
-/// [`LabelProvenance::PrefixFallback`](crate::state::LabelProvenance::PrefixFallback) the back-fill may still upgrade;
-/// anything else is a real display name. Judged at the mint, not at back-fill
-/// time — a bare-prefix Rename always lands on a slot whose source is already
-/// set, so the slot's prefix is the right yardstick.
-fn classify_rename(label: &str, source: &str) -> crate::state::SlotLabel {
-    let prefix = label_prefix_for(source);
-    if !prefix.is_empty() && label == prefix {
-        crate::state::SlotLabel::prefix_fallback(label)
-    } else {
-        crate::state::SlotLabel::renamed(label)
     }
 }
 
@@ -176,24 +137,6 @@ struct IdentityCtx<'a> {
     cwd: &'a std::path::Path,
 }
 
-/// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
-/// established one. Returns the healed cwd's basename when THIS call healed it;
-/// only the SessionStart arm upgrades a fallback label from it, since
-/// `Identity` carries no label authority.
-fn backfill_cwd<'a>(slot: &mut AgentSlot, cwd: &'a std::path::Path) -> Option<&'a str> {
-    if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-        && let Some(base) = cwd
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|s| !s.is_empty())
-    {
-        slot.cwd = Arc::<std::path::Path>::from(cwd);
-        slot.unknown_cwd = false;
-        return Some(base);
-    }
-    None
-}
-
 /// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
 /// returned, recording the link: the one write every arm that links a slot
 /// late applies.
@@ -211,10 +154,11 @@ fn link_existing(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId) 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Attempt {
     kind: AttemptKind,
-    /// The one parent both the decision and the link read: the event's own,
-    /// else the one the id was last linked under, a known child's next life
-    /// (#246), else the one a background dispatch named it under before it
-    /// registered.
+    /// The parent the link reads, and the decision: whether a start is fresh and,
+    /// for an id with no slot, whether its parent lives. The event's own, else the
+    /// one the id was last linked under, a known child's next life (#246), else the
+    /// one an [`AgentEvent::ParentLink`] named before it registered. For an id with
+    /// a slot, the parent judged live is that slot's own.
     parent: Option<AgentId>,
 }
 
@@ -278,20 +222,15 @@ impl Refusal {
     }
 }
 
-/// Verdict of [`Reducer::preprocess`]. `#[must_use]` because every `Drop` arm
-/// exists to STOP the event reaching the dispatch match — silently ignoring one
-/// re-opens the leak the pre-pass was added to close.
+/// Verdict of [`Reducer::preprocess`]. `#[must_use]` because an ignored `Drop`
+/// sends the dispatch match a call's fact no record observed.
 #[must_use]
 enum Preprocessed {
-    /// An unnamed child's hook activity, or a call's fact for an id no slot
-    /// holds.
+    /// A call's fact for an id no slot holds.
     Drop,
     /// Survived the pre-pass, with what its call's record made of it, for a
-    /// fact naming a call, and whether delegation applied it.
-    Dispatch {
-        observed: Option<Observed>,
-        delegated: bool,
-    },
+    /// fact naming a call.
+    Dispatch(Option<Observed>),
 }
 
 /// A `ToolUseStart` as the `ToolUseStart` arm applies it: its wire fields, and
@@ -308,15 +247,21 @@ struct StartSeen<'a> {
 #[derive(Debug, Default, Clone)]
 pub struct Reducer {
     corr: Correlation,
-    /// Parents whose last Task drained on a source that infers child ends from
-    /// one, or whose id-less Task ended on an [`ChildEndInference::AnyTaskEnd`]
-    /// one, awaiting the deferred b1 cascade ([`B1_CASCADE_GRACE`]), which
-    /// [`Self::fire_pending_b1_cascades`] fires or discards (#151).
-    pending_b1_cascades: HashMap<AgentId, SystemTime>,
-
-    next_label_n: u32,
     /// What [`Self::counting`] was given; `None` keeps no count.
     day_of: Option<fn(SystemTime) -> jiff::civil::Date>,
+}
+
+/// Whether each later event folds here as in `other`, on equal scenes.
+#[cfg(feature = "harness")]
+impl PartialEq for Reducer {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            corr,
+            // It dates `SceneState::today`, which the scenes compare.
+            day_of: _,
+        } = self;
+        *corr == other.corr
+    }
 }
 
 impl Reducer {
@@ -335,14 +280,15 @@ impl Reducer {
     }
 
     /// Run the GC + exit-sweep without applying an event. Must be called
-    /// periodically so exiting slots are reclaimed, deferred cascades fire and a
-    /// day that has passed is retired even when no event arrives to drive `apply`.
+    /// periodically, events arriving or not: [`Self::apply`] drops no expired
+    /// record, and with no event, this alone reclaims an exiting slot and retires
+    /// a day that has passed.
     /// Keep the calls under `DEFAULT_POLL_INTERVAL` apart: a longer gap reads as
-    /// the machine's sleep, across which no vouch ages.
+    /// the machine's sleep, which is no agent's silence.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
+        self.corr.note_time(now);
         self.corr.gc(now);
         self.sweep_exited(scene, now);
-        self.fire_pending_b1_cascades(scene, None, now);
         self.sweep_stale(scene, now);
         // Here, not at each reader: a device in another zone has no clock that
         // can say when this reducer's day ends.
@@ -352,14 +298,14 @@ impl Reducer {
             scene.today = None;
         }
         // What no slot holds: a backlog marker, a gone slot's turns, which
-        // `remove_agent_correlation` keeps through a revive, and a background
-        // or dispatched child whose slot and parent's are both gone: their one
+        // `remove_agent_correlation` keeps through a revive, and a linked or
+        // dispatched child whose slot and parent's are both gone: their one
         // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         self.corr
             .caught_up
             .retain(|id| scene.agents.contains_key(id));
-        self.corr.background.retain(|child, parent| {
+        self.corr.parent_links.retain(|child, parent| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
         self.corr.dispatched.retain(|(parent, _), child| {
@@ -397,19 +343,23 @@ impl Reducer {
         from: Transport,
     ) {
         let id = event.agent_id();
-        let Preprocessed::Dispatch {
-            observed,
-            delegated,
-        } = self.preprocess(scene, &event, id, now, from)
-        else {
+        self.fold(scene, event, now, from);
+        // The event can answer the newest request and leave an older one.
+        if let Some(slot) = scene.agents.get_mut(&id) {
+            fsm::reword_wait(slot, self.corr.action_requests.reason(&id));
+        }
+    }
+
+    fn fold(
+        &mut self,
+        scene: &mut SceneState,
+        event: AgentEvent,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        let id = event.agent_id();
+        let Preprocessed::Dispatch(observed) = self.preprocess(scene, &event, id, now, from) else {
             return;
-        };
-        let ended_call = match &event {
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: Some(call),
-            } if observed.is_some_and(|o| o.rose) => Some((*agent_id, call.clone())),
-            _ => None,
         };
 
         match event {
@@ -431,9 +381,6 @@ impl Reducer {
                 from,
                 now,
             ),
-            // Delegation applies every Task-dispatch Start that names its call,
-            // replays included.
-            AgentEvent::ToolUseStart { .. } if delegated => {}
             AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
@@ -450,16 +397,12 @@ impl Reducer {
                 };
                 self.apply_tool_use_start(scene, agent_id, start, from, now);
             }
-            // A call's End acts only on its record's rise, and never for a Task
-            // delegation drained, which must not also end an id-less call the
-            // parent shows: an End ends any shown call that names none.
-            AgentEvent::ToolUseEnd { .. } if delegated || !observed.is_none_or(|o| o.rose) => {}
             AgentEvent::ToolUseEnd {
                 agent_id,
                 tool_use_id,
             } => {
-                let ended = tool_use_id.as_deref().map_or(Ended::Unnamed, Ended::Call);
-                self.apply_tool_use_end(scene, agent_id, ended, from, now);
+                let drained = observed.is_some_and(|o| o.drained);
+                self.apply_tool_use_end(scene, agent_id, tool_use_id.as_deref(), drained, now);
             }
             // Its call's record took its name and turn in the pre-pass, which
             // is all the pre-use of a call already over says.
@@ -468,12 +411,25 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
                 ..
-            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now),
+            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
-                self.apply_turn_end(scene, agent_id, turn, from, now);
+                self.apply_turn_end(scene, agent_id, turn, now);
+            }
+            AgentEvent::Reply { agent_id, reply_id } => {
+                if !scene.agents.contains_key(&agent_id)
+                    || !self.corr.met_replies.first(agent_id, Some(&reply_id))
+                {
+                    return;
+                }
+                // A call that only a hook has named can be this reply's own.
+                let over = (self.corr.calls.pending(&agent_id))
+                    .filter(|p| p.seen_on(Transport::Jsonl))
+                    .map(|p| Arc::clone(p.call))
+                    .collect();
+                self.end_calls(scene, agent_id, over, now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -481,6 +437,13 @@ impl Reducer {
                 }
             }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
+            // The call whose end would answer it is over already: the listener
+            // serves hooks concurrently, and this one came last.
+            AgentEvent::UserActionRequest {
+                agent_id,
+                parent_tool_use_id: Some(parent),
+                ..
+            } if self.corr.calls.has_ended(&agent_id, &parent) => {}
             AgentEvent::UserActionRequest {
                 agent_id,
                 reason,
@@ -489,20 +452,28 @@ impl Reducer {
                 turn,
                 request_id: _,
                 parent_tool_use_id,
+                reviewer_may_decide,
+                elicitation,
+                asker,
             } => {
-                self.apply_user_action_request(
-                    scene,
-                    agent_id,
-                    reason.as_deref(),
-                    Raise {
-                        call: tool_use_id.as_deref(),
-                        tool_name: tool_name.as_deref(),
-                        turn: turn.as_ref(),
-                        from,
-                        parent: parent_tool_use_id.as_deref(),
-                    },
-                    now,
-                );
+                if let Some((agent_id, about)) = self.who_asks(scene, agent_id, asker) {
+                    let turns = self.corr.turns.place(&agent_id, turn.as_ref());
+                    self.apply_user_action_request(
+                        scene,
+                        agent_id,
+                        Raise {
+                            id: tool_use_id.as_deref().or(about.as_deref()),
+                            tool_name: tool_name.as_deref(),
+                            turns: turns.as_ref(),
+                            from,
+                            parent: parent_tool_use_id.as_deref(),
+                            reviewer_may_decide,
+                            elicitation,
+                            reason: reason.as_deref(),
+                        },
+                        now,
+                    );
+                }
             }
             AgentEvent::UserActionResolved { agent_id, by } => {
                 self.apply_user_action_resolved(scene, agent_id, &by, now);
@@ -517,7 +488,7 @@ impl Reducer {
                 agent_id,
                 parent_id,
             } => {
-                self.corr.background.insert(agent_id, parent_id);
+                self.corr.parent_links.insert(agent_id, parent_id);
                 self.apply_parent_link(scene, agent_id, parent_id);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {
@@ -569,6 +540,11 @@ impl Reducer {
                     slot.model = Some(Arc::from(model));
                 }
             }
+            AgentEvent::Cwd { agent_id, cwd } => {
+                if let Some(slot) = scene.agents.get_mut(&agent_id) {
+                    Self::move_slot(slot, &cwd);
+                }
+            }
             AgentEvent::Ultracode { agent_id, on } => {
                 if let Some(slot) = scene.agents.get_mut(&agent_id) {
                     slot.ultracode = on;
@@ -601,33 +577,29 @@ impl Reducer {
                 parent_id,
                 tool_use_id,
             } => {
-                if self.corr.calls.has_ended(&parent_id, &tool_use_id) {
-                    self.end_dispatched(scene, agent_id, parent_id, from, now);
-                } else {
-                    let call = (parent_id, Arc::from(tool_use_id));
-                    self.corr.dispatched.insert(call, agent_id);
-                }
+                let call = (parent_id, Arc::from(tool_use_id));
+                self.corr.dispatched.insert(call, agent_id);
             }
         }
-        if let Some((parent, call)) = ended_call
-            && let Some(child) = self.corr.dispatched.remove(&(parent, Arc::from(call)))
-        {
-            self.end_dispatched(scene, child, parent, from, now);
-        }
+        self.end_finished_runs(scene, from, now);
     }
 
-    /// The end of the call `parent` ran `child` by
-    /// ([`AgentEvent::Dispatched`]): the child's end, but for a child its
-    /// parent said runs on past the call.
-    fn end_dispatched(
-        &mut self,
-        scene: &mut SceneState,
-        child: AgentId,
-        parent: AgentId,
-        from: Transport,
-        now: SystemTime,
-    ) {
-        if self.corr.background.get(&child) != Some(&parent) {
+    /// Ends each dispatched child whose call ([`AgentEvent::Dispatched`]) is
+    /// over, whatever ended it, unless an [`AgentEvent::ParentLink`] said the
+    /// child runs on.
+    fn end_finished_runs(&mut self, scene: &mut SceneState, from: Transport, now: SystemTime) {
+        let Correlation {
+            dispatched,
+            calls,
+            parent_links,
+            ..
+        } = &mut self.corr;
+        let over: Vec<AgentId> = dispatched
+            .extract_if(|(parent, call), _| calls.has_ended(parent, call))
+            .filter(|((parent, _), child)| parent_links.get(child) != Some(parent))
+            .map(|(_, child)| child)
+            .collect();
+        for child in over {
             self.apply_session_end(scene, child, true, from, now);
         }
     }
@@ -641,7 +613,7 @@ impl Reducer {
         now: SystemTime,
         from: Transport,
     ) -> Preprocessed {
-        self.corr.gc(now);
+        self.corr.note_time(now);
         self.sweep_exited(scene, now);
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`
@@ -650,25 +622,18 @@ impl Reducer {
             scope::refresh_lineage(scene, id, now);
         }
 
-        if from == Transport::Hook
-            && scene
-                .agents
-                .get(&id)
-                .and_then(caps_of)
-                .is_some_and(|c| c.child_hooks_unnamed)
-            && self.suppress_subagent_leak(scene, event, id, now)
-        {
-            return Preprocessed::Drop;
-        }
-
         let observed = match Fact::of(event) {
             Some((call, fact)) => {
                 // Its record would outlive any slot to forget it with.
                 if !scene.agents.contains_key(&id) {
                     return Preprocessed::Drop;
                 }
-                let open = self.corr.turns.open(&id);
-                let observed = self.corr.calls.observe(id, call, fact, from, open);
+                let wire = match event {
+                    AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
+                    _ => None,
+                };
+                let turns = self.corr.turns.place(&id, wire);
+                let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
                     self.corr.action_requests.join(id, call, &self.corr.calls);
                 }
@@ -677,29 +642,15 @@ impl Reducer {
             None => None,
         };
 
-        let delegated = self.apply_delegation(scene, event, observed, now, from);
-
-        // After delegation, or a cancelling dispatch at the grace boundary evicts
-        // its own live subtree; and a payload's registration lands ahead of its
-        // dispatch start, so firing on it would evict the subtree that start
-        // keeps alive.
-        if event.is_turn_traffic() {
-            self.fire_pending_b1_cascades(scene, starts_untracked_task(event), now);
-        }
-
-        Preprocessed::Dispatch {
-            observed,
-            delegated,
-        }
+        Preprocessed::Dispatch(observed)
     }
 
-    /// The `ToolUseStart` arm, for a Start delegation left to it.
-    /// Only a start that raises its call's record ([`Observed::rose`]), or one
-    /// naming no call, runs the call, and one the agent's action request holds
-    /// back
+    /// The `ToolUseStart` arm. Only a start that raises its call's record
+    /// ([`Observed::rose`]), or one naming no call, runs the call, and one the
+    /// agent's requests hold back
     /// ([`ActionRequests::start`](crate::state::requests::ActionRequests::start))
-    /// only counts: a RequiresAction slot shows no call. A start that answers
-    /// that request shows its call's own item, whether or not it raised it.
+    /// only counts, a dispatch aside: a RequiresAction slot shows no call. A start that answers the
+    /// last of them shows its call's own item, whether or not it raised it.
     fn apply_tool_use_start(
         &mut self,
         scene: &mut SceneState,
@@ -719,7 +670,7 @@ impl Reducer {
         }
         let rose = observed.is_none_or(|o| o.rose);
         let first_here = observed.is_some_and(|o| o.first_here);
-        if !self.start_shows(scene, agent_id, rose, first_here, from) {
+        if !self.start_shows(agent_id, rose, first_here, from) {
             return;
         }
         let shown = ids
@@ -737,18 +688,13 @@ impl Reducer {
     /// first start on its transport, `on` (`first_here`).
     fn start_shows(
         &mut self,
-        scene: &SceneState,
         agent_id: AgentId,
         rose: bool,
         first_here: bool,
         on: Transport,
     ) -> bool {
-        let requires_action = is_requires_action(scene, agent_id);
-        (rose || (first_here && requires_action))
-            && self
-                .corr
-                .action_requests
-                .start(agent_id, requires_action, on)
+        let requests = &mut self.corr.action_requests;
+        (rose || (first_here && requests.contains(&agent_id))) && requests.start(agent_id, on)
     }
 
     /// Count a tool call at its record's first start (`counts`), a start after
@@ -799,8 +745,27 @@ impl Reducer {
         today.as_mut()
     }
 
+    /// Ends each of `calls`, which a later event proved over, as its own end
+    /// would.
+    fn end_calls(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        calls: Vec<Arc<str>>,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        for call in calls {
+            let end = AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: Some(call.to_string()),
+            };
+            self.fold(scene, end, now, from);
+        }
+    }
+
     /// The pre-use of pending `call` ends each other asking call, which it
-    /// proves over, as its own end would
+    /// proves over
     /// ([`SourceCaps::asking_calls_run_alone`]): one from another turn too,
     /// since a codex cell can outlive its own
     /// (`codex-rs/core/src/tools/code_mode/mod.rs:377` at rust-v0.180.0).
@@ -810,6 +775,7 @@ impl Reducer {
         agent_id: AgentId,
         call: &str,
         now: SystemTime,
+        from: Transport,
     ) {
         let Some(source) = (scene.agents.get(&agent_id))
             .and_then(|slot| crate::source::registry::descriptor_for(&slot.source))
@@ -817,62 +783,42 @@ impl Reducer {
         else {
             return;
         };
-        let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
+        let over = (self.corr.calls.pending(&agent_id))
             .filter(|p| **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();
-        for asked in over {
-            self.corr.calls.end(&agent_id, &asked);
-            let ended = Ended::Call(&asked);
-            self.apply_tool_use_end(scene, agent_id, ended, Transport::Hook, now);
-        }
+        self.end_calls(scene, agent_id, over, now, from);
     }
 
-    /// The `ToolUseEnd` arm, for an End delegation left to it. It
-    /// settles the slot when it answers its request, or ends the call the slot
-    /// shows: the one it names, or any when the slot's names none. An end naming
-    /// no call never ends a named one.
+    /// The `ToolUseEnd` arm. It settles the slot when it answers the last of its
+    /// requests, or ends the call the slot shows: the one it names, or any when
+    /// the slot's names none. An end naming no call never ends a named one.
     fn apply_tool_use_end(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        ended: Ended<'_>,
-        from: Transport,
+        call: Option<&str>,
+        drained: bool,
         now: SystemTime,
     ) {
-        let resolved = self.corr.action_requests.end(
-            agent_id,
-            ended,
-            from,
-            is_requires_action(scene, agent_id),
-        );
-        let ends_item =
-            scene
-                .agents
-                .get(&agent_id)
-                .is_some_and(|slot| match (&slot.state, ended) {
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(shown),
-                                    ..
-                                }),
-                        },
-                        Ended::Call(call),
-                    ) => **shown == *call,
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(_),
-                                    ..
-                                }),
-                        },
-                        _,
-                    ) => false,
-                    _ => true,
-                });
+        let seen = match call {
+            Some(task) if drained => Seen::Drained(task),
+            _ => Seen::End(call),
+        };
+        let resolved = self.corr.action_requests.answer(agent_id, seen);
+        let ends_item = scene
+            .agents
+            .get(&agent_id)
+            .is_some_and(|slot| match &slot.state {
+                ActivityState::Running {
+                    item:
+                        Some(ToolUse {
+                            tool_use_id: Some(shown),
+                            ..
+                        }),
+                } => call == Some(&**shown),
+                _ => true,
+            });
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
@@ -913,12 +859,7 @@ impl Reducer {
             return;
         };
         if let Some(open) = superseded {
-            let ended = Ended::Turn {
-                turn: Some(&open),
-                implied: None,
-                turnless: false,
-            };
-            let resolved = self.close_turn(scene, agent_id, ended, from);
+            let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
             self.end_item(scene, agent_id, resolved, true, now);
         }
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
@@ -934,7 +875,6 @@ impl Reducer {
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: Option<TurnKey>,
-        from: Transport,
         now: SystemTime,
     ) {
         let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
@@ -946,18 +886,9 @@ impl Reducer {
         }) else {
             return;
         };
-        let (applies, implied, turnless) =
-            match self.corr.turns.end(agent_id, turn.as_ref(), brackets) {
-                End::Applied { implied } => (true, implied, turn.is_none()),
-                End::StartUnseen => (true, None, true),
-                End::Stale => (false, None, false),
-            };
-        let ended = Ended::Turn {
-            turn: turn.as_ref(),
-            implied: implied.as_ref(),
-            turnless,
-        };
-        let resolved = self.close_turn(scene, agent_id, ended, from);
+        let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
+        let resolved = self.close_turn(agent_id, turn.as_ref(), end);
+        let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead
@@ -970,27 +901,19 @@ impl Reducer {
         }
     }
 
-    /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,
-    /// and returns whether it answers the standing request.
-    fn close_turn(
-        &mut self,
-        scene: &SceneState,
-        agent_id: AgentId,
-        ended: Ended<'_>,
-        from: Transport,
-    ) -> bool {
+    /// The `end` of `turn`: it ends the calls of the turns it closes, and returns
+    /// whether it answers the last standing request.
+    fn close_turn(&mut self, agent_id: AgentId, turn: Option<&TurnKey>, end: End) -> bool {
+        let closing = self.corr.turns.closing(&agent_id, turn, end);
         self.corr
             .calls
-            .end_turn(&agent_id, |turn| ended.closes(turn));
-        let requires_action = is_requires_action(scene, agent_id);
-        self.corr
-            .action_requests
-            .end(agent_id, ended, from, requires_action)
+            .end_turn(&agent_id, |turns| closing.closes(turns));
+        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(closing))
     }
 
-    /// Settle the slot when its request was answered or the call it shows
-    /// ended; a dispatch naming no call, which the call ledger never tracked,
-    /// ends its subtree with it.
+    /// Settle the slot when the last of its requests was answered or the call it
+    /// shows ended. Under [`ChildEndInference::UntrackedTaskEnd`], the end of a
+    /// shown dispatch also walks out all the agent's descendants.
     fn end_item(
         &mut self,
         scene: &mut SceneState,
@@ -999,19 +922,20 @@ impl Reducer {
         ends_item: bool,
         now: SystemTime,
     ) {
-        if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let ends_item = ends_item && matches!(slot.state, ActivityState::Running { .. });
-            if ends_item
-                && shows_untracked_task(slot)
-                && child_end_inference(slot).dispatch_end_ends_child(false)
-            {
-                self.pending_b1_cascades.insert(agent_id, now);
-            }
-            if resolved || ends_item {
-                let ctx = self.settle_ctx(slot);
-                fsm::settle(slot, ctx, now);
-            }
-            slot.last_event_at = now;
+        let Some(slot) = scene.agents.get_mut(&agent_id) else {
+            return;
+        };
+        let ends_item = ends_item && matches!(slot.state, ActivityState::Running { .. });
+        let child_returned = ends_item
+            && shown_task(slot).is_some()
+            && infers_child_ends(slot, ChildEndInference::UntrackedTaskEnd);
+        if resolved || ends_item {
+            let ctx = self.settle_ctx(slot);
+            fsm::settle(slot, ctx, now);
+        }
+        slot.last_event_at = now;
+        if child_returned {
+            scope::cascade_exit(scene, &[agent_id], scope::StampSeed::No, now);
         }
     }
 
@@ -1032,27 +956,59 @@ impl Reducer {
         pending.map(|p| p.call.to_string()).collect()
     }
 
+    /// The agent that raises a request whose wire names `named`, and the call
+    /// `asker` says it is about; `None` where an agent below already raised it.
+    fn who_asks(
+        &self,
+        scene: &SceneState,
+        named: AgentId,
+        asker: Asker,
+    ) -> Option<(AgentId, Option<Arc<str>>)> {
+        let tree = || scope::ScopeTree::of(&scene.agents);
+        let present = |slot: &AgentSlot| slot.exiting_at.is_none();
+        match asker {
+            Asker::Named => Some((named, None)),
+            // A request the wire raises in no other way (a sandboxed command's
+            // network host, https://code.claude.com/docs/en/hooks#permissionrequest)
+            // is dropped too while an agent below asks: nothing tells it apart.
+            Asker::NamedOrBelow => {
+                let asks = |slot: &AgentSlot| present(slot) && requires_action(slot);
+                let asked_below = tree().ancestors_of(asks).contains(&named);
+                (!asked_below).then_some((named, None))
+            }
+            Asker::SoleUnanswered => {
+                let below = tree().descendants_of(|slot| slot.agent_id == named);
+                let mut unanswered = (below.into_iter().chain([named]))
+                    .filter(|id| scene.agents.get(id).is_some_and(present))
+                    .filter_map(|id| Some((id, self.corr.calls.unanswered(&id)?)));
+                Some(match (unanswered.next(), unanswered.next()) {
+                    (Some((agent, call)), None) => (agent, Some(call)),
+                    // Of several, nothing says which asks, the order of their
+                    // calls included: their prompts open one at a time, each with
+                    // its notice
+                    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-workspace/src/permission/manager/mod.rs#L1361-L1371>).
+                    _ => (named, None),
+                })
+            }
+        }
+    }
+
     fn apply_user_action_request(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        reason: Option<&str>,
         raise: Raise<'_>,
         now: SystemTime,
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let open = self.corr.turns.open(&agent_id).cloned();
-            let requires_action = matches!(slot.state, ActivityState::RequiresAction { .. });
-            self.corr.action_requests.raise(
-                agent_id,
-                Raise {
-                    turn: raise.turn.or(open.as_ref()),
-                    ..raise
-                },
-                requires_action,
-                &self.corr.calls,
-            );
-            fsm::enter_requires_action(slot, reason.map(Arc::<str>::from), now);
+            let turns = &self.corr.turns;
+            let reviewed = (raise.turns).is_some_and(|t| turns.is_reviewed(&agent_id, &t.own));
+            if raise.reviewer_may_decide && reviewed {
+                return;
+            }
+            let requests = &mut self.corr.action_requests;
+            requests.raise(agent_id, raise, &self.corr.calls);
+            fsm::enter_requires_action(slot, requests.reason(&agent_id), now);
         }
     }
 
@@ -1065,11 +1021,19 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
-        let resolved =
-            self.corr
-                .action_requests
-                .resolved(agent_id, by, is_requires_action(scene, agent_id));
-        if !resolved {
+        match by {
+            Resolution::Reviewer(turn) => self.corr.turns.review(agent_id, turn.clone()),
+            Resolution::Answered => self.corr.calls.answer(&agent_id),
+            Resolution::SubagentStarted => {
+                if let Some(dispatch) = self.corr.calls.answer_dispatch(&agent_id) {
+                    let approved = Resolution::Approved(dispatch.to_string());
+                    self.apply_user_action_resolved(scene, agent_id, &approved, now);
+                }
+                return;
+            }
+            Resolution::Turn(_) | Resolution::Approved(_) | Resolution::Elicitation => {}
+        }
+        if !(self.corr.action_requests).answer(agent_id, Seen::Resolved(by)) {
             return;
         }
         // omp writes a gated call's block before its approval request (the
@@ -1086,20 +1050,18 @@ impl Reducer {
 
     fn apply_rename(scene: &mut SceneState, agent_id: AgentId, label: &str, now: SystemTime) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
             fsm::rename(slot, label, now);
         }
     }
 
     /// Minted as a `Rename` is, so a slot brought back carries the label its
-    /// transcript last gave it. No liveness: the start it rides behind already
-    /// wrote that.
+    /// transcript or its path last gave it. No liveness: the start it rides
+    /// behind already wrote that.
     fn apply_label_hint(scene: &mut SceneState, agent_id: AgentId, label: &str) {
-        if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
-            if slot.label.yields_to_hint(&label) {
-                slot.label = label;
-            }
+        if let Some(slot) = scene.agents.get_mut(&agent_id)
+            && !slot.label.is_renamed()
+        {
+            slot.label = crate::state::SlotLabel::renamed(label);
         }
     }
 
@@ -1148,9 +1110,10 @@ impl Reducer {
     }
 
     /// The `Identity` arm — #221: the identity context a hook decoder attaches
-    /// ahead of an event that may be its session's first sight. Register-or-
-    /// back-fill, NOTHING else: no label change, no activity-state change, no
-    /// `last_event_at` refresh. The paired event right behind it carries those.
+    /// ahead of an event that may be its session's first sight, or the decode
+    /// entry behind a start. Register-or-back-fill, NOTHING else: no
+    /// activity-state change, no `last_event_at` refresh. The paired event
+    /// carries those.
     fn apply_identity(
         &mut self,
         scene: &mut SceneState,
@@ -1167,14 +1130,14 @@ impl Reducer {
             return;
         }
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            backfill_cwd(slot, ctx.cwd);
-            // A pid-less Identity must never DOWNGRADE a cached Some (e.g. an
-            // opencode plugin event following a shim-stamped one).
+            Self::backfill_cwd(slot, ctx.cwd);
+            // A pid-less Identity must never DOWNGRADE a stamped Some (e.g. a
+            // payload whose `_pid` the shim could not resolve in time).
             if pid.is_some() {
                 slot.pid = pid;
             }
-            // Identity is hook-only, so the process is alive: a JSONL-seeded
-            // unknown-cwd flag must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
+            // Identity is hook-only, so the process is alive: a registration that
+            // named no cwd must not keep `STALE_UNKNOWN_CWD_TIMEOUT` armed.
             slot.unknown_cwd = false;
         } else {
             let attempt = self.attempt(agent_id, AttemptKind::Identity, None);
@@ -1271,7 +1234,7 @@ impl Reducer {
             kind,
             parent: named
                 .or_else(|| self.corr.remembered_parent(id))
-                .or_else(|| self.corr.background.get(&id).copied()),
+                .or_else(|| self.corr.parent_links.get(&id).copied()),
         }
     }
 
@@ -1419,20 +1382,7 @@ impl Reducer {
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
-        if let Some(base) = backfill_cwd(slot, ctx.cwd) {
-            // `base` BYPASSES the `cwd_basename_label` chokepoint, so the
-            // same decode-boundary cap is applied here.
-            let derived = crate::state::SlotLabel::cwd_derived(crate::state::SlotLabel::join(
-                label_prefix_for(&slot.source),
-                &crate::source::decoder::ellipsize(
-                    base,
-                    crate::source::decoder::MAX_DECODED_FIELD_CHARS,
-                ),
-            ));
-            if slot.label.yields_to(&derived) {
-                slot.label = derived;
-            }
-        }
+        Self::backfill_cwd(slot, ctx.cwd);
         slot.last_event_at = now;
         if revive {
             self.revive_in_place(scene, agent_id, now);
@@ -1458,6 +1408,23 @@ impl Reducer {
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));
         }
+    }
+
+    /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
+    /// established one.
+    fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
+        if slot.cwd.as_os_str().is_empty() && !cwd.as_os_str().is_empty() {
+            Self::move_slot(slot, cwd);
+        }
+    }
+
+    /// Take `slot` to `cwd`, and its name too unless a rename gave it.
+    fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
+        if !slot.label.is_renamed() {
+            slot.label = crate::state::SlotLabel::from_cwd_or_prefix(&slot.source, cwd);
+        }
+        slot.unknown_cwd = false;
+        slot.cwd = Arc::from(cwd);
     }
 
     /// [`Reducer::register_slot`], recording the link it applies.
@@ -1491,22 +1458,8 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        // A hook-only source has no JSONL Rename — its prefix is minted here.
-        let prefix = label_prefix_for(source);
-        // The cwd is hook/transcript CONTENT — the `cwd_basename_label`
-        // chokepoint caps the label at the decode boundary.
-        let named = crate::source::decoder::cwd_basename_label(prefix, cwd);
-        let has_cwd = named.is_some();
-        let label = match named {
-            Some(l) => crate::state::SlotLabel::cwd_derived(l),
-            None => {
-                // Only an unknown-cwd ghost consumes an ordinal, so labels stay
-                // contiguous instead of skipping the preceding named sessions.
-                self.next_label_n += 1;
-                crate::state::SlotLabel::ordinal_ghost(format!("{prefix}#{}", self.next_label_n))
-            }
-        };
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
+        let label = crate::state::SlotLabel::from_cwd_or_prefix(source, cwd);
         scene.agents.insert(
             agent_id,
             AgentSlot {
@@ -1526,7 +1479,7 @@ impl Reducer {
                 running_ms: 0,
                 // A PARENTED slot came from an explicit subagent signal (e.g.
                 // Copilot's `subagent.started`, whose payload carries no cwd).
-                unknown_cwd: !has_cwd && parent_id.is_none(),
+                unknown_cwd: cwd.as_os_str().is_empty() && parent_id.is_none(),
                 parent_id,
                 pid: None,
                 model: None,
@@ -1544,186 +1497,23 @@ impl Reducer {
             .expect("the slot was inserted above")
     }
 
-    /// Hook transport only, on a source whose child hooks arrive unnamed under
-    /// the parent's key: with any Task in flight, a hook ToolUseStart/End, its
-    /// pre-use or a turn bracket for this AgentId is the child's work, so it is
-    /// dropped, but for the Task's own PostToolUse and a request member's end.
-    fn suppress_subagent_leak(
-        &mut self,
-        scene: &mut SceneState,
-        event: &AgentEvent,
-        id: AgentId,
-        now: SystemTime,
-    ) -> bool {
-        let calls = &self.corr.calls;
-        let in_task = calls.any_task_in_flight(&id);
-        let is_member =
-            |call: Option<&str>| call.is_some_and(|t| self.corr.action_requests.is_member(&id, t));
-        let suppress = match event {
-            // A member's start or pre-use too, so it counts alike whichever side
-            // of its gate it lands.
-            AgentEvent::ToolUseStart { .. } | AgentEvent::ToolUsePending { .. } => in_task,
-            // The Task's own end (its tool_use_id matches) drains it, and a
-            // member's is the outcome of the wait the parent shows (#951), which
-            // eating would strand in RequiresAction until the parent's next own
-            // event or the stale sweep.
-            AgentEvent::ToolUseEnd { tool_use_id, .. } => {
-                let is_task_self_end =
-                    (tool_use_id.as_deref()).is_some_and(|t| calls.is_task_in_flight(&id, t));
-                in_task && !is_task_self_end && !is_member(tool_use_id.as_deref())
-            }
-            AgentEvent::TurnStart { .. } | AgentEvent::TurnEnd { .. } => in_task,
-            _ => false,
-        };
-        // A dropped end may be the parent's own call's, whose start was kept;
-        // a child's call never registered, its start dropped too.
-        if suppress
-            && let AgentEvent::ToolUseEnd {
-                tool_use_id: Some(call),
-                ..
-            } = event
-        {
-            self.corr.action_requests.retire(&id, call);
-            self.corr.calls.end(&id, call);
-        }
-        if suppress
-            && let Some(slot) = scene.agents.get_mut(&id)
-            && self.corr.action_requests.child_resumed(
-                id,
-                &self.corr.calls,
-                matches!(slot.state, ActivityState::RequiresAction { .. }),
-            )
-        {
-            let ctx = self.settle_ctx(slot);
-            fsm::settle(slot, ctx, now);
-        }
-        suppress
-    }
-
-    /// Delegation over the Tasks the call ledger holds in flight: marks the
-    /// parent Running("Delegating") when its Task start shows
-    /// ([`Self::start_shows`]) so it doesn't look asleep while subagents work.
-    /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
-    /// a drained parent Task means the subtree returned — cascade EXIT to the
-    /// DESCENDANTS, not the parent, so they leave before
-    /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
-    /// dispatch Start that names its call, and the End that drained one.
-    fn apply_delegation(
-        &mut self,
-        scene: &mut SceneState,
-        event: &AgentEvent,
-        observed: Option<Observed>,
-        now: SystemTime,
-        from: Transport,
-    ) -> bool {
-        match event {
-            AgentEvent::ToolUseStart {
-                agent_id,
-                tool_use_id: Some(tuid),
-                detail: Some(d),
-                ..
-            } if d.is_task() => {
-                let rose = observed.is_some_and(|o| o.rose);
-                let first_here = observed.is_some_and(|o| o.first_here);
-                if self.start_shows(scene, *agent_id, rose, first_here, from)
-                    && let Some(slot) = scene.agents.get_mut(agent_id)
-                {
-                    fsm::enter_delegating(slot, Some(Arc::<str>::from(tuid.as_str())), now);
-                }
-                true
-            }
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: Some(tuid),
-            } if observed.is_some_and(|o| o.drained) => {
-                // The drain skips the main arm, so it retires this member
-                // itself, and answers the request a denied dispatch's End
-                // is the outcome of.
-                let answered = self.corr.action_requests.drained(
-                    *agent_id,
-                    tuid,
-                    from,
-                    is_requires_action(scene, *agent_id),
-                );
-                let none_left = !self.corr.calls.any_task_in_flight(agent_id);
-                if let Some(slot) = scene.agents.get_mut(agent_id) {
-                    slot.last_event_at = now;
-                    if none_left && child_end_inference(slot).dispatch_end_ends_child(true) {
-                        self.pending_b1_cascades.insert(*agent_id, now);
-                    }
-                    // A parent showing its own call keeps it for that
-                    // call's own end.
-                    let shown_drained = matches!(
-                        &slot.state,
-                        ActivityState::Running {
-                            item: Some(ToolUse { tool_use_id: Some(t), .. }),
-                        } if **t == **tuid
-                    );
-                    let delegation_over = matches!(
-                        slot.state,
-                        ActivityState::Running {
-                            item: Some(ToolUse {
-                                kind: ToolKind::Task,
-                                ..
-                            })
-                        }
-                    ) && (none_left || shown_drained);
-                    if answered || delegation_over {
-                        let ctx = self.settle_ctx(slot);
-                        fsm::settle(slot, ctx, now);
-                    }
-                }
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Fire deferred b1 cascades whose [`B1_CASCADE_GRACE`] elapsed (#151). The
-    /// fire-time check IS the cancel mechanism: a due entry is discarded, not fired,
-    /// while its parent has a Task in flight, shows an untracked Task or is
-    /// `dispatching` one — no cancel-on-insert bookkeeping to drift from the ledger.
-    fn fire_pending_b1_cascades(
-        &mut self,
-        scene: &mut SceneState,
-        dispatching: Option<AgentId>,
-        now: SystemTime,
-    ) {
-        let due: Vec<AgentId> = self
-            .pending_b1_cascades
-            .iter()
-            .filter(|(_, armed)| elapsed_at_least(now, **armed, B1_CASCADE_GRACE))
-            .map(|(id, _)| *id)
-            .collect();
-        let mut fired = Vec::with_capacity(due.len());
-        for id in due {
-            self.pending_b1_cascades.remove(&id);
-            if self.corr.calls.any_task_in_flight(&id)
-                || scene.agents.get(&id).is_some_and(shows_untracked_task)
-                || dispatching == Some(id)
-            {
-                continue;
-            }
-            tracing::debug!(agent_id = ?id, "b1 grace elapsed — cascading completed subtree");
-            fired.push(id);
-        }
-        scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
-    }
-
-    /// Mark agents as exiting when they haven't emitted any event for longer
-    /// than their state-adaptive threshold. Uses `last_event_at` as the
-    /// liveness signal, NOT `state_started_at`, which only tracks the current
-    /// state's age.
+    /// Mark agents as exiting once their [silence](Correlation::silence) outlasts
+    /// their state-adaptive threshold. Uses `last_event_at` as the liveness
+    /// signal, NOT `state_started_at`, which only tracks the current state's age.
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
-        let requires_action =
-            |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
-        // A node gated by a `RequiresAction` relative is blocked with it, not dead: a
-        // subagent under a requires-action parent (its own permission event can land
-        // there, leaving it Running), or a parent over a requires-action subagent.
+        let silence = |slot: &AgentSlot| self.corr.silence(slot.last_event_at, now);
+        // A subagent under a requires-action parent is blocked with it, not dead:
+        // Claude Code reports the network host its sandboxed command asks for on
+        // the session (https://code.claude.com/docs/en/hooks#permissionrequest).
         let under_requires_action = tree.descendants_of(requires_action);
-        let over_requires_action = tree.ancestors_of(requires_action);
+        // A parent lives while a subagent waits or works inside its own window: one
+        // that ended its turn over a background child may idle on a shorter one. An
+        // idle subagent holds nobody, or a rename of it would keep a dead parent.
+        let over_live = tree.ancestors_of(|slot| {
+            !matches!(slot.state, ActivityState::Idle) && silence(slot) <= stale_threshold(slot)
+        });
         // A vouched ancestor's DELEGATED subtree inherits it: the probe
         // never vouches subagent ids, and a parked parent reads Running.
         let under_vouched_delegation = tree.descendants_of(|a| {
@@ -1735,10 +1525,10 @@ impl Reducer {
             .filter(|slot| slot.exiting_at.is_none())
             .filter_map(|slot| {
                 let id = slot.agent_id;
-                // A requires-action descendant never exempts a requires-action node, so a
-                // requires-action pair can't exempt each other (#238).
+                // No descendant exempts a requires-action node, so a requires-action
+                // pair can't exempt each other (#238).
                 if under_requires_action.contains(&id)
-                    || (!requires_action(slot) && over_requires_action.contains(&id))
+                    || (!requires_action(slot) && over_live.contains(&id))
                 {
                     return None;
                 }
@@ -1747,9 +1537,7 @@ impl Reducer {
                 if self.corr.vouch_fresh(&id, now) || under_vouched_delegation.contains(&id) {
                     return None;
                 }
-                let age = now
-                    .duration_since(slot.last_event_at)
-                    .unwrap_or(Duration::ZERO);
+                let age = silence(slot);
                 let threshold = stale_threshold(slot);
                 if age <= threshold {
                     return None;
@@ -1776,7 +1564,6 @@ impl Reducer {
         self.corr.action_requests.end_life(id);
         self.corr.turns.end_life(*id);
         self.corr.calls.end_life(id);
-        self.pending_b1_cascades.remove(id);
     }
 
     /// Removing a parent does NOT null any surviving child's `parent_id` — that
@@ -1799,9 +1586,10 @@ impl Reducer {
             self.remove_agent_correlation(&id);
             // Evict with the slot, else a same-id ghost inherits the vouch.
             self.corr.recent_proof_of_life.remove(&id);
-            // A resurrect keeps `tokens_used`, `tool_call_count` and `model`, so
-            // it keeps the records behind them.
+            // A resurrect keeps `tokens_used`, `tool_call_count` and `model` and refuses
+            // its last life's replays, so it keeps the records behind both.
             self.corr.counted_readings.forget(&id);
+            self.corr.met_replies.forget(&id);
             self.corr.calls.forget(&id);
             self.corr.model_set_by_info.remove(&id);
             self.corr.reading_holders.release(id, now);
@@ -1821,11 +1609,8 @@ struct WireIds<'a> {
     copy: Option<&'a CopyId>,
 }
 
-fn is_requires_action(scene: &SceneState, id: AgentId) -> bool {
-    scene
-        .agents
-        .get(&id)
-        .is_some_and(|s| matches!(s.state, ActivityState::RequiresAction { .. }))
+fn requires_action(slot: &AgentSlot) -> bool {
+    matches!(slot.state, ActivityState::RequiresAction { .. })
 }
 
 #[cfg(test)]

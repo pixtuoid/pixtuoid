@@ -1,6 +1,5 @@
 import { getPreferenceValues } from "@raycast/api";
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,7 +9,9 @@ import { promisify } from "node:util";
 import type { SourceStatus } from "./contract";
 import type { OutcomeRow } from "./contract-outcome";
 import { rowsOf } from "./conforms";
+import type { Change } from "./offer";
 import { LaunchFailedError, launchUntilReady } from "./launch";
+import { findOnShellPath, isExecutable, onPath } from "./path";
 // Pinned against the binary by `cli_packaging`'s `the_floating_launch_contract_holds`.
 import floatingLaunch from "../contract/floating-launch.json";
 import outcomeRowSchema from "../contract/outcome-row.schema.json";
@@ -21,10 +22,8 @@ const pExecFile = promisify(execFile);
 /** A row of `pixtuoid sources --json`. */
 export type { SourceStatus };
 
-/** A row of `pixtuoid connect|disconnect <id> --json`: `outcome` ∈
- *  `"connected" | "disconnected" | "failed"`, with the human detail on failure in
- *  the optional `message`. (`"no_op"` comes only from `pixtuoid sources set`,
- *  which this extension never calls.) */
+/** A row of `pixtuoid connect|disconnect <id> --json`. Its `outcome` is never
+ *  `"no_op"`: only `pixtuoid sources set` returns that. */
 export type { OutcomeRow };
 
 /** The UI distinguishes this (offer the preference / install docs) from a
@@ -42,56 +41,19 @@ function expandTilde(p: string): string {
   return p;
 }
 
-function isExecutable(p: string): boolean {
-  try {
-    accessSync(p, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-let cachedAutoDetect: string | undefined;
-
 /**
- * Resolve the pixtuoid binary. Raycast runs extensions in a Node subprocess
- * with a MINIMAL PATH (no Homebrew / Cargo / npm-global dirs), so a bare
- * `pixtuoid` lookup fails for most installs — we resolve an absolute path.
- * The preference is re-read every call so changing it + Refresh takes effect
- * immediately; only the EXPENSIVE auto-detect is memoized for the process's life.
+ * Resolve the pixtuoid binary, on the `PATH` this process then runs it with.
+ * The preference is re-read and the dirs are searched on every call, so a new
+ * preference or a new install takes effect at the next Refresh.
  */
 export async function resolveBinary(): Promise<string> {
-  const { binaryPath } = getPreferenceValues<Preferences>();
-  if (binaryPath && binaryPath.trim()) {
-    const p = expandTilde(binaryPath.trim());
-    if (isExecutable(p)) return p;
-    throw new BinaryNotFoundError();
-  }
-
-  if (cachedAutoDetect) return cachedAutoDetect;
-
-  const shell = process.env.SHELL || "/bin/zsh";
-  try {
-    const { stdout } = await pExecFile(shell, ["-lc", "command -v pixtuoid"], {
-      timeout: 5000,
-    });
-    const p = stdout.trim();
-    if (p && isExecutable(p)) return (cachedAutoDetect = p);
-  } catch {
-    // Login-shell resolution failed (e.g. non-interactive guard) — fall through.
-  }
-
-  const candidates = [
-    "/opt/homebrew/bin/pixtuoid",
-    "/usr/local/bin/pixtuoid",
-    join(homedir(), ".cargo", "bin", "pixtuoid"),
-    join(homedir(), ".local", "bin", "pixtuoid"),
-  ];
-  for (const c of candidates) {
-    if (isExecutable(c)) return (cachedAutoDetect = c);
-  }
-
-  throw new BinaryNotFoundError();
+  const found = await findOnShellPath(() => {
+    const chosen = getPreferenceValues<Preferences>().binaryPath?.trim();
+    const p = chosen ? expandTilde(chosen) : onPath("pixtuoid");
+    return p && isExecutable(p) ? p : undefined;
+  }, process.env.SHELL || "/bin/zsh");
+  if (!found) throw new BinaryNotFoundError();
+  return found;
 }
 
 /** Run pixtuoid with `args` — no shell, so a source id can never be interpreted
@@ -119,13 +81,12 @@ export async function getSources(): Promise<SourceStatus[]> {
   return rowsOf<SourceStatus>(out, sourceStatusSchema, "sources --json");
 }
 
-export async function toggleSource(id: string, connected: boolean): Promise<OutcomeRow> {
-  const cmd = connected ? "disconnect" : "connect";
-  const out = await runPixtuoid([cmd, id, "--json"]);
-  const row = rowsOf<OutcomeRow>(out, outcomeRowSchema, `${cmd} --json`)[0];
+export async function changeSource(id: string, change: Change): Promise<OutcomeRow> {
+  const out = await runPixtuoid([change, id, "--json"]);
+  const row = rowsOf<OutcomeRow>(out, outcomeRowSchema, `${change} --json`)[0];
   // An empty array means the change was NOT applied — never a silent success.
   if (!row) {
-    throw new Error(`pixtuoid ${cmd} ${id} returned no outcome`);
+    throw new Error(`pixtuoid ${change} ${id} returned no outcome`);
   }
   return row;
 }

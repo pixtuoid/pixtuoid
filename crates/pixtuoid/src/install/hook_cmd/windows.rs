@@ -1,20 +1,34 @@
-//! The Windows form of a shell-run hook `command`, compiled on every OS so that it
-//! unit-tests off Windows, and the 8.3 lookup, which can't be.
+//! The Windows form of a shell-run hook `command`, compiled on every OS since a config
+//! synced from Windows is read there too, and the 8.3 lookup, which can't be.
 
 use anyhow::Result;
 
-/// The Windows hook `command`, `<path> --source <name>`. It takes the source as a flag,
-/// since cmd has no `VAR=value cmd` env prefix.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "only the Windows installer calls it off test")
-)]
-pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
-    Ok(format!(
-        "{}{}{source}",
-        windows_word(path)?,
-        super::SOURCE_FLAG
-    ))
+/// The Windows hook `command`, `<path> --source <name>`. The source rides a flag, since the
+/// env prefix that the Unix form puts it in is POSIX shell syntax
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01>).
+pub(super) fn windows_hook_command(path: &str, source: &str) -> String {
+    format!("{}{}{source}", windows_word(path), super::SOURCE_FLAG)
+}
+
+/// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
+/// through v0.24.0 did, always unquoted. The whole of it is compared because no part is
+/// pixtuoid's alone: a shim can be renamed, and another program can take the flag, as the
+/// bridge that `kimi`'s `is_managed_command` cites does.
+pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
+    let path = windows_program(command);
+    let bare = format!("{path}{}{source}", super::SOURCE_FLAG);
+    is_absolute(&path) && (command == bare || command == windows_hook_command(&path, source))
+}
+
+/// Whether `path` starts at a drive's root or a network share. `Path::is_absolute` goes by
+/// the rules of the OS it runs on
+/// (<https://doc.rust-lang.org/1.100.0/std/path/struct.Path.html#method.is_absolute>).
+pub(super) fn is_absolute(path: &str) -> bool {
+    match path.as_bytes() {
+        [b'\\' | b'/', b'\\' | b'/', ..] => true,
+        [drive, b':', b'\\' | b'/', ..] => drive.is_ascii_alphabetic(),
+        _ => false,
+    }
 }
 
 /// `path` as the program of a Windows hook `command`: bare where it [`reads_literally`],
@@ -36,30 +50,31 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2956-L2960>,
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
 ///   and cmd would take any escape of one as part of the path.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "only the Windows installer calls it off test")
-)]
-pub(crate) fn windows_word(path: &str) -> Result<String> {
-    // No file has one
-    // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
-    // but an override can name a missing file, and one of these would end the quoted
-    // path or the line.
-    if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
-        anyhow::bail!(
-            "the hook binary path {} contains {bad:?}, which no Windows file name can; \
-             check {}",
-            crate::display_path(std::path::Path::new(path)),
-            crate::install::io::HOOK_OVERRIDE_ENV
-        );
-    }
+pub(crate) fn windows_word(path: &str) -> String {
     let mut rest = path.chars();
-    Ok(match rest.next() {
+    match rest.next() {
         Some(first) if !path.chars().all(reads_literally) => {
             format!("{first}\"{}\"", rest.as_str())
         }
         _ => path.to_string(),
-    })
+    }
+}
+
+/// Refuse a `path` that holds a `"` or a control character, which no Windows file
+/// name can
+/// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>)
+/// but an override can: cmd's `set PIXTUOID_HOOK="C:\..."` keeps its quotes
+/// (<https://ss64.com/nt/set.html>). One would end [`windows_word`]'s quoted path or
+/// the line, and a path that starts with a quote is relative.
+pub(crate) fn refuse_unnameable(path: &str) -> Result<()> {
+    if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
+        anyhow::bail!(
+            "the hook binary path {path} contains {bad:?}, which no Windows file name can; \
+             check {}",
+            crate::install::io::HOOK_OVERRIDE_ENV
+        );
+    }
+    Ok(())
 }
 
 /// Whether cmd and PowerShell both take `c` as itself inside an unquoted path. An
@@ -88,8 +103,15 @@ pub(crate) fn windows_program(command: &str) -> String {
         .collect()
 }
 
+/// The DOS 8.3 short form of an existing path, `None` when the call fails. It
+/// can keep a metacharacter: a component with no short name comes back long,
+/// and one that already fits 8.3 is its own short name
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
+/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
+/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
+/// So every consumer re-checks it.
 #[cfg(windows)]
-pub(super) fn short_path_windows(long: &str) -> Option<String> {
+pub(crate) fn windows_short_path(long: &str) -> Option<String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
@@ -117,8 +139,7 @@ pub(super) fn short_path_windows(long: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
-    use crate::install::verify::{ShimRef, shell_shim_ref};
+    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim, shell_shim};
 
     #[test]
     fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
@@ -129,7 +150,7 @@ mod tests {
             r"C:\Users\José王\h.exe",
             r"\\srv\share\h.exe",
         ] {
-            assert_eq!(windows_word(bare).unwrap(), bare);
+            assert_eq!(windows_word(bare), bare);
         }
         for (path, word) in [
             (r"C:\Files (x86)\h.exe", r#"C":\Files (x86)\h.exe""#),
@@ -138,7 +159,7 @@ mod tests {
             (r"C:/tools/h.exe", r#"C":/tools/h.exe""#),
             (r"\\srv\a b\h.exe", r#"\"\srv\a b\h.exe""#),
         ] {
-            assert_eq!(windows_word(path).unwrap(), word);
+            assert_eq!(windows_word(path), word);
         }
     }
 
@@ -156,29 +177,18 @@ mod tests {
             "Jos\u{C3}\u{81}",
         ] {
             let path = format!(r"C:\{dir}\pixtuoid-hook.exe");
-            let command = windows_hook_command(&path, "codewhale").unwrap();
+            let command = windows_hook_command(&path, "codewhale");
             for command in [format!("{command}{EVENT_FLAG}session_start"), command] {
-                assert_eq!(
-                    shell_shim_ref(&command),
-                    ShimRef::Absolute(path.clone().into()),
-                    "{command}"
-                );
+                assert_eq!(shell_shim(&command), Some(path.clone().into()), "{command}");
                 assert!(invokes_shim(&command), "{command}");
             }
         }
     }
 
     #[test]
-    fn a_path_no_windows_file_can_have_is_refused_without_terminal_unsafe_chars() {
+    fn a_path_no_windows_file_can_have_is_refused() {
         for bad in ['"', '\n', '\r', '\x1A', '\x1B'] {
-            let err = windows_hook_command(&format!("C:\\a{bad}\u{202E}b\\h.exe"), "codex")
-                .unwrap_err()
-                .to_string();
-            assert!(
-                !err.chars()
-                    .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-                "{err:?}"
-            );
+            refuse_unnameable(&format!("C:\\a{bad}b\\h.exe")).unwrap_err();
         }
     }
 
@@ -205,14 +215,16 @@ mod tests {
         };
         vec![
             // <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>,
-            // and Node's for Kimi's `shell: true`
-            // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>,
-            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>).
-            ("Reasonix, Kimi", cmd(format!("/d /s /c \"{command}\""))),
-            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/hooks/executor.rs#L1650-L1656>;
-            // agy passes the command to cmd "exactly as written"
-            // (<https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md>, 1.5.8).
-            ("CodeWhale, agy", cmd(format!("/C {command}"))),
+            // Node's for Kimi's `shell: true`
+            // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>,
+            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>),
+            // and, without `/d`, agy's (`target::ANTIGRAVITY`).
+            (
+                "Reasonix, Kimi, agy",
+                cmd(format!("/d /s /c \"{command}\"")),
+            ),
+            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/hooks/executor.rs#L1662-L1668>
+            ("CodeWhale", cmd(format!("/C {command}"))),
             ("Codex, cmd", cmd(format!("/c \"{command}\""))),
             ("Codex, Windows PowerShell", powershell("powershell.exe")),
             ("Codex, PowerShell", powershell("pwsh.exe")),
@@ -237,11 +249,11 @@ mod tests {
         ] {
             let dir = root.path().join(dir);
             std::fs::create_dir(&dir).unwrap();
-            let shim = dir.join(crate::install::io::hook_sibling_name());
+            let shim = dir.join(crate::install::io::hook_file_name());
             std::fs::copy(&exe, &shim).unwrap();
             let shim = shim.to_str().unwrap();
             for path in [shim.to_string(), shim.replace('\\', "/")] {
-                let command = windows_hook_command(&path, "codex").unwrap();
+                let command = windows_hook_command(&path, "codex");
                 for (host, mut shell) in host_shells(&command) {
                     let out = shell.output().unwrap();
                     if out.status.code() != RAN {
@@ -261,9 +273,9 @@ mod tests {
     // only pin that the two-call length-then-fill pattern doesn't mis-size.
     #[cfg(windows)]
     #[test]
-    fn short_path_windows_resolves_an_existing_dir() {
+    fn windows_short_path_resolves_an_existing_dir() {
         let tmp = std::env::temp_dir();
-        let got = short_path_windows(&tmp.to_string_lossy());
+        let got = windows_short_path(&tmp.to_string_lossy());
         assert!(
             got.is_some_and(|s| !s.is_empty()),
             "GetShortPathNameW must resolve an existing dir to a non-empty path"

@@ -1,6 +1,6 @@
 use super::*;
 use crate::tui::geometry::CellArea;
-use pixtuoid_scene::layout::{Point, Size};
+use pixtuoid_scene::layout::{FixtureKind, Point, Size};
 
 #[test]
 fn coffee_machine_hit_test_returns_false_for_origin() {
@@ -96,25 +96,18 @@ fn dense_room_1_has_coat_rack_and_doormat() {
             continue;
         }
         saw_dual = true;
-        let mr = layout.meeting_rooms[1].bounds;
-        assert!(mr.width > 20, "seed {seed}: dense room 1 hosts the rack");
-        let cx = mr.x + mr.width - 5;
-        let cy = mr.y + mr.height / 2 - 4;
-        assert_eq!(
-            hit_test_furniture(&layout, CellArea::half_block(cx, CellArea::row_of(cy + 3))),
-            Some("Coat Rack"),
-            "seed {seed}: room 1 must hover its own coat rack"
-        );
-        let mat_x = mr.x + mr.width + 1;
-        let mat_y = mr.y + mr.height / 2 - 2;
-        assert_eq!(
-            hit_test_furniture(
-                &layout,
-                CellArea::half_block(mat_x + 1, CellArea::row_of(mat_y + 2))
-            ),
-            Some("Doormat"),
-            "seed {seed}: room 1 must hover its own doormat"
-        );
+        let room = 1;
+        let b = layout.meeting_rooms[room].bounds;
+        for (kind, label) in [
+            (FixtureKind::CoatRack { room }, "Coat Rack"),
+            (FixtureKind::Doormat { room }, "Doormat"),
+        ] {
+            let cell = (CellArea::row_of(b.y)..CellArea::row_of(b.y + b.height))
+                .flat_map(|row| (b.x..layout.buf_w).map(move |x| CellArea::half_block(x, row)))
+                .find(|cell| layout.fixture_at(cell.bounds()) == Some(kind))
+                .unwrap_or_else(|| panic!("seed {seed}: room 1 has its own {label}"));
+            assert_eq!(hit_test_furniture(&layout, cell), Some(label));
+        }
     }
     assert!(saw_dual, "192x160 seeds 0..10 must reach a dual floor");
 }
@@ -424,7 +417,7 @@ fn the_neon_sign_raises_no_tooltip() {
     let cell = CellArea::half_block(board.x, CellArea::row_of(board.y));
     assert_eq!(
         layout.fixture_at(cell.bounds()),
-        Some(pixtuoid_scene::layout::FixtureKind::NeonSign)
+        Some(FixtureKind::NeonSign)
     );
     assert_eq!(hit_test_furniture(&layout, cell), None);
 }

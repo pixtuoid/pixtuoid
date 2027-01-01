@@ -148,14 +148,6 @@ const { floating = false } = Astro.props;
   })();
 </script>
 
-<style is:global>
-  /* What the sticky bar covers, the browser counts as out of view: a link focused under it
-     scrolls clear (https://www.w3.org/WAI/WCAG22/Techniques/css/C43). */
-  html:has(.nav:not(.nav--floating)) {
-    scroll-padding-top: var(--nav-h);
-  }
-</style>
-
 <style>
   /* Default: the sticky bar (the wings + 404). */
   .nav {
@@ -395,13 +387,6 @@ const { floating = false } = Astro.props;
     .nav__toggle {
       width: 44px;
       height: 44px;
-    }
-  }
-  /* With script the home page's nav lies bare over the office, so its focus rings take the ink
-     global.css tunes for that ground. */
-  @media (scripting: enabled) {
-    .nav--floating {
-      --focus-ring: var(--office-ink);
     }
   }
   /* Scripting off: nothing opens the burger or the Docs menu or flips the theme,

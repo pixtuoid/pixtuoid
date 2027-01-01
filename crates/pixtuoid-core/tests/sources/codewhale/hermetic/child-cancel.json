@@ -1,0 +1,23 @@
+{
+  "fixtures": [
+    {
+      "match": {"systemMessage": "You are a trusted Fleet scout"},
+      "response": {"content": "{stream}"},
+      "latency": 500,
+      "chunkSize": 4
+    },
+    {
+      "match": {"toolResultContains": "\"status\":\"running\"", "sequenceIndex": 0},
+      "response": {
+        "content": "HERMETIC-STREAM",
+        "toolCalls": [{"name": "agent", "arguments": {"action": "wait", "until": "all"}}]
+      },
+      "latency": 500
+    },
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "agent", "arguments": {"action": "start", "type": "explore", "prompt": "CHILD-TASK: read NOTE.txt and report its text."}}]},
+      "latency": 300
+    }
+  ]
+}

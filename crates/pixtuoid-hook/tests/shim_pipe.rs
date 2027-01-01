@@ -129,7 +129,7 @@ async fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
             .env("PIXTUOID_SOCKET", &name2)
             .env_remove("PIXTUOID_SOURCE")
             .env("DEEPSEEK_WORKSPACE", r"C:\repo\myproj")
-            .env("DEEPSEEK_TOOL_NAME", "exec_shell")
+            .env("DEEPSEEK_TOOL_NAME", "bash")
             .env("DEEPSEEK_TOOL_ARGS", r#"{"command":"dir"}"#)
             .args(["--source", "codewhale", "--event", "tool_call_before"])
             .stdin(Stdio::piped())
@@ -158,7 +158,7 @@ async fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
         line.contains(r#""cwd":"C:\\repo\\myproj""#),
         "cwd from DEEPSEEK_WORKSPACE, not stdin: {line:?}"
     );
-    assert!(line.contains(r#""tool":"exec_shell""#), "{line:?}");
+    assert!(line.contains(r#""tool":"bash""#), "{line:?}");
     assert!(
         line.contains(r#""_pixtuoid_source":"codewhale""#),
         "{line:?}"

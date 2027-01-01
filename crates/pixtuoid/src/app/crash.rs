@@ -1,19 +1,14 @@
-//! Crash reporting: the panic hook that restores the terminal, appends a
-//! timestamped backtrace to [`crate::run_log::crash_log_path`], and prints a
+//! Crash reporting: the panic hook that appends a timestamped backtrace to
+//! [`crate::run_log::crash_log_path`], restores the terminal, and prints a
 //! pre-filled GitHub issue URL.
+
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
 pub(crate) fn install_crash_hook() {
     // stderr's color rule, so a launcher reading the notice through a pipe gets
     // plain text.
     let color = crate::term::stderr_color();
     std::panic::set_hook(Box::new(move |info| {
-        // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
-        // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
-        let _ = crate::tui::unwind_terminal_modes(
-            &mut std::io::stdout(),
-            crossterm::terminal::disable_raw_mode,
-        );
-
         let version = env!("CARGO_PKG_VERSION");
         let crash_path = crate::run_log::crash_log_path();
         #[expect(
@@ -44,6 +39,14 @@ pub(crate) fn install_crash_hook() {
         // the runtime log does.
         let saved = crate::run_log::open_private_append(&crash_path, std::fs::OpenOptions::new())
             .and_then(|mut f| std::io::Write::write_all(&mut f, report.as_bytes()));
+
+        // Held, or the painter's next frame, on a thread that has not panicked,
+        // lands on the restored shell. Taken once the report is saved: a write to a
+        // reader that stopped holds it without end.
+        let mut out = std::io::stdout().lock();
+        // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
+        // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
+        let _ = crate::tui::unwind_terminal_modes(&mut out, crossterm::terminal::disable_raw_mode);
 
         let issue_url = build_issue_url(version, &location, &bt_str);
 
@@ -83,6 +86,11 @@ pub(crate) fn install_crash_hook() {
         );
         // Not `eprintln!`: a panic inside the hook aborts the process.
         let _ = std::io::Write::write_all(&mut std::io::stderr(), notice.as_bytes());
+        // Released here, the lock lets a waiting frame out before the abort; an
+        // unwinding build goes on, and prints.
+        if cfg!(panic = "abort") {
+            std::mem::forget(out);
+        }
     }));
 }
 
@@ -162,19 +170,14 @@ fn public_location(location: &str) -> String {
 }
 
 fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 2);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            _ => {
-                use std::fmt::Write;
-                let _ = write!(out, "%{b:02X}");
-            }
-        }
-    }
-    out
+    /// All but the unreserved characters
+    /// (<https://www.rfc-editor.org/rfc/rfc3986#section-2.3>).
+    const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    utf8_percent_encode(s, ESCAPED).to_string()
 }
 
 #[cfg(test)]
@@ -310,6 +313,92 @@ mod tests {
         );
     }
 
+    /// A thread parked in a write no one reads holds stdout for good.
+    #[cfg(unix)]
+    #[test]
+    fn the_report_is_saved_while_another_thread_holds_stdout() {
+        const CHILD: &str = "PIXTUOID_CRASH_HOOK_HELD_STDOUT_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            install_crash_hook();
+            let (held, holds) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _stdout = std::io::stdout().lock();
+                held.send(()).unwrap();
+                loop {
+                    std::thread::park();
+                }
+            });
+            holds.recv().unwrap();
+            panic!("deliberate panic: the crash-hook held-stdout probe");
+        }
+        let state = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                &this_test("the_report_is_saved_while_another_thread_holds_stdout"),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let log = state.path().join("pixtuoid/crash.log");
+        let saved = pixtuoid_core::harness::wait_until(
+            &format!("a report at {}", log.display()),
+            std::time::Duration::from_secs(20),
+            || Ok(std::fs::read_to_string(&log).is_ok_and(|t| t.contains("held-stdout probe"))),
+        );
+        child.kill().unwrap();
+        child.wait().unwrap();
+        saved.unwrap();
+    }
+
+    /// The painter runs on while the hook reports another thread's panic.
+    #[cfg(unix)]
+    #[test]
+    fn no_frame_lands_between_the_restore_and_the_notice() {
+        const CHILD: &str = "PIXTUOID_CRASH_HOOK_PAINTER_CHILD";
+        const FRAME: &str = "<frame>";
+        if std::env::var_os(CHILD).is_some() {
+            install_crash_hook();
+            let (painting, painted) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                loop {
+                    let _ = std::io::Write::write_all(&mut std::io::stdout(), FRAME.as_bytes());
+                    let _ = painting.send(());
+                }
+            });
+            painted.recv().unwrap();
+            panic!("deliberate panic: the crash-hook painter probe");
+        }
+        let state = tempfile::tempdir().unwrap();
+        // One pipe, so the two streams keep their order.
+        let (mut said, tx) = std::io::pipe().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                &this_test("no_frame_lands_between_the_restore_and_the_notice"),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .stdout(tx.try_clone().unwrap())
+            .stderr(tx);
+        let mut running = child.spawn().unwrap();
+        // It holds this process's ends of the pipe.
+        drop(child);
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut said, &mut out).unwrap();
+        running.wait().unwrap();
+        let out = String::from_utf8_lossy(&out);
+        let (_, after) = out.split_once(LEAVE_ALT_SCREEN).expect("the restore");
+        let (between, _) = after.split_once("crashed").expect("the notice");
+        assert!(!between.contains(FRAME), "{between:?}");
+    }
+
     /// The notice points at the crash log only when it was written; one that
     /// can't be is said to be unsaved, with why.
     #[cfg(unix)]
@@ -407,18 +496,6 @@ mod tests {
     }
 
     #[test]
-    fn percent_encode_ascii() {
-        assert_eq!(percent_encode("hello"), "hello");
-        assert_eq!(percent_encode("a b"), "a%20b");
-    }
-
-    #[test]
-    fn percent_encode_special_chars() {
-        assert_eq!(percent_encode("#&="), "%23%26%3D");
-        assert_eq!(percent_encode("a\nb"), "a%0Ab");
-    }
-
-    #[test]
     fn the_issue_link_names_the_bug_form_and_fills_only_its_text_fields() {
         const FORM: &str = "bug_report.yml";
         let yaml = crate::test_io::repo_file(&format!(".github/ISSUE_TEMPLATE/{FORM}"));
@@ -513,6 +590,14 @@ mod tests {
     fn the_issue_link_leaves_out_functions_without_a_name() {
         let url = build_issue_url("0.4.0", "f.rs:1:1", "   0: <unknown>\n   1: main\n");
         assert!(url.ends_with(&percent_encode("\n\n   1: main\n")), "{url}");
+    }
+
+    #[test]
+    fn the_issue_link_escapes_what_a_functions_name_holds() {
+        let frame = "1: a_b::run::<dyn Iterator<Item = &u8>>::{closure#0}\n";
+        let url = build_issue_url("0.4.0", "f.rs:1:1", frame);
+        let escaped = "%0A1%3A%20a_b%3A%3Arun%3A%3A%3Cdyn%20Iterator%3CItem%20%3D%20%26u8%3E%3E%3A%3A%7Bclosure%230%7D%0A";
+        assert!(url.ends_with(escaped), "{url}");
     }
 
     #[test]

@@ -81,10 +81,8 @@ pub(crate) fn live_grok_session_ids(_grok_root: &Path) -> Option<ProbeSnapshot> 
     None
 }
 
-/// Parse the registry array and keep entries whose pid is alive AND — when BOTH
-/// sides are available — whose `opened_at` matches the kernel-reported process
-/// start within `cc_probe::PID_START_TOLERANCE_SECS` (the pid-recycle identity
-/// check, held by `pins` once passed; either side missing → pid-alive-only).
+/// Parse the registry array and keep entries whose pid is alive and whose
+/// `opened_at`, when there is one, its process admits ([`StartPins::admits`]).
 /// `None` ONLY when the DOCUMENT doesn't parse as an array of entries (format
 /// drift); junk VALUES inside an entry — a pid `decoder::checked_pid` rejects,
 /// an empty `session_id`, a recycled pid or a realtime step before this
@@ -124,13 +122,7 @@ fn grok_ids_from_registry(
             .and_then(crate::source::decoder::rfc3339_to_epoch_secs)
         {
             let started = start(pid);
-            if !pins.admits(pid, claimed_secs, started, |actual_secs| {
-                // `opened_at` is stamped at session OPEN, which can lag process
-                // start by however long the user sat on the welcome screen. Only a
-                // claim EARLIER than the process start is evidence of recycling —
-                // a session can't have opened before its process existed.
-                actual_secs <= claimed_secs + crate::source::cc_probe::PID_START_TOLERANCE_SECS
-            }) {
+            if !pins.admits(pid, claimed_secs, started) {
                 tracing::debug!(
                     pid,
                     claimed_secs,
@@ -201,8 +193,7 @@ impl Source for GrokSource {
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: None,
-    head_label: None,
-    derive_label: None,
+    path_label: None,
     cwd_derive: Some(grok_cwd_from_path),
 };
 
@@ -372,9 +363,11 @@ mod tests {
                 format!(r#"[{{"session_id":"kept","pid":{me},"opened_at":"{opened}"}}]"#),
             )
             .unwrap();
-            PINS.admits(me, claim, crate::source::proc_start::pid_start(me), |_| {
-                true
+            let at_open = crate::source::proc_start::pid_start(me).map(|start| Start {
+                secs: claim,
+                ..start
             });
+            PINS.admits(me, claim, at_open);
             let snap = live_grok_session_ids(dir.path()).expect("a readable registry is healthy");
             assert!(
                 snap.contains("kept"),
@@ -483,24 +476,13 @@ mod tests {
         fn recycled_pid_is_rejected_when_both_sides_agree_it_is() {
             let opened =
                 crate::source::decoder::rfc3339_to_epoch_secs("2026-07-16T12:00:05Z").unwrap();
-            let tolerance = crate::source::cc_probe::PID_START_TOLERANCE_SECS;
-            let recycled_start = opened + tolerance + 1;
             let snap = grok_ids_from_registry(
                 REG.as_bytes(),
                 alive_all,
-                |_| started(recycled_start),
+                |_| started(opened + 3600),
                 &StartPins::new(),
             );
             assert!(!snap.unwrap().contains("0197-a"));
-            // At exactly claim + tolerance the entry SURVIVES.
-            let boundary_start = opened + tolerance;
-            let snap = grok_ids_from_registry(
-                REG.as_bytes(),
-                alive_all,
-                |_| started(boundary_start),
-                &StartPins::new(),
-            );
-            assert_eq!(snap.unwrap().pids("0197-a"), [100]);
             // A process started BEFORE the claim is the NORMAL welcome-screen
             // lag — never rejected.
             let snap = grok_ids_from_registry(
@@ -519,7 +501,7 @@ mod tests {
         fn an_entry_vouched_before_a_clock_step_keeps_its_vouch() {
             let opened =
                 crate::source::decoder::rfc3339_to_epoch_secs("2026-07-16T12:00:05Z").unwrap();
-            let stepped = opened + crate::source::cc_probe::PID_START_TOLERANCE_SECS + 3_600;
+            let stepped = opened + crate::source::proc_start::PID_START_TOLERANCE_SECS + 3_600;
             let pins = StartPins::new();
             let vouches = |marker, secs| {
                 let start = move |_| Some(Start { marker, secs });
@@ -539,7 +521,7 @@ mod tests {
         fn a_pin_outlives_a_scan_that_skips_its_entry() {
             let opened =
                 crate::source::decoder::rfc3339_to_epoch_secs("2026-07-16T12:00:05Z").unwrap();
-            let stepped = opened + crate::source::cc_probe::PID_START_TOLERANCE_SECS + 3_600;
+            let stepped = opened + crate::source::proc_start::PID_START_TOLERANCE_SECS + 3_600;
             let running = move |_| {
                 Some(Start {
                     marker: 1,

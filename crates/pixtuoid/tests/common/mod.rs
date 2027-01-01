@@ -24,7 +24,7 @@ macro_rules! make_draw_ctx {
 }
 
 pub(crate) fn fixture_scene(now: std::time::SystemTime) -> pixtuoid_core::SceneState {
-    use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+    use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
     use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
     use std::sync::Arc;
 
@@ -36,8 +36,7 @@ pub(crate) fn fixture_scene(now: std::time::SystemTime) -> pixtuoid_core::SceneS
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("tu_a".into()),
-                    detail: Some("Write".into()),
-                    kind: ToolKind::Edit,
+                    tool: CalledTool::Detail("Write".into()),
                 }),
             },
         ),
@@ -116,7 +115,8 @@ pub(crate) fn render_hash(
 /// than into the crate dir.
 ///
 /// A fake of each plugin host's CLI leads PATH, since connecting one runs its
-/// `plugin` commands.
+/// `plugin` commands. A connect gets a stand-in shim, since `-p pixtuoid` alone builds
+/// none for it to locate.
 #[cfg(unix)]
 pub(crate) fn isolated(args: &[&str], home: &std::path::Path) -> std::process::Command {
     use std::os::unix::fs::PermissionsExt;
@@ -139,6 +139,7 @@ pub(crate) fn isolated(args: &[&str], home: &std::path::Path) -> std::process::C
             pixtuoid_core::source::hook::SOCKET_ENV,
             home.join("hook.sock"),
         )
+        .env("PIXTUOID_HOOK", "/usr/bin/true")
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
     if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         cmd.env("LLVM_PROFILE_FILE", profile);

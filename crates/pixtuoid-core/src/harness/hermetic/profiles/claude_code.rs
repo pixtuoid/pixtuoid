@@ -16,14 +16,7 @@ const TUI: tui::Tui = tui::Tui {
             corners: None,
         },
     },
-    gates: &[tui::Gate {
-        shows: "Do you want to proceed?",
-        keys: &[tui::Key::Esc],
-        // Past the 6 s an unanswered dialog waits before it fires `Notification`
-        // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
-        // 150 ms it ignores keys for (`AM=150`).
-        dwell: std::time::Duration::from_secs(7),
-    }],
+    gates: &[GATE],
     // Esc interrupts the running turn, a subagent's with it
     // (`claude_code/fixtures/subagent-interrupt-hermetic`).
     cancel: &[tui::Key::Esc],
@@ -31,12 +24,41 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
+/// The dialog a Bash call raises, cancelled (`claude_code/screens/gate.txt`).
+const GATE: tui::Gate = tui::Gate {
+    shows: "Do you want to proceed?",
+    keys: &[tui::Key::Esc],
+    // Past the 6 s an unanswered dialog waits before it fires `Notification`
+    // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
+    // 150 ms it ignores keys for (`AM=150`).
+    dwell: std::time::Duration::from_secs(7),
+};
+
+/// [`TUI`] answering its dialog "Yes", the choice it opens on.
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
+};
+
+/// What a run whose tool call succeeds fires of the hooks pixtuoid registers.
+const TOOL_RUN_HOOKS: &[&str] = &[
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SessionEnd",
+];
+
 /// What every delegating run that returns fires of the hooks pixtuoid registers.
 const SUBAGENT_HOOKS: &[&str] = &[
     "SessionStart",
     "PreToolUse",
     "PostToolUse",
     "SubagentStart",
+    "Stop",
     "SessionEnd",
 ];
 
@@ -103,7 +125,7 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "tool-run",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn::PROFILE,
         },
         // A Bash call that runs and exits non-zero: a call its validation
@@ -117,6 +139,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "PreToolUse",
                 "PostToolUseFailure",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -138,6 +161,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "PreToolUse",
                 "PermissionDenied",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn {
@@ -153,7 +177,7 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "ultra-effort",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn {
                 args: &["--effort", "ultracode"],
                 prompt: Some("ultrathink: read NOTE.txt."),
@@ -177,6 +201,18 @@ pub(crate) const PROFILE: Profile = Profile {
                 prompt: Some("/model haiku"),
                 seed: Some("model-switch"),
                 saves_transcript: false,
+                ..Turn::PROFILE
+            },
+        },
+        // Its seed is the folder the session moves to, a trusted one's child.
+        Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: TOOL_RUN_HOOKS,
+            turn: Turn {
+                second: Some(Second::Prompt("/cd moved")),
+                seed: Some("move"),
                 ..Turn::PROFILE
             },
         },
@@ -214,13 +250,21 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
-        // Esc while a foreground child streams its reply: no hook names the
-        // child, and the call that ran it ends.
+        // Esc while a foreground child streams its reply: no hook pixtuoid
+        // registers reports the child's stop, so the child ends with the call
+        // that ran it, at the turn's `Interrupt` or the call's result, whichever
+        // lands first.
         Scenario {
             name: "subagent-interrupt",
             shape: Shape::ChildCancel,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "PreToolUse", "SubagentStart", "SessionEnd"],
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "SubagentStart",
+                "Interrupt",
+                "SessionEnd",
+            ],
             turn: Turn {
                 seed: Some("subagent-interrupt"),
                 ..Turn::PROFILE
@@ -259,9 +303,44 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "PermissionRequest",
                 "Notification",
+                "Interrupt",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
+        },
+        // Its `Notification` names the session alone, where its
+        // `PermissionRequest` names the subagent.
+        Scenario {
+            name: "subagent-permission",
+            shape: Shape::ChildPermission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "SubagentStart",
+                "PermissionRequest",
+                "Notification",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // A model error Claude Code doesn't retry ends its turn on a
+        // `StopFailure` in place of `Stop`
+        // (<https://code.claude.com/docs/en/hooks#stopfailure>), and its transcript
+        // holds nothing a decoder reads, so its seed saves none. In the TUI, since
+        // `-p` exits without waiting for that hook (observed at 2.1.358).
+        Scenario {
+            name: "model-error",
+            shape: Shape::ModelError,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "StopFailure", "SessionEnd"],
+            turn: Turn {
+                seed: Some("model-switch"),
+                saves_transcript: false,
+                ..Turn::PROFILE
+            },
         },
     ],
     script_vars: &[],
@@ -276,9 +355,9 @@ pub(crate) const PROFILE: Profile = Profile {
         "parentAgentId",
         "elicitation_dialog",
         "elicitation_url_dialog",
+        "elicitation_response",
         "agent_needs_input",
         "quota_auto_resume_stale",
-        "idle_prompt",
     ],
     children_inherit_cwd: false,
     result_unseen: false,

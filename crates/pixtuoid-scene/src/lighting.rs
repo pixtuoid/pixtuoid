@@ -151,6 +151,14 @@ impl Emitter {
         }
     }
 
+    /// Whether it lights the ground, a room's glass wall over it included, and
+    /// nothing else that stands there: the windows are north of all of it, and what
+    /// stands shows the viewer its south side, which the sun through them never
+    /// reaches.
+    pub(crate) fn ground_only(&self) -> bool {
+        matches!(self.light, Light::Spill { .. })
+    }
+
     /// The strength its brightest cell gets: the top of the ramp a painter
     /// steps [`Self::level_at`] down.
     pub(crate) fn peak(&self) -> f32 {
@@ -422,8 +430,8 @@ pub(crate) enum ScreenWork {
 pub(crate) fn screen_work(agent: &AgentSlot) -> Option<ScreenWork> {
     match &agent.state {
         ActivityState::Running {
-            item: Some(ToolUse { kind, .. }),
-        } => Some(ScreenWork::ToolUse(*kind)),
+            item: Some(ToolUse { tool, .. }),
+        } => Some(ScreenWork::ToolUse(tool.kind())),
         ActivityState::Running { item: None } => Some(ScreenWork::Turn),
         ActivityState::Idle | ActivityState::RequiresAction { .. } => None,
     }

@@ -1,13 +1,13 @@
 //! Grok Build source (`grok`, the unified build `x.ai/cli/unified` serves) —
 //! TRANSCRIPT-BEARING with a hook install target. `10-hooks.md:N` cites the
-//! user guide the 2.0.21 binary unpacks into `$GROK_HOME/docs/user-guide/`;
+//! user guide the 2.0.31 binary unpacks into `$GROK_HOME/docs/user-guide/`;
 //! `grok/fixtures/*` are its recordings.
 //!
 //! - **Hooks**: JSON on stdin with **camelCase field names and snake_case event
 //!   values**, Claude Code's snake_case keys copied beside them
-//!   (`10-hooks.md:491`, `:779`), hence the claims-all custom decoder below.
+//!   (`10-hooks.md:508`, `:797`), hence the claims-all custom decoder below.
 //!   They carry every activity the office shows. A gate holds its turn while
-//!   it runs (`10-hooks.md:760`), so the shim's `WRITE_TIMEOUT` bound matters
+//!   it runs (`10-hooks.md:778`), so the shim's `WRITE_TIMEOUT` bound matters
 //!   here.
 //! - **Transcript**: `{grok_home}/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`
 //!   holds the conversation, and a line decodes to nothing: every
@@ -27,15 +27,15 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required, required_or_err,
+    Hook, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, Tools, ellipsize, generic_keyed_detail,
+    non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, Asker, RequestKeys, Resolution};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -46,11 +46,37 @@ pub use native::GrokSource;
 /// The Grok Build source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "grok";
 
+/// `10-hooks.md:347-356`.
+const TOOLS: Tools = Tools {
+    // A question fires `elicitation_dialog`, and a plan's review
+    // `permission_prompt`
+    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
+    // `tool_calls.rs#L2191` beside it).
+    asking: &[],
+    // By its hook name (`grok/fixtures/subagent-hermetic`).
+    dispatch: &["spawn_subagent"],
+    // On grok's own daemon route, a file edit's hook names either
+    // (`10-hooks.md:385`).
+    edit: &["search_replace", "write"],
+    read: &["read_file"],
+    search: &["grep"],
+    shell: &["run_terminal_command", "monitor"],
+    targets: &[
+        TargetKey::Path("target_file"),
+        TargetKey::Text("command"),
+        TargetKey::Path("file_path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Path("path"),
+        TargetKey::Text("url"),
+        TargetKey::Text("query"),
+    ],
+};
+
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Grok Build",
     label_prefix: "gk",
-    verified_version: "2.0.25",
+    verified_version: "2.0.31",
     version_probe: Some(&["grok", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -84,18 +110,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`grok/fixtures/background-subagent-hermetic`), and every child
             // ends on its own `session_end` (`10-hooks.md:112`).
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
             // Each hook rides its own connection, served concurrently
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
-            // arrive after the next turn's start (`10-hooks.md:684`).
+            // arrive after the next turn's start (`10-hooks.md:702`).
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // A question fires `elicitation_dialog`, and a plan's review
-        // `permission_prompt`
-        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
-        // `tool_calls.rs#L2191` beside it).
-        asking_tools: &[],
+        tools: &TOOLS,
         // `active_sessions.json` maps session_id → pid with an `opened_at` recycle
         // guard (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-active-sessions/src/lib.rs#L15-L21>);
         // a shim stamp would shadow it with a walk carrying no guard (#527).
@@ -120,7 +141,7 @@ pub(crate) fn cross_fired_through_another_config(obj: &HookObject) -> bool {
     obj.contains_key(HOOK_EVENT_NAME)
 }
 
-/// Where grok's payload names its event and session (`10-hooks.md:491`).
+/// Where grok's payload names its event and session (`10-hooks.md:508`).
 const ENVELOPE: Envelope = Envelope {
     event_field: HOOK_EVENT_NAME,
     session_field: SessionField {
@@ -167,7 +188,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
     Ok(Some(match event {
         "session_start" => {
             // grok's payload ALSO carries a public `source` field, "new" or
-            // "load" (`10-hooks.md:268`): the start REASON, exactly CC's
+            // "load" (`10-hooks.md:277`): the start REASON, exactly CC's
             // overload. Never read it: attribution comes ONLY from
             // `_pixtuoid_source`, else agents split into un-reapable ghosts.
             let (agent_id, key) = session()?;
@@ -176,7 +197,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         "user_prompt_submit" => {
             let (agent_id, key) = session()?;
             let mut evs = vec![start(agent_id, key)];
-            // The id every report of the turn's end names (`10-hooks.md:686`).
+            // The id every report of the turn's end names (`10-hooks.md:704`).
             if let Some(prompt) = required(SOURCE_NAME, event, "promptId", |k| non_empty(obj, k)) {
                 evs.push(AgentEvent::TurnStart {
                     agent_id,
@@ -187,14 +208,25 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         }
         "pre_tool_use" => {
             let (agent_id, key) = session()?;
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or_default();
             vec![
                 identity(agent_id, key),
+                // A session asks about a call before it announces the next
+                // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L504-L547>),
+                // and none of its hook events reports an approval (`10-hooks.md:98-112`).
+                AgentEvent::UserActionResolved {
+                    agent_id,
+                    by: Resolution::Answered,
+                },
                 AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: tool_use_id(),
-                    detail: Some(grok_tool_detail(tool, obj.get("toolInput"))),
+                    detail: Some(generic_keyed_detail(
+                        SOURCE_NAME,
+                        tool,
+                        obj.get("toolInput"),
+                    )),
                     copy_id: None,
                 },
             ]
@@ -220,8 +252,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // or `stop_cancelled`, and a child's `subagent_stop`
         // (`10-hooks.md:104-109`), each naming its turn's `promptId`. One with
         // none reports on the session rather than a turn, the `stop` that
-        // fires at its end, and settles whatever is open (`:744-746`). A
-        // blocking stop gate's continuation fires one too (`:692`), so the
+        // fires at its end, and settles whatever is open (`:762-764`). A
+        // blocking stop gate's continuation fires one too (`:710`), so the
         // next call shows its agent working again.
         "stop" | "stop_failure" | "stop_cancelled" | "subagent_stop" => {
             let agent_id = session()?.0;
@@ -236,25 +268,36 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             })
             .unwrap_or("?");
             match kind {
-                // Raised while a prompt waits on the user (`10-hooks.md:268`),
+                // Raised while a prompt waits on the user (`10-hooks.md:277`),
                 // so it precedes the answer (`grok/fixtures/permission-hermetic`).
-                // No event reports an approval: the tool proceeds, and its
-                // post_tool_use End clears the gate; a denial fires
-                // permission_denied (same End, above).
                 "permission_prompt" | "elicitation_dialog" => {
                     let (agent_id, key) = session()?;
                     let msg = non_empty(obj, "message").unwrap_or(kind);
+                    // The main session asks for its subagents too
+                    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2101-L2103>),
+                    // naming neither the agent nor its call
+                    // (`grok/fixtures/subagent-permission-hermetic`).
+                    let elicitation = kind == "elicitation_dialog";
+                    let asker = if elicitation {
+                        Asker::Named
+                    } else {
+                        Asker::SoleUnanswered
+                    };
                     vec![
                         identity(agent_id, key),
                         AgentEvent::user_action_request(
                             agent_id,
                             Some(ellipsize(msg, MAX_DECODED_FIELD_CHARS)),
-                            RequestKeys::default(),
+                            RequestKeys {
+                                asker,
+                                elicitation,
+                                ..RequestKeys::default()
+                            },
                         ),
                     ]
                 }
-                // The backstop for the turns no report ends (`10-hooks.md:682`,
-                // `:694-704`): it names no turn, so it settles the session.
+                // The backstop for the turns no report ends (`10-hooks.md:700`,
+                // `:712-722`): it names no turn, so it settles the session.
                 "idle_prompt" => vec![AgentEvent::turn_end(session()?.0)],
                 // `agent_error` accompanies a failed turn's `stop_failure`
                 // (`grok/fixtures/model-error-hermetic`). `task_complete` is a
@@ -272,18 +315,28 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             let (agent_id, _) = session()?;
             let child_key = subagent_child_key(obj, event)?;
             let child = AgentId::from_parts(SOURCE_NAME, &child_key);
-            let mut evs = vec![AgentEvent::SessionStart {
-                agent_id: child,
-                source: SOURCE_NAME.to_string(),
-                session_id: child_key,
-                // The parent's session fires it (`grok/fixtures/subagent-hermetic`),
-                // so its cwd is the PARENT's — correct for the default
-                // shared-workspace child. A worktree-ISOLATED child
-                // (`16-subagents.md:157`) runs elsewhere, leaving only its
-                // outfit-palette cwd key parent-tinted: accepted residual.
-                cwd: cwd.unwrap_or("").into(),
-                parent_id: Some(agent_id),
-            }];
+            let mut evs = vec![
+                // Its dispatch, which the payload doesn't name, was allowed. A
+                // call announced since may not be yet: a worktree can be made
+                // before the subagent starts
+                // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/agent/subagent/handle_request.rs#L666-L706>).
+                AgentEvent::UserActionResolved {
+                    agent_id,
+                    by: Resolution::SubagentStarted,
+                },
+                AgentEvent::SessionStart {
+                    agent_id: child,
+                    source: SOURCE_NAME.to_string(),
+                    session_id: child_key,
+                    // The parent's session fires it (`grok/fixtures/subagent-hermetic`),
+                    // so its cwd is the PARENT's — correct for the default
+                    // shared-workspace child. A worktree-ISOLATED child
+                    // (`16-subagents.md:157`) runs elsewhere, leaving only its
+                    // outfit-palette cwd key parent-tinted: accepted residual.
+                    cwd: cwd.unwrap_or("").into(),
+                    parent_id: Some(agent_id),
+                },
+            ];
             if let Some(label) =
                 non_empty(obj, "description").or_else(|| non_empty(obj, "subagentType"))
             {
@@ -311,24 +364,6 @@ fn subagent_child_key(obj: &serde_json::Map<String, Value>, event: &str) -> Resu
     .map(String::from)
 }
 
-/// Grok tool detail: `"name: target"` over grok's snake_case tool vocabulary,
-/// and [`SPAWN_TOOL`] a `Task`.
-fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if tool == SPAWN_TOOL {
-        return ToolDetail::Task;
-    }
-    const KEYS: &[&str] = &[
-        "command",
-        "target_file",
-        "file_path",
-        "path",
-        "pattern",
-        "url",
-        "description",
-    ];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
-}
-
 /// A transcript line decodes to nothing, since the hooks carry every activity
 /// (the module doc).
 pub(crate) fn decode_grok_line(_path: &str, _source: &str, _v: Value) -> Vec<AgentEvent> {
@@ -340,9 +375,6 @@ pub(crate) fn decode_grok_line(_path: &str, _source: &str, _v: Value) -> Vec<Age
 pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
     None
 }
-
-/// grok's spawn tool, by its hook name (`grok/fixtures/subagent-hermetic`).
-const SPAWN_TOOL: &str = "spawn_subagent";
 
 /// grok's dir in its home that holds its agent's state.
 #[cfg(feature = "native")]
@@ -443,7 +475,8 @@ pub fn grok_home() -> PathBuf {
 /// [`crate::platform::user_home_opt`]'s; none with neither.
 pub fn user_grok_home() -> Option<PathBuf> {
     resolve_user_grok_home(
-        crate::platform::path_env(HOME_ENV),
+        crate::platform::path_env(HOME_ENV)
+            .map(|v| crate::platform::warn_if_relative_override(HOME_ENV, v)),
         crate::platform::user_home_opt(),
     )
 }
@@ -499,6 +532,7 @@ mod tests {
         assert_eq!(resolve_grok_home(Some(expected.clone()), cwd), expected);
         assert_eq!(resolve_grok_home(None, cwd), cwd().join(".grok"));
     }
+
     use serde_json::json;
 
     fn decode_all(v: Value) -> Vec<AgentEvent> {
@@ -533,33 +567,29 @@ mod tests {
         }
     }
 
-    /// A spawn's return never ends its child (the registry row's
-    /// `child_end_inference: None`), so a blocking or background spawn alike is
-    /// a Task: only the tool name makes one.
-    #[test]
-    fn every_spawn_is_a_task() {
-        for args in [
-            Some(json!({"background": false})),
-            Some(json!({"background": true})),
-            Some(json!({"description": "map the build"})),
-            None,
-        ] {
-            let args = args.as_ref();
-            assert!(grok_tool_detail(SPAWN_TOOL, args).is_task(), "{args:?}");
-        }
-        let read = json!({"background": false});
-        assert!(!grok_tool_detail("read_file", Some(&read)).is_task());
-    }
-
     #[test]
     fn tool_target_uses_grok_arg_vocabulary() {
-        let mut v = payload("pre_tool_use");
-        v["toolName"] = json!("read_file");
-        v["toolInput"] = json!({"target_file": "src/lib.rs"});
-        assert!(
-            matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "read_file: src/lib.rs")
-        );
+        for (tool, input, shown) in [
+            (
+                "web_search",
+                json!({"query": "pixel art"}),
+                "web_search: pixel art",
+            ),
+            (
+                "grep",
+                json!({"pattern": "fn ", "path": "src"}),
+                "grep: fn ",
+            ),
+        ] {
+            let mut v = payload("pre_tool_use");
+            v["toolName"] = json!(tool);
+            v["toolInput"] = input;
+            assert!(
+                matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
+                if d.display() == shown),
+                "{shown}"
+            );
+        }
     }
 
     #[test]
@@ -634,6 +664,10 @@ mod tests {
         let child = AgentId::from_parts(SOURCE_NAME, "0197fa31-child");
         match &decode_all(v)[..] {
             [
+                AgentEvent::UserActionResolved {
+                    agent_id: answered,
+                    by: Resolution::SubagentStarted,
+                },
                 AgentEvent::SessionStart {
                     agent_id,
                     session_id,
@@ -645,6 +679,7 @@ mod tests {
                     label,
                 },
             ] => {
+                assert_eq!(Some(*answered), *parent_id, "its approval was the parent's");
                 assert_eq!(*agent_id, child, "child keys on subagentId");
                 assert_eq!(session_id, "0197fa31-child");
                 assert_eq!(
@@ -654,7 +689,9 @@ mod tests {
                 );
                 assert_eq!((*renamed, label.as_str()), (child, "map the build"));
             }
-            other => panic!("expected the child's SessionStart and Rename, got {other:?}"),
+            other => panic!(
+                "expected the parent's answer, then the child's SessionStart and Rename, got {other:?}"
+            ),
         }
     }
 
@@ -789,14 +826,6 @@ mod tests {
             });
             assert!(!quiet.contains(crate::source::drift::TARGET), "{quiet}");
         }
-    }
-
-    #[test]
-    fn grok_content_never_supplies_a_cwd_so_the_path_deriver_still_runs() {
-        // `walk.rs` combines these as `content.or_else(path_deriver)`, so a
-        // `Some(empty)` here would SHORT-CIRCUIT `grok_cwd_from_path` and land
-        // the slot on the unknown-cwd short reap.
-        assert_eq!(extract_grok_cwd(&json!({"cwd": "/Users/dev/proj"})), None);
     }
 
     #[test]

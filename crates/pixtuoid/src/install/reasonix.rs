@@ -23,18 +23,16 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use pixtuoid_core::source::reasonix::SOURCE_NAME;
 use serde_json::{Value, json};
 
-use crate::install::hook_cmd::shell_hook_command;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 
-/// Events we register == events we decode, enforced by
-/// `every_registered_reasonix_event_decodes` below. PostToolUseFailure /
+/// The events pixtuoid registers with Reasonix, each of which decodes
+/// (`every_registered_reasonix_event_decodes`). PostToolUseFailure /
 /// StopFailure are deliberately ABSENT: the runner re-fires failures to NATIVE
 /// hooks registered under PostToolUse / Stop with the event re-labeled, and ours
 /// are native-format — registering both spellings would double-fire every failed
@@ -216,18 +214,11 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// A shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix
+/// A shell [`shell_hook_command`](crate::install::hook_cmd::shell_hook_command) writes for: `auto` is `sh` on Unix
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
 /// but on Windows Git Bash, which it doesn't, or PowerShell
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
 const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
-
-/// Err on non-UTF-8 (prevents the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
-    // embeds the absolute path, so the flag changes nothing here.
-    shell_hook_command(merge::hook_path_str(resolved)?, SOURCE_NAME)
-}
 
 pub(crate) fn render_manifest(hook_cmd: &str) -> Result<String> {
     let entry = json!({
@@ -252,10 +243,6 @@ fn manifest() -> Value {
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS)
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    verify_schema(content).shim
 }
 
 /// The manifest as a disconnect leaves it: still one Reasonix loads, should the
@@ -292,8 +279,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();
     if installed {
-        if CLI.locate().is_none() {
-            tracing::warn!("reasonix not on PATH; leaving the pixtuoid plugin registered");
+        if CLI.find()?.is_none() {
             return Ok(Unregistered::Unreachable);
         }
         CLI.run(&[
@@ -311,8 +297,15 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     })
 }
 
-fn is_registered() -> Result<bool> {
-    Ok(plugin_entry()?.is_some_and(|p| p["enabled"].as_bool() == Some(true)))
+/// A linked plugin's row holds the dir it was linked from
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/installsource/plugin_package.go#L511-L513>).
+fn is_registered(config: &Path) -> Result<bool> {
+    let Some(entry) = plugin_entry()?.filter(|p| p["enabled"].as_bool() == Some(true)) else {
+        return Ok(false);
+    };
+    let (plugin, _) = host_plugin::layout(config, &[MANIFEST])?;
+    let root = entry["root"].as_str().unwrap_or_default();
+    Ok(!host_plugin::moved_from(root, plugin)?)
 }
 
 /// Our row in Reasonix's installed plugins, if any.
@@ -503,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn every_event_runs_the_shim_through_a_shell_and_reads_it_back() {
+    fn every_event_runs_the_shim_through_a_shell() {
         let (shim, command, shell) = if cfg!(windows) {
             (
                 r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe",
@@ -517,9 +510,10 @@ mod tests {
                 "auto",
             )
         };
-        let cmd = hook_command(Path::new(shim), false).unwrap();
-        let rendered = render_manifest(&cmd).unwrap();
-        let doc: Value = serde_json::from_str(&rendered).unwrap();
+        let cmd = crate::install::target::REASONIX
+            .hook_command(Path::new(shim))
+            .unwrap();
+        let doc: Value = serde_json::from_str(&render_manifest(&cmd).unwrap()).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
         let mut keys: Vec<_> = doc.as_object().unwrap().keys().collect();
         keys.sort();
@@ -541,16 +535,15 @@ mod tests {
                 "{ev}"
             );
         }
-        let v = verify_schema(&rendered);
-        assert!(v.issues.is_empty(), "{:?}", v.issues);
-        assert_eq!(v.shim, ShimRef::Absolute(PathBuf::from(shim)));
     }
 
     #[test]
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
         let root = tempfile::tempdir().unwrap();
         for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
-            let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
+            let command = crate::install::target::REASONIX
+                .hook_command(&dir.join(io::hook_file_name()))
+                .unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")
                 .args(["-c", &command])
@@ -570,35 +563,11 @@ mod tests {
     }
 
     #[test]
-    fn an_exec_form_manifest_a_release_wrote_gives_back_its_whole_shim_path() {
-        let shim = if cfg!(windows) {
-            r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe"
-        } else {
-            "/Users/Jane Doe/bin/pixtuoid-hook"
-        };
-        let entry = json!({ "command": shim, "args": ["--source", "reasonix"], "timeout": 1000 });
-        let mut doc = manifest();
-        doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
-        assert_eq!(
-            installed_shim(&doc.to_string()),
-            ShimRef::Absolute(PathBuf::from(shim))
-        );
-    }
-
-    #[test]
     fn a_disconnected_manifest_holds_no_hooks_and_still_names_us() {
         assert!(holds_hooks(&render_manifest("/x/pixtuoid-hook").unwrap()).unwrap());
         let removed = crate::install::target::REASONIX.removed();
         assert!(!holds_hooks(&removed).unwrap());
         assert!(host_plugin::names_us(&removed));
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
     }
 
     #[test]
@@ -617,23 +586,5 @@ mod tests {
                  bail as unsupported. Add an arm in pixtuoid-core source/reasonix.rs."
             );
         }
-    }
-
-    #[test]
-    fn reasonix_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "REASONIX_EVENTS",
-            REASONIX_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PermissionRequest",
-                "UserPromptSubmit",
-                "Stop",
-                "Notification",
-                "SessionEnd",
-            ],
-        );
     }
 }

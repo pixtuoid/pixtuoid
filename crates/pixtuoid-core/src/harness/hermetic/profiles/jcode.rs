@@ -1,4 +1,4 @@
-//! Jcode's hook environment and named provider config at `1jehuang/jcode` v0.99.1.
+//! Jcode's hook environment and named provider config at `1jehuang/jcode` v1.12.0.
 
 use super::event_field;
 use crate::harness::hermetic::{
@@ -42,7 +42,7 @@ pub(crate) const PROFILE: Profile = Profile {
     ],
     second_turn: None,
     // `jcode run` connects MCP and pokes open todos unless told not to
-    // (`src/cli/commands.rs:2719`, `:2732`).
+    // (`src/cli/commands.rs:2467`, `src/cli/commands/todo_followup.rs:6`).
     env: &[
         ("JCODE_RUN_MCP", "0"),
         ("JCODE_RUN_AUTO_POKE", "0"),

@@ -1,0 +1,39 @@
+{
+  "fixtures": [
+    {
+      "match": {"userMessage": "GRANDCHILD", "hasToolResult": true},
+      "response": {"content": "NOTE.txt"},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "GRANDCHILD", "hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "glob", "arguments": {"pattern": "NOTE.txt"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "CHILD-TASK", "toolResultContains": "{note}"},
+      "response": {"content": "{note}"},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "CHILD-TASK", "hasToolResult": true, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "view", "arguments": {"path": "{workspace}/NOTE.txt"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "task", "arguments": {"name": "finder", "description": "Find the note", "agent_type": "explore", "prompt": "GRANDCHILD: find NOTE.txt."}}]},
+      "latency": 300
+    },
+    {
+      "match": {"hasToolResult": true},
+      "response": {"content": "pong"},
+      "latency": 300
+    },
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "task", "arguments": {"name": "reader", "description": "Read the note", "agent_type": "general-purpose", "prompt": "CHILD-TASK: read NOTE.txt and report its text.", "mode": "background"}}]},
+      "latency": 300
+    }
+  ]
+}

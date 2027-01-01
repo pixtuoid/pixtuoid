@@ -33,8 +33,8 @@ pub(crate) const TYPING_SEED: u64 = 0xBEEF;
 pub(crate) const DROP_SEED: u64 = 0xFACE;
 pub(crate) const PICK_SEED: u64 = 0xDEAD;
 
-/// The rate every synthesized buffer is tagged with; each sink resamples to its
-/// device's or AudioContext's own rate.
+/// The rate every synthesized buffer is tagged with: the native sink resamples to
+/// its device's, and the site's `AudioContext` runs at this one.
 pub const SAMPLE_RATE: u32 = pixtuoid_lofi::dsp::SAMPLE_RATE;
 
 /// The peak each sink's limiter holds its summed bus under, after EBU R 128

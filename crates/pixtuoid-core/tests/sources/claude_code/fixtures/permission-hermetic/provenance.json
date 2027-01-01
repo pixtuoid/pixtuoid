@@ -1,17 +1,15 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.353 (Claude Code)",
-  "captured": "2026-12-25",
+  "version": "2.1.358 (Claude Code)",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 225
+    "blanked": 234
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/message/content/*/type": [
         "text"
@@ -35,7 +33,7 @@
     }
   },
   "sentinel_reads": {
-    "38d95927-7a53-43e2-894e-4b7c329110e7.jsonl": [
+    "3ef3fbd7-a9d8-4b6c-9452-35ee1c73a14b.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }

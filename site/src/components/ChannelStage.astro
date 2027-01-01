@@ -1,11 +1,13 @@
 ---
-import {
-  asset,
-  type EnrichedShowcaseChannel,
-  type EnrichedVariantGroup,
-  type LiveVariant,
-  type StillVariant,
+import ClipSources from './ClipSources.astro';
+import type {
+  EnrichedShowcaseChannel,
+  EnrichedVariantGroup,
+  LiveVariant,
+  StillVariant,
 } from '../consts';
+import { clipPoster } from '../../config/clip-sources.mjs';
+import { demo, demoSize } from '../demos';
 
 const { channel: c, active } = Astro.props as {
   channel: EnrichedShowcaseChannel;
@@ -19,6 +21,8 @@ const description = c.caption ?? c.featureDesc;
 const defVariant: StillVariant | null = c.variants.length
   ? (c.variants.find((v: StillVariant) => v.featured) ?? c.variants[0])
   : null;
+const still = isClip ? clipPoster(c.asset!) : defVariant?.src;
+const size = still ? await demoSize(still) : { width: c.w, height: c.h };
 const title = `pixtuoid — CH ${c.ch} ${c.label}` + (defVariant ? ` · ${defVariant.name}` : '');
 const imgAlt = defVariant
   ? `pixtuoid office — ${defVariant.name} (${c.label.toLowerCase()})`
@@ -51,62 +55,58 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     <span class="terminal__dot terminal__dot--g"></span>
     <span class="terminal__title" data-stage-title>{title}</span>
   </div>
-  {/* No `autoplay`: it overrides preload="metadata" and eagerly downloads the
-      whole below-the-fold webm at page load, and Showcase.astro's
-      IntersectionObserver already play()s the picked+visible clip. Trade-off: a
-      no-JS visitor sees the poster instead of a playing clip — acceptable, the
-      dial/OSD are JS-only anyway. */}
-  {isClip ? (
-    <video
-      class="terminal__screen"
-      width={c.w}
-      height={c.h}
-      muted
-      loop
-      playsinline
-      preload={active ? 'metadata' : 'none'}
-      poster={active ? asset(`demos/${c.asset}-poster.png`) : undefined}
-      data-poster={active ? undefined : asset(`demos/${c.asset}-poster.png`)}
-      data-mp4={active ? undefined : asset(`demos/${c.asset}.mp4`)}
-      data-webm={active ? undefined : asset(`demos/${c.asset}.webm`)}
-      aria-label={`pixtuoid demo: ${description}`}
-    >
-      {active && <source src={asset(`demos/${c.asset}.webm`)} type="video/webm" />}
-      {active && <source src={asset(`demos/${c.asset}.mp4`)} type="video/mp4" />}
-    </video>
-  ) : isLive ? (
-    <div class="vibing__screen">
+  <div class="terminal__body">
+    {/* No `autoplay`: a clip that plays has to buffer, whatever `preload` says
+        (https://html.spec.whatwg.org/multipage/media.html#attr-media-preload), so
+        a page load could fetch this clip from below the fold, and Showcase.astro's
+        IntersectionObserver already play()s the picked+visible clip. Trade-off: a
+        no-JS visitor sees the poster instead of a playing clip — acceptable, the
+        dial/OSD are JS-only anyway. */}
+    {isClip ? (
+      <video
+        class="terminal__screen"
+        {...size}
+        muted
+        loop
+        playsinline
+        preload={active ? 'metadata' : 'none'}
+        poster={active ? demo(still!) : undefined}
+        data-poster={active ? undefined : demo(still!)}
+        aria-label={`pixtuoid demo: ${description}`}
+      >
+        <ClipSources clip={c.asset!} />
+      </video>
+    ) : isLive ? (
+      <>
+        <img
+          class="terminal__screen px"
+          {...size}
+          src={active ? demo(c.poster!) : undefined}
+          data-src={active ? undefined : demo(c.poster!)}
+          data-vibing-poster
+          alt={imgAlt}
+          loading="lazy"
+        />
+        <canvas
+          class="terminal__screen px"
+          {...size}
+          data-units-w={c.w}
+          data-units-h={c.h}
+          data-vibing-canvas
+        />
+      </>
+    ) : (
       <img
-        class="terminal__screen px vibing__poster"
-        width={c.w ?? 320}
-        height={c.h ?? 180}
-        src={active && c.poster ? asset(`demos/${c.poster}`) : undefined}
-        data-src={active || !c.poster ? undefined : asset(`demos/${c.poster}`)}
-        data-vibing-poster
+        class="terminal__screen"
+        {...size}
+        src={active ? demo(still!) : undefined}
+        data-src={active ? undefined : demo(still!)}
         alt={imgAlt}
         loading="lazy"
       />
-      <canvas
-        class="terminal__screen px"
-        width={c.w ?? 320}
-        height={c.h ?? 180}
-        data-units-w={c.w ?? 320}
-        data-units-h={c.h ?? 180}
-        data-vibing-canvas
-      />
-    </div>
-  ) : (
-    <img
-      class="terminal__screen"
-      width={c.w ?? 1600}
-      height={c.h ?? 1440}
-      src={active ? asset(`demos/${defVariant!.src}`) : undefined}
-      data-src={active ? undefined : asset(`demos/${defVariant!.src}`)}
-      alt={imgAlt}
-      loading="lazy"
-    />
-  )}
-  <span class="terminal__scan" aria-hidden="true"></span>
+    )}
+    <span class="terminal__scan" aria-hidden="true"></span>
+  </div>
   {isLive ? (
     <>
       {c.timeSlider && <div class="vibing__time" data-phase="day">
@@ -163,7 +163,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       {c.variants.map((v: StillVariant) => <button
         class:list={['osd__chip', { 'is-active': v.id === defVariant!.id }]}
         aria-pressed={v.id === defVariant!.id ? 'true' : 'false'}
-        data-src={asset(`demos/${v.src}`)}
+        data-src={demo(v.src)}
         data-title={`pixtuoid — CH ${c.ch} ${c.label} · ${v.name}`}
         data-alt={`pixtuoid office — ${v.name} (${c.label.toLowerCase()})`}
       >
@@ -189,16 +189,10 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     width: 100%;
     height: auto;
   }
-  /* The poster is the in-flow base layer and sizes the wrapper via its intrinsic
-     w/h attrs; no z-index needed, painting order already puts the absolutely
-     positioned canvas above it. */
-  .vibing__screen {
-    position: relative;
-  }
-  .vibing__screen .vibing__poster {
-    position: relative;
-  }
-  .vibing__screen [data-vibing-canvas] {
+  /* The poster is the in-flow base layer and its w/h attrs, the live office's
+     units, give the body its ratio until it loads; no z-index needed, painting
+     order already puts the absolutely positioned canvas above it. */
+  .stage [data-vibing-canvas] {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -220,6 +214,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     /* named once — the -webkit- thumb offset derives from these, so a size tweak
        can't drift across the track and thumb sites. */
     --track-h: 16px;
+    --track-border: 1px;
     --thumb-d: 24px;
     /* a dark hairline so the thumb clears WCAG 1.4.11
        (https://www.w3.org/TR/WCAG22/#non-text-contrast) even over the bright noon
@@ -264,21 +259,22 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: var(--track-h);
+    /* The thumb's, not the track's, which would draw the focus ring across the thumb. */
+    height: var(--thumb-d);
     background: transparent;
     cursor: pointer;
   }
   .vibing__time input[type='range']::-webkit-slider-runnable-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
   .vibing__time input[type='range']::-moz-range-track {
     height: var(--track-h);
     border-radius: 999px;
-    border: 1px solid var(--border-strong);
+    border: var(--track-border) solid var(--border-strong);
     box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
     background: var(--sky);
   }
@@ -287,7 +283,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     appearance: none;
     width: var(--thumb-d);
     height: var(--thumb-d);
-    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2);
+    /* The thumb starts inside the track's border. */
+    margin-top: calc((var(--track-h) - var(--thumb-d)) / 2 - var(--track-border));
     border-radius: 50%;
     border: 1px solid var(--thumb-ring);
     background: var(--thumb-fill);
@@ -295,6 +292,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     transition: box-shadow 0.2s ease;
   }
   .vibing__time input[type='range']::-moz-range-thumb {
+    box-sizing: border-box;
     width: var(--thumb-d);
     height: var(--thumb-d);
     border-radius: 50%;
@@ -306,17 +304,6 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
      overlay the sky gradient's morning half. */
   .vibing__time input[type='range']::-moz-range-progress {
     background: transparent;
-  }
-  .vibing__time input[type='range']:focus-visible::-webkit-slider-thumb {
-    box-shadow:
-      0 0 0 3px var(--bg),
-      0 0 0 5px var(--coral),
-      var(--thumb-glow);
-  }
-  .vibing__time input[type='range']:focus-visible::-moz-range-thumb {
-    box-shadow:
-      0 0 0 3px var(--bg),
-      0 0 0 5px var(--coral);
   }
   .vibing__ticks {
     display: flex;

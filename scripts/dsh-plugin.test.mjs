@@ -114,8 +114,8 @@ test("forwards only the allowlist, never content", { skip: !POSIX }, async (t) =
   assert.deepEqual(await recorded(outFile), [
     { type: "session_start", ...at },
     { type: "tool_call", ...at, callId: "c1", toolName: "bash" },
-    { type: "approval_asked", ...at, callId: "c1", toolName: "bash", reason: "wider access" },
-    { type: "approval_decided", ...at, outcome: "unavailable", callId: "c1", toolName: "bash" },
+    { type: "approval_asked", ...at, id: "a1", callId: "c1", toolName: "bash", reason: "wider access" },
+    { type: "approval_decided", ...at, id: "a1" },
     { type: "tool_result", ...at, callId: "c1" },
     { type: "usage", ...at, inputTokens: 1, outputTokens: 2 },
     { type: "model", ...at, model: "m" },
@@ -124,3 +124,10 @@ test("forwards only the allowlist, never content", { skip: !POSIX }, async (t) =
   ]);
 });
 
+test("a missing shim never throws into dsh", async (t) => {
+  const { module, outFile } = await render(t, SOURCE, { shim: "missing" });
+  const { handlers } = apply(module);
+  handlers.get("agent/created")?.({ agent: { session } });
+  handlers.get("agent/disposed")?.({ agent: { session } });
+  assert.deepEqual(await recorded(outFile), []);
+});

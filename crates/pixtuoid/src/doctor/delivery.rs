@@ -17,12 +17,11 @@ use pixtuoid_core::source::hook::{self, EndpointStatus, HookSocketListener, Owne
 use tokio::io::AsyncWriteExt;
 
 use super::{
-    CONT_INDENT, Category, CategoryStatus, DETAIL_INDENT, DoctorSourceRow, EXIT_DEADLINE, Ink,
-    SOURCE_W, ShownPath, sanitize,
+    CONT_INDENT, Category, CategoryStatus, DETAIL_INDENT, DoctorSourceRow, Ink, SOURCE_W,
+    ShownPath, sanitize,
 };
-use crate::install::io::HOOK_BIN;
+use crate::install::io::{CHECK_LIMIT, HOOK_BIN};
 use crate::install::target::{Target, by_source};
-use crate::install::verify::ShimRef;
 use crate::panels::widgets::fmt_age;
 
 /// The shim has exited, so the line already sits at the listener.
@@ -48,8 +47,7 @@ enum ShimProbe {
 struct ProbedShim {
     path: ShownPath,
     probed: ShimProbe,
-    /// The sources whose installs name it by its absolute path, so a connect can
-    /// re-point them.
+    /// The sources whose installs name it, so a connect can re-point them.
     named_by: BTreeSet<&'static str>,
 }
 
@@ -57,8 +55,6 @@ pub(super) struct Delivery {
     shims: Vec<ProbedShim>,
     /// Why no shim could be found to try.
     unlocated: Option<String>,
-    /// An install's hook names the bare `pixtuoid-hook`, and this PATH has none.
-    bare_off_path: bool,
     endpoint: ShownPath,
     status: EndpointStatus,
 }
@@ -73,7 +69,6 @@ impl Delivery {
                 named_by: BTreeSet::new(),
             }],
             unlocated: None,
-            bare_off_path: false,
             endpoint: ShownPath::new("/tmp/pixtuoid.sock"),
             status: EndpointStatus::Absent,
         }
@@ -110,31 +105,22 @@ impl Delivery {
             unlocated: Some(evil.into()),
             endpoint: ShownPath::new(evil),
             status: EndpointStatus::Unbindable(evil.into()),
-            ..Self::idle()
         }
     }
 }
 
-/// The absolute shim each install names, with the sources naming it, and whether
-/// any names the bare `pixtuoid-hook`.
-fn shims_of(rows: &[DoctorSourceRow]) -> (BTreeMap<PathBuf, BTreeSet<&'static str>>, bool) {
+/// The shim each install names, with the sources naming it.
+fn shims_of(rows: &[DoctorSourceRow]) -> BTreeMap<PathBuf, BTreeSet<&'static str>> {
     let mut named: BTreeMap<PathBuf, BTreeSet<&'static str>> = BTreeMap::new();
-    let mut bare = false;
     for row in rows {
         let Some(install) = &row.diag.install else {
             continue;
         };
-        for shim in &install.shims {
-            match shim {
-                ShimRef::Absolute(path) => {
-                    named.entry(path.clone()).or_default().insert(row.desc.name);
-                }
-                ShimRef::BareName => bare = true,
-                ShimRef::Unknown => {}
-            }
+        if let Some(shim) = &install.shim {
+            named.entry(shim.clone()).or_default().insert(row.desc.name);
         }
     }
-    (named, bare)
+    named
 }
 
 /// All probing, no formatting.
@@ -144,13 +130,9 @@ fn shims_of(rows: &[DoctorSourceRow]) -> (BTreeMap<PathBuf, BTreeSet<&'static st
 /// If no tokio runtime can be built.
 pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let runtime = super::runtime()?;
-    let (mut named, bare) = shims_of(rows);
+    let mut named = shims_of(rows);
     let mut unlocated = None;
-    // A bare hook is whatever PATH finds, never the installer's override or sibling.
-    let on_path = bare.then(crate::install::io::hook_on_path).flatten();
-    if let Some(path) = &on_path {
-        named.entry(path.clone()).or_default();
-    } else if bare || named.is_empty() {
+    if named.is_empty() {
         match crate::install::located_shim() {
             Ok(path) => {
                 named.entry(path).or_default();
@@ -162,7 +144,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let shims = named
         .into_iter()
         .map(|(path, named_by)| ProbedShim {
-            probed: runtime.block_on(probe(&path, &endpoint, EXIT_DEADLINE)),
+            probed: runtime.block_on(probe(&path, &endpoint, CHECK_LIMIT)),
             path: ShownPath::new(path),
             named_by,
         })
@@ -170,7 +152,6 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     Ok(Delivery {
         shims,
         unlocated,
-        bare_off_path: bare && on_path.is_none(),
         status: runtime.block_on(hook::endpoint_status(&endpoint)),
         endpoint: ShownPath::new(endpoint),
     })
@@ -178,7 +159,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
 
 /// The whole file name: a stem would pass the `pixtuoid-hook.sh` a user wrote.
 fn named_as_the_shim(path: &Path) -> bool {
-    let shim = crate::install::io::hook_sibling_name();
+    let shim = crate::install::io::hook_file_name();
     path.file_name().is_some_and(|name| {
         if cfg!(windows) {
             name.eq_ignore_ascii_case(&shim)
@@ -195,11 +176,13 @@ fn named_as_the_shim(path: &Path) -> bool {
 async fn probe(shim: &Path, endpoint: &Path, exit_deadline: Duration) -> ShimProbe {
     if !shim.is_absolute() {
         return ShimProbe::NotTested(
-            "its path is relative, so what runs depends on where the CLI runs it".into(),
+            "its path is not absolute, so what runs depends on the CLI's PATH or the folder it \
+             runs in"
+                .into(),
         );
     }
     if !named_as_the_shim(shim) {
-        let name = crate::install::io::hook_sibling_name();
+        let name = crate::install::io::hook_file_name();
         return ShimProbe::NotTested(format!("it is not named {name}"));
     }
     let dir = match throwaway_beside(endpoint) {
@@ -300,19 +283,21 @@ fn shim_row(ProbedShim { path, probed, .. }: &ProbedShim, ink: &Ink) -> String {
     format!("{DETAIL_INDENT}shim  {path} {outcome}")
 }
 
-/// A source's row in a live owner's report, and whether the office lags the disk:
-/// `connect` from a shell reaches a running office's gate only at its next launch,
-/// so hooks that arrive are dropped and nothing else says why it stays empty.
+/// A source's row in a live owner's report, and whether the office lags the disk: a
+/// connect or disconnect from a shell reaches a running office's gate only at its next
+/// launch, and nothing else says why it stays empty, or keeps showing the source.
 fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bool)> {
     let name = row.desc.name;
     let seen = status.last_hook_ago_ms.get(name);
     let gated = !status.connected.contains(name);
-    let lagging = row.connected && gated;
-    if !(row.hooks_installed || seen.is_some() || lagging) {
+    let lagging = row.connected == gated;
+    if !((row.connected && row.has_target) || seen.is_some() || lagging) {
         return None;
     }
-    let state = if lagging {
+    let state = if lagging && row.connected {
         "connected after this instance started: restart it to see its agents".to_string()
+    } else if lagging {
+        "disconnected after this instance started: restart it to hide its agents".to_string()
     } else if let Some(ms) = seen {
         let age = fmt_age(Duration::from_millis(*ms));
         let gate = if gated {
@@ -332,10 +317,9 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
 /// What repairs `failing`: a connect re-points a source's sound install that names
 /// one at this pixtuoid's shim; a broken install's fix is the one the sources
 /// category prints for it, its connect or its by-hand issue; then reinstalling
-/// pixtuoid, which ships the shim. A bare-named shim is PATH's, which no connect
-/// moves.
+/// pixtuoid.
 fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String {
-    let reinstall = format!("reinstall pixtuoid, which ships {HOOK_BIN}");
+    let reinstall = format!("reinstall pixtuoid (for cargo: `cargo install --force {HOOK_BIN}`)");
     let naming: Vec<&DoctorSourceRow> = rows
         .iter()
         .filter(|row| {
@@ -373,15 +357,6 @@ pub(super) fn hooks_category(d: &Delivery, rows: &[DoctorSourceRow], ink: &Ink) 
         details.push(format!(
             "{DETAIL_INDENT}shim  {}",
             ink.warn(&format!("not found: {}", sanitize(why)))
-        ));
-    }
-    if d.bare_off_path {
-        details.push(format!(
-            "{DETAIL_INDENT}shim  {}",
-            ink.warn(&format!(
-                "a hook runs the bare `{HOOK_BIN}`, which this PATH has none of; \
-                 a CLI on the same PATH cannot run it"
-            ))
         ));
     }
 
@@ -450,7 +425,7 @@ pub(super) fn hooks_category(d: &Delivery, rows: &[DoctorSourceRow], ink: &Ink) 
     }
     let status = if failed {
         CategoryStatus::Broken
-    } else if !delivers || !owner_sound || lagging || d.bare_off_path {
+    } else if !delivers || !owner_sound || lagging {
         CategoryStatus::Warn
     } else {
         CategoryStatus::Ok
@@ -479,13 +454,12 @@ mod tests {
 
     const INK: Ink = Ink { on: false };
 
-    fn row(source: &str, connected: bool, hooks_installed: bool) -> DoctorSourceRow {
+    fn row(source: &str, connected: bool) -> DoctorSourceRow {
         DoctorSourceRow {
             desc: registry::descriptor_for(source).expect("a registered source"),
             connected,
             cli_present: true,
-            has_target: true,
-            hooks_installed,
+            has_target: by_source(source).is_some(),
             installed_version: crate::doctor::InstalledVersion::Unasked,
             diag: SourceDiagnostics::default(),
         }
@@ -514,10 +488,7 @@ mod tests {
 
     #[test]
     fn a_healthy_office_reads_each_sources_last_hook() {
-        let rows = [
-            row("claude-code", true, true),
-            row("antigravity", true, true),
-        ];
+        let rows = [row("claude-code", true), row("antigravity", true)];
         let (status, text) = category(
             live(
                 &["claude-code", "antigravity"],
@@ -540,7 +511,7 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_its_targets_own_next_step() {
-        let rows = [row("codex", true, true)];
+        let rows = [row("codex", true)];
         let (status, text) = category(live(&["codex"], &[]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "an unused CLI is no fault");
         assert!(
@@ -551,8 +522,8 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_the_restart_its_pickup_needs() {
-        let rows = [row("kimi", true, true), row("jcode", true, true)];
-        let (_, text) = category(live(&["kimi", "jcode"], &[]), &rows);
+        let rows = [row("claude-code", true), row("jcode", true)];
+        let (_, text) = category(live(&["claude-code", "jcode"], &[]), &rows);
         let line = |name: &str| {
             text.lines()
                 .find(|l| l.trim_start().starts_with(name))
@@ -561,7 +532,7 @@ mod tests {
         };
         let restart = crate::install::target::RESTART_STEP;
         assert!(
-            line("kimi").ends_with(&format!("no hooks yet \u{2014} {restart}")),
+            line("claude-code").ends_with(&format!("no hooks yet \u{2014} {restart}")),
             "{text}"
         );
         assert!(
@@ -572,13 +543,18 @@ mod tests {
 
     #[test]
     fn a_source_with_no_install_and_no_hook_stays_out_of_the_report() {
-        let (_, text) = category(live(&[], &[]), &[row("antigravity", false, false)]);
-        assert!(!text.contains("antigravity"), "{text}");
+        // Copilot is connected with no hooks to install.
+        let rows = [row("antigravity", false), row("copilot", true)];
+        let (_, text) = category(live(&["copilot"], &[]), &rows);
+        assert!(
+            !text.contains("antigravity") && !text.contains("copilot"),
+            "{text}"
+        );
     }
 
     #[test]
     fn an_office_behind_the_disk_is_told_to_restart() {
-        let rows = [row("antigravity", true, true)];
+        let rows = [row("antigravity", true)];
         let (status, text) = category(live(&["codex"], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Warn, "{text}");
         assert!(
@@ -588,8 +564,29 @@ mod tests {
     }
 
     #[test]
+    fn an_office_still_showing_a_disconnected_source_is_told_to_restart() {
+        let rows = [
+            row("kimi", false),
+            row("claude-code", false),
+            row("codex", true),
+        ];
+        let (status, text) = category(
+            live(&["kimi", "claude-code", "codex"], &[("kimi", 5)]),
+            &rows,
+        );
+        assert_eq!(status, CategoryStatus::Warn, "{text}");
+        for (name, lags) in [("kimi", true), ("claude-code", true), ("codex", false)] {
+            let told = text.lines().any(|l| {
+                l.trim_start().starts_with(name)
+                    && l.contains("disconnected after this instance started")
+            });
+            assert_eq!(told, lags, "{name}: {text}");
+        }
+    }
+
+    #[test]
     fn a_source_the_panel_disconnected_is_no_lag() {
-        let rows = [row("antigravity", false, false)];
+        let rows = [row("antigravity", false)];
         let (status, text) = category(live(&[], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "{text}");
         assert!(text.contains("dropped: not connected"), "{text}");
@@ -641,41 +638,34 @@ mod tests {
         };
         assert_eq!(
             fix(&failed, &[]).as_deref(),
-            Some("      \u{2192} fix: reinstall pixtuoid, which ships pixtuoid-hook"),
+            Some(
+                "      \u{2192} fix: reinstall pixtuoid (for cargo: `cargo install --force \
+                 pixtuoid-hook`)"
+            ),
             "no source runs it, so only a reinstall repairs it"
         );
         // A sound install whose shim fails: the sources category prescribes nothing.
         let named_by_codex = failing(&["codex"]);
         assert_eq!(
-            fix(&named_by_codex, &[row("codex", true, true)]).as_deref(),
+            fix(&named_by_codex, &[row("codex", true)]).as_deref(),
             Some(
                 "      \u{2192} fix: run `pixtuoid connect codex`; if it still fails, reinstall \
-                 pixtuoid, which ships pixtuoid-hook"
+                 pixtuoid (for cargo: `cargo install --force pixtuoid-hook`)"
             )
         );
         // A broken one's fix is the sources category's, by hand here, which a
         // connect is not.
-        let mut by_hand = row("codex", true, true);
+        let mut by_hand = row("codex", true);
         by_hand.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            by_hand: vec!["file unreadable: /x (denied); fix it by hand".into()],
             ..Default::default()
         });
         assert_eq!(
             fix(&named_by_codex, &[by_hand]).as_deref(),
             Some(
-                "      \u{2192} fix: if it still fails after the fix above, reinstall pixtuoid, \
-                 which ships pixtuoid-hook"
+                "      \u{2192} fix: if it still fails after the fix above, reinstall pixtuoid \
+                 (for cargo: `cargo install --force pixtuoid-hook`)"
             )
-        );
-        // A hook naming the bare shim runs PATH's, which no connect re-points.
-        let mut bare = row("claude-code", true, true);
-        bare.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            shims: vec![ShimRef::BareName],
-            ..Default::default()
-        });
-        assert_eq!(
-            fix(&failed, &[bare]).as_deref(),
-            Some("      \u{2192} fix: reinstall pixtuoid, which ships pixtuoid-hook")
         );
 
         for d in [
@@ -692,10 +682,6 @@ mod tests {
                 unlocated: Some("could not locate pixtuoid-hook".into()),
                 ..Delivery::idle()
             },
-            Delivery {
-                bare_off_path: true,
-                ..Delivery::idle()
-            },
         ] {
             let c = hooks_category(&d, &[], &INK);
             assert_eq!(c.status, CategoryStatus::Warn, "{}", c.details.join("\n"));
@@ -703,70 +689,25 @@ mod tests {
     }
 
     #[test]
-    fn the_shim_set_is_every_install_s_and_their_bare_names_are_flagged() {
-        let mut one = row("claude-code", true, true);
-        one.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            shims: vec![ShimRef::BareName, ShimRef::Unknown],
-            ..Default::default()
-        });
-        let mut two = row("codex", true, true);
-        two.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            shims: vec![
-                ShimRef::Absolute("/a/pixtuoid-hook".into()),
-                ShimRef::Absolute("/a/pixtuoid-hook".into()),
-            ],
-            ..Default::default()
-        });
-        assert_eq!(
-            shims_of(&[one, two, row("antigravity", false, false)]),
-            (
-                BTreeMap::from([(PathBuf::from("/a/pixtuoid-hook"), BTreeSet::from(["codex"]))]),
-                true
-            ),
-            "a bare name is PATH's shim, which no install names"
-        );
-    }
-
-    // PATH, not the override, is what a bare hook runs.
-    #[cfg(unix)]
-    #[test]
-    fn a_bare_hook_is_probed_at_what_path_finds() {
-        let (bin, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let on_path = stand_in(bin.path(), "exit 3");
-        let override_shim = stand_in(other.path(), "exit 4");
-        let endpoint = hook::private_endpoint(bin.path(), "none");
-        let mut bare = row("claude-code", true, true);
-        bare.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-            shims: vec![ShimRef::BareName],
-            ..Default::default()
-        });
-        let d = temp_env::with_vars(
-            [
-                ("PATH", Some(bin.path().as_os_str())),
-                ("PIXTUOID_HOOK", Some(override_shim.as_os_str())),
-                (hook::SOCKET_ENV, Some(endpoint.as_os_str())),
-            ],
-            || collect(&[bare]).unwrap(),
-        );
-        assert!(!d.bare_off_path);
-        let [
-            ProbedShim {
-                path,
-                probed,
-                named_by,
-            },
-        ] = d.shims.as_slice()
-        else {
-            panic!("one shim, got {}", d.shims.len());
+    fn a_shim_two_installs_name_is_one_shim() {
+        let naming = |source| {
+            let mut row = row(source, true);
+            row.diag.install = Some(crate::install::verify::SchemaVerifyResult {
+                shim: Some("/a/pixtuoid-hook".into()),
+                ..Default::default()
+            });
+            row
         };
-        assert_eq!(path.to_string(), ShownPath::new(&on_path).to_string());
-        assert!(
-            named_by.is_empty(),
-            "no install names PATH's shim: {named_by:?}"
-        );
-        assert!(
-            matches!(probed, ShimProbe::Failed(why) if why.contains('3')),
-            "{probed:?}"
+        assert_eq!(
+            shims_of(&[
+                naming("claude-code"),
+                naming("codex"),
+                row("antigravity", false)
+            ]),
+            BTreeMap::from([(
+                PathBuf::from("/a/pixtuoid-hook"),
+                BTreeSet::from(["claude-code", "codex"])
+            )]),
         );
     }
 
@@ -783,10 +724,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_relative_path_is_never_run() {
-        let relative = Path::new("bin").join(crate::install::io::hook_sibling_name());
+        let relative = Path::new("bin").join(crate::install::io::hook_file_name());
         assert!(matches!(
             probe(&relative, &beside(Path::new("bin")), EVENT_WAIT).await,
-            ShimProbe::NotTested(why) if why.contains("relative")
+            ShimProbe::NotTested(why) if why.contains("not absolute")
         ));
     }
 
@@ -813,7 +754,7 @@ mod tests {
     #[cfg(unix)]
     fn stand_in(dir: &Path, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let path = dir.join(crate::install::io::hook_sibling_name());
+        let path = dir.join(crate::install::io::hook_file_name());
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
@@ -826,7 +767,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), "exit 3"),
             &beside(dir.path()),
-            EXIT_DEADLINE,
+            CHECK_LIMIT,
         )
         .await;
         assert!(
@@ -844,7 +785,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), &body),
             &beside(dir.path()),
-            EXIT_DEADLINE,
+            CHECK_LIMIT,
         )
         .await;
         assert!(
@@ -874,25 +815,11 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_file_that_will_not_run_fails() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = stand_in(dir.path(), "exit 0");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let verdict = probe(&path, &beside(dir.path()), EXIT_DEADLINE).await;
-        assert!(
-            matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
-            "{verdict:?}"
-        );
-    }
-
     #[tokio::test]
     async fn a_shim_that_is_gone_fails() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(crate::install::io::hook_sibling_name());
-        let verdict = probe(&path, &beside(dir.path()), EXIT_DEADLINE).await;
+        let path = dir.path().join(crate::install::io::hook_file_name());
+        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"

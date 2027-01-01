@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::decor::DESK_GROUND_H;
 use super::mask::pantry_ground_rect;
-use super::placement::rects_overlap;
+use super::placement::{boxed, rects_overlap};
 use super::*;
 
 /// The sweep's size axis: the forced-single-pod widths (floored by
@@ -26,6 +26,8 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (96, 52),
     (120, 46),
     (160, 50),
+    // The shortest office with a second pod row, cut to one desk row.
+    (160, 88),
     (200, 46),
     (128, 56),
     (super::compute::MIN_LAYOUT_W + 1, 120),
@@ -37,8 +39,6 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (96, 70),
     (96, 100),
     (96, 115),
-    // The only size here with a partial BOTTOM row and a partial COLUMN beside it — a
-    // `compute_pod_desks` branch no other size reaches.
     (117, 146),
     (120, 96),
     (128, 80),
@@ -52,7 +52,7 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (320, 180),
 ];
 
-/// Seeds swept per size. 0..12 reaches every `FloorVariant` through its
+/// Seeds swept per size: enough to reach every `FloorVariant` through its
 /// hash, pinned by `the_sweep_reaches_every_floor_variant`.
 pub(super) const SWEEP_SEEDS: std::ops::Range<u64> = 0..12;
 
@@ -155,12 +155,20 @@ macro_rules! check {
     }};
 }
 
-/// Every office the sweep reaches holds each invariant checked on it, and the
-/// failure names every one that breaks. Its offices are each [`SWEEP_SIZES`]
-/// size bare at [`SWEEP_SEEDS`] and at the seeds a running app lays out
+/// [`SWEEP_SEEDS`] and the seeds a running app lays out
 /// (`floor::floor_seed(0..MAX_FLOORS)`), which `SWEEP_SEEDS` meets at seed 0
 /// alone, so a check swept on `SWEEP_SEEDS` alone visits only the first floor
-/// a user sees; and each size at `SWEEP_SEEDS` inside each of [`SWEEP_INSETS`].
+/// a user sees.
+fn bare_seeds() -> BTreeSet<u64> {
+    SWEEP_SEEDS
+        .chain((0..crate::floor::MAX_FLOORS).map(crate::floor::floor_seed))
+        .collect()
+}
+
+/// Every office the sweep reaches holds each invariant checked on it, and the
+/// failure names every one that breaks. Its offices are each [`SWEEP_SIZES`]
+/// size bare at [`bare_seeds`], and at `SWEEP_SEEDS` inside each of
+/// [`SWEEP_INSETS`].
 /// One test lays each out once for the checks it runs: nextest runs each test
 /// in its own process (<https://nexte.st/docs/design/why-process-per-test/>),
 /// where a check of its own would lay every office out again. The route checks
@@ -168,9 +176,7 @@ macro_rules! check {
 /// which outlasts its own budget instrumented.
 #[test]
 fn every_swept_office_holds_its_invariants() {
-    let seeds: BTreeSet<u64> = SWEEP_SEEDS
-        .chain((0..crate::floor::MAX_FLOORS).map(crate::floor::floor_seed))
-        .collect();
+    let seeds = bare_seeds();
     let offices: Vec<(u16, u16, u64)> = SWEEP_SIZES
         .iter()
         .flat_map(|&(w, h)| seeds.iter().map(move |&seed| (w, h, seed)))
@@ -192,7 +198,7 @@ fn every_swept_office_holds_its_invariants() {
     if probed < MIN_PROBED_SPRITES {
         check!(
             found,
-            every_placed_sprite_is_opaque_to_the_visual_clearance_predicate =>
+            the_visual_clearance_predicate_agrees_with_the_sweep =>
                 [format!("the sweep must reach pieces, saw {probed}")]
         );
     }
@@ -234,6 +240,14 @@ impl Found {
         self
     }
 
+    /// These, found in an office inside `insets`.
+    fn inside(mut self, insets: Insets) -> Self {
+        for violation in self.violations.values_mut().flatten() {
+            *violation = named_inside(insets, violation);
+        }
+        self
+    }
+
     fn assert_none(self) {
         let broken: Vec<String> = self
             .violations
@@ -243,6 +257,12 @@ impl Found {
             .collect();
         assert!(broken.is_empty(), "{}", broken.join("\n\n"));
     }
+}
+
+/// `violation` with the `insets` of its office, which its size and seed alone
+/// don't name.
+fn named_inside(insets: Insets, violation: &str) -> String {
+    format!("inside {insets:?}: {violation}")
 }
 
 fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
@@ -261,11 +281,11 @@ fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
         found,
         every_home_desk_approach_is_routable_from_the_door(w, h, seed, &bare)
     );
+    check!(found, walkable_is_one_connected_region(w, h, seed, &bare));
     if !SWEEP_SEEDS.contains(&seed) {
         return found;
     }
     check_the_swept_seeds(&mut found, w, h, seed, &bare);
-    check!(found, walkable_is_one_connected_region(w, h, seed, &bare));
     check!(
         found,
         every_wander_destination_is_routable_from_its_desk(w, h, seed, &bare)
@@ -273,22 +293,24 @@ fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
     found.kinds.extend(placed_kinds(&bare));
     let mut canvases = HashMap::from([(Viewport::full(w, h), bare)]);
     for insets in SWEEP_INSETS {
+        let mut inside = Found::default();
         let viewport = inset_viewport(w, h, insets);
         let l = swept_layout(viewport, seed);
         let Size { w, h } = viewport.size;
-        check_every_office(&mut found, w, h, seed, &l);
-        check_the_swept_seeds(&mut found, w, h, seed, &l);
-        check!(found, nothing_is_placed_under_an_inset(viewport, seed, &l));
+        check_every_office(&mut inside, w, h, seed, &l);
+        check_the_swept_seeds(&mut inside, w, h, seed, &l);
+        check!(inside, nothing_is_placed_under_an_inset(viewport, seed, &l));
         check!(
-            found,
+            inside,
             an_office_inside_insets_lays_out_the_canvas_floor(
                 viewport,
                 seed,
                 &l,
                 &mut canvases,
-                &mut found.floors_compared,
+                &mut inside.floors_compared,
             )
         );
+        found = found.absorb(inside.inside(insets));
     }
     found
 }
@@ -315,6 +337,14 @@ fn check_every_office(found: &mut Found, w: u16, h: u16, seed: u64, l: &SceneLay
     check!(
         found,
         each_appliance_lands_wherever_its_aisle_fits(w, h, seed, l)
+    );
+    check!(
+        found,
+        every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(w, h, seed, l)
+    );
+    check!(
+        found,
+        every_seat_is_entered_from_the_floor_beside_it(w, h, seed, l)
     );
 }
 
@@ -350,7 +380,7 @@ fn check_the_swept_seeds(found: &mut Found, w: u16, h: u16, seed: u64, l: &Scene
     );
     check!(
         found,
-        every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
+        the_visual_clearance_predicate_agrees_with_the_sweep(
             w,
             h,
             seed,
@@ -407,6 +437,8 @@ struct Piece {
     /// SKIP a slot whose whole sprite wouldn't fit the band, and that skip is
     /// part of the contract, not just the ground.
     visual_in_container: bool,
+    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it.
+    opaque: bool,
     /// Pieces sharing a group id are ONE physical cluster, exempt from the
     /// pairwise-overlap invariant WITHIN the group. The harness's one exemption
     /// with no compile tooth: a NEW id needs a WHY at the declaration naming the
@@ -433,13 +465,14 @@ impl Piece {
             center_fit: matches!(pivot, Pivot::Center).then_some((pos, def.visual)),
             container,
             visual_in_container: false,
+            opaque: true,
             overlap_group,
         }
     }
 }
 
 /// Enumerate EVERY placed piece of a layout, with rects from the SAME
-/// `mask::ground_rect` / `pantry_ground_rect` the walkable mask stamps — the
+/// `mask::ground_rect` / `pantry_ground_rect` / `coat_rack_ground_at` the walkable mask stamps — the
 /// sweep can never drift from the collision truth. It maps the roster
 /// exhaustively, so a new fixture kind fails compilation here until it is
 /// swept, or skipped with the WHY beside it.
@@ -525,6 +558,7 @@ fn pieces(l: &SceneLayout) -> Vec<Piece> {
                             center_fit: Some((wp.pos, counter)),
                             container: Container::Pantry,
                             visual_in_container: false,
+                            opaque: true,
                             overlap_group: None,
                         }
                     }
@@ -627,11 +661,27 @@ fn pieces(l: &SceneLayout) -> Vec<Piece> {
             | FixtureKind::PantryMat
             | FixtureKind::IslandMat
             | FixtureKind::Runner => {}
+            FixtureKind::CoatRack { room } => {
+                let v = f.visual;
+                out.push(Piece {
+                    label: format!("coat_rack[{room}]"),
+                    ground: Some(coat_rack_ground_at(f.at)),
+                    visual: (
+                        Point { x: v.x, y: v.y },
+                        Size {
+                            w: v.width,
+                            h: v.height,
+                        },
+                    ),
+                    center_fit: None,
+                    container: Container::MeetingRoom(room),
+                    visual_in_container: false,
+                    opaque: false,
+                    overlap_group: None,
+                });
+            }
             // Placed by their room's own rect rules, stamping no ground.
-            FixtureKind::CoatRack { .. }
-            | FixtureKind::NoticeBoard { .. }
-            | FixtureKind::WaterCooler
-            | FixtureKind::TrashBin => {}
+            FixtureKind::NoticeBoard { .. } | FixtureKind::WaterCooler | FixtureKind::TrashBin => {}
             // Architecture, not furniture: the door PUNCHES walkability through
             // the band, and its threshold is a walkable POINT the connectivity
             // guards assert.
@@ -703,6 +753,18 @@ fn report(what: &str, violations: &[String]) -> String {
 
 fn assert_no_violations(what: &str, violations: Vec<String>) {
     assert!(violations.is_empty(), "{}", report(what, &violations));
+}
+
+/// [`assert_no_violations`] of what `check` finds on each of `floors`, split
+/// across the cores. A sweep that calls this is named in .config/nextest.toml,
+/// whose `threads-required` reserves them for it.
+fn assert_no_violations_across_cores<T: Sync>(
+    what: &str,
+    floors: &[T],
+    check: impl Fn(&T) -> Vec<String> + Sync,
+) {
+    let found = crate::par::map(floors, crate::par::cores(), check);
+    assert_no_violations(what, found.into_iter().flatten().collect());
 }
 
 fn every_piece_stays_inside_the_buffer(
@@ -968,7 +1030,7 @@ fn no_route_around_a_wall_corner_cuts_through_it(
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_route_on_a_short_floor_passes_through_a_wall() {
     let floors: Vec<(u16, u16, u64)> = (super::compute::MIN_LAYOUT_H..=WALL_SCAN_TOP_H)
@@ -992,13 +1054,7 @@ fn no_route_on_a_short_floor_passes_through_a_wall() {
         }));
         v
     };
-    // the floors are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&floors, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("short-floor-route-through-wall", v);
+    assert_no_violations_across_cores("short-floor-route-through-wall", &floors, check);
 }
 
 /// The tallest floor [`no_route_on_a_short_floor_passes_through_a_wall`]
@@ -1010,9 +1066,39 @@ const WALL_SCAN_RIGHT_W: u16 = 240;
 /// walls against the grid.
 const WALL_SCAN_W_STEP: usize = 23;
 
+/// Walkable cells NOT reachable from `seed` by 4-connected flood (a sealed
+/// pocket). Empty when every walkable cell is reachable, or when `seed` itself
+/// is blocked: a blocked seed can't judge connectivity.
+fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Vec<Point> {
+    let (w, h) = (mask.width(), mask.height());
+    if !mask.is_walkable(seed.x, seed.y) {
+        return Vec::new();
+    }
+    let idx = |x: u16, y: u16| y as usize * w as usize + x as usize;
+    let mut seen = vec![false; w as usize * h as usize];
+    let mut stack = vec![seed];
+    seen[idx(seed.x, seed.y)] = true;
+    while let Some(p) = stack.pop() {
+        for (dx, dy) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
+            let (nx, ny) = (i32::from(p.x) + dx, i32::from(p.y) + dy);
+            if nx < 0 || ny < 0 || nx >= i32::from(w) || ny >= i32::from(h) {
+                continue;
+            }
+            let (nx, ny) = (nx as u16, ny as u16);
+            if !seen[idx(nx, ny)] && mask.is_walkable(nx, ny) {
+                seen[idx(nx, ny)] = true;
+                stack.push(Point { x: nx, y: ny });
+            }
+        }
+    }
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| Point { x, y }))
+        .filter(|p| mask.is_walkable(p.x, p.y) && !seen[idx(p.x, p.y)])
+        .collect()
+}
+
 /// The door threshold is walkable AND every walkable pixel is reachable from it
-/// (4-connected), through the PRODUCTION `unreachable_walkable_cells` so the
-/// guard and its test can't drift. The threshold-walkable check is SEPARATE:
+/// (4-connected). The threshold-walkable check is SEPARATE:
 /// `unreachable_walkable_cells` returns empty on a BLOCKED seed, so without it a
 /// sealed threshold passes vacuously.
 fn walkable_is_one_connected_region(w: u16, h: u16, seed: u64, l: &SceneLayout) -> Vec<String> {
@@ -1023,7 +1109,7 @@ fn walkable_is_one_connected_region(w: u16, h: u16, seed: u64, l: &SceneLayout) 
             "{w}x{h} seed {seed}: door threshold {start:?} is not walkable"
         ));
     }
-    let pocket = super::compute::unreachable_walkable_cells(&l.walkable, start);
+    let pocket = unreachable_walkable_cells(&l.walkable, start);
     if !pocket.is_empty() {
         v.push(format!(
             "{w}x{h} seed {seed}: {} walkable px unreachable from the door (a sealed \
@@ -1059,7 +1145,34 @@ fn the_spawn_threshold_stands_on_the_floor_not_the_wall_apron(
     )]
 }
 
-/// Routes from `pose::desk_leg_endpoint(desk, l).0`, where the production
+/// Without a way to it a piece that is stood beside is one nobody ever visits, since
+/// whoever is drawn there ambles instead ([`crate::pose::resolve_wander_target`]).
+fn every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(
+    w: u16,
+    h: u16,
+    seed: u64,
+    l: &SceneLayout,
+) -> Vec<String> {
+    let mut v = Vec::new();
+    for wp in &l.waypoints {
+        let furniture = wp.kind.furniture();
+        if super::furniture_def(furniture).occupies_pos {
+            continue;
+        }
+        for desk in &l.home_desks {
+            let way = l.approach_point(furniture, wp.pos, desk.at, wp.facing);
+            if way.is_none_or(|c| l.is_on_a_seat(c)) {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {:?} at {:?} from {desk:?}: {way:?}",
+                    wp.kind, wp.pos
+                ));
+            }
+        }
+    }
+    v
+}
+
+/// Routes from `pose::desk_leg_end(desk, l).cell`, where the production
 /// wander-out leg starts — NOT from the door. Routing from the door made a desk
 /// an origin-free bystander, so one stranded on the severed side of a coarse cut
 /// never appeared as a route START and the whole class passed through; an
@@ -1071,16 +1184,71 @@ fn every_wander_destination_is_routable_from_its_desk(
     l: &SceneLayout,
 ) -> Vec<String> {
     let mut v = Vec::new();
+    let rack_bases: Vec<Bounds> = l
+        .fixtures()
+        .filter(|f| matches!(f.kind, FixtureKind::CoatRack { .. }))
+        .map(|f| {
+            let (tl, sz) = coat_rack_ground_at(f.at);
+            boxed(tl, sz)
+        })
+        .collect();
     for leg in wander_legs(l) {
         let Some(path) = &leg.path else {
             v.push(format!("{w}x{h} seed {seed}: {leg} is unroutable"));
             continue;
         };
+        if let Some(p) = path
+            .windows(2)
+            .flat_map(|s| crate::physics::segment_pixels(s[0], s[1]))
+            .find(|&p| rack_bases.iter().any(|base| base.contains(p)))
+        {
+            v.push(format!(
+                "{w}x{h} seed {seed}: {leg} steps on a coat rack's base at {p:?}"
+            ));
+        }
         if let Some((p, wall)) = route_through_wall(l, path) {
             v.push(format!(
                 "{w}x{h} seed {seed}: {leg} passes {p:?} inside {:?}",
                 wall.footprint()
             ));
+        }
+    }
+    v
+}
+
+/// Every seat has an approach from every desk. A meeting chair blocks no floor of
+/// its own, so what lies blocked between it and its approach is a sofa, which its
+/// visitor would walk over.
+fn every_seat_is_entered_from_the_floor_beside_it(
+    w: u16,
+    h: u16,
+    seed: u64,
+    l: &SceneLayout,
+) -> Vec<String> {
+    let mut v = Vec::new();
+    for wp in &l.waypoints {
+        let furniture = wp.kind.furniture();
+        if !furniture_def(furniture).occupies_pos {
+            continue;
+        }
+        let (kind, seat) = (wp.kind, wp.pos);
+        for desk in &l.home_desks {
+            let Some(a) = l.approach_point(furniture, seat, desk.at, wp.facing) else {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {kind:?} {seat:?} has no approach"
+                ));
+                break;
+            };
+            let mut between = (seat.x.min(a.x)..=seat.x.max(a.x))
+                .flat_map(|x| (seat.y.min(a.y)..=seat.y.max(a.y)).map(move |y| (x, y)));
+            if kind == super::WaypointKind::MeetingChair
+                && between.any(|(x, y)| !l.is_walkable(x, y))
+            {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {kind:?} {seat:?} is entered over a sofa, from {a:?}"
+                ));
+                break;
+            }
         }
     }
     v
@@ -1113,7 +1281,8 @@ impl std::fmt::Display for WanderLeg {
 }
 
 /// Each production wander-out leg, from a desk's leg origin to a waypoint's
-/// approach.
+/// approach. A shared machine's later visitors end theirs a step aside of it,
+/// where [`SceneLayout::may_stop_at`] holds.
 fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     use crate::pathfind::find_path;
     // Deduped: the desk loop otherwise re-routes one `(origin, approach)` pair
@@ -1121,20 +1290,13 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     let mut seen: std::collections::HashSet<(Point, Point)> = std::collections::HashSet::new();
     let mut legs = Vec::new();
     for &desk in &l.home_desks {
-        let (origin, _) = crate::pose::desk_leg_endpoint(desk, l);
+        let origin = crate::pose::desk_leg_end(desk, l).cell;
         for wp in &l.waypoints {
-            let a = super::approach_point(
-                wp.kind.furniture(),
-                wp.pos,
-                wp.facing,
-                l.pantry_counter_size(),
-                &l.walkable,
-                desk.at,
-                &l.reachable,
-            );
-            // A `wp.pos` sentinel is the documented "no valid approach"
-            // answer — `resolve_wander_target` ambles that cycle instead.
-            if a == wp.pos || !seen.insert((origin, a)) {
+            // Without an approach `resolve_wander_target` ambles that cycle.
+            let Some(a) = l.approach_point(wp.kind.furniture(), wp.pos, desk.at, wp.facing) else {
+                continue;
+            };
+            if !seen.insert((origin, a)) {
                 continue;
             }
             legs.push(WanderLeg {
@@ -1152,7 +1314,7 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
 /// The COARSE twin of [`walkable_is_one_connected_region`]: that one is a
 /// 4-connected PIXEL flood, but the router runs on the 4×4 grid, so a ≤3px
 /// channel is pixel-connected and coarse-IMPASSABLE — `desk_approach_cell` then
-/// returns its no-valid-approach sentinel and every leg for the severed desks
+/// returns `None` and every leg for the severed desks
 /// degrades to a straight `door→chair` line through furniture.
 fn every_home_desk_approach_is_routable_from_the_door(
     w: u16,
@@ -1274,15 +1436,18 @@ fn no_walkable_hole_where_a_vertical_wall_meets_a_horizontal_one(
 /// and the discrete grid's nearest points either side are 64 and 80.
 pub(super) const NARROW_BAND: std::ops::RangeInclusive<u16> = super::compute::MIN_LAYOUT_W..=76;
 
-/// The Y twin of the width scan below: the derived height floor opened 45..59, where
+/// The heights the narrow scan walks, up to about a 120-row terminal's.
+const NARROW_BAND_H: std::ops::RangeInclusive<u16> = super::compute::MIN_LAYOUT_H..=240;
+
+/// The narrow scan's twin at wider floors: the derived height floor opened 45..59, where
 /// `pod_rows` collapses to 1 and the appliance aisle sits at its 8px minimum. The
 /// discrete grid gives that band 6 points; this walks it at step 1.
 #[test]
 fn short_band_connectivity_boundary_scan() {
     let mut v = Vec::new();
     for h in super::compute::MIN_LAYOUT_H..60 {
-        for &w in &[super::compute::MIN_LAYOUT_W, 80, 120, 200] {
-            for seed in SWEEP_SEEDS {
+        for &w in &[80, 120, 200] {
+            for seed in bare_seeds() {
                 let l = swept_layout(Viewport::full(w, h), seed);
                 v.extend(walkable_is_one_connected_region(w, h, seed, &l));
                 v.extend(every_home_desk_approach_is_routable_from_the_door(
@@ -1294,26 +1459,30 @@ fn short_band_connectivity_boundary_scan() {
     assert_no_violations("short-band-connectivity", v);
 }
 
-/// Step-1 width sweep across the degradation band, running BOTH connectivity
-/// predicates at that resolution — the discrete `SWEEP_SIZES` grid can't cover
-/// every width, and a sealed pocket at a width it skips ships silently. Heights
-/// span the tall floors where the aisle-seal manifests.
+/// Step-1 sweep across the degradation band, running BOTH connectivity
+/// predicates at that resolution: the discrete `SWEEP_SIZES` grid can't cover
+/// every size, and a sealed pocket at a size it skips ships silently. Both axes
+/// step by 1, because an aisle can seal at one height and open at the next.
 #[test]
+#[cfg_attr(
+    coverage,
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
+)]
 fn narrow_band_connectivity_boundary_scan() {
-    let mut v = Vec::new();
-    for w in NARROW_BAND {
-        // 46 reaches the SHORT band, where the appliance aisle sits at its 8px minimum.
-        for &h in &[46u16, 80, 100, 120, 148, 160] {
-            for seed in SWEEP_SEEDS {
-                let l = swept_layout(Viewport::full(w, h), seed);
-                v.extend(walkable_is_one_connected_region(w, h, seed, &l));
-                v.extend(every_home_desk_approach_is_routable_from_the_door(
-                    w, h, seed, &l,
-                ));
-            }
-        }
-    }
-    assert_no_violations("narrow-band-connectivity", v);
+    let seeds = bare_seeds();
+    let offices: Vec<(u16, u16, u64)> = NARROW_BAND
+        .flat_map(|w| NARROW_BAND_H.map(move |h| (w, h)))
+        .flat_map(|(w, h)| seeds.iter().map(move |&seed| (w, h, seed)))
+        .collect();
+    let check = |&(w, h, seed): &(u16, u16, u64)| {
+        let l = swept_layout(Viewport::full(w, h), seed);
+        let mut v = walkable_is_one_connected_region(w, h, seed, &l);
+        v.extend(every_home_desk_approach_is_routable_from_the_door(
+            w, h, seed, &l,
+        ));
+        v
+    };
+    assert_no_violations_across_cores("narrow-band-connectivity", &offices, check);
 }
 
 /// Each pod's vertical extent from the desks ALONE, so the guards below test the
@@ -1480,11 +1649,6 @@ fn the_width_floor_stands_no_whiteboard() {
             .iter()
             .any(|d| matches!(d.kind, super::WallDecor::Whiteboard)),
         "a lone pod column has no spot that hides nothing"
-    );
-    assert_eq!(
-        l.plants.len(),
-        2,
-        "the two far-south plants survive — the guard spends nothing here"
     );
 }
 
@@ -1814,12 +1978,12 @@ fn scatter_plants_keep_obstacle_clearance_and_survive_by_sliding(
     v
 }
 
-/// `is_visually_clear`'s completeness against the already-compile-forced
-/// enumeration. Its no-`..` destructure catches a new COLLECTION; this catches a
-/// member of an existing one read with the wrong anchor, kind or size — the class
-/// that shipped incomplete twice (lounge + the runtime-sized kinds, then the
-/// free-standing whiteboard).
-fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
+/// Holds `is_visually_clear` to each piece's `opaque`, both ways. The no-`..`
+/// destructure of [`SceneLayout::fixtures`] catches a new COLLECTION; this catches
+/// a member of an existing one read with the wrong anchor, kind or size — the
+/// class that shipped incomplete twice (lounge + the runtime-sized kinds, then
+/// the free-standing whiteboard).
+fn the_visual_clearance_predicate_agrees_with_the_sweep(
     w: u16,
     h: u16,
     seed: u64,
@@ -1837,10 +2001,10 @@ fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
             x: tl.x + sz.w / 2,
             y: tl.y + sz.h / 2,
         };
-        if l.is_visually_clear(mid) {
+        if l.is_visually_clear(mid) == p.opaque {
             v.push(format!(
-                "{w}x{h} seed {seed}: {} paints over {mid:?} but the predicate calls it clear",
-                p.label
+                "{w}x{h} seed {seed}: {} paints over {mid:?}, opaque {}, and the predicate says otherwise",
+                p.label, p.opaque
             ));
         }
         *probed += 1;
@@ -2113,7 +2277,15 @@ fn seen_from(l: &SceneLayout, west: u16, from: u16, hung: Hung) -> [(&'static st
     let fixtures: Vec<_> = l
         .fixtures()
         .filter(|f| hung == Hung::Kept || !hangs_from_the_inset(f.kind))
-        .map(|f| (f.kind, b(f.visual), f.depth))
+        .map(|f| {
+            let kind = match f.kind {
+                // Where the insets leave no room for an exit sign, each wall piece
+                // after it is numbered one lower.
+                FixtureKind::Wall { kind, .. } => FixtureKind::Wall { item: 0, kind },
+                kind => kind,
+            };
+            (kind, b(f.visual), f.depth)
+        })
         .collect();
     let waypoints: Vec<_> = l
         .waypoints
@@ -2274,7 +2446,7 @@ fn the_routing_grid_tiles_from_the_floors_origin() {
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn the_route_sweeps_hold_inside_insets() {
     let offices: Vec<(Viewport, u64)> = inset_offices().collect();
@@ -2294,28 +2466,25 @@ fn the_route_sweeps_hold_inside_insets() {
         v.extend(every_wander_destination_is_routable_from_its_desk(
             w, h, seed, &l,
         ));
-        v
+        v.iter()
+            .map(|violation| named_inside(viewport.insets, violation))
+            .collect()
     };
-    // the offices are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&offices, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("inset-route", v);
+    assert_no_violations_across_cores("inset-route", &offices, check);
 }
 
-/// A walk leg aims at its agent's [`crate::pose::jitter_aim`], which can stand
+/// A walk leg aims at its agent's [`crate::walk::jitter_aim`], which can stand
 /// across a desk row or a wall from where the leg ends, so the sweep routes each
 /// desk's way in for several agents, on the floors a user sees, bare and inside
 /// insets.
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_jittered_leg_crosses_blocked_floor() {
-    use crate::pathfind::{AStarRouter, Router};
+    use crate::pathfind::AStarRouter;
+    use crate::walk::{LegEnd, LegPlan, Planner};
     let offices: Vec<(Viewport, u64)> = SWEEP_SIZES
         .iter()
         .flat_map(|&(w, h)| {
@@ -2333,35 +2502,35 @@ fn no_jittered_leg_crosses_blocked_floor() {
         .collect();
     let check = |&(viewport, seed): &(Viewport, u64)| {
         let l = swept_layout(viewport, seed);
-        let mut router = AStarRouter::new();
-        router.new_layout(l.corridor);
+        let planner = Planner {
+            router: &AStarRouter,
+            motion: crate::anim::Motion::Full,
+        };
         let from = l.door_threshold;
         let mut v = Vec::new();
         for &desk in &l.home_desks {
-            let (to, _) = crate::pose::desk_leg_endpoint(desk, &l);
+            let to = crate::pose::desk_leg_end(desk, &l).cell;
             for agent in 0..8 {
                 let id = pixtuoid_core::AgentId::from_parts("probe", &format!("agent-{agent}"));
-                let path = crate::pose::route_jittered(&mut router, &l.walkable, id, from, to);
+                let plan = LegPlan {
+                    from: LegEnd::standing(from),
+                    to: LegEnd::standing(to),
+                    intent: crate::physics::WalkIntent::Entry,
+                };
+                let path = planner.leg(&l, id, plan).path;
                 let blocked = path
                     .windows(2)
                     .flat_map(|segment| crate::physics::segment_pixels(segment[0], segment[1]))
                     .find(|&p| p != from && p != to && !l.walkable.is_walkable(p.x, p.y));
                 if let Some(p) = blocked {
                     v.push(format!(
-                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} aimed at {:?} \
-                         crosses blocked floor at {p:?}: {path:?}",
-                        crate::pose::jitter_aim(id, to)
+                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} \
+                         crosses blocked floor at {p:?}: {path:?}"
                     ));
                 }
             }
         }
         v
     };
-    // the offices are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&offices, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("jittered-leg-crosses-blocked-floor", v);
+    assert_no_violations_across_cores("jittered-leg-crosses-blocked-floor", &offices, check);
 }

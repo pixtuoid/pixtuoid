@@ -710,8 +710,10 @@ mod tests {
     /// but for a shadow pixel's rounding, within one step.
     #[test]
     fn layers_composite_to_the_flat_paint() {
-        use super::super::overlays::{OverlayLayers, Overlays, footer_budget, panel_preview};
-        use super::super::overlays::{PlacedTip, paint_footer, paint_panels, paint_tooltip};
+        use super::super::overlays::{OverlayLayers, Overlays, footer_budget, panel_frames};
+        use super::super::overlays::{
+            PlacedTip, paint_footer, paint_panels, paint_tooltip, panels_grid,
+        };
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let pack = crate::test_flash::pack_arc();
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
@@ -732,14 +734,10 @@ mod tests {
                 .expect("a frame")
                 .clone();
             let cell = pixtuoid_scene::cutaway::chrome_cell(at);
-            let footer = renderer.footer(
-                &scene,
-                footer_budget(window.0 as usize, cell),
-                true,
-                None,
-                None,
-            );
-            let panels = panel_preview("help", &scene, theme, (window, cell), now);
+            let frames = panel_frames("help", &scene, theme, now).expect("a listed panel");
+            let budget = footer_budget(window.0 as usize, cell);
+            let footer = renderer.footer(&scene, budget, true, None, &frames);
+            let panels = panels_grid(&frames, (window, at), now, theme);
             assert!(panels.is_some(), "the help panel opens");
             for cursor in [(30, 30), (window.0 as i32 - 2, window.1 as i32 - 2)] {
                 let tip = pixtuoid_scene::tooltip::coffee();
@@ -772,7 +770,7 @@ mod tests {
                     );
                     paint_footer(&mut s, &next.footer, (theme, &pack), at, window);
                     let c = (f64::from(cursor.0), f64::from(cursor.1));
-                    let placed = PlacedTip::new(&tip, c, theme, cell, window);
+                    let placed = PlacedTip::new(&tip, c, theme, at, window);
                     paint_tooltip(&mut s, &placed, (theme, &pack), cell);
                     if let Some(p) = &next.panels {
                         paint_panels(&mut s, p, (theme, &pack), cell);

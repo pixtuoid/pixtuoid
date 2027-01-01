@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::id::normalize_path_key;
+use crate::id::path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
+use crate::state::ToolKind;
 
 /// The JSONL line-decoder fn pointer: `(transcript_path, source, raw_line) ->
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
@@ -97,18 +98,18 @@ impl DecodeError {
     }
 }
 
-/// The first-sight cwd-extractor fn pointer: ONE parsed transcript line → the
+/// The cwd-extractor fn pointer: ONE parsed transcript line → the
 /// working dir it carries, if any. Each transcript-bearing source's registry row
-/// names its own extractor and the JSONL walker's head scan dispatches by the
+/// names its own extractor and the JSONL walker dispatches by the
 /// source being scanned, so one source's shape is never tried against another
 /// source's transcript (a foreign-shaped line — e.g. a codex-style
 /// `payload.cwd` inside a CC transcript — must not label the session with a
 /// foreign, identity-bearing cwd).
 pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 
-/// The first-sight parent-extractor fn pointer: ONE parsed transcript line → the
-/// parent's session key it names, for a transcript whose flat path names none
-/// (`detect_parent_id` reads a nested one), on or before its cwd's line.
+/// The parent-extractor fn pointer: ONE parsed transcript line → the parent's
+/// session key it names, for a transcript whose flat path names none
+/// (`detect_parent_id` reads a nested one), on its cwd's own line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
 /// A file a CLI writes beside a transcript about that transcript's session,
@@ -197,7 +198,7 @@ impl MetaFile {
 pub type IdDeriver = fn(&Path) -> String;
 
 pub(crate) fn default_id_from_path(p: &Path) -> String {
-    normalize_path_key(&p.to_string_lossy())
+    path_key(p)
 }
 
 /// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
@@ -207,7 +208,7 @@ pub(crate) fn default_id_from_path(p: &Path) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PathKind {
     /// A session's transcript, whose first sight registers its session; a
-    /// source whose own loader decides by content adds a `HeadFilter`.
+    /// source where only its content tells adds a `HeadFilter`.
     Session,
     /// Records its CLI writes of other sessions' work (CC's Workflow journal):
     /// tailed and decoded, with no registration of its own.
@@ -225,14 +226,14 @@ pub(crate) fn every_path_a_session(_p: &Path) -> PathKind {
     PathKind::Session
 }
 
-/// What a `.jsonl` file's opening bytes say of whether it is a transcript, for a
-/// source whose own loader decides that by content: a sibling with a
-/// transcript's path shape but a foreign schema is refused by what it holds.
+/// Whether a `.jsonl` file's opening bytes hold a session to show. A sibling
+/// with a transcript's path shape but a foreign schema (omp's change journal)
+/// holds none, nor does a session the CLI runs for itself (codex's reviewer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeadVerdict {
     /// It opens the way the source's transcripts do.
     Admits,
-    /// Its first deciding record proves it no transcript; nothing appended
+    /// Its first deciding record proves it holds none; nothing appended
     /// changes that.
     Refuses,
     /// No deciding record yet (a transcript being born, or a head that could not
@@ -240,7 +241,12 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
-/// Judges a file's opening bytes, its whole lines only (see [`HeadVerdict`]).
+/// How much of a transcript's opening a [`HeadFilter`] judges: where none of it
+/// decides, the judging stops here, not at the end of a long file.
+pub(crate) const HEAD_BYTES: usize = 1 << 20;
+
+/// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,
+/// so the last line may be torn (see [`HeadVerdict`]).
 pub(crate) type HeadFilter = fn(&[u8]) -> HeadVerdict;
 
 /// Narrow a raw JSON integer to a valid POSIX pid: `i32` range AND strictly
@@ -259,7 +265,7 @@ pub(crate) fn checked_pid(raw: i64) -> Option<i32> {
 pub const PID_STAMP: &str = "_pid";
 
 pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
-    v.get("cwd").and_then(Value::as_str).map(PathBuf::from)
+    non_empty(v.as_object()?, "cwd").map(PathBuf::from)
 }
 
 /// The directory a subagent's transcript nests in under its parent's:
@@ -303,7 +309,7 @@ pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
 /// `"{prefix}·{basename}"` from a working directory, or `None` when `cwd` has no
 /// final component (empty / the filesystem root). The cwd is untrusted
 /// transcript/hook content and a slashless crafted value makes the WHOLE string the
-/// basename, so the cap lands here — one chokepoint for all three derivers.
+/// basename, so the cap lands here, once for every label a cwd names.
 pub(crate) fn cwd_basename_label(prefix: &str, cwd: &Path) -> Option<String> {
     let base = cwd.file_name().and_then(|n| n.to_str())?;
     Some(crate::state::SlotLabel::join(
@@ -313,7 +319,7 @@ pub(crate) fn cwd_basename_label(prefix: &str, cwd: &Path) -> Option<String> {
 }
 
 /// The registered 2-char display prefix for `source`, or the raw source name
-/// when it has no row — the single authority, so no deriver hardcodes a prefix
+/// when it has no row — the single authority, so no label hardcodes a prefix
 /// that could drift from the registry.
 pub(crate) fn label_prefix_for(source: &str) -> &str {
     crate::source::registry::descriptor_for(source)
@@ -321,20 +327,88 @@ pub(crate) fn label_prefix_for(source: &str) -> &str {
         .unwrap_or(source)
 }
 
-/// `"{prefix}·{basename}"` from a working directory, prefix looked up from the
-/// registry by `source`; falls back to the bare prefix when `cwd` has no
-/// basename.
-pub(crate) fn derive_prefixed_label(source: &str, cwd: &Path) -> String {
-    let prefix = label_prefix_for(source);
-    cwd_basename_label(prefix, cwd).unwrap_or_else(|| prefix.to_string())
+/// An argument a tool call's target is read from, by what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TargetKey {
+    /// A path, shown by its last part, since a target too long to show loses
+    /// its end.
+    Path(&'static str),
+    /// Any other text, shown from its start.
+    Text(&'static str),
 }
 
-/// The first key in `keys` (priority order) whose value on `obj` is a
-/// [`non_blank`] string.
-pub(crate) fn first_non_blank_str<'a>(obj: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    let m = obj.as_object()?;
-    keys.iter()
-        .find_map(|k| m.get(*k).and_then(|v| v.as_str()).and_then(non_blank))
+impl TargetKey {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Path(name) | Self::Text(name) => name,
+        }
+    }
+
+    /// The part of `value`, this key's, that a call's target holds.
+    pub(crate) fn shown(self, value: &str) -> &str {
+        match self {
+            // `.`, `..` and `/` have no last part.
+            Self::Path(_) => Path::new(value)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(value),
+            Self::Text(_) => value,
+        }
+    }
+}
+
+/// The names one CLI gives its tools and their arguments, exactly as its wire
+/// spells them: its registry row's `tools`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Tools {
+    /// The tools whose call holds until a person answers, where no event the
+    /// decoder reads reports that wait: it raises the wait through [`asked`].
+    pub(crate) asking: &'static [&'static str],
+    /// The tools whose every call dispatches a subagent, of kind
+    /// [`ToolKind::Task`]. The name alone says so: a model writes the arguments,
+    /// and can invent one on any call. A tool that dispatches on some calls alone
+    /// is the decoder's to tell.
+    pub(crate) dispatch: &'static [&'static str],
+    /// The tools of kind [`ToolKind::Edit`].
+    pub(crate) edit: &'static [&'static str],
+    /// The tools of kind [`ToolKind::Read`].
+    pub(crate) read: &'static [&'static str],
+    /// The tools of kind [`ToolKind::Search`].
+    pub(crate) search: &'static [&'static str],
+    /// The tools of kind [`ToolKind::Shell`], codex's `CODE_MODE_TOOL` among them.
+    pub(crate) shell: &'static [&'static str],
+    /// The arguments a call's target is read from, in priority order: what
+    /// tells two calls of a tool apart comes first, as a search's pattern does
+    /// before its path. Empty where the decoder reads none by key.
+    pub(crate) targets: &'static [TargetKey],
+}
+
+impl Tools {
+    fn kind(&self, tool: &str) -> ToolKind {
+        [
+            (self.dispatch, ToolKind::Task),
+            (self.edit, ToolKind::Edit),
+            (self.read, ToolKind::Read),
+            (self.search, ToolKind::Search),
+            (self.shell, ToolKind::Shell),
+        ]
+        .into_iter()
+        .find(|(names, _)| names.contains(&tool))
+        .map_or(ToolKind::Other, |(_, kind)| kind)
+    }
+}
+
+/// The first key in `keys` (priority order) whose value on `args` is a
+/// [`non_blank`] string, and that value.
+pub(crate) fn first_target<'a>(
+    args: &'a Value,
+    keys: &[TargetKey],
+) -> Option<(TargetKey, &'a str)> {
+    let m = args.as_object()?;
+    keys.iter().find_map(|&k| {
+        let value = m.get(k.name())?.as_str().and_then(non_blank)?;
+        Some((k, value))
+    })
 }
 
 /// `s` unless it is empty or whitespace: a model can leave an optional tool
@@ -351,23 +425,23 @@ pub(crate) fn non_blank(s: &str) -> Option<&str> {
 pub enum TailActivity {
     /// Newest agent-activity line in the tail, epoch seconds.
     At(u64),
-    /// The tail parses and NONE of it is agent activity — positive evidence the
-    /// recent bytes were not the session writing.
+    /// The tail parses and NONE of it is agent activity, so the recent bytes don't
+    /// show the session at work.
     SidecarOnly,
-    /// No verdict: no probe supplied, nothing parseable, or activity lines with no
-    /// readable stamp. The gate keeps mtime's answer.
+    /// No verdict: no probe supplied, nothing parseable, or a tail the probe neither
+    /// dates nor finds free of agent activity. The gate keeps mtime's answer.
     Unknown,
 }
 
 /// An [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339#section-5.6) stamp →
 /// epoch seconds; every caller treats `None` as "no information".
-#[cfg(any(feature = "native", test))]
+#[cfg(feature = "native")]
 pub(crate) fn rfc3339_to_epoch_secs(s: &str) -> Option<u64> {
     rfc3339_to_epoch(s).map(|d| d.as_secs())
 }
 
 /// [`rfc3339_to_epoch_secs`] with the fraction kept, to the nanosecond.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     let t: jiff::Timestamp = rfc3339_date_time(s)?.parse().ok()?;
     Some(std::time::Duration::new(
@@ -381,7 +455,7 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
-#[cfg(any(feature = "native", feature = "harness", test))]
+#[cfg(any(feature = "native", feature = "harness"))]
 fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
     /// `full-date`, the separator and `partial-time` up to its seconds: `9` is
     /// any digit, and §5.6's NOTE lets a space stand for the `T`.
@@ -458,6 +532,17 @@ pub(crate) fn hook_source(obj: &serde_json::Map<String, Value>) -> Option<&str> 
 #[cfg(test)]
 pub(crate) fn test_obj(v: &Value) -> &crate::source::registry::HookObject {
     v.as_object().expect("a test payload is an object")
+}
+
+/// What a line of reply `id` decodes to behind its [`AgentEvent::Reply`], which
+/// comes first.
+#[cfg(test)]
+pub(crate) fn behind_reply(mut events: Vec<AgentEvent>, id: &str) -> Vec<AgentEvent> {
+    assert!(
+        matches!(&events[0], AgentEvent::Reply { reply_id, .. } if reply_id == id),
+        "{events:?}"
+    );
+    events.split_off(1)
 }
 
 /// A test payload decoded as `source`'s, through the entry every payload takes.
@@ -574,7 +659,7 @@ pub(crate) fn hook_tool_id_key(
 /// session's first sight (an activity event or a turn end). `cwd` is on the
 /// wire for CC tool hooks but absent on e.g. Codex `PermissionRequest` — absent
 /// or empty maps to `None`, so the reducer's cwd-less registration path
-/// (ordinal label, reap-exempt) applies.
+/// (bare-prefix label, reap-exempt) applies.
 pub(crate) fn hook_identity(
     agent_id: AgentId,
     source: &str,
@@ -591,12 +676,12 @@ pub(crate) fn hook_identity(
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
-/// The shared tool/permission arms (PreToolUse / PostToolUse / PermissionRequest)
-/// lead with an [`AgentEvent::Identity`] carrying
-/// source/session_id/cwd (#221), the claim an unknown id registers from; the
-/// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
-/// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
-/// child past its cascade. A source's own arms set their own.
+/// The shared arms lead with an [`AgentEvent::Identity`] carrying
+/// source/session_id/cwd (#221), the claim an unknown id registers from, but
+/// for a start, which carries its own, `PostModelSwitch`, which registers
+/// nothing, and `SessionEnd`, which for an unknown id proves nothing. A source's
+/// own arms set their own. Whichever arm decodes it, each start of a source whose
+/// hooks name its pid gets one more behind it (`pid_carrier`).
 /// A payload without a [`SOURCE_STAMP`] names no CLI and decodes to no events.
 ///
 /// # Errors
@@ -642,8 +727,8 @@ impl<'a> Hook<'a> {
 
     /// The session the payload names, refused when missing or EMPTY: an empty
     /// id keys no session. An arm reads it only where it uses it, as its key or
-    /// a child's parent: a subagent's end keys on the child alone, so a wire that
-    /// leaves it off there costs nothing.
+    /// a child's parent: a CC-shaped `SubagentStop` keys on the child alone, so a
+    /// wire that leaves it off there costs nothing.
     pub(crate) fn session(&self) -> DecodeResult<&'a str> {
         let SessionField { within, field } = self.session_field;
         required_or_err(self.source, Some(self.event), field, |k| match within {
@@ -676,7 +761,34 @@ pub(crate) fn decode_hook_object(
         },
         None => shared_hook_arms(&hook, desc)?,
     };
-    decoded.ok_or_else(|| refuse_unknown_event(&hook))
+    let evs = decoded.ok_or_else(|| refuse_unknown_event(&hook))?;
+    if !desc.is_some_and(|d| d.focus_channel().stamps_focus_pid()) {
+        return Ok(evs);
+    }
+    Ok(evs
+        .into_iter()
+        .flat_map(|ev| {
+            let carrier = pid_carrier(&ev);
+            std::iter::once(ev).chain(carrier)
+        })
+        .collect())
+}
+
+/// The `Identity` that goes behind `ev` where it is a start: the listener stamps
+/// a focus pid onto an `Identity` alone, so without it a click finds no pid until
+/// the session's next `Identity`. Behind, since the reducer refuses one for a
+/// session that has just ended until its start brings it back.
+fn pid_carrier(ev: &AgentEvent) -> Option<AgentEvent> {
+    let AgentEvent::SessionStart {
+        agent_id,
+        source,
+        session_id,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    Some(AgentEvent::identity(*agent_id, source, session_id, None))
 }
 
 /// Where `decoding`'s payloads name their event and session: an unregistered
@@ -760,7 +872,7 @@ pub(crate) fn shared_hook_arms(
                 tool_name: tool_name.clone(),
                 turn: None,
             });
-            let tool = tool_name.as_deref().unwrap_or("?");
+            let tool = tool_name.as_deref().unwrap_or_default();
             let keys = RequestKeys::ended_by(tool_use_id.as_deref());
             let wait = asked(source, agent_id, tool, keys, None);
             let mut evs = vec![hook_identity(agent_id, source, session_id, obj)];
@@ -768,7 +880,7 @@ pub(crate) fn shared_hook_arms(
             evs.push(AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
-                detail: Some(make_tool_detail(source, tool, obj.get("tool_input"))),
+                detail: Some(generic_keyed_detail(source, tool, obj.get("tool_input"))),
                 copy_id: None,
             });
             evs.extend(wait);
@@ -776,8 +888,8 @@ pub(crate) fn shared_hook_arms(
         }
         // A failed call fires PostToolUseFailure in PostToolUse's place
         // (<https://code.claude.com/docs/en/hooks#posttoolusefailure>;
-        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:347-361`
-        // at `@moonshot-ai/kimi-code@2.8.0`), and a call auto mode denies,
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:616-631`
+        // at `@moonshot-ai/kimi-code@2.12.0`), and a call auto mode denies,
         // which never runs, PermissionDenied
         // (<https://code.claude.com/docs/en/hooks#permissiondenied>).
         "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => {
@@ -804,12 +916,15 @@ pub(crate) fn shared_hook_arms(
                 },
             ),
         ],
-        // Stop ends a turn, not the session: it fires per turn
-        // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
-        // completed turn's end
-        // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
-        // at `@moonshot-ai/kimi-code@2.8.0`).
-        "Stop" => vec![AgentEvent::turn_end(agent_id)],
+        // Each ends a turn, not the session: a model error fires `StopFailure`
+        // and a cancel `Interrupt` in place of `Stop`
+        // (https://code.claude.com/docs/en/hooks#hook-lifecycle; kimi's
+        // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:680-703`
+        // at `@moonshot-ai/kimi-code@2.12.0`).
+        "Stop" | "StopFailure" | "Interrupt" => vec![
+            hook_identity(agent_id, source, session_id, obj),
+            AgentEvent::turn_end(agent_id),
+        ],
         "SessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: false,
@@ -834,7 +949,7 @@ pub(crate) const SUBAGENT_ID: &str = "agent_id";
 /// (`Ok(None)`).
 pub(crate) fn subagent_fired(
     hook: &Hook<'_>,
-    child_session: fn(&str) -> String,
+    child_session: impl Fn(&str) -> String,
 ) -> DecodeResult<Option<Vec<AgentEvent>>> {
     let Some(agent) = non_empty(hook.obj, SUBAGENT_ID) else {
         return Ok(None);
@@ -846,7 +961,12 @@ pub(crate) fn subagent_fired(
         .ok_or_else(|| refuse_unknown_event(hook))?;
     for e in &mut evs {
         if let AgentEvent::SessionStart { parent_id, .. } = e {
-            // Read for a start alone: no other arm names the root.
+            // Read for a start alone: no other arm names the root. A child an
+            // `Identity` registers is left unlinked here, by which the reducer
+            // tells its delayed start from its next turn's
+            // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
+            // Kimi's decoder links each child itself, so a drawn child's start that
+            // lands after its own end reads as that child's next turn.
             *parent_id = hook
                 .session()
                 .ok()
@@ -887,33 +1007,8 @@ pub(crate) fn subagent_start(
     }])
 }
 
-/// The dispatch tool's current NAME, renamed from `Task` in CC v2.1.63 with no
-/// announcement. `Workflow` (CC's fleet dispatcher) is DELIBERATELY not a second
-/// entry: its children fire no per-agent tool_use, so one months-long Task in
-/// flight would sweep-EXEMPT every FINISHED fleet subagent until the workflow ends —
-/// worse desk starvation than the gap. A fleet agent registers on its `SubagentStart`
-/// and ends on its run's journal record
-/// ([`classify_path`](crate::source::claude_code::classify_path)).
-const DISPATCH_TOOL: &str = "Agent";
-
-/// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
-/// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
-/// tool emitting `subagent_type: null` is still caught AND still breadcrumbs the
-/// drift. The reducer keys Delegating, an unnamed child's suppression and
-/// Task-drain completion on `is_task()`, so a missed dispatch silently disables
-/// them.
-pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Value>) -> ToolDetail {
-    let has_subagent_type = input.and_then(|v| v.get("subagent_type")).is_some();
-    let known_name = tool_name == DISPATCH_TOOL;
-    if has_subagent_type || known_name {
-        if has_subagent_type && !known_name {
-            super::drift::unknown_dispatch(source, tool_name);
-        }
-        ToolDetail::Task
-    } else {
-        generic_tool_display(tool_name, describe_tool_target(tool_name, input))
-    }
-}
+/// The name of a tool its line doesn't name.
+pub(crate) const UNNAMED_TOOL: &str = "?";
 
 /// The wait a call of `tool` opens, where the source's row lists the tool. The
 /// call's end answers it, so `keys` names the call.
@@ -951,39 +1046,38 @@ pub(crate) fn approved(
     })
 }
 
-/// The format-agnostic Generic-tool fallback display, shared by every source's
-/// `*_tool_detail` so the cap policy can't drift between them. `tool` is capped
-/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`] and
-/// rendered as a `: …` suffix.
-pub(crate) fn generic_tool_display(tool: &str, target: Option<&str>) -> ToolDetail {
-    let suffix = target
-        .and_then(non_blank)
-        .map(|t| format!(": {}", ellipsize(t, MAX_TOOL_TARGET_CHARS)))
-        .unwrap_or_default();
-    ToolDetail::Generic {
-        display: format!("{}{suffix}", ellipsize(tool, MAX_DECODED_FIELD_CHARS)),
-    }
+/// The format-agnostic detail of a call, shared by every source so the cap
+/// policy can't drift between them: `tool` is capped at
+/// [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
+/// blank `tool`, what a decoder passes for a missing one, reads [`UNNAMED_TOOL`].
+/// Its kind, a dispatch's included, is `source`'s row's to say ([`Tools`]).
+pub(crate) fn generic_tool_detail(source: &str, tool: &str, target: Option<&str>) -> ToolDetail {
+    let tool = non_blank(tool).unwrap_or(UNNAMED_TOOL);
+    ToolDetail::of(
+        tool_kind(source, tool),
+        &ellipsize(tool, MAX_DECODED_FIELD_CHARS),
+        target
+            .and_then(non_blank)
+            .map(|t| ellipsize(t, MAX_TOOL_TARGET_CHARS))
+            .as_deref(),
+    )
 }
 
-/// The non-CC "scan a key list, then assemble" last mile. Bundling the scan and
-/// the cap in ONE call means a source's Generic fallback cannot scan a target and
-/// format it raw, bypassing [`MAX_TOOL_TARGET_CHARS`]. The per-source `keys`
-/// vocabulary is passed IN as data, so this stays format-agnostic.
-pub(crate) fn generic_keyed_detail(tool: &str, args: Option<&Value>, keys: &[&str]) -> ToolDetail {
-    generic_tool_display(tool, args.and_then(|a| first_non_blank_str(a, keys)))
+/// [`generic_tool_detail`] on the target `args` holds under one of the keys
+/// `source`'s row lists ([`Tools`]).
+pub(crate) fn generic_keyed_detail(source: &str, tool: &str, args: Option<&Value>) -> ToolDetail {
+    let keys = tools_of(source).map_or(&[][..], |tools| tools.targets);
+    let target = args.and_then(|a| first_target(a, keys));
+    generic_tool_detail(source, tool, target.map(|(key, value)| key.shown(value)))
 }
 
-/// CC's per-tool target key dispatch: the RAW `file/cmd` descriptor for the
-/// Generic display, or `None` for a tool with no keyed target. The cap + `: …`
-/// formatting is applied by [`generic_tool_display`].
-pub(crate) fn describe_tool_target<'a>(tool: &str, input: Option<&'a Value>) -> Option<&'a str> {
-    let key = match tool {
-        "Write" | "Edit" | "MultiEdit" | "Read" => "file_path",
-        "Bash" => "command",
-        "Grep" | "Glob" => "pattern",
-        _ => return None,
-    };
-    input?.get(key).and_then(|v| v.as_str())
+/// The kind of work `source`'s tool `tool` does ([`Tools`]).
+pub(crate) fn tool_kind(source: &str, tool: &str) -> ToolKind {
+    tools_of(source).map_or(ToolKind::Other, |tools| tools.kind(tool))
+}
+
+fn tools_of(source: &str) -> Option<&'static Tools> {
+    crate::source::registry::descriptor_for(source)?.tools()
 }
 
 /// Tighter cap for the tool-target descriptor (the `: file/cmd` suffix on a
@@ -1347,60 +1441,6 @@ mod tests {
     }
     use serde_json::json;
 
-    /// The dispatch name is only a FALLBACK: `subagent_type` presence detects the
-    /// dispatch on its own, so a tool outside the name still becomes a Task when
-    /// it carries the field.
-    #[test]
-    fn the_dispatch_name_is_a_fallback_to_subagent_type_presence() {
-        assert!(matches!(
-            make_tool_detail("claude-code", DISPATCH_TOOL, None),
-            ToolDetail::Task
-        ));
-        assert!(!matches!(
-            make_tool_detail("claude-code", "Bash", None),
-            ToolDetail::Task
-        ));
-        assert!(matches!(
-            make_tool_detail(
-                "claude-code",
-                "Renamed",
-                Some(&json!({"subagent_type": null}))
-            ),
-            ToolDetail::Task
-        ));
-    }
-
-    #[test]
-    fn task_prefixed_tools_without_subagent_type_are_not_the_dispatch() {
-        for name in [
-            "TaskCreate",
-            "TaskUpdate",
-            "TaskList",
-            "TaskStop",
-            "TaskOutput",
-        ] {
-            assert!(
-                !make_tool_detail("test", name, Some(&json!({"id": "t-1"}))).is_task(),
-                "{name} (no subagent_type) must be a Generic tool, not the subagent dispatch"
-            );
-        }
-        assert!(!make_tool_detail("test", "Task", None).is_task());
-        assert!(make_tool_detail("test", "Agent", None).is_task());
-        assert!(
-            make_tool_detail("test", "Task", Some(&json!({"subagent_type": "x"}))).is_task(),
-            "a legacy-named dispatch is still caught by the subagent_type field"
-        );
-        assert!(
-            make_tool_detail(
-                "test",
-                "WhateverUpstreamRenamesItTo",
-                Some(&json!({"subagent_type": "x"}))
-            )
-            .is_task(),
-            "a renamed dispatch is still caught by the subagent_type field"
-        );
-    }
-
     fn decode_single(v: Value) -> AgentEvent {
         let mut evs = decode_hook_payload(v).expect("decodes");
         assert_eq!(evs.len(), 1, "expected exactly one event, got {evs:?}");
@@ -1610,7 +1650,7 @@ mod tests {
     #[test]
     fn unknown_source_decodes_cc_shaped_under_its_own_namespace() {
         let ev = decode_single(json!({
-            "hook_event_name": "Stop",
+            "hook_event_name": "SessionEnd",
             "session_id": "s-1",
             "_pixtuoid_source": "some-future-cli"
         }));
@@ -1653,87 +1693,76 @@ mod tests {
         assert_eq!(cwd_basename_label("cc", Path::new("/")), None);
     }
 
-    #[cfg(feature = "native")]
     #[test]
-    fn transcript_deriver_empty_cwd_fallback_equals_registry_prefix() {
-        use crate::source::registry;
-        for d in registry::REGISTRY {
-            let Some(row) = registry::transcript_for(d.name) else {
-                continue;
-            };
-            let got = row.native.derive_label.map_or_else(
-                || derive_prefixed_label(d.name, Path::new("")),
-                |derive| derive(Path::new(""), d.name, Path::new("")),
-            );
-            assert_eq!(
-                got, d.label_prefix,
-                "{} deriver empty-cwd fallback must equal its registry prefix",
-                d.name
-            );
+    fn a_folder_names_its_agent_and_none_leaves_the_bare_prefix() {
+        for (cwd, want) in [
+            ("/Users/me/dotfiles", "cx·dotfiles"),
+            ("/", "cx"),
+            ("", "cx"),
+        ] {
+            let got = crate::state::SlotLabel::from_cwd_or_prefix("codex", Path::new(cwd));
+            assert_eq!(&*got, want, "{cwd:?}");
         }
-        assert_eq!(
-            derive_prefixed_label("codex", Path::new("/Users/me/dotfiles")),
-            "cx·dotfiles"
-        );
     }
 
+    /// Kimi names Claude Code's tools and gives their file under `path`
+    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.12.0/docs/en/reference/tools.md>).
     #[test]
-    fn describe_tool_target_keys_each_cc_tool_family() {
-        for tool in ["Write", "Edit", "MultiEdit", "Read"] {
+    fn a_shared_hook_call_shows_its_target() {
+        for (source, tool, input, shown) in [
+            ("kimi", "Read", json!({"path": "/r/a.rs"}), "Read: a.rs"),
+            (
+                "claude-code",
+                "Bash",
+                json!({"command": "ls /r"}),
+                "Bash: ls /r",
+            ),
+            (
+                "claude-code",
+                "Grep",
+                json!({"pattern": "fn ", "path": "/r/src"}),
+                "Grep: fn ",
+            ),
+            (
+                "claude-code",
+                "WebFetch",
+                json!({"url": "https://a/b"}),
+                "WebFetch: https://a/b",
+            ),
+            (
+                "claude-code",
+                "WebSearch",
+                json!({"query": "pixel art"}),
+                "WebSearch: pixel art",
+            ),
+        ] {
             assert_eq!(
-                describe_tool_target(tool, Some(&json!({"file_path": "/a/b.rs"}))),
-                Some("/a/b.rs"),
-                "{tool} must key on file_path"
+                generic_keyed_detail(source, tool, Some(&input)).display(),
+                shown,
+                "{source}"
             );
         }
-        assert_eq!(
-            describe_tool_target("Bash", Some(&json!({"command": "ls"}))),
-            Some("ls")
-        );
-        assert_eq!(
-            describe_tool_target("Grep", Some(&json!({"pattern": "fn "}))),
-            Some("fn ")
-        );
-        assert_eq!(
-            describe_tool_target("WebFetch", Some(&json!({"url": "u"}))),
-            None
-        );
+    }
+
+    /// A target too long to show loses its end, so a path in full would lose
+    /// the one part that tells it from its neighbours.
+    #[test]
+    fn a_path_shows_its_last_part_and_a_text_its_start() {
+        for (args, shown) in [
+            (json!({"path": "src/lib.rs"}), "t: lib.rs"),
+            (json!({"path": "/Users/a/shop/"}), "t: shop"),
+            (json!({"path": "."}), "t: ."),
+            (json!({"path": "/"}), "t: /"),
+            (json!({"command": "cat src/lib.rs"}), "t: cat src/lib.rs"),
+        ] {
+            assert_eq!(
+                generic_keyed_detail("copilot", "t", Some(&args)).display(),
+                shown
+            );
+        }
     }
 
     use crate::test_capture::capture_logs;
-
-    #[test]
-    fn unknown_dispatch_breadcrumb_fires_only_for_a_renamed_dispatch() {
-        let renamed = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "DelegateZ",
-                Some(&json!({"subagent_type": "explorer"})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            crate::source::drift::breadcrumbed(
-                &renamed,
-                "claude-code",
-                crate::source::drift::DriftKind::UnknownDispatch,
-                &[("tool", "DelegateZ")]
-            ),
-            "a dispatch under an unrecognised name must leave the drift breadcrumb, got:\n{renamed}"
-        );
-        let known = capture_logs(|| {
-            let d = make_tool_detail(
-                "claude-code",
-                "Agent",
-                Some(&json!({"subagent_type": "explorer"})),
-            );
-            assert!(d.is_task());
-        });
-        assert!(
-            !known.contains(crate::source::drift::TARGET),
-            "the known dispatch name must stay breadcrumb-silent, got:\n{known}"
-        );
-    }
 
     #[test]
     fn the_grok_cross_fire_drop_leaves_no_breadcrumb() {
@@ -1786,52 +1815,74 @@ mod tests {
         }
     }
 
+    /// By the whole name, since a part misleads, and by its own CLI's names
+    /// alone, so one that renames a tool leaves no other CLI's word for it.
     #[test]
-    fn generic_tool_name_is_capped_in_the_display() {
-        let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
-        match make_tool_detail("test", &long, None) {
-            ToolDetail::Generic { display } => {
-                assert_eq!(display.chars().count(), MAX_DECODED_FIELD_CHARS + 1);
-                assert!(display.ends_with('…'));
-            }
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        match make_tool_detail("test", "Read", None) {
-            ToolDetail::Generic { display } => assert_eq!(display, "Read"),
-            other => panic!("expected Generic, got {other:?}"),
+    fn a_tool_s_kind_is_its_own_clis_to_say() {
+        for (source, tool, kind) in [
+            ("claude-code", "PowerShell", ToolKind::Shell),
+            ("claude-code", "REPL", ToolKind::Shell),
+            ("claude-code", "search_replace", ToolKind::Other),
+            ("kimi", "AgentSwarm", ToolKind::Task),
+            ("codex", "Agent", ToolKind::Other),
+            ("codewhale", "agent", ToolKind::Other),
+            ("grok", "search_replace", ToolKind::Edit),
+            ("grok", "write", ToolKind::Edit),
+            ("omp", "ast_edit", ToolKind::Edit),
+            ("omp", "find", ToolKind::Search),
+            ("reasonix", "delete_range", ToolKind::Edit),
+            ("codex", "write_stdin", ToolKind::Shell),
+            ("codex", "view_image", ToolKind::Other),
+            ("codewhale", "Run", ToolKind::Shell),
+            ("codewhale", "execute_tools", ToolKind::Shell),
+            ("dsh", "run_code", ToolKind::Shell),
+            ("hermes", "execute_code", ToolKind::Shell),
+            ("omp", "eval", ToolKind::Shell),
+            ("opencode", "execute", ToolKind::Shell),
+            ("copilot", "write_bash", ToolKind::Shell),
+            ("copilot", "write_agent", ToolKind::Other),
+            ("copilot", "read_agent", ToolKind::Other),
+            ("no-such-cli", "Read", ToolKind::Other),
+        ] {
+            let detail = generic_tool_detail(source, tool, None);
+            assert_eq!(detail.kind(), kind, "{source}: {tool}");
+            assert_eq!(
+                ToolDetail::from_display(source, tool),
+                detail,
+                "{source}: {tool}"
+            );
         }
     }
 
     #[test]
-    fn generic_keyed_detail_scans_keys_then_caps_the_target() {
-        const KEYS: &[&str] = &["command", "path"];
-        match generic_keyed_detail("bash", Some(&json!({"command": "ls -la"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "bash: ls -la"),
-            other => panic!("expected Generic, got {other:?}"),
+    fn a_tool_s_name_and_target_are_each_capped() {
+        let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
+        let detail = generic_keyed_detail("copilot", &long, Some(&json!({ "path": long })));
+        for (part, cap) in [
+            (Some(detail.tool()), MAX_DECODED_FIELD_CHARS),
+            (detail.target(), MAX_TOOL_TARGET_CHARS),
+        ] {
+            let part = part.expect("both parts are given");
+            assert_eq!(part.chars().count(), cap + 1);
+            assert!(part.ends_with(ELLIPSIS));
         }
-        let long = "T".repeat(MAX_TOOL_TARGET_CHARS * 5);
-        match generic_keyed_detail("run", Some(&json!({ "path": long })), KEYS) {
-            ToolDetail::Generic { display } => {
-                let target = display.strip_prefix("run: ").expect("has a target suffix");
-                assert_eq!(target.chars().count(), MAX_TOOL_TARGET_CHARS + 1);
-                assert!(target.ends_with('…'));
-            }
-            other => panic!("expected Generic, got {other:?}"),
+    }
+
+    #[test]
+    fn a_blank_or_unlisted_argument_is_no_target() {
+        for (args, target) in [
+            (json!({"other": "x"}), None),
+            // A model may leave an optional key blank: the scan reads past it.
+            (json!({"command": " ", "path": "src"}), Some("src")),
+        ] {
+            let detail = generic_keyed_detail("copilot", "t", Some(&args));
+            assert_eq!(detail.target(), target, "{args}");
         }
-        match generic_keyed_detail("noop", Some(&json!({"other": "x"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "noop"),
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        // A model may leave an optional key blank: the scan reads past it.
-        match generic_keyed_detail("grep", Some(&json!({"command": " ", "path": "src"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "grep: src"),
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        // A target found without the scan (CC's, codex's) is blank-checked too.
-        match generic_tool_display("Read", Some("  ")) {
-            ToolDetail::Generic { display } => assert_eq!(display, "Read"),
-            other => panic!("expected Generic, got {other:?}"),
-        }
+        // Blank-checked again past the scan: antigravity's comes in quotes of its own.
+        assert_eq!(
+            generic_tool_detail("copilot", "view", Some("  ")).target(),
+            None
+        );
     }
 
     #[test]
@@ -1992,7 +2043,7 @@ mod tests {
                 }),
             ),
             (
-                // kimi's `extend` arms decline PreToolUse, so the shared arm's cap applies.
+                // kimi's `extend` hands PreToolUse to the shared arm, whose cap applies.
                 kimi::SOURCE_NAME,
                 Box::new(|| {
                     test_decode(
@@ -2211,17 +2262,17 @@ mod tests {
                 }),
             ),
             (
-                // The recorded gate carries its WHY on `description` ("recursive
-                // delete": `hermes/fixtures/permission-hermetic`), so the reason must
-                // route through `ellipsize` too.
+                // hermes may add kinds
+                // (<https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1670>),
+                // so the reason must route through `ellipsize` too.
                 hermes::SOURCE_NAME,
                 ReasonKind::Wire,
                 Box::new(|| {
                     test_decode(
                         hermes::SOURCE_NAME,
                         &json!({
-                        "hook_event_name":"pre_approval_request","session_id":"s","cwd":"/r",
-                        "description":raw}),
+                        "hook_event_name":"on_human_input_request","session_id":"s","cwd":"/r",
+                        "request_id":"r1","kind":raw}),
                     )
                     .expect("hermes decodes")
                 }),
@@ -2393,7 +2444,7 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root
-            // (`10-hooks.md:491` of the user guide grok unpacks).
+            // (`10-hooks.md:508` of the user guide grok 2.0.31 unpacks).
             (
                 grok::SOURCE_NAME,
                 json!({

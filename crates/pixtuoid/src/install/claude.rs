@@ -8,7 +8,6 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::ShimRef;
 
 pub(crate) const EVENTS: &[&str] = &[
     "SessionStart",
@@ -27,11 +26,21 @@ pub(crate) const EVENTS: &[&str] = &[
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
+    // A turn's end, by how it ended
+    // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
+    // the calls the turn left open. A `Stop` another hook blocks reads as an end
+    // too: the turn goes on, and its next call shows it working.
+    "Stop",
+    "StopFailure",
+    "Interrupt",
     "SessionEnd",
 ];
 
 /// The settings key a user-scope install is recorded under.
 const ENABLED_PLUGINS: &str = "enabledPlugins";
+/// The one `claude plugin marketplace add` declares a local marketplace's dir under
+/// (<https://code.claude.com/docs/en/plugins/loading#check-which-stage-a-plugin-reached>).
+const MARKETPLACES: &str = "extraKnownMarketplaces";
 /// The `claude plugin` subcommand that installs one.
 const INSTALL: &str = "install";
 
@@ -130,10 +139,9 @@ fn register(config: &Path) -> Result<()> {
 /// Removing the marketplace uninstalls its plugins too. `remove` exits non-zero on
 /// a marketplace it doesn't know, hence the list first.
 fn unregister(config: &Path) -> Result<Unregistered> {
-    if CLI.locate().is_none() {
+    if CLI.find()?.is_none() {
         // Disabled is still installed: its marketplace must outlive it.
-        if plugin_entry()?.is_some() {
-            tracing::warn!("claude not on PATH; leaving the pixtuoid plugin registered");
+        if plugin_entry(&read_settings(&settings_path()?)?).is_some() {
             return Ok(Unregistered::Unreachable);
         }
         let (_, root) = host_plugin::layout(config, host_plugin::HOOKS_FILE)?;
@@ -167,13 +175,21 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 /// Read where Claude Code records a user-scope install as enabled
 /// (<https://code.claude.com/docs/en/plugins/install#choose-an-install-scope>) — the settings
 /// file, not `claude plugin list`, which costs a CLI start per check.
-fn is_registered() -> Result<bool> {
-    Ok(plugin_entry()? == Some(true))
+fn is_registered(config: &Path) -> Result<bool> {
+    let settings = read_settings(&settings_path()?)?;
+    if plugin_entry(&settings) != Some(true) {
+        return Ok(false);
+    }
+    let (_, root) = host_plugin::layout(config, host_plugin::HOOKS_FILE)?;
+    match settings[MARKETPLACES][NAME]["source"]["path"].as_str() {
+        Some(added_from) => Ok(!host_plugin::moved_from(added_from, root)?),
+        None => Ok(true),
+    }
 }
 
 /// The plugin's `enabledPlugins` value: `Some(false)` is installed but disabled.
-fn plugin_entry() -> Result<Option<bool>> {
-    Ok(read_settings(&settings_path()?)?[ENABLED_PLUGINS][host_plugin::plugin_id()].as_bool())
+fn plugin_entry(settings: &Value) -> Option<bool> {
+    settings[ENABLED_PLUGINS][host_plugin::plugin_id()].as_bool()
 }
 
 /// `Null` for a missing or empty file.
@@ -193,76 +209,29 @@ fn marketplace_listed(json_out: &str) -> Result<bool> {
         .any(|r| r.get("name").and_then(Value::as_str) == Some(NAME)))
 }
 
-/// Unix: the bare name behind the `PIXTUOID_SOURCE=` prefix every other source
-/// carries, so CC PATH-resolves it and a binary upgrade applies without a
-/// rewrite. [`io::HOOK_OVERRIDE_ENV`] overrides that — the user set it precisely because
-/// the binary is off-PATH — and is single-quoted, since CC runs shell-form
-/// commands through a shell.
-///
-/// Windows: exec form with the absolute PE path. Exec form's `command` must resolve
-/// to a real executable, and shell form goes through Git Bash, or PowerShell without
-/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>). The
-/// orchestrator hard-errors if resolution failed, so `resolved` is guaranteed absolute
-/// here.
-pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
-    #[cfg(not(windows))]
-    {
-        // CC's Unix entry carries no `args` key, so it runs through a SHELL and
-        // the env prefix every other source uses works here too.
-        let p = if explicit {
-            merge::hook_path_str(resolved)?
-        } else {
-            io::HOOK_BIN
-        };
-        crate::install::hook_cmd::shell_hook_command(
-            p,
-            pixtuoid_core::source::claude_code::SOURCE_NAME,
-        )
-    }
-    #[cfg(windows)]
-    {
-        let _ = explicit; // exec form always embeds the absolute path
-        merge::hook_path_str(resolved).map(str::to_string)
-    }
-}
-
-/// The inner hook object of a hooks.json entry; `matcher` lives on the OUTER entry,
-/// not here. `exec_form` adds `args`, with which "`command` is resolved as an
-/// executable and spawned directly with `args` as the argument vector, with no shell
-/// involved" (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so the source
-/// rides the shim's `--source` flag where no env prefix can.
-pub(crate) fn hook_entry(cmd: &str, exec_form: bool) -> Value {
-    if exec_form {
-        json!({
-            "type": "command",
-            "command": cmd,
-            "args": [
-                crate::install::hook_cmd::SOURCE_FLAG.trim(),
-                pixtuoid_core::source::claude_code::SOURCE_NAME,
-            ],
-        })
-    } else {
-        json!({ "type": "command", "command": cmd })
-    }
-}
-
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, EVENTS)
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    verify_schema(content).shim
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     host_plugin::render_hooks(EVENTS, &managed_entry(hook_cmd))
 }
 
-/// The one place Claude's nested per-event shape lives.
-fn managed_entry(hook_command: &str) -> Value {
+/// The one place Claude's nested per-event shape lives. `args` makes the hook exec form:
+/// "`command` is resolved as an executable and spawned directly with `args` as the
+/// argument vector, with no shell involved"
+/// (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so no path needs quoting.
+fn managed_entry(shim: &str) -> Value {
     json!({
         "matcher": ".*",
-        "hooks": [ hook_entry(hook_command, cfg!(windows)) ]
+        "hooks": [{
+            "type": "command",
+            "command": shim,
+            "args": [
+                crate::install::hook_cmd::SOURCE_FLAG.trim(),
+                pixtuoid_core::source::claude_code::SOURCE_NAME,
+            ],
+        }]
     })
 }
 
@@ -370,83 +339,36 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn hook_command_explicit_path_is_embedded_and_stamped_on_unix() {
-        let cmd = hook_command(Path::new("/opt/custom/pixtuoid-hook"), true).unwrap();
+    fn each_hook_runs_the_shim_with_no_shell() {
+        let shim = "/Users/Jane Doe/bin/pixtuoid-hook";
         assert_eq!(
-            cmd,
-            "PIXTUOID_SOURCE=claude-code '/opt/custom/pixtuoid-hook'"
-        );
-        let spaced = hook_command(Path::new("/Users/Jane Doe/bin/pixtuoid-hook"), true).unwrap();
-        assert_eq!(
-            spaced,
-            "PIXTUOID_SOURCE=claude-code '/Users/Jane Doe/bin/pixtuoid-hook'"
+            managed_entry(shim)["hooks"],
+            json!([{ "type": "command", "command": shim, "args": ["--source", "claude-code"] }])
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_auto_resolved_carries_the_source_on_unix() {
-        let cmd = hook_command(Path::new("/usr/local/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=claude-code 'pixtuoid-hook'");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn hook_command_embeds_absolute_path_on_windows_either_way() {
-        for explicit in [true, false] {
-            let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), explicit).unwrap();
-            assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe");
-        }
-    }
-
-    #[test]
-    fn windows_entry_is_exec_form_and_gives_back_its_whole_path() {
-        let shim = r"C:\Program Files\pixtuoid\pixtuoid-hook.exe";
-        let entry = hook_entry(shim, true);
-        assert_eq!(entry["type"], json!("command"));
-        assert_eq!(entry["command"], json!(shim));
-        assert_eq!(
-            entry["args"],
-            json!(["--source", "claude-code"]),
-            "exec form spawns shell-free, so the source rides args"
-        );
-        let hooks = host_plugin::render_hooks(EVENTS, &json!({ "hooks": [entry] })).unwrap();
-        assert_eq!(
-            installed_shim(&hooks),
-            ShimRef::Absolute(PathBuf::from(shim))
-        );
-    }
-
-    #[test]
-    fn unix_entry_stays_bare_shell_form() {
-        let entry = hook_entry("pixtuoid-hook", false);
-        assert_eq!(entry["type"], json!("command"));
-        assert_eq!(entry["command"], json!("pixtuoid-hook"));
-        assert!(
-            entry.get("args").is_none(),
-            "unix shell-form must NOT carry an args key (was: {entry})"
-        );
+    /// Whether Claude Code's payload for `event` has an arm to decode it.
+    fn decodes(event: &str) -> bool {
+        pixtuoid_core::source::decoder::decode_hook_payload(serde_json::json!({
+            "_pixtuoid_source": "claude-code",
+            "hook_event_name": event,
+            "session_id": "sess",
+            "transcript_path": "/p/sess.jsonl",
+            "cwd": "/repo",
+            // Required by the SubagentStart arm; every other event is then
+            // the subagent's.
+            "agent_id": "a0000000000000001",
+            "notification_type": "permission_prompt",
+        }))
+        .is_ok()
     }
 
     #[test]
     fn every_registered_cc_event_decodes() {
-        use pixtuoid_core::source::decoder::decode_hook_payload;
         for ev in EVENTS {
-            let payload = serde_json::json!({
-                "_pixtuoid_source": "claude-code",
-                "hook_event_name": ev,
-                "session_id": "sess",
-                "transcript_path": "/p/sess.jsonl",
-                "cwd": "/repo",
-                // Required by the SubagentStart arm; every other event is then
-                // the subagent's.
-                "agent_id": "a0000000000000001",
-                "notification_type": "permission_prompt",
-            });
             assert!(
-                decode_hook_payload(payload).is_ok(),
+                decodes(ev),
                 "registered CC hook {ev:?} has no decoder arm — it would bail as \
                  unsupported. Add an arm in pixtuoid-core (decoder.rs shared arms \
                  or claude_code.rs's custom decoder)."
@@ -454,23 +376,18 @@ mod tests {
         }
     }
 
+    /// An arm another CLI brought reads Claude Code's event too, whose bytes never
+    /// come until `EVENTS` names it.
     #[test]
-    fn claude_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "EVENTS",
-            EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionDenied",
-                "Notification",
-                "PermissionRequest",
-                "SubagentStart",
-                "PostModelSwitch",
-                "SessionEnd",
-            ],
-        );
+    fn every_event_another_target_registers_that_decodes_for_cc_is_registered() {
+        let unregistered: std::collections::BTreeSet<&str> = crate::install::target::TARGETS
+            .iter()
+            .flat_map(|t| (t.registers)())
+            .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
+            .collect();
+        // It would only register the session, as the turn's first call or its
+        // `Stop` does, and holds every prompt until the shim returns
+        // (<https://code.claude.com/docs/en/hooks#userpromptsubmit>).
+        assert_eq!(unregistered, ["UserPromptSubmit"].into());
     }
 }

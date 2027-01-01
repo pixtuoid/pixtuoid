@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import docs from '../../src/docs.json' with { type: 'json' };
 
 declare global {
   interface Window {
@@ -24,7 +25,7 @@ self.webVitals.onCLS(
 `);
 }
 
-for (const route of ['how-it-works/']) {
+for (const { route } of [docs.find((d) => d.file === 'ARCHITECTURE.md')!]) {
   test(`${route} stays stable when web fonts miss first paint`, async ({ page }) => {
     await page.setViewportSize(LIGHTHOUSE_VIEWPORT);
     await page.route(`**/${route}`, async (request) => {

@@ -93,7 +93,7 @@ fn cluster_cells(cluster: &str) -> u16 {
 const HALFWIDTH_SOUND_MARKS: [char; 2] = ['\u{ff9e}', '\u{ff9f}'];
 
 /// Each grapheme cluster of `text` that takes a cell, and the cells it takes.
-pub(crate) fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
+pub fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
     text.graphemes(true)
         .map(|cluster| (cluster, cluster_cells(cluster)))
         .filter(|&(_, n)| n > 0)
@@ -109,6 +109,69 @@ pub fn cells(text: &str) -> u16 {
 /// would run its words together.
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// As many of `clusters`, from the first on, as `width` cells hold.
+pub fn fitting<'a>(
+    clusters: impl Iterator<Item = (&'a str, u16)>,
+    width: usize,
+) -> impl Iterator<Item = &'a str> {
+    clusters
+        .scan(0, |used, (cluster, n)| {
+            *used += usize::from(n);
+            Some((cluster, *used))
+        })
+        .take_while(move |&(_, used)| used <= width)
+        .map(|(cluster, _)| cluster)
+}
+
+/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
+/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
+pub fn truncate(s: &str, max: usize) -> String {
+    if usize::from(cells(s)) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
+}
+
+/// [`truncate`] from the start: a path's end is what names it.
+pub fn truncate_start(s: &str, max: usize) -> String {
+    if usize::from(cells(s)) <= max {
+        return s.to_string();
+    }
+    if max == 0 {
+        return String::new();
+    }
+    let clusters: Vec<_> = clusters(s).collect();
+    let kept = fitting(clusters.iter().rev().copied(), max - 1).count();
+    let tail = &clusters[clusters.len() - kept..];
+    std::iter::once("\u{2026}")
+        .chain(tail.iter().map(|&(cluster, _)| cluster))
+        .collect()
+}
+
+/// [`truncate`] for a row of `runs` laid left to right: the run it is cut in
+/// ends in the `…`, and those past it are empty. Blanks alone past the edge
+/// lose nothing, so they get no `…`.
+pub fn truncate_row<'a>(runs: impl IntoIterator<Item = &'a mut String>, max: usize) {
+    let runs: Vec<_> = runs.into_iter().collect();
+    let text: String = runs.iter().map(|run| run.as_str()).collect();
+    let cut = usize::from(cells(text.trim_end())) > max;
+    let mut room = max;
+    for run in runs {
+        let w = usize::from(cells(run));
+        if w < room || (w == room && !cut) {
+            room -= w;
+            continue;
+        }
+        let mark = if cut && room > 0 { "\u{2026}" } else { "" };
+        let kept = room - usize::from(cells(mark));
+        *run = fitting(clusters(run), kept).chain([mark]).collect();
+        room = 0;
+    }
 }
 
 /// [`columns`] past all of `text`: where the run after it starts.
@@ -136,20 +199,26 @@ pub(crate) fn kept(start: u16, len: u16, area: std::ops::Range<u16>) -> std::ops
     start..start.saturating_add(len).min(area.end).max(start)
 }
 
-/// One line of text a frame shows: its spans laid end to end, on `plate` if it
-/// has one. Its inks are resolved, so a painter reads no theme for it.
+/// One line of text a frame shows: its spans laid end to end. Its inks are
+/// resolved, so a painter reads no theme for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextRun {
     /// The logical point it is placed by, as `align` says.
     pub at: Point,
+    /// How many rows under `at`'s it lies, on the grid it is written on: with a
+    /// point each, the wall board's lines would round to that grid one by one,
+    /// and land on one row or skip one.
+    pub below: u16,
     /// Where `at` lies on its line.
     pub align: Align,
     /// The area it keeps to: inside the insets, open past a side none covers.
     pub within: Bounds,
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
-    /// The fill behind it, if any.
-    pub plate: Option<Rgb>,
+    /// The fill behind it. A wall board's line has the sign's color as the
+    /// frame draws it, since a terminal painter puts no image under a cell of
+    /// text.
+    pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,
     /// What it labels.
@@ -244,10 +313,11 @@ impl Badge {
     pub(crate) fn run(&self) -> TextRun {
         TextRun {
             at: self.at,
+            below: 0,
             align: Align::Over,
             within: self.within,
             spans: vec![self.name.clone()],
-            plate: Some(self.plate),
+            plate: self.plate,
             ring: Some(self.marker),
             role: TextRole::Badge(self.agent),
         }
@@ -255,7 +325,7 @@ impl Badge {
 
     /// The cells of `map` a line `w` cells wide takes over its anchor.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, Align::Over), w, map, self.within)
+        line_at((self.at, 0, Align::Over), w, map, self.within)
     }
 }
 
@@ -299,9 +369,9 @@ impl HostRuns {
 pub enum Align {
     /// Centred over it, `LABEL_GAP` rows above: a badge over a head.
     Over,
-    /// At its top-left.
+    /// At its top-left, no cell of it starting before.
     Left,
-    /// At its top-right.
+    /// At its top-right, no cell of it ending past.
     Right,
     /// At its top-centre.
     Centre,
@@ -326,8 +396,8 @@ pub enum TextRole {
 
 impl TextRun {
     /// Each of `runs` that is set, with where `place` sets it: a run yields
-    /// to one before it that it `meets` there, since on a grid wider than the
-    /// one the runs were laid out on the star would write over the brand
+    /// to one before it that it `meets` there, since where the sign holds few
+    /// cells the star would write over the brand
     /// (`no_run_overprints_another_on_its_line`). Each painter's grid brings
     /// its own `place` and `meets`.
     pub fn set_first<P>(
@@ -362,6 +432,7 @@ impl TextRun {
                 x: door.x + crate::layout::ELEVATOR_W / 2,
                 y: crate::layout::floor_indicator_rows(door.y, layout.inner.y).start,
             },
+            below: 0,
             align: Align::Centre,
             within: layout.text_area(),
             spans: crate::layout::floor_indicator(floor)
@@ -374,21 +445,21 @@ impl TextRun {
                     content,
                 })
                 .collect(),
-            plate: Some(plate),
+            plate,
             ring: None,
             role: TextRole::Indicator,
         }
     }
 
-    /// The room's signs: `board`'s lines on `layout`'s, then the floor
-    /// indicator naming `floor` over its elevator.
+    /// The room's signs, written on `map`: `board`'s lines on `layout`'s, on
+    /// `fill`, then the floor indicator naming `floor` over its elevator.
     pub(crate) fn signs(
         board: &crate::neon_sign::BoardModel,
-        layout: &crate::layout::SceneLayout,
-        floor: crate::floor::FloorPlace,
+        (layout, map): (&crate::layout::SceneLayout, CellMap),
+        (floor, fill): (crate::floor::FloorPlace, Rgb),
         theme: &Theme,
     ) -> Vec<Self> {
-        let mut runs = board.runs(theme, layout.board(), layout.text_area());
+        let mut runs = board.runs(theme, (layout.board(), fill), (layout.text_area(), map));
         runs.push(Self::indicator(layout, floor, theme));
         runs
     }
@@ -405,10 +476,11 @@ impl TextRun {
                 x: at.x,
                 y: at.y.saturating_sub(BUBBLE_LIFT),
             },
+            below: 0,
             align: Align::Over,
             within,
             spans: vec![TextSpan::new(bubble.text, theme.ui.tooltip_text)],
-            plate: Some(theme.ui.tooltip_bg),
+            plate: theme.ui.tooltip_bg,
             ring: None,
             role: TextRole::Bubble(bubble.speaker),
         }
@@ -423,14 +495,27 @@ impl TextRun {
     /// it: the one placement every terminal painter and the star's hit test
     /// read.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, self.align), w, map, self.within)
+        line_at((self.at, self.below, self.align), w, map, self.within)
+    }
+
+    /// The point the pixel font sets it at: `at`, on the row it lies `below`.
+    pub(crate) fn point(&self) -> Point {
+        Point {
+            y: self.at.y + self.below * crate::layout::CELL_ROWS,
+            ..self.at
+        }
     }
 }
 
 /// The cells of `map` a line `w` cells wide takes, placed by `at` as `align`
-/// says, and [`kept`] to the cells wholly inside `within`: the row `at`'s cell
-/// lies in, `LABEL_GAP` rows up for [`Align::Over`].
-fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) -> CellRect {
+/// says, and [`kept`] to the cells wholly inside `within`: `below` rows under
+/// the one `at`'s cell lies in, `LABEL_GAP` rows up for [`Align::Over`].
+fn line_at(
+    (at, below, align): (Point, u16, Align),
+    w: u16,
+    map: CellMap,
+    within: Bounds,
+) -> CellRect {
     let anchor = match align {
         Align::Over => Point {
             y: at.y.saturating_sub(LABEL_GAP),
@@ -439,13 +524,21 @@ fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) ->
         Align::Left | Align::Right | Align::Centre => at,
     };
     let (col, row) = map.cell_of(anchor);
+    let [edge, _] = map.cells_inside(Bounds {
+        x: at.x,
+        y: at.y,
+        width: 0,
+        height: 0,
+    });
     let x = match align {
-        Align::Left => col,
-        Align::Right => col.saturating_sub(w),
+        // By the edge, since a cell rounded by its middle could lie past it,
+        // on the sign's frame.
+        Align::Left => edge.start,
+        Align::Right => edge.end.saturating_sub(w),
         Align::Over | Align::Centre => col.saturating_sub(w / 2),
     };
     let [cols, rows] = map.cells_inside(within);
-    let (cols, rows) = (kept(x, w, cols), kept(row, 1, rows));
+    let (cols, rows) = (kept(x, w, cols), kept(row + below, 1, rows));
     CellRect {
         x: cols.start,
         y: rows.start,
@@ -465,6 +558,51 @@ mod tests {
         assert_eq!(kept(2, 4, 5..20), 5..9, "moved in, whole");
         assert_eq!(kept(17, 6, 5..20), 17..20, "cut at the far edge");
         assert_eq!(kept(25, 3, 5..20), 25..25, "wholly past");
+    }
+
+    /// A path cut to its cells keeps its end, a wide character taking two and
+    /// a grapheme cluster kept or dropped whole.
+    #[test]
+    fn a_cut_from_the_start_keeps_the_end() {
+        const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        for (whole, max, cut) in [
+            ("/home/app", 9, "/home/app"),
+            ("/home/app", 8, "\u{2026}ome/app"),
+            ("/\u{65e5}\u{65e5}/app", 8, "\u{2026}\u{65e5}/app"),
+            (
+                &format!("~/{FAMILY}app"),
+                6,
+                &format!("\u{2026}{FAMILY}app"),
+            ),
+            (&format!("~/{FAMILY}app"), 5, "\u{2026}app"),
+            ("app", 0, ""),
+        ] {
+            assert_eq!(truncate_start(whole, max), cut, "{whole} in {max}");
+        }
+    }
+
+    /// A row of runs keeps to its cells, the run it is cut in ending in a `…`
+    /// and those past it empty, a wide character whole or gone; one whose
+    /// blanks alone run past them is not cut.
+    #[test]
+    fn a_row_is_cut_across_its_runs() {
+        let cut = |runs: &[&str], max: usize| -> Vec<String> {
+            let mut runs: Vec<String> = runs.iter().map(|&run| run.to_owned()).collect();
+            truncate_row(&mut runs, max);
+            runs
+        };
+        assert_eq!(cut(&["ab", "cd"], 4), ["ab", "cd"]);
+        assert_eq!(cut(&["ab", "cde"], 4), ["ab", "c\u{2026}"]);
+        assert_eq!(cut(&["ab", "cd", "e"], 4), ["ab", "c\u{2026}", ""]);
+        assert_eq!(cut(&["ab", "cd", "e"], 2), ["a\u{2026}", "", ""]);
+        assert_eq!(
+            cut(&["ab", "\u{65e5}\u{65e5}"], 5),
+            ["ab", "\u{65e5}\u{2026}"]
+        );
+        assert_eq!(cut(&["ab", "\u{65e5}\u{65e5}"], 4), ["ab", "\u{2026}"]);
+        assert_eq!(cut(&["ab", "cd  ", " "], 5), ["ab", "cd ", ""]);
+        assert_eq!(cut(&["ab", "  ", "c"], 4), ["ab", " \u{2026}", ""]);
+        assert_eq!(cut(&["ab"], 0), [""]);
     }
 
     /// The indicator's arrow is dim where no floor is its way: both lit

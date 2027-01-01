@@ -5,16 +5,16 @@
  │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                    │
  │  ▐█████▌  Send /help for help information.                                                                         │
  │                                                                                                                    │
- │  Directory: /private/tmp/pixtuoid-run-rAeFEX/pixtuoid-capture/proj                                                 │
- │  Session:   session_a186414c-320f-465f-9bf3-c41b50c143ab                                                           │
+ │  Directory: /tmp/pixtuoid-capture/proj                                                                             │
+ │  Session:   session_76acf4d4-b70a-4645-9e7e-65b39d3e607f                                                           │
  │  Model:     kimi-k2                                                                                                │
- │  Version:   2.10.1                                                                                                 │
+ │  Version:   2.12.0                                                                                                 │
  │                                                                                                                    │
  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  
    No session yet — one will be created on your first message.                                                         
  
- ❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                  
+ ❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.
 
 
 

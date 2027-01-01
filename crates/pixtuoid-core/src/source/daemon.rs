@@ -22,7 +22,6 @@
 
 use std::time::SystemTime;
 
-use crate::state::reducer::STALE_TOOL_TIMEOUT;
 use crate::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence, SceneState, TurnKey};
 
 #[cfg(feature = "native")]
@@ -143,7 +142,7 @@ impl DecodedPresence {
     /// Its deltas, each tagged with `source`'s instance they route to, then a
     /// `PidSeen` for its pid: after them, so a resurrecting update brings the
     /// daemon up first, since a Down daemon adopts no pid; never alone: an unmapped
-    /// event would create an entry, or restamp a Down one's removal clock.
+    /// event would restamp a Down one's removal clock.
     pub(crate) fn into_msgs(self, source: &str) -> impl Iterator<Item = PresenceMsg> {
         let key = DaemonInstanceKey::new(source, self.instance);
         let seen = self.pid.filter(|_| !self.updates.is_empty());
@@ -178,7 +177,7 @@ pub(crate) struct PresenceTtl {
 impl PresenceTtl {
     /// The default decay profile (OpenClaw's).
     pub(crate) const DEFAULT: PresenceTtl = PresenceTtl {
-        running_decay_ms: STALE_TOOL_TIMEOUT.as_millis() as u64,
+        running_decay_ms: 10 * 60 * 1_000,
         silence_ms: 5 * 60 * 1_000,
         down_remove_ms: 5_000,
     };
@@ -230,8 +229,8 @@ impl DaemonPresence {
 /// Merge one presence delta into `key`'s `(source, instance)` entry of
 /// `scene.daemons` — never a source-wide one. Called by the reducer task off the
 /// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure).
-/// Every update but `PidExited`, a DEATH signal, refreshes `last_seen` and
-/// materializes an absent daemon; only a start brings a Down one back.
+/// Every update but `PidExited` refreshes `last_seen`. Only a start shows an absent
+/// daemon or brings a Down one back.
 pub fn apply_presence(
     scene: &mut SceneState,
     key: &DaemonInstanceKey,
@@ -240,16 +239,15 @@ pub fn apply_presence(
 ) {
     use DaemonPresenceUpdate::*;
     let (source, instance) = (key.source(), key.instance());
-    // A `PidExited` must NEVER materialize a daemon: a fresh entry has
-    // `current_pid == None`, so the arm's `current_pid == Some(pid)` guard fails
-    // and the entry is left UP — a phantom live mascot for a dead gateway (the
-    // exit watch races the removal sweep). Every OTHER delta (re)creates UP.
-    let p = if matches!(update, PidExited { .. }) {
-        let Some(p) = scene.daemons.get_mut(source, instance) else {
-            return;
-        };
-        p
-    } else {
+    let starts = matches!(
+        update,
+        GatewayUp { .. } | SessionStarted | TurnStarted { .. }
+    );
+    // Any other update of a gateway the office never showed may be a stopped one's:
+    // its stop, the ending OpenClaw sends behind that
+    // (`openclaw/fixtures/tool-run-hermetic`), the `PidSeen` `into_msgs` sends
+    // behind both, or its exit. A fresh entry is UP, a phantom live mascot.
+    let p = if starts {
         scene
             .daemons
             .get_or_insert_with(source, instance, || DaemonPresence {
@@ -260,6 +258,11 @@ pub fn apply_presence(
                 in_flight_turns: Default::default(),
                 current_pid: None,
             })
+    } else {
+        let Some(p) = scene.daemons.get_mut(source, instance) else {
+            return;
+        };
+        p
     };
     // Proof-of-life ONLY. A `PidExited` on the ordinary clean stop lands after
     // `GatewayDown` already cleared `current_pid`, so its arm is a no-op — yet
@@ -271,10 +274,7 @@ pub fn apply_presence(
     }
     if p.liveness == DaemonLiveness::Down {
         // An ending that lands after the stop is the stopped process's own.
-        if !matches!(
-            update,
-            GatewayUp { .. } | SessionStarted | TurnStarted { .. }
-        ) {
+        if !starts {
             return;
         }
         p.liveness = DaemonLiveness::UP;
@@ -420,6 +420,7 @@ mod tests {
     /// guard on the literals themselves.
     #[test]
     fn default_presence_profile_has_its_intended_durations() {
+        assert_eq!(PresenceTtl::DEFAULT.running_decay_ms, 600_000); // 10 min
         assert_eq!(PresenceTtl::DEFAULT.silence_ms, 300_000); // 5 min
         assert_eq!(PresenceTtl::DEFAULT.down_remove_ms, 5_000); // 5 s
     }
@@ -632,6 +633,7 @@ mod tests {
     fn a_new_turn_clears_degraded_back_to_running() {
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -658,42 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn a_successful_turn_heals_degraded_to_idle() {
-        for src in SOURCES {
-            let mut s = SceneState::default();
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnFailed {
-                    turn: TurnKey::Id("a".into()),
-                },
-                ms(0),
-            );
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnStarted {
-                    turn: TurnKey::Id("b".into()),
-                },
-                ms(1),
-            );
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnEnded {
-                    turn: TurnKey::Id("b".into()),
-                },
-                ms(2),
-            );
-            assert_eq!(
-                st(&s, src),
-                DaemonState::Idle,
-                "a clean turn drains the in-flight set ⇒ heals to idle"
-            );
-        }
-    }
-
-    #[test]
     fn a_clean_end_heals_degraded_beside_a_turn_in_flight() {
         use DaemonPresenceUpdate::*;
         let turn = |id: &str| TurnKey::Id(id.into());
@@ -713,6 +679,7 @@ mod tests {
     fn gateway_restart_clears_degraded() {
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -785,6 +752,7 @@ mod tests {
         // rides on that sibling, never on PidSeen alone.
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
             assert_eq!(st(&s, src), DaemonState::Down);
             apply(&mut s, src, DaemonPresenceUpdate::PidSeen { pid: 7 }, ms(1));
@@ -793,6 +761,26 @@ mod tests {
                 (DaemonState::Down, None),
                 "a Down daemon has no live pid to adopt"
             );
+        }
+    }
+
+    #[test]
+    fn the_stop_of_a_gateway_the_office_never_showed_shows_none() {
+        use DaemonPresenceUpdate::*;
+        let turn = || TurnKey::Id("a".into());
+        for src in SOURCES {
+            for ending in [
+                SessionEnded,
+                TurnEnded { turn: turn() },
+                TurnFailed { turn: turn() },
+            ] {
+                let mut s = SceneState::default();
+                let behind = format!("{src}: {ending:?}");
+                for update in [GatewayDown, PidSeen { pid: 7 }, ending] {
+                    apply(&mut s, src, update, ms(0));
+                    assert!(p_opt(&s, src).is_none(), "{behind}");
+                }
+            }
         }
     }
 
@@ -1126,6 +1114,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
             sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms - 1), GONE);
             assert!(
@@ -1487,19 +1476,6 @@ mod tests {
     }
 
     #[test]
-    fn exit_receipt_for_an_unseen_instance_creates_nothing() {
-        let mut s = SceneState::default();
-        apply_at(
-            &mut s,
-            "openclaw",
-            A,
-            DaemonPresenceUpdate::PidExited { pid: 7 },
-            0,
-        );
-        assert_eq!(s.daemons().count(), 0);
-    }
-
-    #[test]
     fn ttl_decay_is_instance_local() {
         let src = "openclaw";
         let ttl = PresenceTtl::DEFAULT;
@@ -1590,6 +1566,7 @@ mod tests {
         let src = "openclaw";
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
+        apply_at(&mut s, src, A, DaemonPresenceUpdate::SessionStarted, 0);
         apply_at(&mut s, src, A, DaemonPresenceUpdate::GatewayDown, 0);
         assert_eq!(s.daemons().count(), 1);
         sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms), GONE);

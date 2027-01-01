@@ -94,7 +94,8 @@ libc = { workspace = true }
 # makes: kqueue+kevent (macOS), pidfd_open+poll+self-pipe (Linux), kill(0),
 # and sysconf(_SC_CLK_TCK) and clock_gettime for `proc_start`'s Linux start
 # time. Unix-only like `libc`, so the wasm32 core build never sees it. libc
-# STAYS for the macOS libproc calls rustix doesn't wrap.
+# STAYS for the macOS libproc calls rustix doesn't wrap, the `O_*` flags std's
+# `custom_flags` takes, and the length of `sockaddr_un`'s `sun_path`.
 rustix = { workspace = true, features = ["event", "process", "pipe", "param", "time"] }
 
 [target.'cfg(windows)'.dependencies]

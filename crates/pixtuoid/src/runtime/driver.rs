@@ -1,13 +1,13 @@
-//! The async runtime glue: on [`super::on_runtime`]'s runtime, spawns the reducer
-//! task + sources, binds the hook socket, and drives either the TUI or the
-//! headless summary loop until a quit signal ([`super::QuitArms`]) or, headless,
-//! until the summary's reader leaves.
+//! The async runtime glue: on [`super::on_runtime`]'s runtime, boots
+//! [`super::pipeline`] and drives either the TUI or the headless summary loop
+//! until a quit signal ([`super::QuitArms`]) or, headless, until the summary's
+//! reader leaves.
 //!
-//! `run` and `run_async` are structurally unreachable by a headless test (a
-//! real tokio runtime + `block_on` + the quit arms + socket bind), so this file is
-//! coverage-excluded and stays a shell: a DECISION lives in a covered sibling,
-//! as the connection gate does in [`super::gate`], or behind an injected seam
-//! tested here, as the headless loop's signal and stdout are.
+//! Only a test that runs the binary reaches `run` and `run_async` (a real tokio
+//! runtime + `block_on` + the quit arms + socket bind), so they stay a shell: a
+//! DECISION lives in a sibling, as the connection gate does in [`super::gate`],
+//! or behind an injected seam tested here, as the headless loop's signal and
+//! stdout are.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -91,8 +91,7 @@ async fn run_async(cfg: RunConfig, tui: Option<Boot>) -> Result<Option<QuitSigna
     // the device thread and tears it down on Drop at any exit.
     let connected = ConnectedSources::new(connected);
     let socket_path = socket.unwrap_or_else(ClaudeCodeSource::default_socket_path);
-    // The terminal-size query stays here in the shell (the injected `measure`);
-    // the policy is the covered + mutation-tested `resolve_boot_caps`.
+    // The terminal-size query is passed in, so a test needs no terminal.
     let boot_caps = resolve_boot_caps(
         desk_cap,
         tui.as_ref().map(|(_, plan, _)| *plan),
@@ -832,6 +831,42 @@ mod tests {
         .await
         .expect("a delivered quit signal is a clean shutdown");
         assert_eq!(fired, Some(QuitSignal::test()));
+    }
+
+    #[tokio::test]
+    async fn a_source_death_reaches_the_headless_reader_once() {
+        let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
+        let deaths = ["codex", "grok"]
+            .map(|source| pixtuoid_core::source::manager::SourceDeath::new(source, "gone"));
+        let (deaths_tx, deaths_rx) = watch::channel(Vec::new());
+        let out = crate::test_capture::Buf::default();
+        let (quit_tx, quit_rx) = tokio::sync::oneshot::channel::<()>();
+        let run = tokio::spawn(headless_loop_with_signal(
+            log,
+            deaths_rx,
+            Box::pin(async move {
+                let _ = quit_rx.await;
+                QuitSignal::test()
+            }),
+            out.clone(),
+        ));
+        let lines = |n: usize| {
+            let out = out.clone();
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                // A line is out once its newline is, a write of its own.
+                while out.text().matches('\n').count() < n {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+        };
+        deaths_tx.send(deaths[..1].to_vec()).unwrap();
+        lines(1).await.expect("the first death's line");
+        deaths_tx.send(deaths.to_vec()).unwrap();
+        lines(2).await.expect("the second death's line");
+        let _ = quit_tx.send(());
+        assert!(matches!(run.await, Ok(Ok(Some(_)))));
+        let each = deaths.map(|death| crate::runtime::format_source_death(&death) + "\n");
+        assert_eq!(out.text(), each.concat());
     }
 
     #[tokio::test]

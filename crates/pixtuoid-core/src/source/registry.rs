@@ -5,17 +5,15 @@
 //! (#880/#343/#342/#195), and every path doctor checks, in the `Native` column.
 
 use crate::source::decoder::DecodeResult as Result;
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
-use crate::source::first_sight::HeadLabel;
-#[cfg(feature = "native")]
-use crate::source::jsonl::{ActivityRecency, CwdDeriver, LabelDeriver};
+use crate::source::jsonl::{ActivityRecency, CwdDeriver, PathLabel};
 use serde_json::{Map, Value};
 
 use crate::source::decoder::{
     CwdExtractor, HeadFilter, IdDeriver, LineDecoder, MetaFile, ParentExtractor, PathClassifier,
-    default_id_from_path, extract_top_level_cwd,
+    Tools, default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
     AgentEvent, antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode,
@@ -138,45 +136,36 @@ pub(crate) struct SourceCaps {
     /// (`first_sight::Life::Lives`)? A surface where only a tool call brings it
     /// back makes it false.
     pub(crate) re_registers_each_turn: bool,
-    /// Are subagent delegations invisible on this source's event stream (a
-    /// window in which the PARENT's own stream goes quiet)? When true, a Delegating slot's
-    /// `last_event_at` freezes for the whole delegation, so the reducer gives it
-    /// the `STALE_BLOCKED_TIMEOUT` window instead of sweeping mid-delegation.
+    /// Does a delegating PARENT's own stream go quiet, with no child's events
+    /// counted on to keep it fresh (`scope::refresh_lineage`)?
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does a subagent's hook arrive under its parent's key, naming no child?
-    /// Then while the parent has a Task in flight its hook activity is the
-    /// child's, and the reducer drops it.
-    pub(crate) child_hooks_unnamed: bool,
     /// Does ONE ordered stream carry each turn's start and its end, the end
     /// written on every in-process exit? Then an open turn shows the agent
     /// running between its items; on any other source a start with no sure
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
-    /// Does no other call start while a call of its `asking_tools` is open, bar
+    /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its
     /// agent's next pre-use ends it, which in those cases can be too early.
     pub(crate) asking_calls_run_alone: bool,
 }
 
-/// What a subagent dispatch's end says about its child; where it says the
-/// child returned, the end walks the parent's subtree out (b1). A child's own
-/// end is its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines
-/// it.
+/// What a subagent dispatch's end says about its child. A child's own end is
+/// its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
-    /// Nothing: a dispatch can return while its child runs. Its decoder's
-    /// `as_child` end is the record, or the end of the call an
-    /// [`AgentEvent::Dispatched`] names.
+    /// Nothing: a dispatch can return while its child runs, or the decoder reads
+    /// no dispatch. Its decoder's `as_child` end is the record, or the end of the
+    /// call an [`AgentEvent::Dispatched`] names.
     None,
-    /// A tracked dispatch's end means its child returned: the dispatch blocks
-    /// until then.
-    TaskDrain,
-    /// As `TaskDrain`, and the end may carry no id: no end event names the
-    /// child.
-    AnyTaskEnd,
+    /// Its child returned: the dispatch blocks until then, its end names no call
+    /// and no end event names the child, so the end walks the parent's subtree
+    /// out. Where the end names its call, the decoder ties the child to that
+    /// call with an [`AgentEvent::Dispatched`] instead.
+    UntrackedTaskEnd,
     /// Nothing, and the child is a session that outlives its turns: only its
     /// deletion ends it.
     Durable,
@@ -191,18 +180,6 @@ pub(crate) enum ChildEndInference {
     OwnTurnEnd,
 }
 
-impl ChildEndInference {
-    /// Whether a dispatch's end means its child returned (b1); `tracked` when
-    /// the end names its dispatch.
-    pub(crate) fn dispatch_end_ends_child(self, tracked: bool) -> bool {
-        match self {
-            Self::TaskDrain => tracked,
-            Self::AnyTaskEnd => true,
-            Self::None | Self::Durable | Self::OwnTurnEnd => false,
-        }
-    }
-}
-
 impl SourceCaps {
     /// All-false caps for a `Daemon` source: it creates no `AgentSlot`s to reap.
     pub(crate) const INERT_DAEMON: SourceCaps = SourceCaps {
@@ -210,16 +187,14 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        child_hooks_unnamed: false,
         brackets_turns: false,
         asking_calls_run_alone: false,
     };
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep
     /// alone ends some session (`exits_can_go_unseen`), and its false positive,
-    /// a live idle slot no probe vouches for
-    /// ([`PROOF_OF_LIFE_TTL`](crate::state::correlation::PROOF_OF_LIFE_TTL)),
-    /// must self-heal (`re_registers_each_turn`).
+    /// a live idle slot no probe vouches for (`PROOF_OF_LIFE_TTL`), must
+    /// self-heal (`re_registers_each_turn`).
     pub(crate) fn short_idle_reap(&self) -> bool {
         self.exits_can_go_unseen && self.re_registers_each_turn
     }
@@ -233,8 +208,7 @@ pub struct SourceDescriptor {
     /// Its name on Sources and onboarding rows, notices, install remedies, mascot card, site and a
     /// device; doctor names a CLI by [`Self::name`].
     pub display_name: &'static str,
-    /// Exactly 2 chars; applied at `SessionStart` and reinforced idempotently by
-    /// the JSONL label derivers.
+    /// Exactly 2 chars; opens the name a slot registers under.
     pub label_prefix: &'static str,
     /// The CLI version this build's decoder + fixtures were last verified
     /// against: the release, prerelease included (`0.2.0-rc.2`), never a
@@ -283,8 +257,8 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) classifier: PathClassifier,
-    /// Which of the files `classifier` takes as sessions are transcripts by what they hold,
-    /// for a source whose own loader decides that by content; `None` takes every
+    /// Which of the files `classifier` takes as sessions hold one to show
+    /// ([`HeadVerdict`](crate::source::decoder::HeadVerdict)); `None` takes every
     /// one. Read by the same walkers, for the same reason.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
@@ -299,12 +273,12 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) meta_file: Option<MetaFile>,
-    /// First-sight cwd extractor for the walker's transcript head scan. The
-    /// walker dispatches by the SCANNED source, so one source's shape is never
-    /// tried against another's transcript.
+    /// The folder a transcript line names
+    /// ([`FolderFields`](crate::source::first_sight::FolderFields)). The walker
+    /// dispatches by the SCANNED source, so one source's shape is never tried
+    /// against another's transcript.
     pub(crate) cwd_extractor: CwdExtractor,
-    /// First-sight parent extractor for the same head scan, which stops at the
-    /// cwd's line: a parent must sit on or before it.
+    /// The parent that same line names: one on another line is never read.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
@@ -322,9 +296,8 @@ pub(crate) struct Transcript {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusChannel {
     /// The shim RESOLVES the CLI's pid into `_pid` by walking past the runner's
-    /// interposed shell (`pixtuoid-hook`'s `cli_pid`) — a `cmd /C` on Windows, a
-    /// `$SHELL -c` wrapper on Unix, which need NOT exec-replace itself with the
-    /// shim (#896). How far to trust the resolved pid is the [`Corroboration`].
+    /// interposed shell (`pixtuoid-hook`'s `cli_pid`), which need NOT exec-replace itself
+    /// with the shim (#896). How far to trust the resolved pid is the [`Corroboration`].
     ShimStamp(Corroboration),
     /// The source's own runtime stamps `_pid` — cross-platform, and survives
     /// even where the shim sends nothing.
@@ -357,7 +330,6 @@ pub enum Corroboration {
 impl FocusChannel {
     /// Whether a hook-payload `_pid` stamp is this session's own focusable
     /// process.
-    #[cfg(feature = "native")]
     pub(crate) fn stamps_focus_pid(self) -> bool {
         matches!(self, FocusChannel::ShimStamp(_) | FocusChannel::PluginStamp)
     }
@@ -370,7 +342,8 @@ impl FocusChannel {
 pub(crate) struct Native {
     /// The primary on-disk root [`crate::source::resolved_source_root`] reports.
     pub(crate) root: Option<fn() -> Option<std::path::PathBuf>>,
-    /// The click-time pid lookup, for a source whose stamp is absent or untrusted.
+    /// The click-time pid lookup, asked before any stamp: the last process to stamp
+    /// a session need not hold it.
     pub(crate) focus_probe: Option<FocusProbe>,
 }
 
@@ -388,15 +361,13 @@ impl Native {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeTranscript {
     pub(crate) activity_recency: Option<ActivityRecency>,
-    pub(crate) head_label: Option<HeadLabel>,
-    pub(crate) derive_label: Option<LabelDeriver>,
+    pub(crate) path_label: Option<PathLabel>,
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }
 
 /// A source's click-time pid lookup: a point query against the CLI's live
 /// state, never a transcript scan, riding the recycle-guarded probe, which is
-/// why a transcript family's pid is never taken from the shim parent. A
-/// non-unix build resolves nothing (focus silently no-ops).
+/// why a transcript family's pid is never taken from the shim parent.
 #[cfg(feature = "native")]
 #[derive(Debug, Clone, Copy)]
 pub struct FocusProbe {
@@ -406,7 +377,7 @@ pub struct FocusProbe {
     /// Whether a path is there as the lookup reads it (`Path::is_dir` or
     /// `Path::is_file`): a stray file where a dir belongs reads missing.
     pub present: fn(&std::path::Path) -> bool,
-    /// The live session's pid, as `path` names it.
+    /// The pid a click on the live session walks up from, as `path` names it.
     pub pid_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<i32>,
 }
 
@@ -425,10 +396,8 @@ pub(crate) enum SourceKind {
         /// transcript OR a hook — both `None` would decode nothing.
         hook: Option<HookDecoding>,
         caps: SourceCaps,
-        /// The tools whose call holds until a person answers, where no event
-        /// the decoder reads reports that wait: it raises the wait through
-        /// [`asked`](crate::source::decoder::asked).
-        asking_tools: &'static [&'static str],
+        /// Its tools' names and their arguments'.
+        tools: &'static Tools,
         /// The focus-jump pid channel. Lives INSIDE `Agent` so a daemon can't
         /// carry one — a mascot isn't clickable.
         focus: FocusChannel,
@@ -506,10 +475,11 @@ impl SourceDescriptor {
         }
     }
 
-    /// Its click-time pid lookup.
+    /// Its click-time pid lookup, `None` in a non-unix build, whose every
+    /// `pid_for_session` finds nothing.
     #[cfg(feature = "native")]
     pub fn focus_probe(&self) -> Option<&FocusProbe> {
-        self.native.focus_probe.as_ref()
+        self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
     }
 
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only
@@ -522,9 +492,15 @@ impl SourceDescriptor {
     }
 
     pub(crate) fn asks(&self, tool: &str) -> bool {
+        self.tools()
+            .is_some_and(|tools| tools.asking.contains(&tool))
+    }
+
+    /// Its [`Tools`] (`None` for a daemon, which runs none).
+    pub(crate) fn tools(&self) -> Option<&'static Tools> {
         match &self.kind {
-            SourceKind::Agent { asking_tools, .. } => asking_tools.contains(&tool),
-            SourceKind::Daemon { .. } => false,
+            SourceKind::Agent { tools, .. } => Some(tools),
+            SourceKind::Daemon { .. } => None,
         }
     }
 
@@ -650,8 +626,9 @@ pub(crate) fn transcript_for(source: &str) -> Option<&'static Transcript> {
 }
 
 /// What `source`'s own recency reader makes of a transcript `tail`; `Unknown` for
-/// a source with none.
-#[cfg(feature = "native")]
+/// a source with none. Only under `harness`, so in a shipped build the watcher is the
+/// field's one reader, and dropping it there is an unread-field warning.
+#[cfg(all(feature = "native", feature = "harness"))]
 pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
     transcript_for(source)
         .and_then(|row| row.native.activity_recency)
@@ -659,11 +636,11 @@ pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
 }
 
 /// How this source keys a transcript path onto a session id. THE single
-/// derivation: [`crate::source::jsonl::JsonlWatcher::new`] reads the same row and
-/// the offline `harness::Drive` seeds with it, so a driven transcript lands on
-/// the SAME `AgentId` the watcher would have registered — key it any other way
-/// and every JSONL event is a silent no-op against an unknown id. Falls back to
-/// the path-keyed default for an unregistered source name.
+/// derivation: [`crate::source::jsonl::JsonlWatcher::new`] reads the same row
+/// and the offline `harness::Drive` registers with it, so a driven transcript lands
+/// on the SAME `AgentId` the watcher would have registered — key it any other
+/// way and every JSONL event but a start is a silent no-op against an unknown
+/// id. Falls back to the path-keyed default for an unregistered source name.
 pub fn id_deriver_for(source: &str) -> IdDeriver {
     descriptor_for(source)
         .and_then(|d| d.id_deriver())
@@ -800,7 +777,7 @@ mod tests {
 
     /// The binary's focus dispatch reads no channel, so a `TranscriptProbe`
     /// source without a probe would silently never focus.
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", unix))]
     #[test]
     fn every_transcript_probe_source_has_a_focus_probe() {
         for d in REGISTRY {
@@ -1157,11 +1134,13 @@ mod tests {
         }
     }
 
-    /// A declared var is only worth a column if it REACHES the root production
-    /// watches — a source could read it in the installer and not the watcher.
+    /// Runs `check` on each row's name and declared [`SourceDescriptor::home_env`],
+    /// with the home pinned and the profile vars unset so nothing outranks an
+    /// override, and asserts it returns no failure.
     #[cfg(feature = "native")]
-    #[test]
-    fn every_declared_home_env_actually_moves_that_sources_root() {
+    fn check_declared_home_envs(
+        check: impl FnOnce(Vec<(&'static str, &'static str)>) -> Vec<String>,
+    ) {
         let declared: Vec<_> = REGISTRY
             .iter()
             .filter_map(|d| d.home_env.map(|v| (d.name, v)))
@@ -1181,7 +1160,16 @@ mod tests {
             ("HOME", Some(home.path().as_os_str())),
             ("USERPROFILE", Some(home.path().as_os_str())),
         ];
-        let failures = temp_env::with_vars(vars, || {
+        let failures = temp_env::with_vars(vars, || check(declared));
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// A declared var is only worth a column if it REACHES the root production
+    /// watches — a source could read it in the installer and not the watcher.
+    #[cfg(feature = "native")]
+    #[test]
+    fn every_declared_home_env_actually_moves_that_sources_root() {
+        check_declared_home_envs(|declared| {
             // Collect rather than assert in-loop, so one run names every source
             // that fails.
             let mut failures: Vec<String> = Vec::new();
@@ -1211,8 +1199,24 @@ mod tests {
             }
             failures
         });
+    }
 
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    #[cfg(feature = "native")]
+    #[test]
+    fn every_declared_home_env_warns_when_relative() {
+        check_declared_home_envs(|declared| {
+            let warns = |(name, var): &(&str, &str)| {
+                let logs = crate::test_capture::capture_logs(|| {
+                    temp_env::with_var(var, Some("rel/home"), || {
+                        crate::source::resolved_source_root(name)
+                    });
+                });
+                logs.contains(var) && logs.contains("rel/home")
+            };
+            (declared.iter().filter(|row| !warns(row)))
+                .map(|(name, var)| format!("{name}: a relative ${var} warned of nothing"))
+                .collect()
+        });
     }
 
     /// An override steers its root only while set: pointed at `tmp` the root is

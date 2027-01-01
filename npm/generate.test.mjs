@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Tests for generate.mjs — the per-platform package generator — and the
-// launcher that runs what it packages; ci-lint.yml's `node-tests` job runs them via
-// `just npm-check`.
+// launcher that runs what it packages.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,13 +11,16 @@ import {
   readFileSync,
   existsSync,
   rmSync,
+  copyFileSync,
   cpSync,
+  renameSync,
+  readdirSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { workspacePackageField } from "../site/config/workspace-package.mjs";
+import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "generate.mjs");
 
@@ -31,19 +33,21 @@ const TARGETS = [
   { rust: "aarch64-pc-windows-msvc", pkg: "win32-arm64", os: "win32", cpu: "arm64", win: true },
 ];
 
-// A release archive's notices as `just stage-notices` lays them out.
-const NOTICE_FILES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+const POSIX = process.platform !== "win32";
 
-// A stand-in binary: it records its parent's pid and name, argv and stdin where
-// $RECORD names, and fails, which the hook shim must not pass on.
+// The packaged binary's stand-in is a copy of Node, the one executable every host
+// has, handed this script as its first argument: it records its parent's pid, its
+// other arguments and its stdin where $RECORD names, and exits with a status that
+// the launcher must pass on.
 const FAKE_STATUS = 3;
-const FAKE_BINARY = `#!/bin/sh\nprintf '%s\\n' "$PPID" "$(ps -o comm= -p "$PPID")" "$*" > "$RECORD"\ncat >> "$RECORD"\nexit ${FAKE_STATUS}\n`;
+const RECORDER = `
+const stdin = require("fs").readFileSync(0, "utf8");
+require("fs").writeFileSync(process.env.RECORD, JSON.stringify({ parent: process.ppid, args: process.argv.slice(2), stdin }));
+process.exit(${FAKE_STATUS});
+`;
 
-/**
- * @param {import("node:test").TestContext} t
- * @param {{ skip?: string, skipNotices?: string }} [omit]
- */
-function scaffold(t, { skip, skipNotices } = {}) {
+/** @param {import("node:test").TestContext} t */
+function scaffold(t) {
   const dir = mkdtempSync(join(tmpdir(), "pixtuoid-gen-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -55,8 +59,6 @@ function scaffold(t, { skip, skipNotices } = {}) {
       {
         name: "pixtuoid",
         version: "0.0.0",
-        license: "MIT",
-        repository: { type: "git", url: "git+https://example/x.git" },
         // A target since dropped: the generator owns the whole list.
         optionalDependencies: { "@pixtuoid/cli-retired": "0.0.0" },
       },
@@ -67,17 +69,14 @@ function scaffold(t, { skip, skipNotices } = {}) {
 
   const artifacts = join(dir, "artifacts");
   for (const tg of TARGETS) {
-    if (tg.rust === skip) continue;
     const tdir = join(artifacts, tg.rust);
     mkdirSync(tdir, { recursive: true });
     const ext = tg.win ? ".exe" : "";
-    writeFileSync(join(tdir, "pixtuoid" + ext), FAKE_BINARY);
-    writeFileSync(join(tdir, "pixtuoid-hook" + ext), FAKE_BINARY);
-    if (tg.rust === skipNotices) continue;
-    for (const f of NOTICE_FILES) {
-      mkdirSync(dirname(join(tdir, f)), { recursive: true });
-      writeFileSync(join(tdir, f), `notice ${f}`);
-    }
+    writeFileSync(join(tdir, "pixtuoid" + ext), "");
+    writeFileSync(join(tdir, "pixtuoid-hook" + ext), "");
+    writeFileSync(join(tdir, "A-NOTICE"), "");
+    mkdirSync(join(tdir, "notices", "fonts"), { recursive: true });
+    writeFileSync(join(tdir, "notices", "fonts", "OFL.txt"), "");
   }
   return { dir, npmDir, artifacts };
 }
@@ -118,6 +117,17 @@ test("stamps launcher + every platform package", (t) => {
   );
   const homepage = workspacePackageField(cargoToml, "homepage");
   assert.equal(launcher.homepage, homepage, "the launcher's homepage is the workspace's");
+  const repository = workspacePackageField(cargoToml, "repository");
+  assert.deepEqual(
+    launcher.repository,
+    { type: "git", url: `git+${repository}.git` },
+    "the launcher's repository is the workspace's",
+  );
+  assert.equal(
+    launcher.license,
+    workspacePackageField(cargoToml, "license"),
+    "the launcher's license is the workspace's",
+  );
   assert.deepEqual(
     Object.keys(launcher.optionalDependencies).sort(),
     TARGETS.map((tg) => `@pixtuoid/cli-${tg.pkg}`).sort(),
@@ -131,6 +141,8 @@ test("stamps launcher + every platform package", (t) => {
     );
   }
 
+  const crateToml = readFileSync(join(dirname(SCRIPT), "..", "crates/pixtuoid/Cargo.toml"), "utf8");
+  const binaryLicense = tableField(crateToml, "package", "license");
   for (const tg of TARGETS) {
     const name = `@pixtuoid/cli-${tg.pkg}`;
     assert.equal(launcher.optionalDependencies[name], "1.2.3", `${name} pinned in launcher`);
@@ -140,42 +152,28 @@ test("stamps launcher + every platform package", (t) => {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     assert.equal(pkg.version, "1.2.3");
     assert.equal(pkg.homepage, homepage);
+    assert.deepEqual(pkg.repository, launcher.repository);
+    assert.equal(pkg.license, binaryLicense, `${name}'s license is the pixtuoid crate's`);
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 
-    const ext = tg.win ? ".exe" : "";
+    const archive = readdirSync(join(artifacts, tg.rust), { recursive: true }).sort();
     assert.deepEqual(
-      pkg.files.sort(),
-      ["pixtuoid" + ext, "pixtuoid-hook" + ext, "LICENSE", "licenses"].sort(),
+      readdirSync(dirname(pkgPath), { recursive: true }).sort(),
+      [...archive, "package.json"].sort(),
+      `${name} holds its archive whole`,
     );
-    for (const f of pkg.files) {
-      assert.ok(existsSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, f)), `${f} copied`);
-    }
-    for (const f of NOTICE_FILES) {
-      assert.equal(
-        readFileSync(join(npmDir, "@pixtuoid", `cli-${tg.pkg}`, f), "utf8"),
-        `notice ${f}`,
-        `${name} carries ${f}`,
-      );
-    }
   }
-  for (const f of NOTICE_FILES) {
-    assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
-  }
-});
-
-test("throws when a target's archive lacks the notices", (t) => {
-  const { npmDir, artifacts } = scaffold(t, { skipNotices: "x86_64-pc-windows-msvc" });
-  const r = run(npmDir, artifacts, "1.2.3");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /missing LICENSE in .*x86_64-pc-windows-msvc/);
-});
-
-test("the launcher publishes the notices it is given", () => {
-  const launcher = JSON.parse(
-    readFileSync(join(dirname(SCRIPT), "pixtuoid", "package.json"), "utf8"),
+  assert.deepEqual(
+    readdirSync(join(npmDir, "pixtuoid")).sort(),
+    ["LICENSE", "README.md", "package.json"],
+    "the launcher carries LICENSE and README.md, and no licenses/: it ships no binary",
   );
-  assert.ok(launcher.files.includes("LICENSE") && launcher.files.includes("licenses/"));
+  assert.equal(
+    readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
+    readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),
+    "the launcher's npm page is the repository's README",
+  );
 });
 
 test("accepts a prerelease semver", (t) => {
@@ -192,13 +190,6 @@ test("rejects a non-semver version without writing", (t) => {
   assert.equal(launcher.version, "0.0.0");
 });
 
-test("throws when a target's prebuilt binary is missing", (t) => {
-  const { npmDir, artifacts } = scaffold(t, { skip: "x86_64-apple-darwin" });
-  const r = run(npmDir, artifacts, "1.2.3");
-  assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /missing prebuilt binary for x86_64-apple-darwin/);
-});
-
 test("release.yml build matrix targets == npm TARGETS (npm ships every built platform)", () => {
   const releaseYml = readFileSync(
     join(dirname(SCRIPT), "..", ".github", "workflows", "release.yml"),
@@ -213,62 +204,49 @@ test("release.yml build matrix targets == npm TARGETS (npm ships every built pla
   );
 });
 
-// A unix target: the stand-in binary is a shell script.
-const shipped = TARGETS.find((tg) => !tg.win);
+test("the launcher runs the binary generate.mjs packages for a shipped target", (t) => {
+  const shipped = TARGETS.find((tg) => tg.win === !POSIX);
+  assert.ok(shipped, "the release ships no target of this host's kind");
+  const { dir, npmDir, artifacts } = scaffold(t);
+  copyFileSync(process.execPath, join(artifacts, shipped.rust, shipped.win ? "pixtuoid.exe" : "pixtuoid"));
+  assert.equal(run(npmDir, artifacts, "1.2.3").status, 0);
+  // What `npm i -g pixtuoid` leaves on that target's host: the launcher
+  // beside the one package whose os/cpu match.
+  const modules = join(dir, "node_modules");
+  const pkg = join("@pixtuoid", `cli-${shipped.pkg}`);
+  cpSync(join(dirname(SCRIPT), "pixtuoid", "bin"), join(modules, "pixtuoid", "bin"), { recursive: true });
+  mkdirSync(join(modules, "@pixtuoid"));
+  renameSync(join(npmDir, pkg), join(modules, pkg));
+  const recorder = join(dir, "recorder.cjs");
+  writeFileSync(recorder, RECORDER);
+  // The launcher runs as on that host, whichever this one is: a `--require`
+  // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
+  // platform and arch it names its package by, and hides `process.execve` as
+  // a Node without it does.
+  const host = join(dir, "host.cjs");
+  const target =
+    `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
+    `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
 
-test(
-  "the launcher runs the binaries generate.mjs packages for a shipped target",
-  { skip: process.platform === "win32" && "the stand-in binary is a shell script" },
-  (t) => {
-    assert.ok(shipped, "the release ships a unix target");
-    const { dir, npmDir, artifacts } = scaffold(t);
-    assert.equal(run(npmDir, artifacts, "1.2.3").status, 0);
-    // What `npm i -g pixtuoid` leaves on that target's host: the launcher
-    // beside the one package whose os/cpu match.
-    const modules = join(dir, "node_modules");
-    const pkg = join("@pixtuoid", `cli-${shipped.pkg}`);
-    cpSync(join(dirname(SCRIPT), "pixtuoid", "bin"), join(modules, "pixtuoid", "bin"), { recursive: true });
-    cpSync(join(npmDir, pkg), join(modules, pkg), { recursive: true });
-    // The launcher runs as on that host, whichever this one is: a `--require`
-    // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
-    // platform and arch it names its package by, and hides `process.execve` as
-    // a Node without it does.
-    const host = join(dir, "host.cjs");
-    const target =
-      `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
-      `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
-
-    // With execve the hook launcher leaves a shell, which the native shim's
-    // `cli_pid` looks past.
-    for (const [shim, execve, status, parent] of /** @type {const} */ ([
-      ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
-      ["pixtuoid-hook", true, 0, "a shell"],
-      ["pixtuoid", false, FAKE_STATUS, "the launcher"],
-      ["pixtuoid-hook", false, 0, "the launcher"],
-    ])) {
-      writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
-      const record = join(dir, `${shim}.record`);
-      const r = spawnSync(
-        process.execPath,
-        ["--require", host, join(modules, "pixtuoid", "bin", `${shim}.js`), "--source", "x"],
-        {
-          input: "payload",
-          env: { PATH: process.env.PATH, HOME: dir, RECORD: record },
-          encoding: "utf8",
-        },
-      );
-      const which = `${shim} ${execve ? "with" : "without"} execve`;
-      assert.equal(r.status, status, `${which}: ${r.stderr}`);
-      assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
-      const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
-      // A shell in the launcher's place has its pid; one it started doesn't.
-      const found =
-        Number(pid) === process.pid ? "whoever ran the launcher"
-        : Number(pid) !== r.pid ? "a child of the launcher"
-        : /sh$/.test(name) ? "a shell"
-        : "the launcher";
-      assert.equal(found, parent, `${which}: the binary's parent, ${name}`);
-      assert.deepEqual(rest, ["--source x", "payload"], `${which} forwards argv and stdin`);
-    }
-  },
-);
+  for (const execve of [true, false]) {
+    writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
+    const record = join(dir, "record");
+    const r = spawnSync(
+      process.execPath,
+      ["--require", host, join(modules, "pixtuoid", "bin", "pixtuoid.js"), recorder, "--source", "x"],
+      {
+        input: "payload",
+        env: { PATH: process.env.PATH, HOME: dir, RECORD: record },
+        encoding: "utf8",
+      },
+    );
+    const which = execve ? "with execve" : "without execve";
+    assert.equal(r.status, FAKE_STATUS, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
+    assert.equal(r.stderr, "", `${which}: the launcher writes nothing of its own to stderr`);
+    const { parent, args, stdin } = JSON.parse(readFileSync(record, "utf8"));
+    // Windows has no execve
+    // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
+    assert.equal(parent, execve && POSIX ? process.pid : r.pid, `${which}: the binary's parent`);
+    assert.deepEqual({ args, stdin }, { args: ["--source", "x"], stdin: "payload" }, `${which}: argv and stdin`);
+  }
+});

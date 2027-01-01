@@ -1,28 +1,43 @@
 //! Jcode hook-only source. The shim forwards selected environment fields, never tool inputs.
 //!
-//! Cites are `1jehuang/jcode` at `v1.0.3`.
+//! Cites are `1jehuang/jcode` at `v1.12.0`.
 
 use std::path::PathBuf;
 
 use crate::AgentId;
-use crate::source::decoder::Hook;
+use crate::source::AgentEvent;
 use crate::source::decoder::{
-    DecodeResult, display_safe, label_prefix_for, non_empty, required_or_err,
+    DecodeResult, Hook, Tools, display_safe, generic_tool_detail, label_prefix_for, non_empty,
+    required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, ToolDetail};
 
 /// The Jcode CLI source's registry name.
 pub const SOURCE_NAME: &str = "jcode";
+
+/// `crates/jcode-app-core/src/tool/mod.rs:453-577`.
+const TOOLS: Tools = Tools {
+    // None of its own tools (`crates/jcode-app-core/src/tool/mod.rs:390-404`, `:453-633`,
+    // `:1403-1446`) always waits for a person: `applet` does on `wait` alone
+    // (`tool/applet.rs:227`), and `request_permission` only queues
+    // (`crates/jcode-base/src/safety.rs:187-199`).
+    asking: &[],
+    dispatch: &[],
+    edit: &["edit", "write", "apply_patch"],
+    read: &["read"],
+    search: &["agentgrep"],
+    shell: &["bash"],
+    targets: &[],
+};
 
 pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Jcode",
     label_prefix: "jc",
-    verified_version: "1.11.7",
+    verified_version: "1.12.2",
     version_probe: Some(&["jcode", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
@@ -33,31 +48,26 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: None,
         }),
         caps: SourceCaps {
-            // `session_end` fires on a normal close alone (`docs/HOOKS.md:102-103`):
+            // `session_end` fires on a normal close alone (`docs/HOOKS.md:104-105`):
             // a crash marks the session crashed and fires none
-            // (`crates/jcode-app-core/src/agent.rs:1238-1255`, `:1274-1287`), and no
+            // (`crates/jcode-app-core/src/agent.rs:1061-1075`, `:1093-1102`), and no
             // pid channel watches the shared server.
             exits_can_go_unseen: true,
-            // A `jcode run --json` turn fires neither `turn_start` nor `turn_end`:
-            // `run_once_capture` skips both hooks `run_once` fires
-            // (`crates/jcode-app-core/src/agent/turn_execution.rs:71`, `:75`,
-            // `:79-113`; `src/cli/commands.rs:2655-2656`).
+            // A prompt typed into an ambient cycle's window
+            // (`src/cli/commands/ambient.rs:46-56`) runs in the TUI's own loop, which
+            // fires no turn hook, only its calls' (`crates/jcode-tui/src/tui/app/turn.rs:25`,
+            // `:1170`).
             re_registers_each_turn: false,
             // It mints no `Task`, so no slot ever delegates.
             delegations_are_hook_silent: false,
             child_end_inference: ChildEndInference::None,
-            child_hooks_unnamed: false,
-            // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:391-394`,
-            // `:413-417`), and each observer is a detached process
+            // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:410-413`,
+            // `:432-436`), and each observer is a detached process
             // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // None of its own tools (`crates/jcode-app-core/src/tool/mod.rs:390-404`, `:451-623`,
-        // `:1373-1416` at v1.11.7) always waits for a person: `applet` does on `wait` alone
-        // (`tool/applet.rs:227`), and `request_permission` only queues
-        // (`crates/jcode-base/src/safety.rs:187-199`).
-        asking_tools: &[],
+        tools: &TOOLS,
         // A shared server owns many sessions (`crates/jcode-base/src/hooks.rs:214-217`),
         // so its pid names none of them.
         focus: FocusChannel::Unsupported,
@@ -102,14 +112,16 @@ pub(crate) fn decode_jcode_hook_payload(hook: &Hook<'_>) -> DecodeResult<Option<
                 // pre_tool names no call (`crates/jcode-base/src/hooks.rs:579-585`),
                 // so no post_tool can pair with it.
                 tool_use_id: None,
-                detail: Some(ToolDetail::Generic {
-                    display: display_safe(required_or_err(
+                detail: Some(generic_tool_detail(
+                    SOURCE_NAME,
+                    &display_safe(required_or_err(
                         SOURCE_NAME,
                         Some(event),
                         "tool_name",
                         |k| non_empty(obj, k),
                     )?),
-                }),
+                    None,
+                )),
                 copy_id: None,
             }),
         ),
@@ -143,7 +155,7 @@ pub(crate) fn decode_jcode_hook_payload(hook: &Hook<'_>) -> DecodeResult<Option<
 }
 
 /// The memorable word of a `session_<word>_<ms>_<hex>` id
-/// (`crates/jcode-core/src/id.rs:270`), else the whole id.
+/// (`crates/jcode-core/src/id.rs:272-277`), else the whole id.
 fn session_label(id: &str) -> String {
     let name = id
         .strip_prefix("session_")
@@ -158,8 +170,8 @@ fn session_label(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Transport;
     use crate::source::decoder::DecodeError;
-    use crate::source::{ToolDetail, Transport};
     use crate::{AgentId, Reducer, SceneState};
     use serde_json::{Value, json};
     use std::time::SystemTime;
@@ -206,7 +218,7 @@ mod tests {
         let events = decode(&input).unwrap();
         assert!(matches!(events[0], AgentEvent::Identity { .. }));
         assert!(events.iter().any(|event| matches!(event,
-            AgentEvent::ToolUseStart { tool_use_id: None, detail: Some(ToolDetail::Generic {display}), .. } if display == "bash")));
+            AgentEvent::ToolUseStart { tool_use_id: None, detail: Some(d), .. } if d.display() == "bash")));
         assert!(!format!("{events:?}").contains("private"));
         let turn = decode(&payload("turn_start", "session_fox_123_a")).unwrap();
         assert!(matches!(
@@ -346,9 +358,8 @@ mod tests {
                     model: Some(model), ..
                 } => model,
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
-                } => display,
+                    detail: Some(d), ..
+                } => d.display().into_owned(),
                 _ => continue,
             };
             assert!(!display.contains(['\n', '\u{202e}']));

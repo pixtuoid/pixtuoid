@@ -8,6 +8,11 @@ expression: events
     session_id: 20261113-161517.662043000-deepseek-v4-flash + planner planner-model
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
+- Identity:
+    agent_id: 16510878678014860290
+    source: reasonix
+    session_id: 20261113-161517.662043000-deepseek-v4-flash + planner planner-model
+    cwd: ~
 - SessionStart:
     agent_id: 16510878678014860290
     source: reasonix
@@ -18,13 +23,20 @@ expression: events
     agent_id: 16510878678014860290
     source: reasonix
     session_id: 20261113-161517.662043000-deepseek-v4-flash + planner planner-model
+    cwd: ~
+- Identity:
+    agent_id: 16510878678014860290
+    source: reasonix
+    session_id: 20261113-161517.662043000-deepseek-v4-flash + planner planner-model
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
     agent_id: 16510878678014860290
     tool_use_id: ~
     detail:
       Generic:
-        display: "read_file: NOTE.txt"
+        tool: read_file
+        target: NOTE.txt
+        kind: Read
 - Identity:
     agent_id: 16510878678014860290
     source: reasonix

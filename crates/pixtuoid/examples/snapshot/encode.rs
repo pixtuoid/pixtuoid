@@ -111,19 +111,8 @@ pub(crate) fn furniture_crop(
     cols: u16,
     rows: u16,
 ) -> Result<Option<ratatui::layout::Rect>> {
-    let Some(furniture_str) = &args.crop_furniture else {
+    let Some((name, kind)) = args.crop_furniture else {
         return Ok(None);
-    };
-    let kind = match furniture_str.to_lowercase().as_str() {
-        "desk" => None,
-        // Fail loudly, as an unknown --theme/--weather does: a typo'd crop
-        // target silently writing the full uncropped PNG defeats the point
-        // of the flag.
-        name => Some(crate::scenes::waypoint_target(name).ok_or_else(|| {
-            anyhow::anyhow!(
-                "unknown --crop-furniture {name:?}; valid: pantry | couch | vending | printer | meeting | sofa | chair | island | snackshelf | desk"
-            )
-        })?),
     };
     let layout = drawn
         .map(pixtuoid_scene::look::Hits::layout)
@@ -137,7 +126,7 @@ pub(crate) fn furniture_crop(
             .map(|w| w.pos),
     };
     let target = found.ok_or_else(|| {
-        anyhow::anyhow!("no {furniture_str:?} waypoint in this layout (terminal too small?)")
+        anyhow::anyhow!("no {name:?} waypoint in this layout (terminal too small?)")
     })?;
     Ok(Some(centered_crop(target, cols, rows)))
 }

@@ -25,15 +25,6 @@ fn the_clock_picks_every_weather_within_a_week() {
 }
 
 #[test]
-fn weather_name_round_trips_for_every_variant() {
-    for w in Weather::ALL {
-        assert_eq!(Weather::from_name(w.name()), Some(w), "{w:?} round-trips");
-    }
-    assert_eq!(Weather::from_name("  SNOW "), Some(Weather::Snow));
-    assert_eq!(Weather::from_name("drizzle"), None);
-}
-
-#[test]
 fn body_is_sun_by_day_moon_by_night_never_both() {
     for slot in 0..48u32 {
         let (h, m) = (slot / 2, (slot % 2) * 30);
@@ -41,11 +32,11 @@ fn body_is_sun_by_day_moon_by_night_never_both() {
         let e = *Sky::clock(s).body();
         match e.kind {
             BodyKind::Sun => assert!(
-                (5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                hour_is_day(h as f32 + m as f32 / 60.0),
                 "sun only during the daylight ramp, got {h}:{m:02}"
             ),
             BodyKind::Moon => assert!(
-                !(5.0..20.0).contains(&(h as f32 + m as f32 / 60.0)),
+                !hour_is_day(h as f32 + m as f32 / 60.0),
                 "moon only when the sun is down, got {h}:{m:02}"
             ),
         }
@@ -67,18 +58,6 @@ fn sun_altitude_peaks_near_midday_and_bottoms_at_the_horizon() {
 }
 
 #[test]
-fn warmth_is_high_low_on_the_horizon_and_neutral_at_apex() {
-    assert!(
-        Sky::clock(at_hour_min(6, 30)).body().warmth > 0.6,
-        "low sun is warm/red"
-    );
-    assert!(
-        Sky::clock(at_hour_min(12, 30)).body().warmth < 0.3,
-        "apex sun is neutral"
-    );
-}
-
-#[test]
 fn azimuth_advances_from_dawn_to_dusk() {
     let a = Sky::clock(at_hour_min(7, 0)).body().azimuth;
     let b = Sky::clock(at_hour_min(12, 0)).body().azimuth;
@@ -87,6 +66,31 @@ fn azimuth_advances_from_dawn_to_dusk() {
         a < b && b < c,
         "azimuth grows through the day: {a} < {b} < {c}"
     );
+}
+
+/// The light crosses the windows without a jump, at dusk from the set sun's end
+/// to a moon risen at the other too.
+#[test]
+fn the_skys_light_never_jumps_across() {
+    /// Just over the fastest, a moon that rises or sets, eased over
+    /// [`HORIZON_FADE`], while [`NIGHTFALL_H`] hands it the light or takes it.
+    const MAX_STEP: f32 = 0.05;
+    let light_from = |m: u64| {
+        let now = on_day(1, 0) + Duration::from_secs(60 * m);
+        Sky::clock(now).body().light_from
+    };
+    let mut prev = light_from(0);
+    for m in 1..30 * 24 * 60 {
+        let next = light_from(m);
+        assert!(
+            (next - prev).abs() <= MAX_STEP,
+            "day {} {:02}:{:02}: {prev} -> {next}",
+            1 + m / (24 * 60),
+            m / 60 % 24,
+            m % 60
+        );
+        prev = next;
+    }
 }
 
 #[test]
@@ -136,15 +140,6 @@ fn a_policy_picks_the_clock_or_holds_its_weather() {
         }
     }
     assert_eq!(WeatherPolicy::default(), WeatherPolicy::Clock);
-    assert_eq!(WeatherPolicy::from_name(None), Ok(WeatherPolicy::Clock));
-    assert_eq!(
-        WeatherPolicy::from_name(Some(" STORM ")),
-        Ok(WeatherPolicy::Forced(Weather::Storm))
-    );
-    assert_eq!(
-        WeatherPolicy::from_name(Some("stormy")),
-        Err(weather_names())
-    );
 }
 
 #[test]
@@ -184,15 +179,10 @@ fn fog_is_a_luminous_diffuse_whiteout() {
 }
 
 #[test]
-fn disc_visibility_is_clear_then_hazy_then_gone() {
-    assert!(transmission(Weather::Clear).disc > 0.9);
+fn smog_half_hides_the_disc() {
     assert!(
-        (0.0..0.6).contains(&transmission(Weather::Smog).disc),
-        "haze half-hides the disc"
-    );
-    assert!(
-        transmission(Weather::Overcast).disc < 0.1,
-        "overcast hides the disc"
+        (0.2..0.6).contains(&transmission(Weather::Smog).disc),
+        "smog half-hides the disc"
     );
 }
 

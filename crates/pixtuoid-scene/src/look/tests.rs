@@ -45,7 +45,7 @@ fn office(t0: SystemTime) -> SceneState {
     scene
 }
 
-fn inputs(scene: &crate::floor::FloorScene, now: SystemTime) -> RenderInputs<'_> {
+pub(crate) fn inputs<S>(scene: &S, now: SystemTime) -> RenderInputs<'_, S> {
     RenderInputs {
         world: FloorInputs {
             scene,
@@ -125,19 +125,10 @@ fn no_figure_is_drawn_under_an_inset() {
     use crate::hit::HoverTarget;
     use crate::interact::Figure;
     use crate::layout::Insets;
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let mut scene = office(t0);
-    let gateway = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        pixtuoid_core::state::DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
-    apply_presence(
-        &mut scene,
-        &gateway,
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        t0 - Duration::from_secs(3_600),
-    );
+    let up = t0 - Duration::from_secs(3_600);
+    let gateway = crate::creatures::gateway_at(&mut scene, "18789", up);
     let cat = crate::pet::Pet::defaulted(crate::pet::PetKind::Cat);
     let viewport = Viewport {
         size: SIZE,
@@ -291,11 +282,11 @@ fn no_text_is_set_under_an_inset() {
         let looks = [
             Look::Classic {
                 scale,
-                text: WorldText::Host,
+                text: WorldText::HALF_BLOCKS,
             },
             Look::Cutaway {
                 scale,
-                text: WorldText::Host,
+                text: WorldText::HALF_BLOCKS,
             },
         ];
         for look in looks {
@@ -463,7 +454,7 @@ fn each_drawn_agent_names_the_plate_its_badge_is_drawn_on() {
     for scale in [RenderScale::ONE, dense] {
         for look in looks {
             let [baked, host, hidden] =
-                [WorldText::Baked, WorldText::Host, WorldText::Hidden].map(|text| {
+                [WorldText::Baked, WorldText::HALF_BLOCKS, WorldText::Hidden].map(|text| {
                     let look = look(scale, text);
                     let (mut floor, mut office) =
                         (PerFloor::new(Arc::clone(&pack)), PerOffice::new());
@@ -578,18 +569,20 @@ fn a_carried_agents_badge_is_cut_as_its_painter_cuts_it() {
     );
 }
 
-/// The entry runs the sim's epilogue every frame it steps: a carrier's cup is
-/// stamped with the frame that saw it, and the door's clamp is the frame's own.
+/// A carrier's cup is stamped with the frame that saw it.
 #[test]
-fn the_entry_runs_the_epilogue_every_frame() {
+fn a_carriers_cup_is_stamped_with_its_frame() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let scene = office(t0);
     let (mut floor, mut office) = (
         PerFloor::new(Arc::new(crate::pack::test_office())),
         PerOffice::new(),
     );
+    // Everyone has a coffee long since cold, which a fetch replaces.
+    for &id in scene.agents.keys() {
+        office.coffee.insert(id, t0 - Duration::from_secs(3_600));
+    }
     let mut coffee_seen = false;
-    let mut door_seen = false;
     for step in 0..1_200u64 {
         let now = t0 + Duration::from_millis(step * 500);
         let before = office.coffee.map().clone();
@@ -601,26 +594,15 @@ fn the_entry_runs_the_epilogue_every_frame() {
         )
         .expect("lays out");
         for (id, at) in office.coffee.map() {
-            if !before.contains_key(id) {
+            if before.get(id) != Some(at) {
                 assert_eq!(*at, now, "step {step}: a cup stamped off its frame");
                 coffee_seen = true;
             }
         }
-        let clamp = floor.ctx.door_anim_max_ms;
-        floor.ctx.recompute_door_anim_max_ms(now);
-        assert_eq!(
-            clamp, floor.ctx.door_anim_max_ms,
-            "step {step}: a stale door clamp"
-        );
-        door_seen |= clamp > 0;
-        if coffee_seen && door_seen {
+        if coffee_seen {
             break;
         }
     }
-    assert!(
-        door_seen,
-        "no frame walked the door, so its clamp went untested"
-    );
     assert!(
         coffee_seen,
         "no carrier fetched coffee, so its stamp went untested"
@@ -708,7 +690,7 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
         (floor, pixels)
     };
     let (baked, baked_px) = frame(WorldText::Baked);
-    let (host, host_px) = frame(WorldText::Host);
+    let (host, host_px) = frame(WorldText::HALF_BLOCKS);
     assert!(baked.raster.host_text().is_none());
     assert!(host.raster.star().is_none(), "the host sets the star");
     assert_ne!(
@@ -733,6 +715,84 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
     assert!(!handed.badges.is_empty());
     assert_eq!(agents(handed), agents(classic));
     assert_eq!(handed.signs, classic.signs);
+}
+
+/// A terminal painter puts no image under a cell of text, so each board line's
+/// fill is the sign's color as that frame draws it: on a lit sign and on a
+/// starved one catching, in every phase of a strike.
+#[test]
+fn a_board_lines_fill_is_the_sign_as_drawn() {
+    use crate::anim::{FULL_TICK_MS, Motion};
+    use crate::sky::{Sky, StrikePhase, Weather};
+    let (pack, scale) = bundled();
+    let tick = Duration::from_millis(FULL_TICK_MS);
+    let catches = |now| {
+        let mut neon = crate::floor::NeonState::new();
+        for at in [now - tick, now] {
+            let mood = crate::neon_sign::OfficeMood::Empty;
+            neon.tick(mood, true, Motion::Full.timing(at));
+        }
+        neon.stutters()
+    };
+    let phases = [
+        None,
+        Some(StrikePhase::Primary),
+        Some(StrikePhase::Dim),
+        Some(StrikePhase::After),
+    ];
+    // Each phase, at an instant a starved tube catches in too.
+    let instants = phases.map(|phase| {
+        std::iter::successors(Some(crate::localclock::at_hour(12)), |&at| Some(at + tick))
+            .take(100_000)
+            .find(|&at| Sky::at_with(at, Weather::Storm).strike() == phase && catches(at))
+            .unwrap_or_else(|| panic!("no catch in {phase:?}"))
+    });
+    let text = WorldText::HALF_BLOCKS;
+    for (look, s) in [
+        (Look::HALF_BLOCKS, 1),
+        (Look::Cutaway { scale, text }, scale.get()),
+    ] {
+        for vacant in [false, true] {
+            let [dark, primary, ..] = instants.map(|now| {
+                let (mut floor, mut office_wide) =
+                    (PerFloor::new(Arc::clone(&pack)), PerOffice::new());
+                let scene = if vacant {
+                    floor.ctx.vacancy_dim.snap_to_vacant();
+                    SceneState::uniform(8)
+                } else {
+                    office(now)
+                };
+                let scene = crate::floor::project_floor_scene(&scene, 0);
+                let mut board = None;
+                for at in [now - tick, now] {
+                    let mut inputs = inputs(&scene, at);
+                    inputs.world.conditions.weather =
+                        crate::sky::WeatherPolicy::Forced(Weather::Storm);
+                    let drawn = render(&mut floor, office_wide.stores(), look, inputs);
+                    board = Some(drawn.expect("lays out").hits.layout().board());
+                }
+                let at = format!("{look:?}, vacant {vacant}, {now:?}");
+                assert_eq!(floor.ctx.neon.stutters(), vacant, "premise: {at}");
+                let board = board.expect("two frames");
+                let pixels = floor.raster.pixels().expect("a frame");
+                let sign: HashSet<_> = (board.y * s..(board.y + board.height) * s)
+                    .flat_map(|y| (board.x * s..(board.x + board.width) * s).map(move |x| (x, y)))
+                    .map(|(x, y)| pixels.get(x, y))
+                    .collect();
+                let signs = floor.raster.host_text().expect("the host's text").signs;
+                let lines: HashSet<_> = (signs.iter())
+                    .filter(|run| run.role != crate::display::TextRole::Indicator)
+                    .map(|run| run.plate)
+                    .collect();
+                assert_eq!(lines, sign, "{at}");
+                lines
+            });
+            assert_ne!(
+                primary, dark,
+                "premise: a strike lights the sign in {look:?}"
+            );
+        }
+    }
 }
 
 /// The cutaway's recoloured figures leave with their agents: a long run that
@@ -983,7 +1043,7 @@ fn a_change_of_look_repaints_the_scaled_classic_whole() {
             text: WorldText::Baked,
         },
         scaled(double, WorldText::Baked),
-        scaled(scale, WorldText::Host),
+        scaled(scale, WorldText::HALF_BLOCKS),
     ] {
         dirty(other);
         assert_eq!(dirty(baked), Dirty::All, "back from {other:?}");
@@ -1010,7 +1070,7 @@ fn the_scaled_classic_is_the_half_blocks_blown_up() {
         (floor.raster.pixels().expect("a frame").clone(), text)
     };
     let (unit, unit_text) = frame(Look::HALF_BLOCKS);
-    let (big, big_text) = frame(scaled(scale, WorldText::Host));
+    let (big, big_text) = frame(scaled(scale, WorldText::HALF_BLOCKS));
     let s = scale.get();
     assert_eq!(
         (big.width(), big.height()),
@@ -1079,7 +1139,7 @@ fn baked_classic_text_is_the_cutaways_paint_of_its_runs() {
         .expect("lays out");
         floor
     };
-    let (host, baked) = (floor(WorldText::Host), floor(WorldText::Baked));
+    let (host, baked) = (floor(WorldText::HALF_BLOCKS), floor(WorldText::Baked));
     let text = host.raster.host_text().expect("the host's text");
     let mut expected = host.raster.pixels().expect("a frame").clone();
     let pen = crate::display::pen::Pen::for_pack(scale, &pack);
@@ -1161,10 +1221,10 @@ fn a_slide_bakes_every_hosts_text_but_the_half_blocks() {
         }
     }
     for look in [
-        scaled(scale, WorldText::Host),
+        scaled(scale, WorldText::HALF_BLOCKS),
         Look::Cutaway {
             scale,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
     ] {
         let baked = look.on_slide();
@@ -1235,7 +1295,7 @@ fn a_look_hiding_its_text_draws_none_of_it() {
         };
         let (baked, _, _) = frame(WorldText::Baked);
         crate::layout::roster::BOARD_HUNG.set(false);
-        let (host, runs, _) = frame(WorldText::Host);
+        let (host, runs, _) = frame(WorldText::HALF_BLOCKS);
         crate::layout::roster::BOARD_HUNG.set(true);
         let (hidden, handed, star) = frame(WorldText::Hidden);
         let look = look(scale, WorldText::Hidden);

@@ -3,23 +3,23 @@
 //! Writes the GLOBAL Kimi config (`<KIMI_CODE_HOME>/config.toml`, default
 //! `~/.kimi-code/config.toml`) — Kimi's documented hooks live in a top-level
 //! `[[hooks]]` array of tables
-//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>).
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L42>).
 //!
 //! Load-bearing details:
 //! - **NO `_pixtuoid` sentinel.** Kimi's `[[hooks]]` allows EXACTLY four fields
 //!   (`event`/`matcher`/`command`/`timeout`) and extra fields fail the config
-//!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L51>),
-//!   so managed-entry detection keys on the **command's source marker** instead (see
-//!   [`is_managed_command`]), which is path-independent so it still matches after a
-//!   shim-path change.
+//!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L51>),
+//!   so managed-entry detection keys on the **command** instead (see
+//!   [`is_managed_command`]), whatever path the shim is at, so it still matches after
+//!   that changes.
 //! - **One command for all events.** Kimi's shim reads the event off stdin, so
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
 //! - **Shell execution.** Kimi runs the `command` under a shell
-//!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>),
+//!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>),
 //!   so the OS forms are `hook_cmd::shell_hook_command`'s.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -28,15 +28,15 @@ use crate::install::target::MergeOutcome;
 use crate::install::{io, merge};
 use pixtuoid_core::source::kimi::SOURCE_NAME;
 
-/// Events we register == events we decode, enforced by
-/// `every_registered_kimi_event_decodes`. `PostToolUseFailure` ends a failed
-/// tool, and `StopFailure` and `Interrupt` a failed or a cancelled turn.
+/// Each has a decoder arm (`every_registered_kimi_event_decodes`).
 pub(crate) const KIMI_EVENTS: &[&str] = &[
     "SessionStart",
+    "TurnStarted",
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
     "PermissionRequest",
+    "PermissionResult",
     "Stop",
     "StopFailure",
     "Interrupt",
@@ -44,15 +44,15 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 ];
 
 /// Per-entry `timeout` (seconds). Kimi fails OPEN on a non-zero/timeout
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L90-L91>),
-/// so this only bounds a pathologically hung shim on the blocking-capable events
-/// (`PreToolUse`/`Stop`, `#L106-L107`). Kimi's accepted range is 1–600
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L49>).
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L94-L95>),
+/// so this only bounds how long a hung shim holds Kimi up, on an event it waits
+/// for. Kimi's accepted range is 1–600
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L49>).
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 
 /// The data-root dir Kimi reads its `config.toml` from, its `resolveKimiHome`
 /// and `resolveConfigPath`
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L181>):
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L172-L185>):
 /// `$KIMI_CODE_HOME` verbatim, with no `~`-expand, else `<home>/.kimi-code`.
 fn kimi_config_dir() -> Result<PathBuf> {
     resolve_config_dir(
@@ -69,8 +69,8 @@ fn resolve_config_dir(
 ) -> Result<PathBuf> {
     // Kimi cannot start without a home, so no override places hooks it reads:
     // each session entry reads `os.homedir()` through `resolveKimiHome`'s default
-    // argument, override set or not (`packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L174`
-    // @ 2.8.1; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L102`), and
+    // argument, override set or not (`packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L172-L178`
+    // @ 2.12.0; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L119`), and
     // Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
     let home = home.ok_or_else(|| {
         io::home_unset(
@@ -90,14 +90,6 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 /// that dir, not the file we write.
 pub(crate) fn detect_installed() -> bool {
     kimi_config_dir().is_ok_and(|d| d.exists())
-}
-
-/// Kimi runs the `command` under a shell (module doc), so the OS forms are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s. Err on non-UTF-8 (prevents
-/// the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
 }
 
 pub(crate) fn merge_install(content: &str, hook_cmd: &str) -> Result<MergeOutcome> {
@@ -133,14 +125,20 @@ fn flag_marker() -> String {
     format!("{SOURCE_FLAG}{SOURCE_NAME}")
 }
 
-/// A `[[hooks]]` entry is OURS iff its `command` carries the kimi source marker.
-/// Kimi's config forbids the `_pixtuoid` sentinel (module doc), so this
-/// command-substring test replaces it. Both platform forms are checked so a
-/// config synced across OSes still round-trips. Keyed on the SOURCE-specific
-/// marker, not the shim basename, so it never removes a different pixtuoid
-/// source's entry.
+/// A `[[hooks]]` entry is OURS when its `command` runs the shim and carries the kimi
+/// source marker, in place of the `_pixtuoid` sentinel Kimi's config forbids (module
+/// doc). The marker alone is not ours: CodeIsland's bridge takes the same flag
+/// (<https://github.com/wxtsky/CodeIsland/blob/cf5b429ca715d9240ca5fea9839d375c991733fb/Sources/CodeIsland/ConfigInstaller.swift#L3245-L3248>).
+/// Nor is the shim: a different pixtuoid source's entry runs it too. Both platform
+/// forms are checked so a config synced across OSes still round-trips.
 fn is_managed_command(command: &str) -> bool {
-    command.contains(&env_marker()) || command.contains(&flag_marker())
+    use crate::install::hook_cmd::{invokes_shim, is_windows_hook_command};
+    // The Windows form has no source stamp, so a shim that `PIXTUOID_HOOK` renames is
+    // known only by its whole command. Another program's `<path> --source kimi` matches
+    // too: the accepted residual.
+    is_windows_hook_command(command, SOURCE_NAME)
+        || (invokes_shim(command)
+            && (command.contains(&env_marker()) || command.contains(&flag_marker())))
 }
 
 fn is_managed_entry(entry: &toml_edit::Table) -> bool {
@@ -159,57 +157,19 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 }
 
 /// Install-schema verification: every `KIMI_EVENTS` event still has a managed
-/// `[[hooks]]` entry (detected by the command marker, not a sentinel), and the
-/// shim path extracted for `install::verify_target` to stat.
+/// `[[hooks]]` entry ([`is_managed_entry`]), and the shim path extracted for
+/// `install::verify_target` to stat.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
-    let Ok(doc) = toml::from_str::<toml::Value>(content) else {
+    use crate::install::verify::{SchemaParse, assemble_toml};
+    let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
         return SchemaParse::broken("config.toml no longer parses as TOML");
     };
-    let entries: Vec<&toml::Value> = doc
-        .get("hooks")
-        .and_then(|h| h.as_array())
-        .map(|a| {
-            a.iter()
-                .filter(|e| {
-                    e.get("command")
-                        .and_then(|c| c.as_str())
-                        .is_some_and(is_managed_command)
-                })
-                .collect()
-        })
+    let entries: Vec<&toml_edit::Table> = doc
+        .get_mut("hooks")
+        .and_then(merge::open_toml_tables)
+        .map(|a| a.iter().filter(|e| is_managed_entry(e)).collect())
         .unwrap_or_default();
-    // The shared `assemble` no-managed message names the `_pixtuoid` sentinel
-    // Kimi can't carry, so word this one here.
-    if entries.is_empty() {
-        return SchemaParse::broken(format!(
-            "no managed pixtuoid hook entries in [[hooks]] (the pixtuoid source marker \
-             `{}` / `{}` is absent — the config was hand-edited or hooks were never \
-             installed)",
-            env_marker(),
-            flag_marker().trim()
-        ));
-    }
-    let mut missing = Vec::new();
-    let mut shim = ShimRef::Unknown;
-    for ev in KIMI_EVENTS {
-        match entries
-            .iter()
-            .find(|e| e.get("event").and_then(|v| v.as_str()) == Some(ev))
-        {
-            Some(e) => {
-                if shim == ShimRef::Unknown {
-                    shim = e
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(*ev),
-        }
-    }
-    assemble(&missing, true, shim, vec![])
+    assemble_toml(KIMI_EVENTS.iter().copied(), &entries)
 }
 
 #[cfg(test)]
@@ -377,6 +337,15 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
+    fn codeislands_kimi_hook_is_never_ours() {
+        let user = "[[hooks]]\nevent = \"Stop\"\ncommand = \"/Users/jane/.codeisland/codeisland-bridge --source kimi\"\n";
+        assert!(!merge_uninstall(user).unwrap().changed);
+        let installed = merge_install(user, CMD).unwrap();
+        let cleaned = merge_uninstall(&installed.content).unwrap();
+        assert_eq!(parse(&cleaned.content), parse(user));
+    }
+
+    #[test]
     fn uninstall_of_pixtuoid_only_install_drops_the_hooks_array() {
         let installed = merge_install("", CMD).unwrap();
         let cleaned = merge_uninstall(&installed.content).unwrap();
@@ -400,17 +369,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn verify_schema_passes_full_install_and_flags_missing_and_absent() {
-        use crate::install::verify::ShimRef;
-        let full = merge_install("", CMD).unwrap().content;
-        let sound = verify_schema(&full);
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_ne!(sound.shim, ShimRef::Unknown);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
-        );
-
+    fn verify_schema_flags_missing() {
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";
         let p = verify_schema(partial);
         let absent: Vec<&str> = KIMI_EVENTS
@@ -421,73 +380,47 @@ command = "terminal-notifier -message done"
         assert_eq!(
             p.issues,
             [format!(
-                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
-                 config-schema change, orphaned them)",
+                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+                 config-schema change: {}",
                 absent.join(", ")
             )]
-        );
-
-        let none = verify_schema("[[hooks]]\nevent = \"Notification\"\ncommand = \"echo hi\"\n");
-        assert!(
-            none.issues.iter().any(|i| i.contains("--source kimi")),
-            "the no-managed message must name the command marker, not a sentinel, got {:?}",
-            none.issues
         );
     }
 
     #[test]
     fn verify_schema_reports_broken_on_unparseable_toml() {
-        use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
-        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_env_prefix_shell_form() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'");
-        assert!(
-            is_managed_command(&cmd),
-            "the written command must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source kimi");
-        assert!(
-            is_managed_command(&cmd),
-            "the Windows form must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
     }
 
     #[test]
     fn managed_command_detects_both_platform_forms_and_ignores_foreign() {
-        assert!(is_managed_command(
-            "PIXTUOID_SOURCE=kimi '/opt/pixtuoid-hook'"
-        ));
-        assert!(is_managed_command(
-            r"C:\bin\pixtuoid-hook.exe --source kimi"
-        ));
-        assert!(!is_managed_command(
-            "PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'"
-        ));
-        assert!(!is_managed_command(
-            r"C:\bin\pixtuoid-hook.exe --source codex"
-        ));
-        assert!(!is_managed_command("terminal-notifier -message done"));
+        for ours in [
+            "PIXTUOID_SOURCE=kimi '/opt/pixtuoid-hook'",
+            "PIXTUOID_SOURCE=kimi '/opt/renamed'",
+            r"C:\bin\pixtuoid-hook.exe --source kimi",
+            r"C:\bin\renamed.exe --source kimi",
+            r#"C":\my tools\renamed.exe" --source kimi"#,
+            r"\\srv\share\renamed.exe --source kimi",
+            // As v0.24.0 wrote it.
+            r"C:\O'Brien\renamed.exe --source kimi",
+        ] {
+            assert!(is_managed_command(ours), "{ours}");
+        }
+        for theirs in [
+            "PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'",
+            r"C:\bin\pixtuoid-hook.exe --source codex",
+            r"C:\bin\renamed.exe --source codex",
+            "terminal-notifier -message done",
+            "bridge.exe --source kimi",
+            r#""C:\my tools\bridge.exe" --source kimi"#,
+            r"C:\my tools\bridge.exe --source kimi",
+            r#""C:\bin\bridge.exe" send --stdin --source kimi"#,
+            r"C:\bin\bridge.exe --source kimi --event Stop",
+        ] {
+            assert!(!is_managed_command(theirs), "{theirs}");
+        }
     }
 
     #[test]
@@ -508,27 +441,5 @@ command = "terminal-notifier -message done"
                  unsupported. Add an arm in pixtuoid-core source/kimi.rs (or the shared arms)."
             );
         }
-    }
-
-    // MEMBERSHIP pin — the completeness half `every_registered_kimi_event_decodes`
-    // can't see; `StopFailure` and `Interrupt` are serviced only by
-    // `source::kimi::decode_kimi_hook_custom`, so update this pin deliberately.
-    #[test]
-    fn kimi_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "KIMI_EVENTS",
-            KIMI_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionRequest",
-                "Stop",
-                "StopFailure",
-                "Interrupt",
-                "SessionEnd",
-            ],
-        );
     }
 }

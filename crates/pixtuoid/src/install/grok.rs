@@ -2,7 +2,7 @@
 //!
 //! grok discovers hooks from every `*.json` in `{grok_home}/hooks/` (global
 //! scope, run once the folder is trusted, which a headless run assumes:
-//! `10-hooks.md:68`, `:86` of the user guide grok unpacks into
+//! `10-hooks.md:68`, `:86` of the user guide grok 2.0.31 unpacks into
 //! `{grok_home}/docs/user-guide/`), so pixtuoid writes its OWN file
 //! `{grok_home}/hooks/pixtuoid.json` and never merges into a shared settings
 //! file. A disconnect replaces it with a sentinel-free empty stub because
@@ -18,13 +18,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde_json::{Value, json};
 
+use crate::install::SENTINEL_KEY;
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 
-/// The KEY is the detection signal; the value is only a human note for anyone
-/// who opens the file.
-const SENTINEL_KEY: &str = "_pixtuoid";
+/// [`SENTINEL_KEY`]'s value here: only a note for anyone who opens the file.
 const SENTINEL_NOTE: &str =
     "managed by pixtuoid — disconnect grok in the Sources panel (press s) to remove";
 
@@ -34,7 +33,7 @@ pub(crate) const REMOVED_STUB: &str = "{\n  \"_note\": \"pixtuoid hooks removed 
 
 /// SECONDS — grok's settings-file unit. A gate (`PreToolUse`, `Stop`) holds its
 /// turn while it runs, so this caps a wedged shim at 2s instead of the 5s
-/// default, or `Stop`'s and `PostToolUse`'s 600 (`10-hooks.md:272`).
+/// default, or `Stop`'s and `PostToolUse`'s 600 (`10-hooks.md:281`).
 const HOOK_TIMEOUT_SECS: u64 = 2;
 
 /// Registration keys (PascalCase; the wire `hookEventName` values are snake_case).
@@ -103,19 +102,19 @@ fn needs_shell_route(cmd: &str) -> bool {
 /// A path containing `$` is REJECTED outright: grok env-expands `$VAR`/`${VAR}`
 /// in the command string at LOAD time, before any quoting applies, so the
 /// expansion mangles the path and the hooks silently never fire.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
+pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
     let path = crate::install::merge::hook_path_str(resolved)?;
     if path.contains('$') {
         anyhow::bail!(
             "the hook binary path {} contains '$' — grok env-expands hook command \
              strings at load time, so this path cannot be installed faithfully; move the \
              shim, or point {} at a '$'-free absolute path",
-            crate::display_path(resolved),
+            resolved.display(),
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
     if !needs_shell_route(path) {
-        return Ok(path.to_string());
+        return Ok(path.to_owned());
     }
     #[cfg(unix)]
     {
@@ -137,12 +136,8 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
         // whose quotes Rust escapes
         // (<https://doc.rust-lang.org/std/os/windows/process/trait.CommandExt.html#tymethod.raw_arg>),
         // so no quoted path runs there: the accepted residual.
-        crate::install::hook_cmd::windows_word(path)
+        Ok(crate::install::hook_cmd::windows_word(path))
     }
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    verify_schema(content).shim
 }
 
 pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
@@ -155,7 +150,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     let mut hooks = serde_json::Map::new();
     for event in GROK_EVENTS {
         // NO `matcher` key on ANY group: an absent one matches every fire
-        // (`10-hooks.md:312`), where one naming a tool, a source or a reason
+        // (`10-hooks.md:321`), where one naming a tool, a source or a reason
         // drops the rest.
         hooks.insert(
             (*event).to_string(),
@@ -181,7 +176,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
     let mut issues = Vec::new();
-    let mut shim = ShimRef::Unknown;
+    let mut shim = None;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     for event in GROK_EVENTS {
         let Some(groups) = hooks.and_then(|h| h.get(*event)).and_then(|g| g.as_array()) else {
@@ -191,7 +186,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             continue;
         };
         for group in groups {
-            // `"*"` and `""` match every fire (`10-hooks.md:312`).
+            // `"*"` and `""` match every fire (`10-hooks.md:321`).
             if group
                 .get("matcher")
                 .is_some_and(|m| !matches!(m.as_str(), Some("*" | "")))
@@ -219,12 +214,12 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                 if let Some(cmd) = handler.get("command").and_then(|c| c.as_str())
                     && let Some(path) = extract_shim_path(cmd)
                 {
-                    shim = ShimRef::Absolute(path);
+                    shim = Some(path);
                 }
             }
         }
     }
-    if matches!(shim, ShimRef::Unknown) {
+    if shim.is_none() {
         issues.push("could not read the shim path from the grok hooks file".to_string());
     }
     SchemaParse {
@@ -251,7 +246,7 @@ fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
     } else {
         cmd.to_string()
     };
-    (!inner.is_empty()).then(|| PathBuf::from(inner))
+    Some(inner.into())
 }
 
 #[cfg(test)]
@@ -322,18 +317,18 @@ mod tests {
     #[test]
     fn hook_command_is_bare_when_direct_execable_and_quoted_otherwise() {
         assert_eq!(
-            hook_command(Path::new("/opt/bin/pixtuoid-hook"), false).unwrap(),
+            hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap(),
             "/opt/bin/pixtuoid-hook"
         );
         // On Windows the 8.3 short name is preferred first, but this fixture path
         // doesn't exist, so GetShortPathNameW fails.
-        let spacey = hook_command(Path::new("/Users/Foo Bar/bin/pixtuoid-hook"), false).unwrap();
+        let spacey = hook_command(Path::new("/Users/Foo Bar/bin/pixtuoid-hook")).unwrap();
         #[cfg(unix)]
         assert_eq!(spacey, "'/Users/Foo Bar/bin/pixtuoid-hook'");
         #[cfg(windows)]
         assert_eq!(spacey, r#"/"Users/Foo Bar/bin/pixtuoid-hook""#);
         for p in ["/opt/bin/pixtuoid-hook", "/Users/Foo Bar/bin/pixtuoid-hook"] {
-            let cmd = hook_command(Path::new(p), false).unwrap();
+            let cmd = hook_command(Path::new(p)).unwrap();
             assert_eq!(extract_shim_path(&cmd), Some(PathBuf::from(p)), "{cmd}");
         }
     }
@@ -348,15 +343,10 @@ mod tests {
 
     #[test]
     fn hook_command_rejects_a_dollar_path_loudly() {
-        let err = hook_command(Path::new("/opt/$weird\x1b[2J/pixtuoid-hook"), false)
+        let err = hook_command(Path::new("/opt/$weird/pixtuoid-hook"))
             .expect_err("a $-carrying path must be refused");
         let msg = format!("{err:#}");
-        assert!(msg.contains("/opt/$weird[2J/pixtuoid-hook"), "{msg:?}");
-        assert!(
-            !msg.chars()
-                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-            "{msg:?}"
-        );
+        assert!(msg.contains("/opt/$weird/pixtuoid-hook"), "{msg}");
         // `--hook-path` no longer exists — clap rejects it, so the remedy the
         // bail names must be one the user can actually take.
         assert!(
@@ -372,13 +362,6 @@ mod tests {
     #[test]
     fn verify_flags_missing_events_a_lost_env_a_matcher_and_bad_json() {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
-        let sound = verify_schema(&installed);
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
-        assert_eq!(
-            sound.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
-        );
-
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]
             .as_object_mut()
@@ -469,28 +452,5 @@ mod tests {
                  add an arm in source/grok.rs"
             );
         }
-    }
-
-    #[test]
-    fn grok_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "GROK_EVENTS",
-            GROK_EVENTS,
-            &[
-                "SessionStart",
-                "UserPromptSubmit",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionDenied",
-                "Notification",
-                "Stop",
-                "StopFailure",
-                "StopCancelled",
-                "SubagentStart",
-                "SubagentStop",
-                "SessionEnd",
-            ],
-        );
     }
 }

@@ -1,7 +1,10 @@
 mod attach;
 mod first_sight;
 mod liveness;
+mod native;
 mod reregister;
+#[cfg(unix)]
+mod sealed;
 mod sources;
 mod tailing;
 mod today;
@@ -18,12 +21,12 @@ use pixtuoid_core::source::jsonl::{JsonlWatcher, ProbeSnapshot, force_polling_ba
 use pixtuoid_core::source::{AgentEvent, Source, Transport};
 use pixtuoid_core::{Reducer, SceneState};
 
-use wait::{collect_for, collect_until};
+use wait::{collect_for, collect_until, is_call};
 
-/// Run every watcher test's root watch on a fast `PollWatcher` backend instead
-/// of the native FSEvents/inotify watcher, whose stream setup/teardown
-/// dominated test time.
-/// Idempotent / set-once. Call at the top of any test that drives a real
+/// Run every watcher test's root watch but [`native`]'s on a fast `PollWatcher`
+/// backend instead of the native FSEvents/inotify watcher, whose stream
+/// setup/teardown dominated test time.
+/// Idempotent / set-once. Call at the top of any other test that drives a real
 /// `JsonlWatcher`/`Source::run`.
 fn fast_watch() {
     force_polling_backend_for_tests(POLL);
@@ -69,6 +72,22 @@ async fn write_lines(path: &std::path::Path, lines: &[serde_json::Value]) {
 fn backdate(path: &std::path::Path, secs: u64) {
     let mtime = SystemTime::now() - Duration::from_secs(secs);
     std::fs::set_times(path, std::fs::FileTimes::new().set_modified(mtime)).unwrap();
+}
+
+/// The first line of the codex transcript `uuid`.
+fn codex_meta_line(uuid: &str, cwd: &str) -> serde_json::Value {
+    serde_json::json!({
+        "type": "session_meta",
+        "payload": { "id": uuid, "cwd": cwd }
+    })
+}
+
+/// Decodes to a call's `ToolUseStart`.
+fn codex_work_line() -> serde_json::Value {
+    serde_json::json!({
+        "type": "response_item",
+        "payload": { "type": "function_call", "name": "exec_command", "call_id": "c1" }
+    })
 }
 
 fn cc_session_start_line(uuid: &str, cwd: &str) -> serde_json::Value {
@@ -121,21 +140,6 @@ fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "codex".to_string()).expect("a transcript source")
 }
 
-fn codex_meta_line(uuid: &str, cwd: &str) -> serde_json::Value {
-    serde_json::json!({
-        "type": "session_meta",
-        "payload": { "id": uuid, "cwd": cwd }
-    })
-}
-
-/// Decodes to a call's `ToolUseStart`.
-fn codex_work_line() -> serde_json::Value {
-    serde_json::json!({
-        "type": "response_item",
-        "payload": { "type": "function_call", "name": "exec_command", "call_id": "c1" }
-    })
-}
-
 /// Runs the production `CopilotSource` wiring: a bare `JsonlWatcher`, no probe
 /// or label seams to differ from.
 fn spawn_copilot(
@@ -164,9 +168,9 @@ fn ag_step_line() -> serde_json::Value {
     serde_json::json!({ "step_index": 0, "type": "PLANNER_RESPONSE", "tool_calls": [] })
 }
 
-/// The watcher tests' bound on a wait, for an event or an ask: a hang guard,
-/// never a verdict.
-const DEADLINE: Duration = Duration::from_secs(15);
+/// The watcher tests' bound on a wait, for an event or an ask: a hang guard past any
+/// native watch's setup, never a verdict.
+const DEADLINE: Duration = Duration::from_secs(30);
 
 /// The first `T` `pick` finds in what the watcher sends, by [`collect_until`].
 async fn first_of<T>(
@@ -239,8 +243,8 @@ fn a_replay_closes() -> impl FnMut(&AgentEvent) -> bool {
 }
 
 /// `done` for `transcript`'s first sight at boot when it holds `lines`: the
-/// replay's closing bracket, or its `Rename` when the lines decode to no event
-/// and the watcher brackets nothing.
+/// replay's closing bracket, or, when the lines decode to no event and the
+/// watcher brackets nothing, its folder, its start where that names none.
 fn a_first_sight_ends(
     source: &str,
     transcript: &Path,
@@ -251,7 +255,10 @@ fn a_first_sight_ends(
     let mut closes = a_replay_closes();
     move |event| match brackets {
         true => closes(event),
-        false => matches!(event, AgentEvent::Rename { .. }),
+        false => match event {
+            AgentEvent::SessionStart { cwd, .. } => cwd.as_os_str().is_empty(),
+            _ => matches!(event, AgentEvent::Cwd { .. }),
+        },
     }
 }
 
@@ -306,18 +313,12 @@ fn split_before_last(
 ) -> (Vec<WireLine>, Vec<WireLine>) {
     let mut lines = WireLine::read_recorded(transcript).expect("a committed transcript");
     let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
-    let last = lines
-        .iter()
-        .rposition(|line| drive.lines([line]).events.iter().any(&cut))
+    let last = drive
+        .last_line_to(&lines, cut)
         .unwrap_or_else(|| panic!("{source}: no line decodes to it"));
     assert!(last > 0, "{source}: nothing before it");
     let tail = lines.split_off(last);
     (lines, tail)
-}
-
-/// `lines` as a file holds them.
-fn text(lines: &[WireLine]) -> String {
-    lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
 }
 
 /// `head` written where `transcript` sits under `dir`, in a fresh root.
@@ -332,6 +333,8 @@ fn stage(transcript: &Path, dir: &Path, head: &str) -> (tempfile::TempDir, PathB
 }
 
 fn append(path: &Path, text: &str) {
-    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    let mut file = (std::fs::OpenOptions::new().create(true).append(true))
+        .open(path)
+        .unwrap();
     std::io::Write::write_all(&mut file, text.as_bytes()).unwrap();
 }

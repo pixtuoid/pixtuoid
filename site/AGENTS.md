@@ -26,9 +26,11 @@ before changing the site:
     `smoke.spec.ts` sweeps; don't double Lighthouse's collect list per theme.
   - The office's worker fetches its wasm, which Lighthouse's simulation drops,
     so `just gen-wasm-check` alone gates the wasm (#1124).
-- Fonts are WOFF2 with `font-display: optional`, loaded before use: a preload,
-  or for the captions' face OfficeBackdrop's boot. Never `swap`: Ubuntu cold
-  visits reflow past the CLS budget, which `font-layout.spec.ts` reproduces.
+- The faces `src/styles/fonts.css` declares are WOFF2 with
+  `font-display: optional`; `Base.astro` preloads the regular text faces, and
+  OfficeBackdrop's boot loads the captions' face. Never `swap` there: Ubuntu
+  cold visits reflow past the CLS budget, which `font-layout.spec.ts`
+  reproduces.
 
 ## Build inputs outside `site/`
 
@@ -50,22 +52,19 @@ fails the build:
     URLs derive (`assert-docs-rendered` globs every rendered `article.prose`
     and needs no edit);
   - `site.yml`'s `scope` paths;
-  - the e2e rows that name a route: smoke's pan and `PLATE_SURFACES` tables,
-    and `docs-lobby.spec.ts`.
+  - the e2e rows that name its route (grep it in `tests/e2e/`).
 - The `docs/` images the posts show.
 
 ## Rendered docs and the blog
 
 - Every Mermaid diagram in a rendered doc renders at build, as a framed
   figure, in process with no browser (`config/rehype-beautiful-mermaid.mjs`).
-  Playwright's Chromium is installed only for `site.yml`'s e2e step.
 - `npm run build` passes `--force` because Astro's content store outlives an
   edit to a rehype plugin: it clears the store only on a config or version
   change
   ([`content-layer.ts`](https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/content/content-layer.ts#L336-L355)).
 - `config/assert-docs-rendered.mjs` (`check:docs`) gates the empty-render
-  class; its header owns the mechanism, and `pages.yml`'s pins carry their
-  own.
+  class; its header owns the mechanism.
 - The doc routes (`src/docs.json` is the roster) and the blog share the Wing
   shell: they mount the Statusline without its index-only organs (no PR feed
   fetch), and `Wing.astro`'s sidebar reads the one `FLOORS` manifest.

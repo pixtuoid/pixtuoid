@@ -1,32 +1,26 @@
-//! The nightly's hermetic issues; the rules are
+//! The nightly's issues, whose arguments `USAGE` names; the rules are
 //! `pixtuoid_core::harness::hermetic::issues`'.
 //!
-//! `plan <drift.json> <jobs.json> <issues.json> <verdicts> <run-url>`:
-//! what to do with the issues `gh issue list --json number,state,body` names,
-//! as JSON, given the drift job's outputs, the run's jobs as `gh api --paginate
-//! --slurp` lists them and every leg's verdicts under the `verdicts` dir.
+//! `plan`: what to do with the issues `gh issue list --json number,state,body`
+//! names, as JSON, given the run's jobs as `gh api --paginate --slurp` lists them
+//! and every leg's verdicts, and where its runs are, under the `verdicts` dir.
 //!
-//! Exits 0 on success, 1 when the drift outputs, the jobs or the issues can't
-//! be read, and 2 on a usage error.
+//! Exits 0 on success, 2 on a usage error, and 1 on any other failure.
 
 use std::path::Path;
 
-use pixtuoid_core::harness::hermetic::issues::{self, Issue, JobsPage, VERDICTS, Verdicts};
-use pixtuoid_core::harness::{files_under, read_json};
+use pixtuoid_core::harness::hermetic::issues::{self, Issue};
+use pixtuoid_core::harness::hermetic::night::{self, JobsPage};
+use pixtuoid_core::harness::read_json;
 
-const USAGE: &str =
-    "usage: issues plan <drift.json> <jobs.json> <issues.json> <verdicts> <run-url>";
+const USAGE: &str = "usage: issues plan <jobs.json> <issues.json> <verdicts> <run-url>";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["plan", drift, jobs, issues, verdicts, run] => plan(
-            Path::new(drift),
-            Path::new(jobs),
-            Path::new(issues),
-            Path::new(verdicts),
-            run,
-        ),
+        ["plan", jobs, issues, verdicts, run] => {
+            plan(Path::new(jobs), Path::new(issues), Path::new(verdicts), run)
+        }
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
@@ -38,23 +32,11 @@ fn main() {
     }
 }
 
-fn plan(
-    drift: &Path,
-    jobs: &Path,
-    issues: &Path,
-    verdicts: &Path,
-    run: &str,
-) -> std::io::Result<()> {
-    // One leg's download lands flat, several each in its artifact's dir
-    // (download-artifact v8.0.2 `src/download-artifact.ts:188-194`).
-    let reported: Vec<std::io::Result<Verdicts>> = files_under(verdicts)
-        .into_iter()
-        .filter(|file| file.file_name().is_some_and(|n| n == VERDICTS))
-        .map(|file| read_json(&file))
-        .collect();
+fn plan(jobs: &Path, issues: &Path, verdicts: &Path, run: &str) -> std::io::Result<()> {
     let issues: Vec<Issue> = read_json(issues)?;
     let jobs: Vec<JobsPage> = read_json(jobs)?;
-    let plan = issues::plan(&read_json(drift)?, &jobs, &reported, &issues, run);
+    let (files, runs_urls) = (night::leg_files(verdicts), night::runs_urls(verdicts));
+    let plan = issues::plan(&runs_urls, &jobs, &files, &issues, run);
     println!("{}", serde_json::to_string(&plan)?);
     Ok(())
 }

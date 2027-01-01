@@ -4,21 +4,16 @@
 // from the shared amenities .container, and role="region" restores the landmark a bare
 // div's generic role would drop its aria-label from.
 import faq from '../faq.json';
-import { asset } from '../consts';
+import { demo, demoSize } from '../demos';
 import { REPO_BLOB } from '../../config/github.mjs';
+
+const still = 'space_pantry.png';
 ---
 
 <div class="pantry" id="pantry" role="region" aria-label="pantry FAQ">
   <div class="pantry__scene reveal">
     <div class="pantry__still">
-      <img
-        src={asset('demos/space_pantry.png')}
-        width="800"
-        height="620"
-        alt=""
-        loading="lazy"
-        decoding="async"
-      />
+      <img src={demo(still)} {...await demoSize(still)} alt="" loading="lazy" decoding="async" />
     </div>
     <ol class="pantry__chat" data-pantry-chat>
       {faq.map((f, i) => <li class="pantry__turn">

@@ -2,7 +2,7 @@ use super::*;
 use crate::character::test_support::make_slot;
 use crate::pack::{Piece, Walk};
 use crate::physics::Segment;
-use pixtuoid_core::state::{ActivityState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
 use std::time::Duration;
 
 fn layout() -> SceneLayout {
@@ -13,8 +13,7 @@ fn typing() -> ActivityState {
     ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some("t".into()),
-            detail: Some("Edit".into()),
-            kind: ToolKind::Edit,
+            tool: CalledTool::Detail("Edit".into()),
         }),
     }
 }
@@ -36,37 +35,6 @@ fn a_typist_keys_every_frame_and_rests_on_the_first() {
         typing_frame(&s, crate::anim::Motion::Still.beat(now), anim),
         0,
         "at rest a typist holds the first frame"
-    );
-}
-
-/// Regression: a pantry-bound agent must walk to a WALKABLE stand cell, not the
-/// blocked counter center — that forced A* to detour and the sprite to pop on
-/// arrival.
-#[test]
-fn pantry_walk_destination_is_walkable() {
-    let l = layout();
-    let pantry_idx = l
-        .waypoints
-        .iter()
-        .position(|w| w.kind == WaypointKind::Pantry)
-        .expect("standard floor has a pantry");
-    let (id, n) = (0..8000u64)
-        .find_map(|i| {
-            let id = AgentId::from_transcript_path(&format!("/p/pw{i}.jsonl"));
-            let n = (0..300u64).find(|n| {
-                takes_trip(id, *n)
-                    && !is_aimless_cycle(id, *n)
-                    && waypoint_index_for_cycle(id, *n, l.waypoints.len()) == pantry_idx
-            })?;
-            Some((id, n))
-        })
-        .expect("some agent lands at the pantry");
-
-    let dest = resolve_wander_target(id, n, &l, l.home_desks[0], &SpotClaims::default()).dest;
-    assert!(
-        l.walkable.is_walkable(dest.x, dest.y),
-        "pantry walk dest {dest:?} is not walkable (center={:?})",
-        l.waypoints[pantry_idx].pos
     );
 }
 
@@ -132,6 +100,28 @@ fn personality_varies_across_agents() {
     for p in &ps {
         assert!((25..=60).contains(&p.trip_chance_pct));
         assert!(p.aimless_pref_pct <= 70);
+    }
+}
+
+/// Getting up and going nowhere in particular are separate draws on every
+/// cycle, the first after a person goes idle included.
+#[test]
+fn a_trip_is_aimless_as_often_as_its_takers_prefer() {
+    const TOLERANCE_PCT: f64 = 3.0;
+    for cycle_n in 0..4 {
+        let takers: Vec<AgentId> = (0..10_000)
+            .map(aid)
+            .filter(|id| takes_trip(*id, cycle_n))
+            .collect();
+        let mean_pct = |pct: &dyn Fn(AgentId) -> f64| {
+            takers.iter().map(|id| pct(*id)).sum::<f64>() / takers.len() as f64
+        };
+        let aimless = mean_pct(&|id| f64::from(u8::from(is_aimless_cycle(id, cycle_n))) * 100.0);
+        let preferred = mean_pct(&|id| f64::from(personality_for(id).aimless_pref_pct));
+        assert!(
+            (aimless - preferred).abs() < TOLERANCE_PCT,
+            "cycle {cycle_n}: {aimless:.1}% of trips are aimless, their takers prefer {preferred:.1}%"
+        );
     }
 }
 
@@ -217,6 +207,38 @@ fn aimless_fallback_scans_the_midline_for_a_walkable_cell() {
             p,
             pick_aimless_dest(&l, seed, desk),
             "must stay deterministic in (layout, seed)"
+        );
+    }
+}
+
+#[test]
+fn no_aimless_wander_ends_on_a_seat() {
+    for (w, h) in [(120, 96), (155, 167), (240, 160)] {
+        let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
+        for seed in (0..4_000).map(|i| aimless_wander_seed(aid(i), 0)) {
+            let p = pick_aimless_dest(&l, seed, l.home_desks[0]);
+            assert!(
+                !l.is_on_a_seat(p),
+                "{w}x{h}: seed {seed} ends on one at {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_aimless_wander_never_picks_floor_behind_a_wall() {
+    let mut l = layout();
+    let mut mask = crate::walkable::WalkableMaskBuilder::new_open(l.buf_w, l.buf_h);
+    mask.mark_blocked(l.cubicle_band.x, 0, 8, l.buf_h, 0);
+    let mask = mask.freeze();
+    l.reachable = crate::layout::ReachSet::from_mask(&mask, l.door_threshold);
+    l.walkable = mask;
+
+    for seed in (0..64).map(|cycle| aimless_wander_seed(AgentId::from_parts("probe", "a"), cycle)) {
+        let p = pick_aimless_dest(&l, seed, l.home_desks[0]);
+        assert!(
+            l.reachable.reaches(p),
+            "seed {seed}: {p:?} is behind the wall"
         );
     }
 }

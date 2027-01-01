@@ -21,6 +21,10 @@ categories.workspace   = true
 [lints]
 workspace = true
 
+# As the `pixtuoid` crate's.
+[lib]
+bench = false
+
 [features]
 default        = ["pixel-font"]
 # The Fusion Pixel face the cutaway sets baked world text and the floating

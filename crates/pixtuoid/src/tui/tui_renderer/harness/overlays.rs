@@ -60,19 +60,14 @@ fn the_version_popup_renders_whole_on_a_classic_terminal() {
     let version = env!("CARGO_PKG_VERSION");
     let rows = crate::tui::renderer::min_terminal_size().1;
     let mut r = build(80, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        version_popup: crate::panels::ui_state::VersionPopupFrame {
+            open: true,
             ..Default::default()
         },
-        t0(),
-    );
-    // Past the 200ms entrance ease, so the panel is at full scale.
-    let now = t0() + Duration::from_millis(250);
-    r.render(&scene_with(vec![], 16), now).unwrap();
+        ..Default::default()
+    });
+    r.render(&scene_with(vec![], 16), t0()).unwrap();
     let text = frame_text(r.frame_buffer());
 
     assert!(
@@ -85,28 +80,106 @@ fn the_version_popup_renders_whole_on_a_classic_terminal() {
     );
 }
 
-/// The body row is the destination a mouse-less terminal copies, and a
-/// `Paragraph` clips a too-wide line silently — so the tail is what disappears,
-/// on the composed frame no string-equality test can see. Swept from the
-/// narrowest office the terminal lays out upward.
+/// With a panel open the footer names no key the panel takes or drops: each
+/// hint it still shows does what it does over the bare office.
+#[test]
+fn the_footer_under_a_panel_names_only_the_keys_that_still_work() {
+    use crate::panels::connection::ConnectionFrame;
+    use crate::panels::dashboard::DashboardFrame;
+    use crate::panels::{FloorNav, ModalState, dispatch_key, keys};
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    let scene = two_floor_scene();
+    let footer = |frames: RenderFrames| {
+        let mut r = build(140, 44, vec![]);
+        r.set_frames(frames);
+        r.render(&scene, t0()).unwrap();
+        let text = frame_text(r.frame_buffer());
+        text.lines().last().unwrap_or_default().to_owned()
+    };
+    let press = |code: KeyCode, modal: ModalState| {
+        let floor = FloorNav {
+            n_floors: 2,
+            current_floor: 0,
+            in_transition: false,
+        };
+        dispatch_key(code, KeyModifiers::NONE, modal, floor)
+    };
+    let hints = [
+        ("[?]help", keys::HELP),
+        ("[p]ause", keys::PAUSE),
+        ("[t]heme", keys::APPEARANCE),
+        ("[\u{2191}\u{2193}]", KeyCode::Up),
+        ("[q]uit", keys::QUIT),
+    ];
+
+    let bare = footer(RenderFrames::default());
+    for (hint, _) in hints {
+        assert!(bare.contains(hint), "the bare office names {hint}: {bare}");
+    }
+
+    for (panel, modal, frames) in [
+        (
+            "Sources",
+            ModalState {
+                connection_open: true,
+                ..ModalState::closed()
+            },
+            RenderFrames {
+                connection: ConnectionFrame {
+                    open: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ),
+        (
+            "dashboard",
+            ModalState {
+                dashboard_open: true,
+                ..ModalState::closed()
+            },
+            RenderFrames {
+                dashboard: DashboardFrame {
+                    open: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ),
+    ] {
+        let under = footer(frames);
+        assert!(under.contains("[q]uit"), "{panel}: {under}");
+        let wrong: Vec<_> = hints
+            .iter()
+            .filter(|(hint, _)| under.contains(hint))
+            .map(|&(hint, code)| (hint, press(code, modal), press(code, ModalState::closed())))
+            .filter(|(_, does, says)| does != says)
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{panel}: (hint, what its key does, what it says) {wrong:?} in {under}"
+        );
+    }
+}
+
+/// The body row is the destination a mouse-less terminal copies, and a panel
+/// too narrow for it cuts its tail, so the repository's address must fit the
+/// narrowest office the terminal lays out. Swept from there upward.
 #[test]
 fn the_popup_body_reaches_the_frame_at_every_office_width() {
     let version = env!("CARGO_PKG_VERSION");
     let (min_cols, rows) = crate::tui::renderer::min_terminal_size();
     for cols in [min_cols, min_cols + 8, 80, 120] {
         let mut r = build(cols, rows, vec![]);
-        r.set_frames(
-            RenderFrames {
-                version_popup: crate::panels::ui_state::VersionPopupFrame {
-                    open: true,
-                    ..Default::default()
-                },
+        r.set_frames(RenderFrames {
+            version_popup: crate::panels::ui_state::VersionPopupFrame {
+                open: true,
                 ..Default::default()
             },
-            t0(),
-        );
-        let now = t0() + Duration::from_millis(250);
-        r.render(&scene_with(vec![], 16), now).unwrap();
+            ..Default::default()
+        });
+        r.render(&scene_with(vec![], 16), t0()).unwrap();
         let text = frame_text(r.frame_buffer());
         assert!(
             text.contains(
@@ -132,33 +205,30 @@ fn onboarding_overlay_renders_roster_and_hint() {
     let scene = scene_with(vec![idle("/onboard/0.jsonl", 0, t0())], 16);
     let mut r = build(100, 40, vec![]);
     // A large elapsed so the typewriter and every staggered row are fully revealed.
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![
-                    WelcomeRow {
-                        source_id: "codex",
-                        label_prefix: "cx",
-                        display_name: "Codex".into(),
-                        checked: true,
-                    },
-                    WelcomeRow {
-                        source_id: "claude-code",
-                        label_prefix: "cc",
-                        display_name: "Claude Code".into(),
-                        checked: false,
-                    },
-                ],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![
+                WelcomeRow {
+                    source_id: "codex",
+                    label_prefix: "cx",
+                    display_name: "Codex".into(),
+                    checked: true,
+                },
+                WelcomeRow {
+                    source_id: "claude-code",
+                    label_prefix: "cc",
+                    display_name: "Claude Code".into(),
+                    checked: false,
+                },
+            ],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -194,13 +264,10 @@ fn onboarding_overlay_renders_roster_and_hint() {
         dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
         busy: true,
     };
-    r.set_frames(
-        RenderFrames {
-            onboarding,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        onboarding,
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("connecting \u{2026}"), "frame:\n{text}");
@@ -228,25 +295,22 @@ fn onboarding_dims_the_office_buffer() {
     // The card paints on the cell layer, not the buffer, so this measures the
     // office pixel buffer only.
     let mut dimmed = build(100, 40, vec![]);
-    dimmed.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "codex",
-                    label_prefix: "cx",
-                    display_name: "Codex".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    dimmed.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     dimmed.render(&scene, t0()).unwrap();
     let dim = avg_lum(
         dimmed.buf().expect("a frame"),
@@ -272,17 +336,14 @@ fn onboarding_dims_the_world_text_over_the_half_blocks() {
     let mut bright = build(100, 40, vec![]);
     bright.render(&scene, t0()).unwrap();
     let mut dimmed = build(100, 40, vec![]);
-    dimmed.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                dim,
-                busy: false,
-                ..OnboardingFrame::default()
-            },
-            ..RenderFrames::default()
+    dimmed.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            dim,
+            busy: false,
+            ..OnboardingFrame::default()
         },
-        t0(),
-    );
+        ..RenderFrames::default()
+    });
     dimmed.render(&scene, t0()).unwrap();
     assert_world_text_dims(bright.frame_buffer(), dimmed.frame_buffer(), dim);
 }
@@ -306,25 +367,22 @@ fn onboarding_dims_the_composed_slide_on_the_transition_path() {
     let mut dim_r = build(100, 40, vec![]);
     dim_r.render(&scene, now).unwrap();
     dim_r.navigate_floor(1, now);
-    dim_r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "codex",
-                    label_prefix: "cx",
-                    display_name: "Codex".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    dim_r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        now,
-    );
+        ..Default::default()
+    });
     dim_r.render(&scene, mid).unwrap();
     assert!(dim_r.transition().is_some(), "dimmed still mid-slide");
     let dim_slide = dim_r.session.picture().expect("the composed slide");
@@ -373,17 +431,11 @@ fn coffee_machine_tooltip_on_hover() {
 fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
     use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
     let scene = scene_with(vec![idle("/tt/k.jsonl", 0, t0())], 16);
-    let mut ui = crate::panels::ui_state::UiState::new(
-        normal_theme(),
-        crate::panels::welcome::WelcomeUi::from_detected(&[]),
-        std::path::PathBuf::from("/tmp/sock"),
-        None,
-        crate::doctor::DriftSeen::default(),
-    );
+    let mut ui = panels();
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>, ui: &mut crate::panels::ui_state::UiState| {
-        r.set_frames(ui.build_frames(t0(), &scene, &[]), t0());
+        r.set_frames(ui.build_frames(t0(), &scene, &[], false));
         r.render(&scene, t0()).unwrap();
         frame_text(r.frame_buffer())
     };
@@ -398,7 +450,7 @@ fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
         },
         &mut ui,
         &mut r,
-        click_cx(&scene, |_| panic!("a hover focuses nothing")),
+        click_cx(&scene, |_, _| panic!("a hover focuses nothing")),
         t0(),
     );
     assert!(
@@ -508,15 +560,15 @@ fn pet_tooltip_falls_back_to_default_name_when_not_configured() {
 
 #[test]
 fn hovered_running_agent_tooltip_shows_state_and_detail() {
-    // running() sets last_event_at = started; created >5s ago, past the tooltip's
-    // freshness floor, so the running-% meter shows; running_ms>0 makes it non-zero.
+    // Created >5s ago, past the tooltip's freshness floor, so the running-%
+    // meter shows.
     let mut a = running(
         "/ttA/0.jsonl",
         0,
-        "Edit src/lib.rs",
+        "Edit: src/lib.rs",
         t0() - Duration::from_secs(600),
     );
-    a.running_ms = 120_000; // 120s running over a 600s session ⇒ 20%
+    a.state_started_at = t0() - Duration::from_secs(120); // of 600s ⇒ 20%
     let id = a.agent_id;
     let scene = scene_with(vec![a], 16);
     let mut r = build(120, 44, vec![]);
@@ -540,7 +592,7 @@ fn a_hovered_agents_tooltip_shows_model_and_fresh_effort() {
     let mut a = running(
         "/effort/0.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
     a.source = std::sync::Arc::from("claude-code");
@@ -550,7 +602,7 @@ fn a_hovered_agents_tooltip_shows_model_and_fresh_effort() {
     let plain = running(
         "/effort/1.jsonl",
         1,
-        "Read src/lib.rs",
+        "Read: src/lib.rs",
         t0() - Duration::from_secs(30),
     );
     let plain_id = plain.agent_id;
@@ -582,7 +634,7 @@ fn stale_effort_drops_off_the_dossier() {
     let mut a = running(
         "/effort/2.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
     a.source = std::sync::Arc::from("claude-code");
@@ -609,14 +661,14 @@ fn stale_effort_drops_off_the_dossier() {
 }
 
 #[test]
-fn hovered_agent_tooltip_shows_source_badge() {
+fn hovered_agent_tooltip_shows_source_tag() {
     let mut a = running(
         "/badge/0.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
-    // The badge resolves the source id → `label_prefix` via the registry; use the
+    // The tag resolves the source id → `label_prefix` via the registry; use the
     // real id (the fixtures' shorthand "cc" is a prefix, not a registered id).
     a.source = std::sync::Arc::from("claude-code");
     let id = a.agent_id;
@@ -626,7 +678,10 @@ fn hovered_agent_tooltip_shows_source_badge() {
     super::hover_agent(&mut r, id);
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
-    assert!(text.contains("[cc]"), "source badge on the tooltip: {text}");
+    assert!(
+        text.contains("\u{258c}cc"),
+        "source tag on the tooltip: {text}"
+    );
     let tail = pixtuoid_scene::nameplate::Suffix::of(id).tail();
     assert!(text.contains(&tail), "the suffix {tail}: {text}");
 }
@@ -735,7 +790,7 @@ fn hovered_exiting_agent_tooltip_suppresses_meter() {
     let mut a = running(
         "/exM/0.jsonl",
         0,
-        "Edit src/lib.rs",
+        "Edit: src/lib.rs",
         t0() - Duration::from_secs(600),
     );
     a.running_ms = 120_000; // a 20% meter if it were NOT exiting
@@ -809,7 +864,7 @@ fn hovered_then_removed_agent_is_a_safe_noop() {
 #[test]
 fn a_still_floor_holds_its_wall_board_flap() {
     use pixtuoid_scene::anim::{FULL_TICK_MS, Motion};
-    let scene = scene_with(vec![running("/t/0.jsonl", 0, "Edit a.rs", t0())], 16);
+    let scene = scene_with(vec![running("/t/0.jsonl", 0, "Edit: a.rs", t0())], 16);
     let board_at = |motion, at| {
         let mut r = build(120, 40, vec![]);
         r.set_motion(motion);
@@ -843,17 +898,14 @@ fn the_classic_lists_w_and_its_key_tints_the_frame() {
     use crossterm::event::KeyCode;
     let scene = scene_with(vec![idle("/t/0.jsonl", 0, t0())], 16);
     let mut r = build(140, 60, vec![]);
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("walkable"), "the help lists w: {text}");
-    r.set_frames(RenderFrames::default(), t0());
+    r.set_frames(RenderFrames::default());
     r.render(&scene, t0()).unwrap();
     let before = r.buf().expect("a frame").clone();
     assert!(crate::tui::toggle_walkable_debug(

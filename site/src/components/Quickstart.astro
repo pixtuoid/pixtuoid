@@ -22,7 +22,7 @@ const steps = [
     n: '03',
     cmd: '# just start coding',
     title: 'Watch them arrive',
-    body: 'Every session you start shows up at a desk within seconds. Disconnect in the panel and they head for the elevator.',
+    body: 'Every session you prompt shows up at a desk within seconds. Disconnect in the panel and they head for the elevator.',
   },
 ];
 ---
@@ -75,7 +75,7 @@ const steps = [
     font-weight: 400;
     font-synthesis: none;
     font-size: clamp(2rem, 4.5vw, 3.4rem);
-    color: color-mix(in srgb, var(--fg) 38%, transparent);
+    color: var(--office-ink-accent);
     line-height: 1;
   }
   .how__cmd {
@@ -112,12 +112,13 @@ const steps = [
     color: var(--office-ink-accent);
     text-decoration: none;
   }
+  /* The hover nudges the arrow and leaves the ink: contrast-safe in every theme. Focus does not,
+     since the nudge would move the arrow onto its ring. */
   .how__arrow {
     display: inline-block;
     transition: transform 0.18s ease;
   }
-  .how__more a:hover .how__arrow,
-  .how__more a:focus-visible .how__arrow {
+  .how__more a:hover .how__arrow {
     transform: translateX(3px);
   }
 </style>

@@ -1,48 +1,19 @@
 //! How the office moves: its ambient [`Motion`] tiers, the rate a painter
-//! repaints at, and the floor under a flash's phases; and, hidden, the easing
-//! curves and wall-clock helpers every layer shares.
+//! repaints at, and the floor under a flash's phases; and, hidden, the
+//! wall-clock helpers every layer shares.
 //!
 //! Wall-clock `SystemTime`, not `Instant`: matches the rest of the animation
-//! state (FloorTransition, VacancyDim, PoseHistory) — serializable, no
+//! state (FloorTransition, VacancyDim) — serializable, no
 //! out-of-process consumer today.
 
 use std::time::{Duration, SystemTime};
 
-#[doc(hidden)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Easing {
-    Linear,
-    EaseOutCubic,
-    EaseInOutCubic,
-    EaseInQuad,
-    /// GLSL's `smoothstep` Hermite, `t²(3 − 2t)`
-    /// (<https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml>):
-    /// flat at both ends, so what it moves leaves and lands without a jolt.
-    Smoothstep,
-}
-
-impl Easing {
-    /// Apply the easing curve to a normalized `t ∈ [0.0, 1.0]`.
-    pub(crate) fn apply(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        match self {
-            Easing::Linear => t,
-            Easing::EaseOutCubic => {
-                let u = 1.0 - t;
-                1.0 - u * u * u
-            }
-            Easing::EaseInOutCubic => {
-                if t < 0.5 {
-                    4.0 * (t * t * t)
-                } else {
-                    let u = -2.0 * t + 2.0;
-                    1.0 - u * u * u / 2.0
-                }
-            }
-            Easing::EaseInQuad => t * t,
-            Easing::Smoothstep => t * t * (3.0 - 2.0 * t),
-        }
-    }
+/// GLSL's `smoothstep` Hermite, `t²(3 − 2t)` over `t` clamped to `0..=1`
+/// (<https://registry.khronos.org/OpenGL-Refpages/gl4/html/smoothstep.xhtml>):
+/// flat at both ends, so what it moves leaves and lands without a jolt.
+pub(crate) fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Milliseconds elapsed from `since` to `now`, saturating to `0` on a backward
@@ -84,8 +55,9 @@ pub enum Motion {
     /// aliases on the slower repaint. A figure's walks keep Full's pace.
     Calm,
     /// No loop moves and no lightning flashes: each holds its first frame. No
-    /// idle wander sets off, a walk set off ends where it's going the frame it
-    /// starts and opens no elevator, and one already under way finishes.
+    /// idle wander sets off, a walk or a floor's slide set off ends where it's
+    /// going the frame it starts, the walk opening no elevator, and a walk
+    /// already under way finishes.
     Still,
 }
 
@@ -226,9 +198,9 @@ impl Motion {
     /// Every tier.
     pub(crate) const ALL: [Motion; 3] = [Motion::Full, Motion::Calm, Motion::Still];
 
-    /// Whether a motion set off now takes its time (a walk, a token sheet's
-    /// fall, a petted pet's hearts), and whether an idle agent sets off on a
-    /// wander: false on [`Still`](Self::Still) alone.
+    /// Whether a motion set off now takes its time (a walk, a floor's slide, a
+    /// token sheet's fall, a petted pet's hearts), and whether an idle agent
+    /// sets off on a wander: false on [`Still`](Self::Still) alone.
     pub(crate) const fn motions_take_time(self) -> bool {
         !matches!(self, Self::Still)
     }
@@ -283,7 +255,9 @@ fn loop_time(wall: SystemTime, pace: u64) -> u64 {
 
 /// A painter's pause: while paused, every read of the clock gives the
 /// instant the pause began, so the whole office holds still; a resume shows
-/// the present, not that instant.
+/// the present, not that instant. The office still follows its sessions, and
+/// whoever sets off meanwhile is at once where it was going
+/// ([`Conditions::paused`](crate::floor::Conditions::paused)).
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PauseClock {
@@ -385,22 +359,16 @@ impl Beat {
     }
 }
 
-/// Compute the eased progress of an animation `[0.0, 1.0]` given its
-/// `started_at` wall-clock time, total `duration_ms`, and `easing` curve.
-#[doc(hidden)]
-pub fn eased_progress(
-    started_at: SystemTime,
-    duration_ms: u32,
-    easing: Easing,
-    now: SystemTime,
-) -> f32 {
-    let elapsed = elapsed_ms(now, started_at) as f32;
-    let raw = if duration_ms == 0 {
-        1.0
+/// Compute the progress of an animation `[0.0, 1.0]`, eased in and out, given
+/// its `started_at` wall-clock time and total `duration_ms`.
+pub(crate) fn eased_progress(started_at: SystemTime, duration_ms: u32, now: SystemTime) -> f32 {
+    let t = (elapsed_ms(now, started_at) as f32 / duration_ms as f32).min(1.0);
+    if t < 0.5 {
+        4.0 * (t * t * t)
     } else {
-        (elapsed / duration_ms as f32).clamp(0.0, 1.0)
-    };
-    easing.apply(raw)
+        let u = -2.0 * t + 2.0;
+        1.0 - u * u * u / 2.0
+    }
 }
 
 #[cfg(test)]
@@ -547,65 +515,27 @@ mod tests {
     }
 
     #[test]
-    fn ease_out_cubic_endpoints() {
-        assert!(approx_eq(Easing::EaseOutCubic.apply(0.0), 0.0));
-        assert!(approx_eq(Easing::EaseOutCubic.apply(1.0), 1.0));
-        assert!(Easing::EaseOutCubic.apply(0.5) > 0.5);
-    }
-
-    #[test]
-    fn ease_in_out_cubic_endpoints() {
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(0.0), 0.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(1.0), 1.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(0.5), 0.5));
-    }
-
-    #[test]
-    fn ease_in_quad_endpoints() {
-        assert!(approx_eq(Easing::EaseInQuad.apply(0.0), 0.0));
-        assert!(approx_eq(Easing::EaseInQuad.apply(1.0), 1.0));
-        assert!(approx_eq(Easing::EaseInQuad.apply(0.5), 0.25));
-    }
-
-    #[test]
-    fn smoothstep_is_the_hermite_cubic() {
-        assert_eq!(Easing::Smoothstep.apply(0.0), 0.0);
-        assert_eq!(Easing::Smoothstep.apply(1.0), 1.0);
-        // 3t² − 2t³, exact in f32; a linear curve gives 0.25.
-        assert_eq!(Easing::Smoothstep.apply(0.25), 0.15625);
-    }
-
-    #[test]
-    fn all_curves_are_monotone_non_decreasing() {
-        for curve in [
-            Easing::Linear,
-            Easing::EaseOutCubic,
-            Easing::EaseInOutCubic,
-            Easing::EaseInQuad,
-            Easing::Smoothstep,
-        ] {
-            let mut prev = -1.0_f32;
-            for i in 0..=100 {
-                let t = i as f32 / 100.0;
-                let v = curve.apply(t);
-                assert!(v >= prev, "{:?} not monotone at t={t}: {v} < {prev}", curve);
-                prev = v;
-            }
+    fn smoothstep_is_the_hermite_cubic_between_its_ends() {
+        for (t, eased) in [(-0.5, 0.0), (0.0, 0.0), (1.0, 1.0), (1.5, 1.0)] {
+            assert_eq!(smoothstep(t), eased, "{t}");
         }
+        // 3t² − 2t³, exact in f32; a linear curve gives 0.25.
+        assert_eq!(smoothstep(0.25), 0.15625);
     }
 
     #[test]
-    fn out_of_range_inputs_clamp() {
-        assert!(approx_eq(Easing::Linear.apply(-1.0), 0.0));
-        assert!(approx_eq(Easing::Linear.apply(2.0), 1.0));
-        assert!(approx_eq(Easing::EaseOutCubic.apply(-0.5), 0.0));
-        assert!(approx_eq(Easing::EaseInOutCubic.apply(1.5), 1.0));
+    fn eased_progress_never_runs_backward() {
+        let start = SystemTime::UNIX_EPOCH;
+        let eased = |ms| eased_progress(start, 100, start + Duration::from_millis(ms));
+        for step in 1..=100 {
+            assert!(eased(step) >= eased(step - 1), "{step}");
+        }
     }
 
     #[test]
     fn eased_progress_at_start_is_zero() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let p = eased_progress(start, 200, Easing::Linear, start);
+        let p = eased_progress(start, 200, start);
         assert!(approx_eq(p, 0.0));
     }
 
@@ -613,7 +543,7 @@ mod tests {
     fn eased_progress_at_end_is_one() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let now = start + Duration::from_millis(200);
-        let p = eased_progress(start, 200, Easing::Linear, now);
+        let p = eased_progress(start, 200, now);
         assert!(approx_eq(p, 1.0));
     }
 
@@ -621,7 +551,7 @@ mod tests {
     fn eased_progress_past_end_clamps_to_one() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let now = start + Duration::from_secs(60);
-        let p = eased_progress(start, 200, Easing::Linear, now);
+        let p = eased_progress(start, 200, now);
         assert!(approx_eq(p, 1.0));
     }
 
@@ -629,21 +559,8 @@ mod tests {
     fn eased_progress_now_before_start_clamps_to_zero() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let now = start - Duration::from_secs(5);
-        let p = eased_progress(start, 200, Easing::Linear, now);
+        let p = eased_progress(start, 200, now);
         assert!(approx_eq(p, 0.0));
-    }
-
-    #[test]
-    fn eased_progress_zero_duration_is_complete() {
-        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        assert!(approx_eq(
-            eased_progress(start, 0, Easing::Linear, start),
-            1.0
-        ));
-        assert!(approx_eq(
-            eased_progress(start, 0, Easing::EaseOutCubic, start),
-            1.0
-        ));
     }
 
     #[test]
@@ -657,14 +574,11 @@ mod tests {
     #[test]
     fn eased_progress_applies_curve() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let now = start + Duration::from_millis(100);
-        let linear = eased_progress(start, 200, Easing::Linear, now);
-        let eased = eased_progress(start, 200, Easing::EaseOutCubic, now);
-        assert!(approx_eq(linear, 0.5));
-        assert!(
-            eased > 0.8,
-            "expected ease-out to be past 80% at midpoint; got {eased}"
-        );
+        // 4t³ to the middle and its mirror after; a linear curve gives 0.25.
+        for (ms, eased) in [(50, 0.0625), (100, 0.5), (150, 0.9375)] {
+            let now = start + Duration::from_millis(ms);
+            assert_eq!(eased_progress(start, 200, now), eased, "{ms}");
+        }
     }
 
     /// The site runs its wasm offices on its own frame gate.

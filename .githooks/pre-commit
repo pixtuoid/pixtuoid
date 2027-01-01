@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Pre-commit hook: format check only.
 # Everything else: pre-push (`just preflight`) and CI.
-#
-# Set up once per clone with:
-#   git config core.hooksPath .githooks
+# `mise bootstrap` activates it, once per clone.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

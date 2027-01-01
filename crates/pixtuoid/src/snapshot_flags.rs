@@ -1,10 +1,11 @@
-//! The flags the snapshot examples share, so each reads a clock, a size or a
-//! pet the same way. Mechanism for `examples/`, not a contract.
+//! The flags the snapshot examples share, so each reads a clock, a size, a pet
+//! or a weather the same way. Mechanism for `examples/`, not a contract.
 
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use pixtuoid_scene::pet::PetKind;
+use pixtuoid_scene::sky::{Weather, WeatherPolicy};
 
 /// `--now-sec`'s exclusive bound: from it on, a second is the next hour's.
 const HOUR_SECS: u64 = Duration::from_hours(1).as_secs();
@@ -76,7 +77,7 @@ pub fn parse_size(s: &str) -> Result<(u16, u16), String> {
 }
 
 /// One of `all` by its `name`, which clap's help and error list as the
-/// possible values: [`pet_parser`]'s, the classic snapshot's looks.
+/// possible values.
 pub fn named_parser<T: Copy + Send + Sync + 'static>(
     all: &'static [T],
     name: fn(T) -> &'static str,
@@ -95,6 +96,12 @@ pub fn named_parser<T: Copy + Send + Sync + 'static>(
 /// the floating snapshot's `--pet`.
 pub fn pet_parser() -> impl clap::builder::TypedValueParser<Value = PetKind> {
     named_parser(PetKind::ALL, PetKind::config_name)
+}
+
+/// `--weather`, by its [`Weather::name`].
+pub fn weather_parser() -> impl clap::builder::TypedValueParser<Value = WeatherPolicy> {
+    use clap::builder::TypedValueParser as _;
+    named_parser(&Weather::ALL, Weather::name).map(WeatherPolicy::Forced)
 }
 
 #[cfg(test)]

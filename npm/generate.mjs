@@ -5,28 +5,13 @@
 // Writes into the npm/ tree in place; --npm-dir points it at a temp copy so the
 // test doesn't mutate the tracked launcher.
 
-import {
-  existsSync,
-  mkdirSync,
-  copyFileSync,
-  cpSync,
-  chmodSync,
-  readFileSync,
-  writeFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { join, dirname } from "node:path";
+import { copyFileSync, cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 // The launcher's own naming, so each package lands where it looks.
-import { exeName, packageName } from "./pixtuoid/bin/resolve.js";
-import { workspacePackageField } from "../site/config/workspace-package.mjs";
-
-const BINS = ["pixtuoid", "pixtuoid-hook"];
-// What the release archive carries beside the binaries (`just stage-notices`):
-// the license and every embedded font's notice, which travel with each copy.
-const NOTICES = ["LICENSE", "licenses"];
+import { packageName } from "./pixtuoid/bin/names.js";
+import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 // Must stay equal to release.yml's build matrix; npm/generate.test.mjs pins that,
 // so a missing target fails `just npm-check` instead of silently shipping nowhere.
@@ -55,19 +40,6 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   process.exit(1);
 }
 
-// Copy `NOTICES` from a target's extracted archive into `pkgDir`.
-/**
- * @param {string} from
- * @param {string} pkgDir
- */
-function copyNotices(from, pkgDir) {
-  for (const notice of NOTICES) {
-    const src = join(from, notice);
-    if (!existsSync(src)) throw new Error(`missing ${notice} in ${from}`);
-    cpSync(src, join(pkgDir, notice), { recursive: true });
-  }
-}
-
 const launcherPath = join(NPM_DIR, "pixtuoid", "package.json");
 const launcher = JSON.parse(readFileSync(launcherPath, "utf8"));
 launcher.optionalDependencies = {};
@@ -77,53 +49,45 @@ launcher.optionalDependencies = {};
 // so a host no target ships keeps its working install.
 launcher.os = [...new Set(TARGETS.map((t) => t.os))];
 launcher.cpu = [...new Set(TARGETS.map((t) => t.cpu))];
-const cargoToml = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "Cargo.toml"),
-  "utf8",
-);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const cargoToml = readFileSync(join(ROOT, "Cargo.toml"), "utf8");
 launcher.description = workspacePackageField(cargoToml, "description");
 launcher.homepage = workspacePackageField(cargoToml, "homepage");
+const repository = workspacePackageField(cargoToml, "repository");
+launcher.repository = { type: "git", url: `git+${repository}.git` };
+launcher.license = workspacePackageField(cargoToml, "license");
+const crateToml = readFileSync(join(ROOT, "crates", "pixtuoid", "Cargo.toml"), "utf8");
+// Not the launcher's: only the binary holds the fonts.
+const binaryLicense = tableField(crateToml, "package", "license");
 
 for (const t of TARGETS) {
   const pkgName = packageName(t.os, t.cpu);
   const pkgDir = join(NPM_DIR, ...pkgName.split("/"));
   rmSync(pkgDir, { recursive: true, force: true });
-  mkdirSync(pkgDir, { recursive: true });
 
-  const files = [];
-  for (const bin of BINS) {
-    const exe = exeName(bin, t.os);
-    const src = join(artifacts, t.rust, exe);
-    if (!existsSync(src) || !statSync(src).isFile()) {
-      throw new Error(`missing prebuilt binary for ${t.rust}: ${src}`);
-    }
-    const dst = join(pkgDir, exe);
-    copyFileSync(src, dst);
-    // the upload/download-artifact round-trip strips the exec bit — restore it.
-    if (t.os !== "win32") chmodSync(dst, 0o755);
-    files.push(exe);
-  }
-  copyNotices(join(artifacts, t.rust), pkgDir);
-  files.push(...NOTICES);
+  // The release archive whole: the licenses beside the binaries travel with each copy.
+  cpSync(join(artifacts, t.rust), pkgDir, { recursive: true });
 
   const pkg = {
     name: pkgName,
     version,
     description: `pixtuoid prebuilt binaries for ${t.os}-${t.cpu}`,
-    license: launcher.license,
+    license: binaryLicense,
     repository: launcher.repository,
     homepage: launcher.homepage,
     os: [t.os],
     cpu: [t.cpu],
-    files,
   };
   writeFileSync(join(pkgDir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
   launcher.optionalDependencies[pkgName] = version;
-  console.log(`generated ${pkgName}@${version} (${files.join(", ")})`);
+  console.log(`generated ${pkgName}@${version}`);
 }
 
-// The launcher ships no binary, but its license field names the fonts too.
-copyNotices(join(artifacts, TARGETS[0].rust), dirname(launcherPath));
+// MIT asks every copy to carry its notice, and npm shows a package's own README on its
+// page (https://docs.npmjs.com/about-package-readme-files).
+for (const file of ["LICENSE", "README.md"]) {
+  copyFileSync(join(ROOT, file), join(dirname(launcherPath), file));
+}
 launcher.version = version;
 writeFileSync(launcherPath, JSON.stringify(launcher, null, 2) + "\n");
 console.log(`stamped launcher pixtuoid@${version} (${TARGETS.length} optionalDependencies)`);

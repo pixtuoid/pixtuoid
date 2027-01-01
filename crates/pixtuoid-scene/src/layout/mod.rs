@@ -17,14 +17,11 @@ mod rooms;
 pub(crate) mod roster;
 mod windows;
 
-// The deep interface is `SceneLayout::{stand_point,approach_point}`; `compute` calls the free
-// `approach_point` before any layout, `walkable_debug` `first_reachable_on_side`, tests all three.
-pub(crate) use approach::{approach_point, first_reachable_on_side, stand_point};
 pub(crate) use compute::PANTRY_COUNTER_LARGE_W;
 pub use compute::min_layout_size;
 pub(crate) use decor::{
-    DwellWindow, SEAT_RENDER_Y_OFF, WALKING_Y_OFF, desk_furniture_def, desk_seat_row,
-    desk_walk_anchor_facing, seated_foot_cell,
+    DwellWindow, SEAT_RENDER_Y_OFF, UPRIGHT_Y_OFF, desk_furniture_def, desk_seat_row,
+    desk_walk_anchor_facing, seated_foot_cell, upright_top_left,
 };
 pub use decor::{
     Facing, Furniture, FurnitureDef, PlantKind, PodDecor, WallDecor, WaypointKind, furniture_def,
@@ -32,7 +29,9 @@ pub use decor::{
 pub(crate) use decor::{repels_plants, seated_sort_row};
 pub(crate) use placement::{Pivot, anchored_top_left, sort_row_at};
 pub(crate) use reach::ReachSet;
-pub(crate) use rooms::meeting::{COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W, coat_rack_rect_at};
+pub(crate) use rooms::meeting::{
+    COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W, coat_rack_ground_at, coat_rack_rect_at,
+};
 pub(crate) use rooms::pantry::{
     COMPACT_COUNTER, LARGE_COUNTER, PANTRY_COUNTER_ANIMS, pantry_counter_anim,
 };
@@ -134,13 +133,12 @@ impl Bounds {
         })
     }
 
-    /// The box grown `dx` columns on each side, its west edge clamped at
-    /// column 0 and its east edge kept.
+    /// The box grown `dx` columns on each side, its west edge clamped at column 0.
     pub(crate) fn widened(self, dx: u16) -> Bounds {
         let x = self.x.saturating_sub(dx);
         Bounds {
             x,
-            width: self.x + self.width + dx - x,
+            width: self.right() + dx - x,
             ..self
         }
     }
@@ -351,6 +349,18 @@ pub struct HomeDesk {
     pub facing: Facing,
 }
 
+impl HomeDesk {
+    /// What [`SceneLayout::approach_cells`] takes for it. The CHAIR, not the
+    /// top-left the footprint is anchored at: a scan from that corner can't clear
+    /// the body to the EAST. Its OWN facing, which rotates the canonical
+    /// (facing-South) `ApproachSides`: a back-turned desk is approached from its
+    /// south front, not walled off there.
+    pub(crate) fn approached(self, inner: Bounds) -> (Furniture, Point, Facing) {
+        let chair = desk_walk_anchor_facing(self.at, self.facing, inner);
+        (Furniture::Desk, chair, self.facing)
+    }
+}
+
 /// The computed office geometry for one floor — quadrant bounds, per-agent
 /// desks, waypoints, decor, walls, and the walkability mask. Built once per
 /// `(viewport, max_desks, floor_seed)`.
@@ -389,6 +399,9 @@ pub struct SceneLayout {
     /// Meeting rooms in floor order — the index IS the `room_id` every
     /// waypoint and painter joins on.
     pub meeting_rooms: Vec<MeetingRoom>,
+    /// Each meeting room's coat rack, by its pole top, indexed as `meeting_rooms`:
+    /// `None` for a room with no place for one.
+    pub(crate) coat_racks: Vec<Option<Point>>,
     /// The pantry aggregate (bounds + counter size + island) — `None`
     /// on floors without a pantry (Dense dual-meeting).
     pub pantry: Option<PantryRoom>,
@@ -411,7 +424,7 @@ pub struct SceneLayout {
     /// the surface routing runs over.
     pub walkable: WalkableMask,
     /// Coarse-cell reachable component (the walkable area an agent can A\*-route
-    /// to) — consumed by `approach_point` to prefer a *reachable* approach side
+    /// to) — consumed by `approach_cells` to offer a *reachable* approach side
     /// over a merely-walkable-but-walled-off one.
     pub(crate) reachable: ReachSet,
 }
@@ -497,8 +510,7 @@ pub(crate) const DESK_FOOT_H: u16 = 2;
 /// Lives in `layout` so `layout::decor` can read it without a module cycle.
 pub const CHARACTER_SPRITE_W: u16 = 8;
 /// Default character sprite height (px) — [`CHARACTER_SPRITE_W`]'s twin: the
-/// fallback where the pack's real frame isn't threaded. The pose offsets
-/// are a SEPARATE vertical-anchor concern.
+/// fallback where the pack's real frame isn't threaded.
 pub const CHARACTER_SPRITE_H: u16 = 12;
 /// Elevator-door sprite width in buffer px, read by the layout, the wall's
 /// window cut-out and the hover box; `every_hover_size_is_its_painted_sprite_size`
@@ -563,10 +575,6 @@ pub(crate) const BARE_OFFICE: Bounds = Bounds {
 /// deterministic tests/snapshots pass as `Some(TEST_DEFAULT_DESKS)`.
 #[cfg(test)]
 pub(crate) const TEST_DEFAULT_DESKS: usize = CLASSIC_OFFICE_DESKS;
-/// The desk-grid vertical gap unit (px) — the lounge-waypoint bound in the layout
-/// tests reads it; the pod grid itself prices its own spacing.
-#[cfg(test)]
-pub(crate) const DESK_GAP_Y: u16 = 14;
 const MIN_DUAL_MEETING_H: u16 = 80;
 
 /// Number of desks per side in a pod (`POD_SIDE * POD_SIDE` total).
@@ -586,9 +594,15 @@ const _: () = assert!((DESK_H + INTRA_POD_GAP_Y).is_multiple_of(2));
 pub(crate) const INTER_POD_AISLE_X: u16 = 20;
 /// Vertical (N-S) gap between adjacent pod ROWS. INTENTIONALLY < the E-W gap
 /// (landscape screens — see `INTER_POD_AISLE_X`). Shrinking it breaks
-/// `every_home_desk_has_a_reachable_approach_on_its_own_far_side`: the seat's
-/// far-side approach cell collides with the desk in the row above.
+/// `every_home_desk_approach_is_routable_from_the_door`: some desk is left
+/// with no side to come to it by.
 pub(crate) const INTER_POD_AISLE_Y: u16 = 18;
+/// One pod column's west edge to the next's.
+pub(crate) const POD_STRIDE_X: u16 =
+    POD_SIDE * DESK_W + (POD_SIDE - 1) * INTRA_POD_GAP_X + INTER_POD_AISLE_X;
+/// One pod row's north edge to the next's.
+pub(crate) const POD_STRIDE_Y: u16 =
+    POD_SIDE * DESK_H + (POD_SIDE - 1) * INTRA_POD_GAP_Y + INTER_POD_AISLE_Y;
 
 impl SceneLayout {
     /// The office of floor `floor_seed` on `viewport`, laid out inside its
@@ -598,11 +612,6 @@ impl SceneLayout {
     /// its physical capacity, `Some(n)` caps at `n` for deterministic
     /// tests/snapshots. The pod grid geometry is always the room's true
     /// capacity regardless of the cap.
-    ///
-    /// # Panics
-    ///
-    /// If the office is still sealed once the #566 guard has dropped every
-    /// decor that can seal it: a layout bug no production floor seed is known to reach.
     pub fn compute(viewport: Viewport, max_desks: Option<usize>, floor_seed: u64) -> Option<Self> {
         compute::compute(viewport, max_desks, floor_seed)
     }
@@ -671,6 +680,29 @@ impl SceneLayout {
         })
     }
 
+    /// Would a figure standing at `p` cover whoever sits in a seat here, its feet
+    /// nearer to the seat than half a figure on both axes? The mask can't say: a
+    /// back-turned desk's chair is walkable.
+    pub(crate) fn is_on_a_seat(&self, p: Point) -> bool {
+        let desks = self
+            .home_desks
+            .iter()
+            .map(|d| desk_walk_anchor_facing(d.at, d.facing, self.inner));
+        let places = self
+            .waypoints
+            .iter()
+            .filter_map(|w| seated_foot_cell(w.kind.furniture(), w.pos, self.inner));
+        desks.chain(places).any(|seat| {
+            p.x.abs_diff(seat.x) < CHARACTER_SPRITE_W / 2
+                && p.y.abs_diff(seat.y) < CHARACTER_SPRITE_H / 2
+        })
+    }
+
+    /// Whether an agent may stop at `p`: on floor its legs reach, off every seat.
+    pub(crate) fn may_stop_at(&self, p: Point) -> bool {
+        self.is_walkable(p.x, p.y) && self.reachable.reaches(p) && !self.is_on_a_seat(p)
+    }
+
     /// The visible top window-wall band height in px: [`wall_band_h`] of this
     /// layout's margin, for the render sites that only hold the layout.
     pub(crate) fn wall_band_h(&self) -> u16 {
@@ -709,52 +741,45 @@ impl SceneLayout {
     }
 
     /// The pantry counter's size, or the `COMPACT_COUNTER` fallback
-    /// when no pantry exists — `approach_point`'s signature needs SOME
-    /// size even on pantry-less floors, where it is never consulted.
+    /// when no pantry exists — `approach_cells` needs SOME size even on
+    /// pantry-less floors, where it is never consulted.
     pub(crate) fn pantry_counter_size(&self) -> Size {
         self.pantry.map_or(COMPACT_COUNTER, |p| p.counter_size)
     }
 
-    /// Where an agent's sprite RENDERS when it visits furniture `kind` at `pos`
-    /// (the walk goal for an obstacle, the seat cell for a seat), on the side
-    /// nearest `origin` facing `facing`.
-    pub(crate) fn stand_point(
+    /// Where furniture `kind` at `pos` facing `facing` can be visited from
+    /// ([`approach::approach_cells`]).
+    pub(crate) fn approach_cells(
         &self,
-        kind: WaypointKind,
+        kind: Furniture,
         pos: Point,
-        origin: Point,
         facing: Facing,
-    ) -> Point {
-        stand_point(
-            kind,
-            pos,
-            self.pantry_counter_size(),
-            &self.walkable,
-            origin,
-            facing,
-            &self.reachable,
-        )
+    ) -> impl Iterator<Item = Point> {
+        let footing = approach::Footing {
+            mask: &self.walkable,
+            reachable: &self.reachable,
+            pantry_counter_size: self.pantry_counter_size(),
+        };
+        approach::approach_cells(footing, kind, pos, facing)
     }
 
-    /// A\*'s goal cell when an agent at `origin` visits furniture `kind` at
-    /// `pos` facing `facing`. Callers MUST honor its `== pos` "no valid
-    /// approach" sentinel — skip the furniture this cycle rather than route to it.
+    /// Which of its [`Self::approach_cells`] an agent at `origin` visits
+    /// furniture `kind` at `pos` by: the nearest, but one on a seat only where
+    /// there is no other. A seat's own are all beside one.
     pub(crate) fn approach_point(
         &self,
         kind: Furniture,
         pos: Point,
         origin: Point,
         facing: Facing,
-    ) -> Point {
-        approach_point(
-            kind,
-            pos,
-            facing,
-            self.pantry_counter_size(),
-            &self.walkable,
-            origin,
-            &self.reachable,
-        )
+    ) -> Option<Point> {
+        let stands = !furniture_def(kind).occupies_pos;
+        self.approach_cells(kind, pos, facing).min_by_key(|&c| {
+            (
+                stands && self.is_on_a_seat(c),
+                approach::squared_distance(c, origin),
+            )
+        })
     }
 }
 

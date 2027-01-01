@@ -2,7 +2,8 @@ use super::*;
 use crate::tui::geometry::CellArea;
 
 /// A scene carrying an OpenClaw gateway presence and nothing else, so its diff
-/// against [`no_presence`] is the lobster alone.
+/// against [`no_presence`] is the lobster alone, except while it comes or goes,
+/// when the elevator opens for it.
 fn gateway_scene(
     liveness: pixtuoid_core::state::DaemonLiveness,
     entered_at: SystemTime,

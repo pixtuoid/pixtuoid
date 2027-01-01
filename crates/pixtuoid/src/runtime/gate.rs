@@ -1,8 +1,7 @@
 //! The connection-gate functional core — the pure heart of `reducer_task`'s
 //! event/presence/sweep loop. `driver.rs::reducer_task` is the thin imperative
 //! shell that wires the tokio channels to these functions; nothing here touches
-//! IO, tokio, or the clock (`now` is a parameter), so the gate decision itself
-//! is measured and mutation-checked rather than living in the excluded shell.
+//! IO, tokio, or the clock (`now` is a parameter), so a test needs no runtime.
 
 use std::collections::HashSet;
 use std::time::SystemTime;
@@ -99,6 +98,7 @@ pub(crate) fn apply_gated_presence(
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::Date;
     use pixtuoid_core::harness::WireLine;
 
     use super::*;
@@ -189,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn hook_events_for_a_connected_source_render() {
+    fn a_connected_sources_hook_payload_registers() {
         assert_eq!(
             drive_hook_gate(kimi_payload("PreToolUse"), &["kimi"], &["kimi"]),
             (1, 1)
@@ -249,13 +249,6 @@ mod tests {
         assert_eq!(event_source(&scene, &empty), Some("claude-code"));
     }
 
-    fn utc_day(now: SystemTime) -> jiff::civil::Date {
-        jiff::Timestamp::try_from(now)
-            .expect("a time inside jiff's range")
-            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
-            .date()
-    }
-
     /// Through the gate as the tailer sends it, a declaration passing or falling
     /// by its slot's source as any event does.
     #[test]
@@ -292,7 +285,7 @@ mod tests {
         ];
         for (row, events, tokens) in rows {
             let mut scene = SceneState::uniform(8);
-            let mut reducer = Reducer::new().counting(utc_day);
+            let mut reducer = Reducer::new().counting(|_| Date::MIN);
             let mut gate_logged = HashSet::new();
             for (ev, connected) in events {
                 apply_gated_event(
@@ -315,10 +308,9 @@ mod tests {
     fn the_sweep_tick_retires_a_day_that_has_passed() {
         let cs = ConnectedSources::new(HashSet::new());
         let mut scene = SceneState::uniform(8);
-        let mut reducer = Reducer::new().counting(utc_day);
+        let mut reducer = Reducer::new().counting(|_| Date::MAX);
+        scene.today = Some(pixtuoid_core::state::Today::new(Date::MIN, 1, 1));
         let now = SystemTime::now();
-        let yesterday = utc_day(now).yesterday().expect("a date");
-        scene.today = Some(pixtuoid_core::state::Today::new(yesterday, 1, 1));
         reconcile_sweep_tick(&mut reducer, &mut scene, &cs, |_| true, now);
         assert_eq!(scene.today, None);
     }

@@ -6,8 +6,7 @@
     },
     {
       "match": { "toolResultContains": "{note}" },
-      "response": { "content": "pong" },
-      "latency": 300
+      "response": { "content": "pong" }
     }
   ]
 }

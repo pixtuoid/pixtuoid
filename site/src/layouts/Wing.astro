@@ -139,24 +139,15 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
 <script is:inline>
   (function () {
     const links = Array.from(document.querySelectorAll('[data-toc-link]'));
-    window.__pixSpy(
-      links.map(function (a) {
-        return document.getElementById(a.dataset.tocLink);
-      }),
-      // Where a jump to the heading lands it, give or take a subpixel.
-      function (heading) {
-        const page = getComputedStyle(document.documentElement);
-        const margin = getComputedStyle(heading).scrollMarginTop;
-        return parseFloat(page.scrollPaddingTop) + parseFloat(margin) + 1;
-      },
-      function (heading) {
-        links.forEach(function (a) {
-          if (heading && a.dataset.tocLink === heading.id)
-            a.setAttribute('aria-current', 'location');
-          else a.removeAttribute('aria-current');
-        });
-      }
-    );
+    const headings = links.map(function (a) {
+      return document.getElementById(a.dataset.tocLink);
+    });
+    window.__pixScrollspy(headings, function (current) {
+      links.forEach(function (a, i) {
+        if (i === current) a.setAttribute('aria-current', 'location');
+        else a.removeAttribute('aria-current');
+      });
+    });
   })();
 </script>
 
@@ -172,6 +163,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     justify-content: center;
     align-items: start;
   }
+  /* anchored headings stand off the sticky nav, which the page's scroll-padding clears */
   .wing :global(.prose h2),
   .wing :global(.prose h3) {
     scroll-margin-top: 1.5rem;
@@ -376,7 +368,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     fill: var(--led);
     visibility: hidden;
   }
-  /* Plays once the figure is in view, and ends inside blog.spec.ts's MOTION_LIMIT_S. */
+  /* Plays once the figure is in view, and ends inside tests/e2e/motion.ts's MOTION_LIMIT_S. */
   .wing :global(.reveal.in .fig-budget__now) {
     animation: fig-now 4s linear;
   }

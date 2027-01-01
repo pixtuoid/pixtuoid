@@ -10,7 +10,9 @@ does **not** bundle the binary.
 - **Manage Sources** — lists every agent CLI Pixtuoid knows about (Claude Code,
   Codex, Copilot, …) with its connection state, whether the CLI is
   detected on this machine, and any health warning. Press **Enter** to
-  connect/disconnect the selected one (disconnect asks to confirm).
+  connect/disconnect the selected one (disconnect asks to confirm). For a
+  CLI that isn't detected, the only change offered is a disconnect, while it is
+  connected.
 - **Start Floating Window** — launches `pixtuoid floating`, the always-on-top
   desktop office.
 
@@ -18,9 +20,10 @@ does **not** bundle the binary.
 
 Install the `pixtuoid` binary by any route of its [install guide](https://pixtuoid.dev/#install).
 
-The extension auto-detects it via your login shell's `PATH`, then the common
-Homebrew / Cargo / `~/.local/bin` locations. If yours lives elsewhere, set
-**Pixtuoid Binary** in the extension preferences to its absolute path.
+The extension auto-detects it on your shell's `PATH`, then in the common
+Homebrew / Cargo / `~/.local/bin` locations. If it lives elsewhere, set
+**Pixtuoid Binary** in the extension preferences to its absolute path. Where a
+connect runs an agent CLI's own command, Pixtuoid finds it in the same places.
 
 ## How it works
 

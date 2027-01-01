@@ -467,10 +467,7 @@ mod tests {
         let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(100);
         let id = AgentId::from_parts("claude-code", "s");
         let agent = HoverTarget::Agent(id);
-        let key = DaemonInstanceKey::new(
-            "openclaw",
-            pixtuoid_core::state::DaemonInstanceId::new("18789").expect("non-empty"),
-        );
+        let key = crate::creatures::openclaw_key("18789");
         let mascot = HoverTarget::Mascot(key.clone());
         let pet = HoverTarget::Pet(PetHover {
             kind: PetKind::Cat,

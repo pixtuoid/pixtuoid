@@ -21,7 +21,7 @@ A repo-specific iteration loop for visually redesigning a decoration in `pixtuoi
 3. `./target/release/examples/snapshot /tmp/snap.png`
 4. Crop the render, either way:
    - `uv run --locked -- python3 scripts/crop-snapshot.py /tmp/snap.png --scale 3 -q <quadrant>`; its `QUADRANTS` table is the zone map.
-   - Skip the quadrant guessing and the Python step: `snapshot --crop-furniture <piece>` (`crates/pixtuoid/examples/snapshot/encode.rs` lists the pieces) or `--crop-agent <label|session>` renders a `CROP_WINDOW` already centred on the target.
+   - Skip the quadrant guessing and the Python step: `snapshot --crop-furniture <piece>` (its `--help` lists the pieces) or `--crop-agent <label|session>` renders a `CROP_WINDOW` already centred on the target.
 5. Read the cropped PNG, critique it, and go back to step 1.
 6. When the [self-critique checklist](#self-critique-checklist--before-sending-a-render-to-the-user) passes, send the crop to the user with a short caption. The user is the final judge of "does it look like a fridge / coffee machine / etc."
 7. `cargo build --release --workspace` to rebuild the live binary too. Never skip it: step 2 does not rebuild the main binary, so `./target/release/pixtuoid run` shows no sprite change until the workspace is rebuilt. Skipping it is how "I changed the sprite but nothing happened in the live TUI" bugs get filed.
@@ -69,7 +69,7 @@ Symptoms of weak identity:
 
 When a sprite changes size:
 
-1. Update the decoration's footprint in the `furniture_def(Furniture)` geometry table in `crates/pixtuoid-scene/src/layout/decor.rs`, the single source of footprint and visual: `mask::build_walkable_mask` (waypoints via `approach::obstacle_footprint`), `approach.rs` and the z-sort read it. Never hardcode a `(w, h)` at the mask stamp site; it would diverge from the table that `stand_point`/approach and render-centering read.
+1. Update the decoration's footprint in the `furniture_def(Furniture)` geometry table in `crates/pixtuoid-scene/src/layout/decor.rs`, the single source of footprint and visual: `mask::build_walkable_mask` (waypoints via `approach::obstacle_footprint`), `approach.rs` and the z-sort read it. Never hardcode a `(w, h)` at the mask stamp site; it would diverge from the table that `approach_cells` and render-centering read.
    - The pantry counter is the exception: its row has no footprint, because its size scales with the terminal's width. `approach::obstacle_footprint` returns `PantryRoom::counter_size` for it instead, which `layout/compute.rs` picks from `LARGE_COUNTER` or `COMPACT_COUNTER` (`layout/rooms/pantry.rs`).
 2. A non-waypoint obstacle (plant, wall decor, pod decor) is stamped from its `FurnitureDef` row too, via `furniture_def(kind.furniture()).footprint`, not an inline literal, so the same table edit covers it.
 3. Run `just test -p pixtuoid-scene`. The `walkable_is_one_connected_region` check (`layout/placement_sweep.rs`, run by `every_swept_office_holds_its_invariants`) checks connectivity only: it sweeps buffer sizes × seeds and asserts every walkable pixel is reachable from the door threshold. `narrow_band_connectivity_boundary_scan` reruns the same check at the step-1 widths that discrete grid skips. A sprite grown over an unchanged footprint can still pass both, so check the footprint against the art in the snapshot loop with `--debug-walkable`.

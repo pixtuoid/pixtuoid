@@ -254,20 +254,18 @@ fn footer_shows_source_death_warning() {
     let scene = scene_with(vec![idle("/f/0.jsonl", 0, t0())], 16);
     let mut r = build(140, 44, vec![]);
     let frames = RenderFrames {
-        warning: Some(
-            "claude-code source died — its agents are frozen; restart pixtuoid (see log)".into(),
-        ),
+        warning: Some("claude-code source died".into()),
         ..Default::default()
     };
-    r.set_frames(frames, t0());
+    r.set_frames(frames);
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
-        text.contains("source died") && text.contains("restart pixtuoid"),
+        text.contains("source died"),
         "the footer must surface a dead source (#157); footer row:\n{}",
         text.lines().last().unwrap_or("")
     );
-    r.set_frames(RenderFrames::default(), t0());
+    r.set_frames(RenderFrames::default());
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -282,16 +280,10 @@ fn source_death_warning_survives_floor_transition() {
     let mut r = build(120, 44, vec![]);
     let mut now = t0();
     r.render(&scene, now).unwrap();
-    r.set_frames(
-        RenderFrames {
-            warning: Some(
-                "claude-code source died — its agents are frozen; restart pixtuoid (see log)"
-                    .into(),
-            ),
-            ..Default::default()
-        },
-        now,
-    );
+    r.set_frames(RenderFrames {
+        warning: Some("claude-code source died".into()),
+        ..Default::default()
+    });
     r.navigate_floor(1, now);
     now += Duration::from_millis(200); // mid-transition
     r.render(&scene, now).unwrap();
@@ -303,54 +295,21 @@ fn source_death_warning_survives_floor_transition() {
     );
 }
 
+/// A slide's frame has its own flush, so an open panel shows over it too.
 #[test]
-fn version_popup_active_during_floor_transition() {
+fn an_open_panel_shows_over_a_floor_slide() {
     let scene = two_floor_scene();
     let mut r = build(120, 44, vec![]);
-    let mut now = t0();
-    r.render(&scene, now).unwrap();
-    r.set_frames(
-        RenderFrames {
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        now,
-    );
-    r.navigate_floor(1, now);
-    now += Duration::from_millis(200); // mid-transition
-    r.render(&scene, now).unwrap();
+    r.render(&scene, t0()).unwrap();
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
+    r.navigate_floor(1, t0());
+    r.render(&scene, t0() + Duration::from_millis(200)).unwrap();
     assert!(r.transition().is_some(), "still mid-transition");
-    assert!(
-        r.last_popup_scale() > 0.0,
-        "version popup must keep animating through a floor transition"
-    );
-}
-
-#[test]
-fn help_overlay_renders_during_floor_transition() {
-    let scene = two_floor_scene();
-    let mut r = build(120, 44, vec![]);
-    let mut now = t0();
-    r.render(&scene, now).unwrap();
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        now,
-    );
-    r.navigate_floor(1, now);
-    now += Duration::from_millis(200);
-    r.render(&scene, now).unwrap();
-    assert!(r.transition().is_some());
     let text = frame_text(r.frame_buffer());
-    assert!(
-        text.contains("Keyboard"),
-        "help overlay must paint over a floor transition"
-    );
+    assert!(text.contains("Keyboard"), "no help over the slide:\n{text}");
 }
 
 #[test]
@@ -358,7 +317,7 @@ fn a_too_small_slide_footers_the_destination_floor() {
     let cap = 16;
     let scene = scene_with(
         vec![
-            running("/d/0.jsonl", 0, "Grep x", t0()),
+            running("/d/0.jsonl", 0, "Grep: x", t0()),
             slot(AgentId::from_transcript_path("/d/1.jsonl"), 1, 0, t0()),
         ],
         cap,
@@ -391,7 +350,6 @@ fn transition_on_too_small_terminal_clears_state_and_lands() {
         .expect("transition render on a tiny terminal must not panic");
     assert!(r.cached_layout().is_none());
     assert!(r.drawn_pet().is_none());
-    assert_eq!(r.last_popup_scale(), 0.0);
     assert!(
         r.transition().is_none(),
         "the too-small gate should land (cancel) the stuck transition"
@@ -425,35 +383,6 @@ fn current_floor_clamps_when_floor_count_drops() {
         r.current_floor(),
         0,
         "current_floor clamps when floors shrink"
-    );
-}
-
-#[test]
-fn theme_picker_renders_during_floor_transition() {
-    let scene = two_floor_scene();
-    let mut r = build(140, 48, vec![]);
-    let mut now = t0();
-    r.render(&scene, now).unwrap();
-    r.set_frames(
-        RenderFrames {
-            appearance: crate::panels::ui_state::AppearanceFrame {
-                open: true,
-                shown: crate::panels::ui_state::AppearancePick::default(),
-            },
-            ..Default::default()
-        },
-        now,
-    );
-    r.navigate_floor(1, now);
-    now += Duration::from_millis(200);
-    r.render(&scene, now).unwrap();
-    assert!(r.transition().is_some(), "still mid-transition");
-    let text = frame_text(r.frame_buffer());
-    assert!(
-        pixtuoid_scene::theme::ALL_THEMES
-            .iter()
-            .any(|t| text.contains(t.display_name)),
-        "theme picker must paint over a floor transition; frame:\n{text}"
     );
 }
 

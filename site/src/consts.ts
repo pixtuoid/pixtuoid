@@ -33,11 +33,13 @@ export const THEME_BG: Record<ThemeId, string> = {
   dracula: '#282a36',
 };
 
-// The dimmer's opacity over the hero, and over the whole page while it holds still:
-// the lightest dim global.css's --office-ink tokens are tuned for. OfficeBackdrop
-// emits it into #dimmer's CSS as `--dim-rest`, Statusline derives its
-// 'lights N%' readout from it (100·(1 − DIM_RESTING)).
-export const DIM_RESTING = 0.74;
+// The dimmer's opacity at which the bare text over the office clears WCAG AA with
+// little to spare (smoke.spec.ts's sweeps grade it), so the office shows as much as
+// that text allows: the most the hero gets, and the level where scrolling doesn't
+// drive it (reduced motion, no script). It straddles a JS↔CSS boundary:
+// OfficeBackdrop emits it into #dimmer's CSS as `--dim-rest`, Statusline derives its
+// 'lights N%' readout from it (100·(1 − DIM_BARE_TEXT)).
+export const DIM_BARE_TEXT = 0.74;
 
 // The live offices' paint gate, in ms: pixtuoid-scene's PAINT_FRAME, whose test pins it.
 export const FRAME_MS = 33;
@@ -87,7 +89,7 @@ interface WeatherShot {
 }
 
 // A chip's `data-weather` is guaranteed to resolve in-canvas by the Rust-side
-// `weather_gallery_manifest_matches_the_weather_enum` set-equality test.
+// `weather_gallery_manifest_matches_the_weather_enum` test.
 const WEATHERS: WeatherShot[] = weatherData as WeatherShot[];
 
 // A chip of the live office, which draws it: it names no asset.
@@ -119,10 +121,10 @@ export interface ShowcaseChannel {
   id: string; // slug; hash target #showcase-<id> — ALSO the features.json row's `channel` value
   label: string; // monitor label (channel number is derived from manifest order)
   kind: 'clip' | 'variant-set' | 'live';
-  asset?: string; // clip: demos/<asset>.mp4 [+ .webm] + <asset>-poster.png
-  // clip: intrinsic dims (CLS); live: the office's LAYOUT units — the vibing
-  // "camera", where smaller = closer zoom. MUST match media.json's poster job
-  // or the static poster and the live canvas reframe on the crossfade.
+  asset?: string; // clip: what CLIP_SOURCES and clipPoster name its files by, in public/demos/
+  // live channel only: the office's LAYOUT units — the vibing "camera", where
+  // smaller = closer zoom. MUST match media.json's poster job or the static poster
+  // and the live canvas reframe on the crossfade.
   w?: number;
   h?: number;
   variants?: StillVariant[];

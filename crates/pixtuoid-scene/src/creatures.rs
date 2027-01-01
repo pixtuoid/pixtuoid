@@ -16,15 +16,16 @@ use pixtuoid_core::source::daemon::DaemonInstanceKey;
 use pixtuoid_core::state::{ActivityState, DaemonState};
 
 use crate::anim::{FULL_TICK_MS, Timing, elapsed_ms};
+use crate::door::DoorWindow;
+use crate::footer::activity;
 use crate::layout::{Point, SceneLayout};
 use crate::pathfind::{snap_point_to_walkable, snap_point_where};
 use crate::pet::PetKind;
 use crate::physics::{
-    Gait, OCTILE_STRAIGHT_COST, Segment, WALK_ACCEL, WalkProfile, octile_path_len, walk_arrived,
-    walk_profile_for, walk_progress,
+    Gait, OCTILE_STRAIGHT_COST, Segment, WALK_ACCEL, octile_path_len, walk_profile_for,
 };
 use crate::pose::STALE_RESUME_GAP_BASE_MS;
-use crate::walk::Planner;
+use crate::walk::{OneShotLeg, Planner, WalkLeg};
 
 /// How close a resting spot must be to an idle agent's desk to count as "napping
 /// beside them" — sized to the desk's footprint plus a creature's width, so it
@@ -36,7 +37,7 @@ const NAP_NEAR_DESK_PX: i32 = 16;
 pub(crate) fn naps_here(layout: &SceneLayout, agents: &[AgentSlot], at: Point) -> bool {
     agents
         .iter()
-        .filter(|a| matches!(a.state, ActivityState::Idle) && a.exiting_at.is_none())
+        .filter(|a| matches!(activity(a), Some(ActivityState::Idle)))
         .filter_map(|a| layout.home_desk_of(a))
         .any(|d| {
             (i32::from(at.x) - i32::from(d.at.x)).abs() <= NAP_NEAR_DESK_PX
@@ -169,48 +170,31 @@ pub(crate) struct Ground<'a> {
     pub(crate) planner: Planner<'a>,
 }
 
-/// One frozen leg: when it began, its timing, and the polyline it follows.
-#[derive(Debug, Clone)]
-struct Walk {
-    started_at: SystemTime,
-    profile: WalkProfile,
-    path: Vec<Point>,
+/// The leg from `from` to `to` on `ground` at `gait`, set off at `now`; `None`
+/// with no way there.
+fn plan_leg(
+    from: Point,
     to: Point,
-}
-
-impl Walk {
-    /// `from` to `to` on `ground` at `gait`, from `now`; `None` with no way
-    /// there.
-    fn plan(
-        from: Point,
-        to: Point,
-        gait: Gait,
-        ground: &mut Ground<'_>,
-        now: SystemTime,
-    ) -> Option<Self> {
-        // The router answers an unroutable pair with the straight line through
-        // whatever stands between: only a reachable pair walks.
-        let reach = &ground.layout.reachable;
-        if !reach.reaches(from) || !reach.reaches(to) {
-            return None;
-        }
-        let planner = &mut ground.planner;
-        let path = (planner.router).route(&ground.layout.walkable, from, to, to);
-        let len = octile_path_len(&path);
-        (len > 0).then(|| Walk {
-            started_at: now,
+    gait: Gait,
+    ground: &Ground<'_>,
+    now: SystemTime,
+) -> Option<OneShotLeg> {
+    // The router answers an unroutable pair with the straight line through
+    // whatever stands between: only a reachable pair walks.
+    let reach = &ground.layout.reachable;
+    if !reach.reaches(from) || !reach.reaches(to) {
+        return None;
+    }
+    let planner = ground.planner;
+    let path = planner.router.route(ground.layout, from, to, to);
+    let len = octile_path_len(&path);
+    (len > 0).then(|| OneShotLeg {
+        started_at: now,
+        leg: WalkLeg {
             profile: planner.timed(walk_profile_for(len, gait)),
-            path,
-            to,
-        })
-    }
-
-    /// Where on its path it is at `now`; `None` once it has arrived.
-    fn segment(&self, now: SystemTime) -> Option<Segment> {
-        let elapsed = elapsed_ms(now, self.started_at);
-        (!walk_arrived(&self.profile, elapsed))
-            .then(|| Segment::on_route(&self.path, walk_progress(&self.profile, elapsed)))
-    }
+            path: path.into(),
+        },
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -223,9 +207,12 @@ enum Phase {
         since: SystemTime,
         walked_ms: u64,
     },
-    Walking(Walk),
-    /// Walking out, gone on arrival.
-    Leaving(Walk),
+    /// Walking in from the elevator.
+    Entering(OneShotLeg),
+    Walking(OneShotLeg),
+    /// Walking out, no longer drawn on arrival and gone once the elevator has
+    /// shut behind it.
+    Leaving(OneShotLeg),
     /// Lifted by a pointer, at `at`: off the floor, so it neither rests nor
     /// roams until set down.
     Carried {
@@ -249,6 +236,9 @@ pub(crate) struct CreatureWalk {
     /// The roams begun: the next destination is draw `roams + 1`.
     roams: u64,
     advanced_at: SystemTime,
+    /// Whether its last step sideways was to the west: the way a pet faces on a
+    /// stretch straight up or down, at rest and in hand.
+    heads_west: bool,
 }
 
 impl CreatureWalk {
@@ -263,6 +253,7 @@ impl CreatureWalk {
             seed,
             roams: 0,
             advanced_at: now,
+            heads_west: true,
         }
     }
 
@@ -272,16 +263,16 @@ impl CreatureWalk {
         from: Point,
         seed: u64,
         roam: Roam,
-        ground: &mut Ground<'_>,
+        ground: &Ground<'_>,
         started_at: SystemTime,
         now: SystemTime,
     ) -> Self {
         let mut walk = Self::at_home(ground.layout, seed, now);
         if let Phase::Resting { at: home, .. } = walk.phase
-            && let Some(w) = Walk::plan(from, home, roam.gait, ground, started_at)
-            && w.segment(now).is_some()
+            && let Some(w) = plan_leg(from, home, roam.gait, ground, started_at)
+            && !w.arrived(now)
         {
-            walk.phase = Phase::Walking(w);
+            walk.phase = Phase::Entering(w);
         }
         walk
     }
@@ -291,9 +282,23 @@ impl CreatureWalk {
         matches!(self.phase, Phase::Leaving(_) | Phase::Gone)
     }
 
+    /// While the elevator is open for its walk in or out.
+    pub(crate) fn door_window(&self) -> Option<DoorWindow> {
+        match &self.phase {
+            Phase::Entering(w) => Some(w.way_in()),
+            Phase::Leaving(w) => Some(w.way_out()),
+            _ => None,
+        }
+    }
+
     /// Whether it is on a leg at `now`.
     pub(crate) fn walks_at(&self, now: SystemTime) -> bool {
         self.stance(now).is_some_and(|s| s.walking.is_some())
+    }
+
+    /// Whether a pet on this walk faces west.
+    pub(crate) fn heads_west(&self) -> bool {
+        self.heads_west
     }
 
     /// Whether a pointer holds it.
@@ -301,26 +306,20 @@ impl CreatureWalk {
         matches!(self.phase, Phase::Carried { .. })
     }
 
-    /// Whether it has walked out.
+    /// Whether it has walked out and the elevator has shut.
     pub(crate) fn gone(&self) -> bool {
         matches!(self.phase, Phase::Gone)
     }
 
     /// Turn and walk out to `exit` from wherever it is at `now`, set down
     /// first if in hand; with no way there it is simply gone.
-    pub(crate) fn leave(
-        &mut self,
-        exit: Point,
-        roam: Roam,
-        ground: &mut Ground<'_>,
-        now: SystemTime,
-    ) {
+    pub(crate) fn leave(&mut self, exit: Point, roam: Roam, ground: &Ground<'_>, now: SystemTime) {
         if let Phase::Carried { at } = self.phase {
             self.set_down(at, ground.layout, now);
         }
         self.phase = match self.stance(now) {
             Some(Stance { at, .. }) => {
-                Walk::plan(at, exit, roam.gait, ground, now).map_or(Phase::Gone, Phase::Leaving)
+                plan_leg(at, exit, roam.gait, ground, now).map_or(Phase::Gone, Phase::Leaving)
             }
             None => Phase::Gone,
         };
@@ -339,7 +338,7 @@ impl CreatureWalk {
                 *since = now;
                 *walked_ms = 0;
             }
-            Phase::Walking(w) | Phase::Leaving(w) => w.started_at += held,
+            Phase::Entering(w) | Phase::Walking(w) | Phase::Leaving(w) => w.started_at += held,
             Phase::Carried { .. } | Phase::Gone => {}
         }
         self.advanced_at = now;
@@ -367,7 +366,7 @@ impl CreatureWalk {
         self.advanced_at = now;
     }
 
-    /// Where it is at `now`, without advancing it; `None` once gone.
+    /// Where it is at `now`, without advancing it; `None` once out.
     fn stance(&self, now: SystemTime) -> Option<Stance> {
         let walk = match &self.phase {
             Phase::Resting { at, .. } | Phase::Carried { at } => {
@@ -376,34 +375,44 @@ impl CreatureWalk {
                     walking: None,
                 });
             }
-            Phase::Walking(w) | Phase::Leaving(w) => w,
+            Phase::Entering(w) | Phase::Walking(w) | Phase::Leaving(w) => w,
             Phase::Gone => return None,
         };
-        Some(match walk.segment(now) {
-            Some(segment) => Stance {
-                at: segment.at(),
-                walking: Some(segment),
-            },
-            None => Stance {
-                at: walk.to,
-                walking: None,
-            },
+        let segment = walk.leg.segment(elapsed_ms(now, walk.started_at));
+        let walking = (!walk.arrived(now)).then_some(segment);
+        (walking.is_some() || !self.leaving()).then(|| Stance {
+            at: segment.at(),
+            walking,
         })
     }
 
-    /// Re-seated at its latest draw on `layout` from `now`, its points stale,
-    /// rather than replaying the walks that would have taken it there.
-    pub(crate) fn reseat(&mut self, layout: &SceneLayout, now: SystemTime) {
-        self.phase = match self.phase {
-            Phase::Leaving(_) | Phase::Gone => Phase::Gone,
+    /// At rest from `now` where it stands or where its walk was heading, and
+    /// gone if that was out: a walk nobody saw end is not replayed.
+    fn settle(&mut self, now: SystemTime) {
+        let at = match &self.phase {
+            Phase::Leaving(_) | Phase::Gone => {
+                self.phase = Phase::Gone;
+                return;
+            }
             // the pointer still holds it
-            Phase::Carried { at } => Phase::Carried { at },
-            _ => Phase::Resting {
-                at: walkable_target(layout, self.seed, self.roams),
-                since: now,
-                walked_ms: 0,
-            },
+            Phase::Carried { .. } => return,
+            Phase::Resting { at, .. } => *at,
+            Phase::Entering(w) | Phase::Walking(w) => w.leg.end(),
         };
+        self.phase = Phase::Resting {
+            at,
+            since: now,
+            walked_ms: 0,
+        };
+    }
+
+    /// [Settled](Self::settle) at its latest draw on a new `layout`, on which
+    /// a point of the last one may lie in furniture.
+    pub(crate) fn reseat(&mut self, layout: &SceneLayout, now: SystemTime) {
+        self.settle(now);
+        if let Phase::Resting { at, .. } = &mut self.phase {
+            *at = walkable_target(layout, self.seed, self.roams);
+        }
     }
 
     /// Advanced to `timing`; `None` once a leaving creature is out.
@@ -412,27 +421,28 @@ impl CreatureWalk {
     /// the beat ([`Phase::Resting`]): a still tier starts none, while a walk
     /// under way finishes on the wall clock. Unadvanced past
     /// [`STALE_RESUME_GAP_BASE_MS`] its floor was off screen, and it
-    /// [re-seats](Self::reseat).
+    /// [settles](Self::settle).
     pub(crate) fn step(
         &mut self,
         roam: Roam,
-        ground: &mut Ground<'_>,
+        ground: &Ground<'_>,
         timing: Timing,
     ) -> Option<Stance> {
         let Timing { now, beat } = timing;
         if elapsed_ms(now, self.advanced_at) > STALE_RESUME_GAP_BASE_MS {
-            self.reseat(ground.layout, now);
+            self.settle(now);
         }
         self.advanced_at = now;
+        let shut_behind = self.door_window().is_none_or(|door| door.over(now));
         match &self.phase {
-            Phase::Walking(w) if w.segment(now).is_none() => {
+            Phase::Entering(w) | Phase::Walking(w) if w.arrived(now) => {
                 self.phase = Phase::Resting {
-                    at: w.to,
+                    at: w.leg.end(),
                     since: w.started_at,
-                    walked_ms: w.profile.duration_ms,
+                    walked_ms: w.leg.profile.duration_ms,
                 };
             }
-            Phase::Leaving(w) if w.segment(now).is_none() => self.phase = Phase::Gone,
+            Phase::Leaving(_) if shut_behind => self.phase = Phase::Gone,
             _ => {}
         }
         if let Phase::Resting {
@@ -444,9 +454,7 @@ impl CreatureWalk {
         {
             self.roams += 1;
             let dest = walkable_target(ground.layout, self.seed, self.roams);
-            self.phase = (dest != at && ground.layout.reachable.reaches(dest))
-                .then(|| Walk::plan(at, dest, roam.gait, ground, now))
-                .flatten()
+            self.phase = plan_leg(at, dest, roam.gait, ground, now)
                 // nowhere to go this time: rest out another spell
                 .map_or(
                     Phase::Resting {
@@ -457,7 +465,13 @@ impl CreatureWalk {
                     Phase::Walking,
                 );
         }
-        self.stance(now)
+        let stance = self.stance(now)?;
+        if let Some(segment) = stance.walking
+            && segment.to().x != segment.from().x
+        {
+            self.heads_west = segment.to().x < segment.from().x;
+        }
+        Some(stance)
     }
 
     /// This rest's length, about [`Roam::rest_ms`] and seeded per roam so two
@@ -540,6 +554,20 @@ pub(crate) fn openclaw_key(port: &str) -> DaemonInstanceKey {
         pixtuoid_core::source::openclaw::SOURCE_NAME,
         pixtuoid_core::state::DaemonInstanceId::new(port).expect("a port is an id"),
     )
+}
+
+/// Brings up the OpenClaw gateway on `port` in `scene` at `at`, and returns its key.
+#[cfg(test)]
+pub(crate) fn gateway_at(scene: &mut SceneState, port: &str, at: SystemTime) -> DaemonInstanceKey {
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
+    let key = openclaw_key(port);
+    apply_presence(
+        scene,
+        &key,
+        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
+        at,
+    );
+    key
 }
 
 /// The walkable cell the mascot enters from / leaves to: the elevator
@@ -703,17 +731,16 @@ mod tests {
         motion: Motion,
         (from_ms, to_ms): (u64, u64),
     ) -> Vec<Option<Stance>> {
-        let mut router = AStarRouter::new();
-        let mut ground = Ground {
+        let ground = Ground {
             layout,
             planner: Planner {
-                router: &mut router,
+                router: &AStarRouter,
                 motion,
             },
         };
         (from_ms..to_ms)
             .step_by(PAINT_FRAME_MS as usize)
-            .map(|ms| walk.step(roam, &mut ground, motion.timing(at(ms))))
+            .map(|ms| walk.step(roam, &ground, motion.timing(at(ms))))
             .collect()
     }
 
@@ -799,7 +826,7 @@ mod tests {
 
     /// The walker's own ground: a walking creature is always on a cell its
     /// router routes, and a resting one on clear floor no sprite paints over,
-    /// from its home, through its roams, and re-seated after its floor was
+    /// from its home, through its roams, and settled after its floor was
     /// off screen; the narrow offices whose walls close off pockets too.
     #[test]
     fn a_creature_walks_routed_ground_and_rests_on_clear_floor() {
@@ -920,8 +947,8 @@ mod tests {
         );
     }
 
-    /// A floor back on screen after a while re-seats its creatures where they
-    /// would rest, rather than replaying the walks it missed.
+    /// A floor back on screen after a while settles its creatures where they
+    /// stood or were heading, rather than replaying the walks it missed.
     #[test]
     fn an_off_screen_floor_resumes_without_replaying_its_walks() {
         let pack = test_pack();
@@ -943,7 +970,7 @@ mod tests {
         assert_eq!(
             first.at,
             walkable_target(&l, 5, roams),
-            "re-seated at its latest draw"
+            "settled where it stood or was heading"
         );
         assert!(
             resumed
@@ -1005,25 +1032,13 @@ mod tests {
         }
     }
 
-    fn gateway(
-        scene: &mut SceneState,
-        port: &str,
-        liveness: DaemonLiveness,
-        entered_ms: u64,
-        seen_ms: u64,
-    ) {
-        scene.insert_daemon(
-            pixtuoid_core::source::openclaw::SOURCE_NAME,
-            DaemonInstanceId::new(port).expect("non-empty"),
-            DaemonPresence {
-                liveness,
-                active_sessions: 0,
-                last_seen: at(seen_ms),
-                entered_at: at(entered_ms),
-                in_flight_turns: Default::default(),
-                current_pid: Some(1),
-            },
-        );
+    /// The office once its gateway, up since `at(0)`, stops at `at(ms)`.
+    fn stopped_gateway(ms: u64) -> SceneState {
+        use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
+        let mut scene = SceneState::default();
+        let key = gateway_at(&mut scene, "18789", at(0));
+        apply_presence(&mut scene, &key, DaemonPresenceUpdate::GatewayDown, at(ms));
+        scene
     }
 
     /// A petted pet holds still where it stands, and walks on from there.
@@ -1130,11 +1145,10 @@ mod tests {
         let pack = test_pack();
         let roam = Roam::pet(pack.inner().stride(PetKind::Cat.walk_anim()));
         let l = layout(192, 80);
-        let mut router = AStarRouter::new();
-        let mut ground = Ground {
+        let ground = Ground {
             layout: &l,
             planner: Planner {
-                router: &mut router,
+                router: &AStarRouter,
                 motion: Motion::Full,
             },
         };
@@ -1143,7 +1157,7 @@ mod tests {
         let held = loop {
             ms += PAINT_FRAME_MS;
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             if s.walking.is_some() {
                 break s;
@@ -1155,14 +1169,14 @@ mod tests {
             ms += PAINT_FRAME_MS;
             walk.hold(at(ms));
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             assert_eq!(s.at, held.at, "it moved while petted");
         }
         let rest = loop {
             ms += PAINT_FRAME_MS;
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             if s.walking.is_none() {
                 break s.at;
@@ -1274,6 +1288,122 @@ mod tests {
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
     }
 
+    /// An agent leaving mid-tool keeps no pet awake, unlike one at work: the
+    /// dog, which naps by no desk, sleeps at every rest while the others idle.
+    #[test]
+    fn a_leaving_agents_last_tool_keeps_no_pet_awake() {
+        use crate::character::test_support::make_slot;
+        use pixtuoid_core::AgentId;
+        let agent = |name: &str, state| make_slot(AgentId::from_transcript_path(name), state);
+        let dog = Pet::defaulted(PetKind::Dog);
+        for (exiting_at, rest) in [
+            (Some(at(0)), PetKind::Dog.sleep_anim()),
+            (None, PetKind::Dog.sit_anim()),
+        ] {
+            let mut scene = SceneState::uniform(4);
+            for slot in [
+                AgentSlot {
+                    exiting_at,
+                    ..agent("/runs.jsonl", ActivityState::Running { item: None })
+                },
+                agent("/idles.jsonl", ActivityState::Idle),
+            ] {
+                scene.agents.insert(slot.agent_id, slot);
+            }
+            let mut office = Office::new(192, 80);
+            let mut rests: Vec<Piece> = (0..60_000)
+                .step_by(PAINT_FRAME_MS as usize)
+                .map(|ms| {
+                    let pet = office.frame(&scene, Some(&dog), None, ms).pet;
+                    pet.expect("drawn").anim_name
+                })
+                .filter(|&anim| anim != PetKind::Dog.walk_anim().piece())
+                .collect();
+            rests.dedup();
+            assert_eq!(rests, [rest], "leaving: {}", exiting_at.is_some());
+        }
+    }
+
+    /// Whether `p` faces east as it is drawn.
+    fn drawn_facing_east(pack: &OfficeArt, p: &crate::sim::PetPlacement) -> bool {
+        faces_east(pack, &pack.piece(p.anim_name).frames()[p.frame_idx]) != p.flip
+    }
+
+    /// A pet that stops goes on facing the way it walked.
+    #[test]
+    fn a_pet_that_stops_faces_where_it_walked() {
+        use crate::character::test_support::make_slot;
+        use pixtuoid_core::AgentId;
+        let pack = test_pack();
+        let mut office = Office::new(192, 80);
+        // somebody at work, so the cat sits, its eye open
+        let id = AgentId::from_transcript_path("/works.jsonl");
+        let mut scene = SceneState::uniform(4);
+        scene
+            .agents
+            .insert(id, make_slot(id, ActivityState::Running { item: None }));
+        let cat = Pet::defaulted(PetKind::Cat);
+        let mut walked = None;
+        let (mut west, mut east) = (0, 0);
+        for ms in (0..600_000).step_by(PAINT_FRAME_MS as usize) {
+            let p = office
+                .frame(&scene, Some(&cat), None, ms)
+                .pet
+                .expect("drawn");
+            let facing = drawn_facing_east(&pack, &p);
+            if p.anim_name == PetKind::Cat.walk_anim().piece() {
+                walked = Some(facing);
+                continue;
+            }
+            assert_eq!(p.anim_name, PetKind::Cat.sit_anim(), "premise: it sits");
+            let Some(walked) = walked.take() else {
+                continue;
+            };
+            assert_eq!(
+                facing, walked,
+                "facing east, as it stopped at +{ms}ms and as it last walked"
+            );
+            if walked { east += 1 } else { west += 1 }
+        }
+        assert!(
+            west > 0 && east > 0,
+            "the stops sampled end walks both ways: {west}/{east}"
+        );
+    }
+
+    /// A pet petted on its way goes on facing the way it walked.
+    #[test]
+    fn a_petted_pet_faces_where_it_walked() {
+        let pack = test_pack();
+        let mut office = Office::new(192, 80);
+        let scene = SceneState::default();
+        let dog = Pet::defaulted(PetKind::Dog);
+        let walking_at = (0..300_000)
+            .step_by(PAINT_FRAME_MS as usize)
+            .find(|&ms| {
+                let p = office
+                    .frame(&scene, Some(&dog), None, ms)
+                    .pet
+                    .expect("drawn");
+                p.anim_name == PetKind::Dog.walk_anim().piece() && drawn_facing_east(&pack, &p)
+            })
+            .expect("the dog walks east");
+        let ms = walking_at + PAINT_FRAME_MS;
+        let petting = PetState {
+            petted_at: at(ms),
+            kind: PetKind::Dog,
+        };
+        let p = office
+            .frame(&scene, Some(&dog), Some(&petting), ms)
+            .pet
+            .expect("drawn");
+        assert_eq!(p.anim_name, PetKind::Dog.sit_anim(), "premise: it sits");
+        assert!(
+            drawn_facing_east(&pack, &p),
+            "petted, it turned to the west"
+        );
+    }
+
     fn lobsters(f: &SimFrame) -> Vec<(Point, Piece)> {
         f.mascots.iter().map(|m| (m.pos, m.anim_name)).collect()
     }
@@ -1304,7 +1434,7 @@ mod tests {
         let mut before = SceneState::uniform(4);
         before.agents.insert(in_id, arriving);
         before.agents.insert(out_id, leaving);
-        gateway(&mut before, "18789", DaemonLiveness::UP, 0, 0);
+        gateway_at(&mut before, "18789", at(0));
         let mut after = before.clone();
         if let Some(slot) = after.agents.get_mut(&out_id) {
             slot.exiting_at = Some(at(exit_ms));
@@ -1344,6 +1474,69 @@ mod tests {
         }
     }
 
+    /// On a held clock whoever sets off is at once where it was going, though
+    /// the clock that stamps it runs on: an agent called back from an errand,
+    /// one coming in, and a mascot coming in, past a door that stays shut.
+    #[test]
+    fn on_a_held_clock_whoever_sets_off_is_where_it_was_going() {
+        use crate::character::test_support::make_slot;
+        use crate::pose::Pose;
+        use pixtuoid_core::AgentId;
+        use pixtuoid_core::state::{ActivityState, FloorDesk};
+        let agent = |name: &str, desk: usize, arrived: SystemTime| AgentSlot {
+            desk: Some(FloorDesk::new(0, desk)),
+            arrived_at: Some(arrived),
+            ..make_slot(AgentId::from_transcript_path(name), ActivityState::Idle)
+        };
+        let called = agent("/called.jsonl", 0, at(0));
+        let called_id = called.agent_id;
+        let mut before = SceneState::uniform(4);
+        before.agents.insert(called_id, called);
+        let seen = |paused: bool| {
+            let mut office = Office::new(192, 80);
+            let mut held = 10_000;
+            while !matches!(
+                office.frame(&before, None, None, held).poses[&called_id],
+                Some(Pose::AtWaypoint { .. })
+            ) {
+                held += PAINT_FRAME_MS;
+                assert!(held < 600_000, "premise: it goes on an errand");
+            }
+            let since = at(held + 5_000);
+            let newcomer = agent("/in.jsonl", 1, since);
+            let in_id = newcomer.agent_id;
+            let mut after = before.clone();
+            after.agents.insert(in_id, newcomer);
+            gateway_at(&mut after, "18789", at(held + 5_000));
+            let slot = after.agents.get_mut(&called_id).expect("inserted");
+            slot.state = ActivityState::Running { item: None };
+            slot.state_started_at = since;
+            office.conditions.paused = paused;
+            let f = office.frame(&after, None, None, held);
+            (
+                [called_id, in_id].map(|id| f.poses[&id]),
+                f.mascots.iter().map(|m| m.anim_name).collect::<Vec<_>>(),
+                f.door_frame,
+            )
+        };
+        let (running, mascots, _) = seen(false);
+        assert!(
+            running
+                .iter()
+                .all(|p| matches!(p, Some(Pose::Walking { .. })))
+                && mascots.is_empty(),
+            "premise: on a clock that runs on, each still has its way to go: {running:?}, {mascots:?}"
+        );
+        assert_eq!(
+            seen(true),
+            (
+                [Some(Pose::SeatedTyping), Some(Pose::SeatedIdle)],
+                vec![Piece::LobsterRest],
+                0
+            )
+        );
+    }
+
     /// A gateway's mascot walks in from the elevator once its stagger is up,
     /// and walks out from where it stands when the gateway dies — on past the
     /// roster dropping it, until it is through the door.
@@ -1351,15 +1544,13 @@ mod tests {
     fn a_mascot_walks_in_and_out_through_the_elevator() {
         let mut office = Office::new(192, 80);
         let mut up = SceneState::default();
-        gateway(&mut up, "18789", DaemonLiveness::UP, 0, 0);
+        gateway_at(&mut up, "18789", at(0));
         let delay = mascot_enter_delay(mascot_seed(
             pixtuoid_core::source::openclaw::SOURCE_NAME,
             &DaemonInstanceId::new("18789").expect("non-empty"),
         ));
-        let mut long_up = SceneState::default();
-        gateway(&mut long_up, "18789", DaemonLiveness::UP, 0, 0);
         assert_eq!(
-            lobsters(&Office::new(192, 80).frame(&long_up, None, None, 600_000))[0].1,
+            lobsters(&Office::new(192, 80).frame(&up, None, None, 600_000))[0].1,
             Piece::LobsterRest,
             "first seen long after its walk-in, it rests at home"
         );
@@ -1390,8 +1581,7 @@ mod tests {
             ms += PAINT_FRAME_MS;
             stood = lobsters(&office.frame(&up, None, None, ms))[0].0;
         }
-        let mut down = SceneState::default();
-        gateway(&mut down, "18789", DaemonLiveness::Down, 0, ms);
+        let down = stopped_gateway(ms);
         ms += PAINT_FRAME_MS;
         let (out, anim) = lobsters(&office.frame(&down, None, None, ms))[0];
         assert_eq!(anim, Piece::LobsterWalk, "it walks out");
@@ -1422,14 +1612,57 @@ mod tests {
             );
         }
         assert!(walking_out > 0, "it walks on after the roster drops it");
+        ms += 1_000;
+        assert_eq!(office.frame(&gone, None, None, ms).door_frame, 0);
         assert!(
             office.session.floor().ctx.creatures.is_empty(),
-            "and its walk with it"
+            "its walk goes once the elevator has shut"
         );
         assert!(
             lobsters(&office.frame(&down, None, None, ms + PAINT_FRAME_MS)).is_empty(),
             "a gone gateway does not walk back in"
         );
+    }
+
+    /// The elevator opens for a gateway's mascot as it does for a person: while
+    /// it steps off into the room and again as it walks out, not while it rests.
+    #[test]
+    fn the_elevator_opens_for_a_mascot_coming_and_going() {
+        let mut office = Office::new(192, 80);
+        let delay = mascot_enter_delay(mascot_seed(
+            pixtuoid_core::source::openclaw::SOURCE_NAME,
+            &DaemonInstanceId::new("18789").expect("non-empty"),
+        ));
+        let mut up = SceneState::default();
+        gateway_at(&mut up, "18789", at(0));
+        for ms in (delay..delay + 500).step_by(PAINT_FRAME_MS as usize) {
+            let f = office.frame(&up, None, None, ms);
+            assert_eq!(f.mascots[0].anim_name, Piece::LobsterWalk, "premise");
+            assert_ne!(f.door_frame, 0, "shut {} ms into its way in", ms - delay);
+        }
+
+        let down_ms = 60_000;
+        let resting = office.frame(&up, None, None, down_ms);
+        assert_eq!(resting.mascots[0].anim_name, Piece::LobsterRest, "premise");
+        assert_eq!(resting.door_frame, 0, "open for a mascot at rest");
+
+        let down = stopped_gateway(down_ms);
+        let mut frames = (down_ms..down_ms + 120_000)
+            .step_by(PAINT_FRAME_MS as usize)
+            .skip(1)
+            .map(|ms| office.frame(&down, None, None, ms));
+        let last = (frames.by_ref())
+            .take_while(|f| !f.mascots.is_empty())
+            .last();
+        assert_eq!(
+            last.expect("it walks out").door_frame,
+            2,
+            "out at a shut door"
+        );
+        let swing: Vec<usize> = (frames.map(|f| f.door_frame))
+            .take_while(|&door| door != 0)
+            .collect();
+        assert!(swing.contains(&1), "shut in one go behind it: {swing:?}");
     }
 
     /// A gateway back up mid-walk-out drops its walk out and walks in again from
@@ -1442,14 +1675,13 @@ mod tests {
             &DaemonInstanceId::new("18789").expect("non-empty"),
         ));
         let mut up = SceneState::default();
-        gateway(&mut up, "18789", DaemonLiveness::UP, 0, 0);
+        gateway_at(&mut up, "18789", at(0));
         let mut ms = delay;
         while ms < 60_000 {
             ms += PAINT_FRAME_MS;
             office.frame(&up, None, None, ms);
         }
-        let mut down = SceneState::default();
-        gateway(&mut down, "18789", DaemonLiveness::Down, 0, ms);
+        let down = stopped_gateway(ms);
         for _ in 0..3 {
             ms += PAINT_FRAME_MS;
             assert_eq!(
@@ -1460,7 +1692,7 @@ mod tests {
 
         let back = ms + PAINT_FRAME_MS;
         let mut again = SceneState::default();
-        gateway(&mut again, "18789", DaemonLiveness::UP, back, back);
+        gateway_at(&mut again, "18789", at(back));
         assert!(
             lobsters(&office.frame(&again, None, None, back)).is_empty(),
             "its walk out is dropped, and it waits out its stagger"
@@ -1505,7 +1737,7 @@ mod tests {
         use crate::interact::{Figure, Gesture};
         let mut office = Office::new(192, 80);
         let mut up = SceneState::default();
-        gateway(&mut up, "18789", DaemonLiveness::UP, 0, 0);
+        gateway_at(&mut up, "18789", at(0));
         let mut ms = 60_000;
         office.frame(&up, None, None, ms);
         let layout = office
@@ -1538,8 +1770,7 @@ mod tests {
             "in hand"
         );
 
-        let mut down = SceneState::default();
-        gateway(&mut down, "18789", DaemonLiveness::Down, 0, ms);
+        let down = stopped_gateway(ms);
         ms += PAINT_FRAME_MS;
         let out = lobsters(&office.frame(&down, None, None, ms));
         let [(pos, anim)] = out[..] else {
@@ -1557,7 +1788,7 @@ mod tests {
         ));
         let back = ms + PAINT_FRAME_MS;
         let mut again = SceneState::default();
-        gateway(&mut again, "18789", DaemonLiveness::UP, back, back);
+        gateway_at(&mut again, "18789", at(back));
         for ms in (back..=back + delay).step_by(PAINT_FRAME_MS as usize) {
             office.session.floor_mut().grip(&Gesture::Carry(over));
             office.frame(&again, None, None, ms);
@@ -1576,7 +1807,7 @@ mod tests {
     fn every_narrow_layout_still_draws_its_mascot() {
         let min = crate::layout::min_layout_size();
         let mut scene = SceneState::default();
-        gateway(&mut scene, "18789", DaemonLiveness::UP, 0, 0);
+        gateway_at(&mut scene, "18789", at(0));
         let mut checked = 0u32;
         for w in (min.w..min.w + 24).step_by(3) {
             for h in (min.h..min.h + 24).step_by(3) {
@@ -1641,7 +1872,7 @@ mod tests {
         let mut office = Office::new(160, 120);
         let mut scene = SceneState::default();
         for port in ["18901", "18902"] {
-            gateway(&mut scene, port, DaemonLiveness::UP, 0, 0);
+            gateway_at(&mut scene, port, at(0));
         }
         let mut both = 0;
         for ms in (0..6_000).step_by(PAINT_FRAME_MS as usize) {
@@ -1679,13 +1910,19 @@ mod tests {
 
     /// Whether `f`'s eye (the bundled pack's `e`) sits east of its middle.
     fn faces_east(pack: &OfficeArt, f: &crate::sprite::Frame) -> bool {
-        let eye = pack.palette().get('e').flatten();
+        sits_east(pack, 'e', f)
+    }
+
+    /// Whether what `f` draws in `key` sits, on the whole, east of its middle.
+    fn sits_east(pack: &OfficeArt, key: char, f: &crate::sprite::Frame) -> bool {
+        let ink = pack.palette().get(key).flatten();
         let xs: Vec<u32> = (0..f.height())
             .flat_map(|y| (0..f.width()).map(move |x| (x, y)))
-            .filter(|&(x, y)| f.get(x, y).copied().flatten() == eye)
+            .filter(|&(x, y)| f.get(x, y).copied().flatten() == ink)
             .map(|(x, _)| u32::from(x))
             .collect();
-        !xs.is_empty() && xs.iter().sum::<u32>() * 2 > xs.len() as u32 * u32::from(f.width())
+        assert!(!xs.is_empty(), "nothing drawn in {key}");
+        xs.iter().sum::<u32>() * 2 > xs.len() as u32 * u32::from(f.width())
     }
 
     /// Every pet's walk faces east, the way `sim::pet_placement` flips it west. (Its
@@ -1741,6 +1978,28 @@ mod tests {
             let master = &pack.inner().variants_of(kind.walk_anim().piece())[&n];
             for (i, f) in master.frames().iter().enumerate() {
                 assert!(faces_east(&pack, f), "{name} {i} faces west");
+            }
+        }
+    }
+
+    /// Every pet's rest master faces west, the way `sim::pet_placement` flips
+    /// it east: told by the dark of its nose and its shut eye (the bundled
+    /// pack's `u`), since a sleeper shows no `e`.
+    #[test]
+    fn every_pet_rest_master_faces_west() {
+        let pack = test_pack();
+        let n = pack.max_density_variant();
+        for rest in PetKind::ALL
+            .iter()
+            .flat_map(|k| [k.sit_anim(), k.sleep_anim()])
+        {
+            let master = &pack.inner().variants_of(rest)[&n];
+            for (i, f) in master.frames().iter().enumerate() {
+                assert!(
+                    !sits_east(&pack, 'u', f),
+                    "{}@{n}x {i} faces east",
+                    rest.name()
+                );
             }
         }
     }

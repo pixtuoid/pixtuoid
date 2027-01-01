@@ -21,11 +21,16 @@ use clap::Parser;
 /// The subcommand's failure, which `main` reports through
 /// [`crate::report_fatal`].
 pub fn run() -> Result<()> {
+    // Asking is what turns a classic console's color codes on
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/ansi_support.rs#L7-L46),
+    // stderr's log lines included.
+    #[cfg(windows)]
+    let _ = crossterm::ansi_support::supports_ansi();
     crash::install_crash_hook();
     let (log_level, cmd) = Cli::parse().cmd_or_default();
 
     // Only the terminal `run` TUI needs the terminal's color: `floating` paints
-    // real RGB through its GPU surface, and every other command is plain text.
+    // real RGB through its GPU surface, and every other command reads without it.
     let is_run_tui = matches!(
         &cmd,
         Cmd::Run {
@@ -54,19 +59,27 @@ pub fn run() -> Result<()> {
                  --headless` for a text summary."
             ),
         }
+        // The office would be drawn into the file or pipe, over a blank terminal.
+        if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            anyhow::bail!(
+                "stdout is not a terminal, so there is nowhere to draw the office. Run \
+                 pixtuoid in a terminal (over ssh, `ssh -t`), or use `pixtuoid run \
+                 --headless` for a text summary."
+            );
+        }
     }
 
     // Rather than guess truecolor from a $TERM allowlist, ASK the terminal
     // (DECRQSS) when $COLORTERM hasn't declared it, and only WARN — never gate on
     // Unix (Windows hard-gates VT separately in `tui::mod`).
-    // $PIXTUOID_NO_TRUECOLOR_WARN is the escape hatch for a terminal we can't
+    // `NO_WARN_ENV` is the escape hatch for a terminal we can't
     // auto-detect. The query runs only inside `warn_zone`, so a healthy truecolor
     // session pays nothing.
     if crate::term::warn_zone(
         is_run_tui,
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         pixtuoid_core::platform::text_env("COLORTERM").as_deref(),
-        pixtuoid_core::platform::text_env("PIXTUOID_NO_TRUECOLOR_WARN").as_deref(),
+        pixtuoid_core::platform::text_env(crate::term::NO_WARN_ENV).as_deref(),
     ) && crate::term::query_truecolor().warrants_warning()
     {
         let _ = writeln!(
@@ -74,8 +87,8 @@ pub fn run() -> Result<()> {
             "⚠ pixtuoid: your terminal didn't confirm truecolor support — the \
              pixel-art office renders in 24-bit color and may look wrong. Use a \
              truecolor terminal (Windows Terminal, iTerm2, Ghostty, Alacritty, kitty, \
-             WezTerm), run `pixtuoid doctor` to check, or set \
-             PIXTUOID_NO_TRUECOLOR_WARN=1 to silence."
+             WezTerm), run `pixtuoid doctor` to check, or set {}=1 to silence.",
+            crate::term::NO_WARN_ENV
         );
     }
     let file_log = is_run_tui || matches!(&cmd, Cmd::Floating { .. });
@@ -169,11 +182,8 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
         }
         // homebrew-core contract: it exits 0 whatever it reports, and the
         // formula's `test do` reads its output only on that exit.
-        Cmd::Doctor { look, protocol } => {
-            let report = doctor::run(
-                &crate::run_log::LogLocation::from_env(),
-                crate::graphics::LookChoice::new(look, protocol),
-            )?;
+        Cmd::Doctor { look } => {
+            let report = doctor::run(&crate::run_log::LogLocation::from_env(), look)?;
             write!(crate::cli_stdout(), "{report}")?;
             None
         }
@@ -245,88 +255,80 @@ fn build_run_config(
     let cfg_path = config::config_path();
     let mut cfg_warnings = Vec::new();
     let (cfg, load_degraded) = config::load_with_status(&cfg_path, &mut cfg_warnings);
-    let theme = config::resolve_theme(&cfg, cli_paint.theme.as_deref(), &mut cfg_warnings)?;
-    let desk_cap = config::resolve_desk_cap(&cfg, cli_max_desks, &mut cfg_warnings);
-    let pets = config::resolve_pets(&cfg, &mut cfg_warnings);
-    let look = crate::graphics::LookChoice::new(
-        config::resolve_look(&cfg, cli_look.look, &mut cfg_warnings),
-        cli_look.protocol,
-    );
-    let motion = config::resolve_motion(&cfg, &mut cfg_warnings);
+    let settings = config::resolve(
+        &cfg,
+        cli_paint.theme.as_deref(),
+        cli_max_desks,
+        cli_look,
+        &mut cfg_warnings,
+    )?;
     let connected = sources::connected(&cfg);
     let first_run = sources::is_first_run(&connected, load_degraded);
-    if !headless {
-        // Config problems must reach stderr BEFORE any alternate screen / window,
-        // not just the log file. Headless already has a stderr tracing subscriber,
-        // so re-printing there would duplicate.
-        for w in &cfg_warnings {
-            let _ = writeln!(std::io::stderr(), "⚠ pixtuoid: {w}");
-        }
-    }
-    refresh_plugins(
+    converge_and_report(
+        &cfg_warnings,
         &connected,
         headless,
         sources::converge_owned,
+        |t| {
+            let diag = doctor::diagnose(t.core_source, "", None);
+            broken_install_warning(t.core_source, &diag, (t.presence_probe)())
+        },
         &mut std::io::stderr(),
     );
-    if !headless {
-        warn_broken_installs(&connected);
-    }
     Ok(runtime::RunConfig {
         socket,
-        desk_cap,
+        desk_cap: settings.desk_cap,
         headless,
         config_path: cfg_path,
-        theme,
-        pets,
+        theme: settings.theme,
+        pets: settings.pets,
         connected,
         log: crate::run_log::LogLocation::from_env(),
         drift,
         first_run,
-        audio: config::resolve_audio(&cfg),
-        look,
-        motion,
-        floating: config::resolve_floating(&cfg),
+        audio: settings.audio,
+        look: settings.look,
+        motion: settings.motion,
+        floating: settings.floating,
     })
 }
 
-/// Bring the connected sources' plugin files up to this build, then name on `out`
-/// each one whose CLI now has a newer plugin to load ([`sources::converge_owned`]).
-/// A headless run converges too, since its CLIs load the plugin, and leaves the
-/// naming to the converge's own log line.
-fn refresh_plugins(
+/// Bring the connected sources' plugin files up to this build, and tell an
+/// interactive user on `out`, before any alternate screen or window, what they
+/// would otherwise have to look for: each of `cfg_warnings`, each CLI with a newer
+/// plugin to load ([`sources::converge_owned`]), and each connected source whose
+/// install is `broken`, which renders zero sprites with no other hint.
+/// A headless run converges too, and prints none.
+fn converge_and_report(
+    cfg_warnings: &[String],
     connected: &std::collections::HashSet<String>,
     headless: bool,
     converge: impl FnOnce(&std::collections::HashSet<String>) -> Vec<&'static install::target::Target>,
+    broken: impl Fn(&install::target::Target) -> Option<String>,
     out: &mut impl Write,
 ) {
-    let refreshed = converge(connected);
     if headless {
+        // Its stderr is the log, which has the warnings and the refreshes.
+        converge(connected);
         return;
     }
-    for t in refreshed {
+    for w in cfg_warnings {
+        let _ = writeln!(out, "⚠ pixtuoid: {w}");
+    }
+    for t in converge(connected) {
         let notice = sources::refreshed_notice(t, &crate::panels::reconnect_pointer());
         let _ = writeln!(out, "{notice}");
     }
-}
-
-/// Warn on stderr when a CONNECTED source's hooks are installed but structurally
-/// BROKEN — it renders zero sprites with no other hint, so the passive user who
-/// never opens the Sources panel still learns. Iterates TARGETS, not the source
-/// registry: only an install-bearing source can be install-BROKEN.
-fn warn_broken_installs(connected: &std::collections::HashSet<String>) {
     for &t in install::TARGETS {
-        if !connected.contains(t.core_source) {
-            continue;
-        }
-        let diag = doctor::diagnose(t.core_source, "", None);
-        if let Some(line) = broken_install_warning(t.core_source, &diag, (t.presence_probe)()) {
-            let _ = writeln!(std::io::stderr(), "{line}");
+        if connected.contains(t.core_source)
+            && let Some(line) = broken(t)
+        {
+            let _ = writeln!(out, "{line}");
         }
     }
 }
 
-/// [`warn_broken_installs`]'s line for connected `source`, whose CLI `present`
+/// [`converge_and_report`]'s line for connected `source`, whose CLI `present`
 /// says this machine has, when its install is broken.
 fn broken_install_warning(
     source: &str,
@@ -378,20 +380,30 @@ mod tests {
 
     #[test]
     fn both_boot_modes_converge_and_only_an_interactive_one_prints() {
+        let opencode = &install::target::OPENCODE;
         for headless in [true, false] {
             let mut converged = false;
             let mut out = Vec::new();
-            refresh_plugins(
-                &std::collections::HashSet::new(),
+            converge_and_report(
+                &["unknown theme".into()],
+                &std::collections::HashSet::from([opencode.core_source.to_owned()]),
                 headless,
                 |_| {
                     converged = true;
-                    vec![&install::target::OPENCODE]
+                    vec![opencode]
                 },
+                |t| Some(format!("{} is broken", t.core_source)),
                 &mut out,
             );
             assert!(converged, "headless: {headless}");
-            assert_eq!(out.is_empty(), headless, "headless: {headless}");
+            let refreshed =
+                sources::refreshed_notice(opencode, &crate::panels::reconnect_pointer());
+            let told = format!("⚠ pixtuoid: unknown theme\n{refreshed}\nopencode is broken\n");
+            assert_eq!(
+                String::from_utf8(out).expect("UTF-8"),
+                if headless { "" } else { &told },
+                "headless: {headless}"
+            );
         }
     }
 }

@@ -51,7 +51,7 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
         }
     }
     fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
-        let cap = crate::source::first_sight::HEAD_BYTES as u64;
+        let cap = crate::source::decoder::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }
@@ -212,7 +212,7 @@ pub fn version_answer(out: &std::process::Output) -> Option<String> {
 
 /// How long a server the rig starts gets to come up.
 pub const BOOT: Duration = Duration::from_secs(60);
-/// How often a server that is coming up is asked whether it serves.
+/// How often [`wait_until`] asks.
 const POLL: Duration = Duration::from_millis(200);
 
 /// Waits up to `within` for `ready` to answer true; an error it returns ends
@@ -295,7 +295,7 @@ pub struct ServerStop {
     pub exit: ProcessExit,
     /// The pids the run's payloads stamped that still ran once the stop's grace
     /// ran out: a stop can exit 0 with its server up
-    /// (`hermes_cli/gateway.py:2025-2040` at hermes v0.22.5).
+    /// (`hermes_cli/gateway.py:1901-1917` at hermes v1.1.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlived: Vec<i32>,
 }
@@ -394,24 +394,34 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
     ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-permission-hermetic"),
     ("claude-code", "subagent-stop-hook-fg-hermetic"),
     ("claude-code", "subagent-stop-hook-hermetic"),
     ("claude-code", "workflow-hermetic"),
+    ("codewhale", "child-cancel-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),
+    ("copilot", "background-subagent-hermetic"),
     ("copilot", "child-error-hermetic"),
     ("copilot", "subagent-hermetic"),
+    ("copilot", "subagent-stop-hook-hermetic"),
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),
+    ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
+    ("kimi", "background-subagent-hermetic"),
+    ("kimi", "subagent-hermetic"),
+    ("kimi", "subagent-stop-hook-hermetic"),
     ("omp", "approve-hermetic"),
     ("omp", "ask-hermetic"),
+    ("omp", "move-hermetic"),
     ("omp", "nested-approve-hermetic"),
     ("omp", "new-session-hermetic"),
     ("omp", "permission-hermetic"),
+    ("omp", "plan-review-hermetic"),
     ("omp", "re-ask-hermetic"),
     ("omp", "resume-hermetic"),
     ("omp", "subagent-hermetic"),
@@ -425,7 +435,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
 
 /// The sources whose transcript lines decode to no event, so a transcript of
 /// theirs counts only for the watcher's first sight of it. The merge, replay and
-/// seeded-drive tests have no stream of its own to check, so each skips one
+/// registering-drive tests have no stream of its own to check, so each skips one
 /// ([`assert_skipped_eventless`]).
 pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
 
@@ -673,15 +683,26 @@ const ID_FAMILIES: &[IdFamily] = &[
         seen_in: "claude_code/fixtures/subagent-hermetic",
         renamed: &[("agent-a8074a27caeedb715", "agent-a615cb511b5899d39")],
     },
+    // A session's, a permission's or a form's.
     IdFamily {
-        name: "opencode-session",
+        name: "opencode",
         key: None,
-        pattern: r"ses_[0-9A-Za-z]{26}",
-        seen_in: "opencode/fixtures/tool-run-hermetic",
-        renamed: &[(
-            "ses_eabb87c3cffeVHXkPkR0sAM6MD",
-            "ses_eab5376a1ffezRy0f5TzOmUH7a",
-        )],
+        pattern: r"(?:ses|per|frm)_([0-9A-Za-z]{26})",
+        seen_in: "opencode/fixtures/ask-hermetic",
+        renamed: &[
+            (
+                "ses_eabb87c3cffeVHXkPkR0sAM6MD",
+                "ses_eab5376a1ffezRy0f5TzOmUH7a",
+            ),
+            (
+                "per_2ae6fb88a001q3ETqMZ3RCLZAw",
+                "per_2af00c87f001Iy8vK5Gx82BR1J",
+            ),
+            (
+                "frm_2ae702ad0001FxyAf0xpQWL0kd",
+                "frm_2c7782a1a001nJhhqfACrVxBFI",
+            ),
+        ],
     },
     IdFamily {
         name: "codewhale-session",
@@ -718,9 +739,9 @@ const ID_FAMILIES: &[IdFamily] = &[
         )],
     },
     // `new_session_id`'s timestamped id (`session_rules/session_ids.py:56-60` at
-    // v0.23.3), which a delegated child carries, where a gateway-bound session
+    // v1.1.2), which a delegated child carries, where a gateway-bound session
     // carries `hermes-session`'s derived `local-` id
-    // (`persistence/authority/bindings.py:47-49` at v0.23.3).
+    // (`persistence/authority/bindings.py:47-49` at v1.1.2).
     IdFamily {
         name: "hermes-stamped-session",
         key: None,
@@ -1253,13 +1274,16 @@ mod tests {
     /// only its ids and clocks reads as unchanged.
     #[test]
     fn every_kept_clock_is_masked_whole() {
+        use crate::harness::Drive;
         use crate::harness::merge::Stamp;
         use crate::harness::reads::WRITE_STAMPS;
         const HOOKS: &str = "the hook streams";
         let mut kept: BTreeSet<String> = BTreeSet::new();
         for capture in captures(&crate::harness::sources_root()) {
             for file in jsonl_files_under(&capture.dir) {
-                let Some(stamp) = Stamp::of_file(&capture.source, &file) else {
+                let Some(stamp) = Drive::for_file(&capture.source, &file)
+                    .and_then(|d| Stamp::of(&capture.source, d.kind()))
+                else {
                     continue;
                 };
                 let keeper = match stamp {
@@ -1559,14 +1583,14 @@ mod tests {
 
     #[test]
     fn a_capture_has_one_transcript_or_says_what_it_found() {
-        // codex admits every path, so only the hook-payloads rule keeps its hooks out.
+        // codex refuses no path, so only the hook-payloads rule keeps its hooks out.
         let d = tempfile::tempdir().expect("tempdir");
         assert_eq!(transcript_in("codex", d.path()), Err(vec![]));
         let rollout = d.path().join("rollout.jsonl");
-        std::fs::write(&rollout, "{}").expect("write");
-        std::fs::write(d.path().join(HOOK_PAYLOADS), "{}").expect("write");
+        std::fs::write(&rollout, "{}\n").expect("write");
+        std::fs::write(d.path().join(HOOK_PAYLOADS), "{}\n").expect("write");
         assert_eq!(transcript_in("codex", d.path()), Ok(rollout.clone()));
-        std::fs::write(d.path().join("rollout-stale.jsonl"), "{}").expect("write");
+        std::fs::write(d.path().join("rollout-stale.jsonl"), "{}\n").expect("write");
         let stale = transcript_in("codex", d.path()).expect_err("two transcripts");
         assert_eq!(stale.len(), 2, "{stale:?}");
         assert!(stale.contains(&rollout));

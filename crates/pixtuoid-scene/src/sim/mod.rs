@@ -19,7 +19,6 @@ use pixtuoid_core::state::{ActivityState, DaemonLiveness, DaemonState, FloorLoca
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
 use crate::anim::{Beat, Timing};
-use crate::badge::{BadgeTone, tone_of};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
     CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
@@ -27,18 +26,16 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
-use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF};
-use crate::pathfind::Router;
+use crate::footer::{RungKind, activity};
+use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
+use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
-use crate::pose::{self, Pose, PoseHistory};
+use crate::pose::{self, Pose};
 use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
-use anchors::{
-    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_rank_offset_x,
-    waypoint_top_left, with_breath,
-};
+use anchors::{badge_anchor, inside_insets, mark_top_left, with_breath};
 use seat::{Seat, settle_seat};
 
 pub(crate) mod anchors;
@@ -49,8 +46,6 @@ pub use anchors::seated_top_left;
 
 /// The mutable world state one `sim_step` advances.
 pub(crate) struct SimStores<'a> {
-    pub router: &'a mut dyn Router,
-    pub history: &'a mut PoseHistory,
     pub walks: &'a mut HashMap<AgentId, WalkState>,
     pub vacancy_dim: &'a mut VacancyDim,
     pub offline_dim: &'a mut VacancyDim,
@@ -276,7 +271,7 @@ pub struct SimFrame {
     pub(crate) neon_stutter: bool,
     /// In-progress speech bubbles after this tick's venue update.
     pub(crate) chitchat_bubbles: Vec<ChitchatBubble>,
-    /// Agents observed walking back with coffee this tick — the caller
+    /// Agents that took a coffee at the counter this tick — the caller
     /// persists them into its `CoffeeState`.
     pub(crate) new_coffee_carriers: Vec<AgentId>,
     /// Waypoint indices with an occupant this tick — drives the appliance
@@ -312,10 +307,8 @@ pub(crate) struct SimInputs<'a> {
     pub(crate) world: FloorInputs<'a>,
     pub(crate) pack: &'a OfficeArt,
     pub(crate) layout: &'a SceneLayout,
-    /// Carrier → fetch time of each desk cup.
+    /// Owner → fetch time of each coffee, in hand or on a desk.
     pub(crate) coffee: &'a HashMap<AgentId, SystemTime>,
-    /// [`FloorCtx::door_anim_max_ms`](crate::floor::FloorCtx::door_anim_max_ms).
-    pub(crate) door_anim_max_ms: u64,
 }
 
 /// Advance the world one tick WITHOUT painting, into the [`SimFrame`] every
@@ -326,7 +319,6 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         pack,
         layout,
         coffee,
-        door_anim_max_ms,
     } = inputs;
     let FloorInputs {
         scene: floor_scene,
@@ -358,11 +350,16 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         timing,
     );
 
+    let planner = crate::walk::Planner {
+        router: &AStarRouter,
+        motion: conditions.setting_off(),
+    };
     // The AUTHORITATIVE pose derivation, ONCE per frame: it runs the
-    // advance_wander / walk_path / history side effects, and placement
+    // advance_wander / walk_path / drawn_at side effects, and placement
     // resolution below looks the result up instead of re-deriving. The
     // `exiting_at` filter is INTENTIONALLY absent — an exiting agent's pose is
     // still needed to place its character.
+    let mut new_coffee_carriers = Vec::new();
     let poses: HashMap<AgentId, Option<Pose>> = agents
         .iter()
         .map(|a| {
@@ -371,15 +368,17 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
                 now,
                 layout,
                 &mut pose::RouteCtx {
-                    planner: crate::walk::Planner {
-                        router: &mut *stores.router,
-                        motion: conditions.motion,
-                    },
-                    history: &mut *stores.history,
+                    planner,
                     walks: &mut *stores.walks,
                     next_change: &mut next_change,
                 },
             );
+            if let (Some(pose), Some(walk)) = (&p, stores.walks.get_mut(&a.agent_id)) {
+                let leaves_with_one = a.exiting_at.is_some() && coffee.contains_key(&a.agent_id);
+                if walk.move_coffee(pose, leaves_with_one) {
+                    new_coffee_carriers.push(a.agent_id);
+                }
+            }
             (a.agent_id, p)
         })
         .collect();
@@ -396,8 +395,8 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         })
         .collect();
 
-    let (characters, waypoint_visitors, new_coffee_carriers, occupied_waypoints) =
-        resolve_characters(&agents, &poses, layout, pack, coffee, timing.beat);
+    let (characters, waypoint_visitors, occupied_waypoints) =
+        resolve_characters(&agents, &poses, layout, pack, stores.walks, timing.beat);
 
     let chitchat_bubbles = chitchat::update_and_collect(
         stores.chitchat,
@@ -405,36 +404,33 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         &waypoint_visitors,
         now,
     );
-    let mut ground = Ground {
-        layout,
-        planner: crate::walk::Planner {
-            router: &mut *stores.router,
-            motion: conditions.motion,
-        },
-    };
-    let pet = pet_placement(&agents, pack, world, timing, &mut ground, stores.creatures);
+    let ground = Ground { layout, planner };
+    let pet = pet_placement(&agents, pack, world, timing, &ground, stores.creatures);
     let mascots = mascot_placements(
         scene,
         pack,
         timing,
-        &mut ground,
+        &ground,
         stores.creatures,
         &mut next_change,
     );
-    let desks = desk_props(&agents, layout, pack, coffee, conditions.motion, timing);
+    let desks = desk_props(
+        &agents,
+        layout,
+        pack,
+        (coffee, stores.walks),
+        conditions.motion,
+        timing,
+    );
 
-    let through_door: Vec<&AgentSlot> = agents
-        .iter()
-        .filter(|a| {
-            (stores.walks.get(&a.agent_id)).is_none_or(|w| w.walks_the_door(a.exiting_at.is_some()))
-        })
-        .collect();
-    let door_frame =
-        anchors::compute_door_frame_idx(through_door.iter().copied(), now, door_anim_max_ms);
-    if let Some(at) = anchors::door_changes_at(through_door.iter().copied(), now, door_anim_max_ms)
-    {
-        next_change.at(at);
-    }
+    let agent_windows = agents.iter().filter_map(|a| {
+        stores
+            .walks
+            .get(&a.agent_id)?
+            .door_window(layout.door_threshold)
+    });
+    let creature_windows = (stores.creatures.values()).filter_map(CreatureWalk::door_window);
+    let door_frame = crate::door::door_frame(agent_windows.chain(creature_windows), now);
     SimFrame {
         floor_place: floor_scene.floor_place(),
         agents,
@@ -528,7 +524,7 @@ fn pet_placement(
     pack: &OfficeArt,
     world: FloorInputs<'_>,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
 ) -> Option<PetPlacement> {
     let Timing { now, beat } = timing;
@@ -554,17 +550,18 @@ fn pet_placement(
     let hearts_rise = petted.is_some() && conditions.motion.motions_take_time();
     let Stance { at, walking } = walk.step(Roam::pet(stride), ground, timing)?;
     // a petted pet sits for it, even held mid-leg
-    let (anim_name, frame_idx, flip) = match walking.filter(|_| petted.is_none()) {
+    let (anim_name, frame_idx, drawn_west) = match walking.filter(|_| petted.is_none()) {
         Some(segment) => (
             walk_anim.piece(),
             pose::walk_frame(segment.travelled(), pack.piece(walk_anim.piece()), stride),
-            // its walk faces east
-            segment.to().x < segment.from().x,
+            // its walk is drawn facing east
+            false,
         ),
         None => {
             let all_idle = agents
                 .iter()
-                .all(|a| matches!(a.state, ActivityState::Idle));
+                .filter_map(activity)
+                .all(|doing| matches!(doing, ActivityState::Idle));
             let anim = if petted.is_none()
                 && (all_idle || (kind.sleeps_near_idle() && naps_here(layout, agents, at)))
             {
@@ -575,7 +572,8 @@ fn pet_placement(
             (
                 anim,
                 crate::pack::looping_frame_index(pack.piece(anim), beat),
-                false,
+                // its rests are drawn facing west
+                true,
             )
         }
     };
@@ -585,7 +583,7 @@ fn pet_placement(
         kind,
         pos,
         sort_row: creature_row(pos, size.h, walk.carried()),
-        flip,
+        flip: walk.heads_west() != drawn_west,
         anim_name,
         frame_idx,
         effects: pet_effects(
@@ -643,7 +641,7 @@ fn mascot_placements(
     scene: &SceneState,
     pack: &OfficeArt,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
     next_change: &mut SelfChange,
 ) -> Vec<MascotPlacement> {
@@ -675,12 +673,8 @@ fn mascot_placements(
                 let seed = mascot_seed(source, instance);
                 let enters_at =
                     presence.entered_at + Duration::from_millis(mascot_enter_delay(seed));
-                if now < enters_at {
-                    // Under Still it appears instead of walking in: shown a
-                    // wait late, it skips nothing.
-                    if ground.planner.motion.motions_take_time() {
-                        next_change.at(enters_at);
-                    }
+                if now < enters_at && ground.planner.motion.motions_take_time() {
+                    next_change.at(enters_at);
                     continue;
                 }
                 e.insert(CreatureWalk::arriving(
@@ -788,13 +782,13 @@ fn mascot_placements(
         .collect()
 }
 
-/// Each home desk's live props, from its occupant: the coffee it fetched and the
-/// tokens it has spent.
+/// Each home desk's live props, from its occupant: the tokens it has spent and
+/// the coffee it `fetched`, unless its walk has that in hand.
 fn desk_props(
     agents: &[AgentSlot],
     layout: &SceneLayout,
     pack: &OfficeArt,
-    coffee: &HashMap<AgentId, SystemTime>,
+    (fetched, walks): (&HashMap<AgentId, SystemTime>, &HashMap<AgentId, WalkState>),
     motion: crate::anim::Motion,
     timing: Timing,
 ) -> Vec<DeskProps> {
@@ -805,7 +799,10 @@ fn desk_props(
         .enumerate()
         .map(|(i, desk)| {
             let occupant = desk_occupant(agents, FloorLocalDeskIndex(i));
-            let fetched_at = occupant.and_then(|a| coffee.get(&a.agent_id));
+            let fetched_at = occupant
+                .map(|a| a.agent_id)
+                .filter(|id| !walks.get(id).is_some_and(|walk| walk.coffee_in_hand))
+                .and_then(|id| fetched.get(&id));
             let cup = fetched_at.map(|t| {
                 let fresh = now
                     .duration_since(*t)
@@ -925,24 +922,22 @@ pub(crate) const WALKS: [Walk; 3] = [WALK, WALK_BACK, WALK_COFFEE];
 
 /// Resolve every character's placement for this tick from the routed poses
 /// `sim_step` already derived. Returns the placements (paint maps them 1:1 to
-/// drawables), the waypoint visitors (for the chitchat venues), the agents seen
-/// carrying coffee, and the occupied waypoint indices.
+/// drawables), the waypoint visitors (for the chitchat venues), and the occupied
+/// waypoint indices.
 pub(crate) fn resolve_characters(
     agents: &[AgentSlot],
     poses: &HashMap<AgentId, Option<Pose>>,
     layout: &SceneLayout,
     pack: &OfficeArt,
-    coffee: &HashMap<AgentId, SystemTime>,
+    walks: &HashMap<AgentId, WalkState>,
     beat: Beat,
 ) -> (
     Vec<CharacterPlacement>,
     Vec<chitchat::Visitor>,
-    Vec<AgentId>,
     std::collections::HashSet<usize>,
 ) {
     let mut placements: Vec<(CharacterPlacement, Cues)> = Vec::new();
-    let mut new_coffee_carriers: Vec<AgentId> = Vec::new();
-    let mut wp_rank: HashMap<usize, usize> = HashMap::new();
+    let mut occupied_waypoints = std::collections::HashSet::new();
     let mut waypoint_visitors: Vec<chitchat::Visitor> = Vec::new();
     for (agent_idx, agent) in agents.iter().enumerate() {
         let Some(desk) = layout.home_desk_of(agent) else {
@@ -1001,19 +996,12 @@ pub(crate) fn resolve_characters(
                     pose::typing_frame(agent, beat, pack.piece(placement.anim_name));
                 placements.push((placement, cues));
             }
-            Pose::AtWaypoint { wp, kind } => {
+            Pose::AtWaypoint { wp, kind, dest } => {
                 if let Some(wp_obj) = layout.waypoints.get(wp) {
-                    let rank = *wp_rank.entry(wp).or_insert(0);
-                    wp_rank.insert(wp, rank + 1);
-                    let dx = waypoint_rank_offset_x(kind, rank);
-                    let stand = layout.stand_point(wp_obj.kind, wp_obj.pos, desk.at, wp_obj.facing);
-                    let seat = Seat::at_waypoint(kind, stand, wp_obj.facing);
-                    let upright_top_left = seat.render_top_left(CHARACTER_SPRITE_W);
+                    occupied_waypoints.insert(wp);
+                    let seat = Seat::of_visitor(wp_obj, dest);
+                    let top_left = seat.render_top_left(CHARACTER_SPRITE_W);
                     let (anim_name, flip_x) = seat.sprite_for(SEATED);
-                    let top_left = Point {
-                        x: upright_top_left.x.saturating_add_signed(dx),
-                        y: upright_top_left.y,
-                    };
                     if chitchat::supports_chitchat(kind) {
                         waypoint_visitors.push(chitchat::Visitor {
                             // The couch's seats collapse to ONE venue so it
@@ -1047,14 +1035,14 @@ pub(crate) fn resolve_characters(
             }
             Pose::AimlessAt { dest: at } | Pose::Held { at } => {
                 let held = matches!(p, Pose::Held { .. });
-                let top_left = waypoint_top_left(at, CHARACTER_SPRITE_W);
+                let top_left = upright_top_left(at, CHARACTER_SPRITE_W);
                 placements.push((
                     CharacterPlacement {
                         agent_idx,
                         sort_row: if held {
                             IN_HAND_ROW
                         } else {
-                            top_left.y + WALKING_Y_OFF
+                            top_left.y + UPRIGHT_Y_OFF
                         },
                         anim_name: Piece::Standing,
                         frame_idx: 0,
@@ -1070,20 +1058,9 @@ pub(crate) fn resolve_characters(
                     Cues::default(),
                 ));
             }
-            Pose::Walking {
-                segment,
-                mut carrying_coffee,
-            } => {
+            Pose::Walking { segment } => {
                 let (from, to, travelled) = (segment.from(), segment.to(), segment.travelled());
-                // Exit walks: core sets carrying_coffee=false (it holds no
-                // render-side state), but the coffee map knows better.
-                if agent.exiting_at.is_some() && coffee.contains_key(&agent.agent_id) {
-                    carrying_coffee = true;
-                }
-                if carrying_coffee {
-                    new_coffee_carriers.push(agent.agent_id);
-                }
-                let walker_top_left = walking_top_left(segment.at(), CHARACTER_SPRITE_W);
+                let walker_top_left = upright_top_left(segment.at(), CHARACTER_SPRITE_W);
                 let dx = i32::from(to.x) - i32::from(from.x);
                 let dy = i32::from(to.y) - i32::from(from.y);
                 // A glide on/off a seat (`to` is a foot-cell sitting down,
@@ -1103,7 +1080,7 @@ pub(crate) fn resolve_characters(
                 // walking_back always wins (no back-facing coffee sprite).
                 let walk: Walk = if going_back {
                     WALK_BACK
-                } else if carrying_coffee {
+                } else if (walks.get(&agent.agent_id)).is_some_and(|walk| walk.coffee_in_hand) {
                     WALK_COFFEE
                 } else {
                     WALK
@@ -1116,7 +1093,7 @@ pub(crate) fn resolve_characters(
                         agent_idx,
                         sort_row: match settle {
                             Some(seat) => seat.sort_row(),
-                            None => walker_top_left.y + WALKING_Y_OFF,
+                            None => walker_top_left.y + UPRIGHT_Y_OFF,
                         },
                         anim_name,
                         frame_idx: frame,
@@ -1160,22 +1137,19 @@ pub(crate) fn resolve_characters(
             fitted
         };
         let cap = cap_for(p, agent, pack);
-        // Off the badge's own tone and anchor, so in every pose the two agree on
+        // Off the badge's own state and anchor, so in every pose the two agree on
         // who waits and hold their places together.
-        let mark = (tone_of(agent) == BadgeTone::RequiresAction).then(|| {
+        let mark = (RungKind::of(agent) == RungKind::RequiresAction).then(|| {
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())
         });
         p.effects = character_effects(p.top_left, *cues, (cap, mark), beat);
     }
 
-    // wp_rank's keys ARE this tick's occupied waypoints — every AtWaypoint
-    // occupant registers a rank.
     (
         placements.into_iter().map(|(p, _)| p).collect(),
         waypoint_visitors,
-        new_coffee_carriers,
-        wp_rank.into_keys().collect(),
+        occupied_waypoints,
     )
 }
 
@@ -1212,8 +1186,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 }
 
 /// The outfit-determining seed for `agent`. Extracted so
-/// `FrameCache::note_outfit_seed` watches the mid-lifetime cwd backfill through
-/// the EXACT unknown-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
+/// `FrameCache::note_outfit_seed` watches a mid-lifetime change of cwd through
+/// the EXACT nameless-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
 /// uses; a second copy would drift.
 ///
 /// The wire's basename because it is all of a cwd that reaches a device, which
@@ -1221,8 +1195,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 /// `normalize_path_key`, whose fold is the host's: Windows only.
 pub(crate) fn outfit_seed_for(agent: &AgentSlot) -> u64 {
     match cwd_basename(&agent.cwd) {
-        Some(name) if !agent.unknown_cwd => basename_outfit_seed(&name.to_lowercase()),
-        _ => agent.agent_id.raw(),
+        Some(name) => basename_outfit_seed(&name.to_lowercase()),
+        None => agent.agent_id.raw(),
     }
 }
 
@@ -1259,15 +1233,15 @@ mod tests {
             "/work/\u{7}",
             long.as_str(),
         ] {
-            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd, false);
+            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd);
             assert_eq!(outfit_seed_for(&agent), seed_on_a_device(&agent), "{cwd}");
         }
     }
 
     #[test]
     fn a_cwd_basename_decides_its_outfit_wherever_it_is_checked_out() {
-        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app", false);
-        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP", false);
+        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app");
+        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP");
         assert_eq!(outfit_seed_for(&one), outfit_seed_for(&two));
     }
 

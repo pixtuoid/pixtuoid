@@ -7,6 +7,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::{paint_card_backing, to_color};
+use pixtuoid_scene::display::Icon;
+use pixtuoid_scene::display::text::{truncate, truncate_row};
 use pixtuoid_scene::theme::Theme;
 
 /// Uniform inner padding: the breathing room standing in for the removed border.
@@ -19,7 +21,7 @@ const PANEL_MIN_W: u16 = 4;
 const PANEL_MIN_H: u16 = 3;
 
 /// Rows at the bottom of `bounds` a panel may never occupy: the footer, the one
-/// persistent affordance (the quit and help hints). Without it a panel taller than
+/// persistent affordance (the quit hint). Without it a panel taller than
 /// the terminal clamps to `bounds.height` and paints straight over it. Reserved
 /// HERE rather than by shrinking each caller's `bounds`, because centering in a
 /// shorter box would also move every panel that already fits.
@@ -46,11 +48,11 @@ fn inner_rect(outer: Rect, has_title: bool) -> Rect {
     inner
 }
 
-/// THE pure geometry authority for a centered borderless popup: the scaled,
+/// THE pure geometry authority for a centered borderless popup: the
 /// bounds-clamped, guarded envelope + inner content rect + a content-cell →
 /// screen-rect mapping. No `Frame`, so the paint/click lockstep is a pure
-/// arithmetic test. Painter and click-target read the SAME value, so they cannot
-/// drift.
+/// arithmetic test: [`Panel::paint`] and a click target each compute one, alike
+/// only for the same width, rows and title.
 pub(crate) struct PanelGeometry {
     outer: Rect,
     inner: Rect,
@@ -58,22 +60,18 @@ pub(crate) struct PanelGeometry {
 
 impl PanelGeometry {
     /// `content_rows` is the content BELOW the title; the title row is added here.
-    /// `None` when the scaled envelope is under the minimum.
+    /// `None` when the envelope is under the minimum.
     pub(crate) fn compute(
         bounds: Rect,
         content_w: u16,
         content_rows: u16,
         title: Option<&str>,
-        scale: f32,
     ) -> Option<Self> {
-        let scale = scale.clamp(0.0, 1.0);
-        let full_w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
-        let full_h = content_rows
+        let w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
+        let h = content_rows
             .saturating_add(u16::from(title.is_some()))
             .saturating_add(2 * PANEL_PAD_Y)
             .min(bounds.height.saturating_sub(RESERVED_FOOTER_ROWS));
-        let w = (f32::from(full_w) * scale).round() as u16;
-        let h = (f32::from(full_h) * scale).round() as u16;
         if w < PANEL_MIN_W || h < PANEL_MIN_H {
             return None;
         }
@@ -97,43 +95,19 @@ impl PanelGeometry {
         self.inner
     }
 
-    /// Map a content cell — `row` below the title, `col`/`len` chars within
+    /// Map a content cell — `row` below the title, `col`/`len` cells within
     /// `inner` — to a clipped screen `Rect`.
     pub(crate) fn cell_rect(&self, row: u16, col: u16, len: u16) -> Option<Rect> {
         let inner = self.inner;
-        let x = inner.x + col;
-        let y = inner.y + row;
-        if x >= inner.right() || y >= inner.bottom() {
-            return None;
-        }
-        let width = len.min(inner.right() - x);
-        if width == 0 {
-            return None;
-        }
-        Some(Rect {
-            x,
-            y,
-            width,
+        let cells = Rect {
+            x: inner.x + col,
+            y: inner.y + row,
+            width: len,
             height: 1,
-        })
+        };
+        let shown = cells.intersection(inner);
+        (!shown.is_empty()).then_some(shown)
     }
-}
-
-/// The inner content WIDTH alone — height-independent, so a width-dependent row
-/// builder (word-wrap, marquee) can size before the row count is known. Pinned to
-/// agree with `compute(..)`'s `inner().width` by a test.
-fn panel_inner_width(bounds: Rect, content_w: u16, scale: f32) -> Option<u16> {
-    let scale = scale.clamp(0.0, 1.0);
-    let full_w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
-    let w = (f32::from(full_w) * scale).round() as u16;
-    if w < PANEL_MIN_W {
-        return None;
-    }
-    Some(if w <= PANEL_PAD_X * 2 {
-        w
-    } else {
-        w - PANEL_PAD_X * 2
-    })
 }
 
 /// The visible slice of a scrollable list + the hidden-below count for the cue.
@@ -146,7 +120,8 @@ pub(crate) struct ListWindow {
 /// Window a `list_len`-row list into a `viewport`-row region, following `selected`
 /// from `scroll`. On overflow, reserve the last line for the `⋮ N more ▾` cue —
 /// UNLESS the selection has reached the end (nothing below), then use the full
-/// viewport and drop the cue, as a zero viewport, which has no line for it, does.
+/// viewport and drop the cue, as a viewport with no line to spare for it does: the
+/// selected row takes the only one.
 pub(crate) fn window_range(
     list_len: usize,
     selected: Option<usize>,
@@ -161,7 +136,8 @@ pub(crate) fn window_range(
         viewport
     };
     let probe = clamp_scroll_idx(selected, scroll, reserved);
-    let show_cue = overflow && viewport > 0 && list_len > probe + reserved;
+    let spare = viewport > usize::from(selected.is_some());
+    let show_cue = overflow && spare && list_len > probe + reserved;
     let window = if show_cue { reserved } else { viewport };
     let start = clamp_scroll_idx(selected, scroll, window);
     ListWindow {
@@ -173,12 +149,14 @@ pub(crate) fn window_range(
 }
 
 pub(crate) fn overflow_cue(hidden: usize) -> String {
-    format!("  \u{22ee} {hidden} more \u{25be}")
+    let [more, below] = [Icon::More, Icon::Below].map(Icon::terminal);
+    format!("  {more} {hidden} more {below}")
 }
 
 /// Paint a borderless panel over `area` and return the content `Rect` (the padded
 /// region, below the title row when one is drawn). No borders are ever drawn.
-pub(crate) fn borderless_panel(
+/// Private, so every popup's rows pass through [`Panel::paint`]'s cut.
+fn borderless_panel(
     f: &mut ratatui::Frame<'_>,
     area: Rect,
     title: Option<&str>,
@@ -193,9 +171,10 @@ pub(crate) fn borderless_panel(
     // Past the early return the padded region is ≥1 row tall, so the 1-row title
     // always fits.
     if let Some(t) = title {
+        let width = area.width - PANEL_PAD_X * 2;
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(
-                t.to_string(),
+                truncate(t, width.into()),
                 Style::default()
                     .fg(to_color(theme.ui.neon_brand))
                     .add_modifier(Modifier::BOLD),
@@ -204,7 +183,7 @@ pub(crate) fn borderless_panel(
             Rect {
                 x: area.x + PANEL_PAD_X,
                 y: area.y + PANEL_PAD_Y,
-                width: area.width - PANEL_PAD_X * 2,
+                width,
                 height: 1,
             },
         );
@@ -241,14 +220,10 @@ pub(crate) struct Panel<'a> {
 }
 
 impl Panel<'_> {
-    /// A panel never animates its size; only the version popup, which paints
-    /// through [`PanelGeometry`] itself, does.
-    const SCALE: f32 = 1.0;
-
     /// The inner content WIDTH of a panel `content_w` wide, before its bands
     /// exist — for a width-dependent row builder (word-wrap, marquee).
     pub(crate) fn inner_width(bounds: Rect, content_w: u16) -> Option<u16> {
-        panel_inner_width(bounds, content_w, Self::SCALE)
+        PanelGeometry::compute(bounds, content_w, u16::MAX, None).map(|g| g.inner().width)
     }
 
     /// The tallest inner content HEIGHT `bounds` gives a panel `content_w` wide,
@@ -258,13 +233,12 @@ impl Panel<'_> {
         content_w: u16,
         title: Option<&str>,
     ) -> Option<u16> {
-        PanelGeometry::compute(bounds, content_w, u16::MAX, title, Self::SCALE)
-            .map(|g| g.inner().height)
+        PanelGeometry::compute(bounds, content_w, u16::MAX, title).map(|g| g.inner().height)
     }
 
-    /// Frame (backing, title), window the `list` band, and append the overflow
-    /// cue. Auto-heights to the ACTUAL band lengths, so no caller-side row count
-    /// can drift from the lines pushed.
+    /// Frame (backing, title), window the `list` band, append the overflow cue
+    /// and cut every row to the panel. Auto-heights to the ACTUAL band lengths,
+    /// so no caller-side row count can drift from the lines pushed.
     pub(crate) fn paint(self, f: &mut ratatui::Frame<'_>, bounds: Rect, theme: &Theme) {
         let Panel {
             title,
@@ -280,9 +254,7 @@ impl Panel<'_> {
         };
         let list_size_rows = cap.map_or(list.len(), |c| list.len().min(c as usize));
         let content_rows = (above.len() + list_size_rows + below.len()) as u16;
-        let Some(geom) =
-            PanelGeometry::compute(bounds, content_w, content_rows, title, Self::SCALE)
-        else {
+        let Some(geom) = PanelGeometry::compute(bounds, content_w, content_rows, title) else {
             return;
         };
         let inner = borderless_panel(f, geom.outer(), title, theme);
@@ -310,6 +282,10 @@ impl Panel<'_> {
             )));
         }
         lines.extend(below);
+        for line in &mut lines {
+            let runs = line.spans.iter_mut().map(|span| span.content.to_mut());
+            truncate_row(runs, inner.width.into());
+        }
         f.render_widget(Paragraph::new(lines), inner);
     }
 }
@@ -508,19 +484,18 @@ mod tests {
     }
 
     #[test]
-    fn geometry_guard_trips_below_min_and_at_zero_scale() {
+    fn geometry_guard_trips_below_the_minimum() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert!(g.cell_rect(0, 0, 3).is_some());
-        assert!(PanelGeometry::compute(b, 20, 5, Some("t"), 0.0).is_none());
-        assert!(PanelGeometry::compute(Rect::new(0, 0, 3, 50), 20, 5, Some("t"), 1.0).is_none());
-        assert!(PanelGeometry::compute(Rect::new(0, 0, 100, 2), 20, 5, Some("t"), 1.0).is_none());
+        assert!(PanelGeometry::compute(Rect::new(0, 0, 3, 50), 20, 5, Some("t")).is_none());
+        assert!(PanelGeometry::compute(Rect::new(0, 0, 100, 2), 20, 5, Some("t")).is_none());
     }
 
     #[test]
     fn a_too_tall_panel_stops_one_row_short_of_the_footer() {
         let b = Rect::new(0, 0, 40, 20);
-        let tall = PanelGeometry::compute(b, 30, 100, Some("t"), 1.0)
+        let tall = PanelGeometry::compute(b, 30, 100, Some("t"))
             .expect("renders")
             .outer();
         // Asserted against the FOOTER's own authority: `== b.bottom() -
@@ -530,7 +505,7 @@ mod tests {
             tall.bottom() <= footer_row,
             "a clamped panel must leave the footer row (y={footer_row}) free, got {tall:?}"
         );
-        let fits = PanelGeometry::compute(b, 30, 5, Some("t"), 1.0)
+        let fits = PanelGeometry::compute(b, 30, 5, Some("t"))
             .expect("renders")
             .outer();
         assert_eq!(
@@ -544,44 +519,23 @@ mod tests {
     #[test]
     fn geometry_inner_is_padded_and_drops_the_title_row() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert_eq!(g.outer(), Rect::new(38, 21, 24, 8));
         assert_eq!(g.inner(), Rect::new(40, 23, 20, 5));
-        let u = PanelGeometry::compute(b, 20, 5, None, 1.0).expect("renders");
+        let u = PanelGeometry::compute(b, 20, 5, None).expect("renders");
         assert_eq!(u.outer(), Rect::new(38, 21, 24, 7));
         assert_eq!(u.inner(), Rect::new(40, 22, 20, 5));
     }
 
     #[test]
-    fn geometry_scale_centers_off_the_scaled_dims() {
-        let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 40, 10, Some("t"), 0.5).expect("renders");
-        assert_eq!(g.outer(), Rect::new(39, 21, 22, 7));
-    }
-
-    #[test]
     fn geometry_cell_rect_maps_and_clips() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert_eq!(g.cell_rect(0, 0, 5), Some(Rect::new(40, 23, 5, 1)));
         assert_eq!(g.cell_rect(2, 3, 4), Some(Rect::new(43, 25, 4, 1)));
         assert_eq!(g.cell_rect(0, 18, 10), Some(Rect::new(58, 23, 2, 1)));
         assert_eq!(g.cell_rect(0, 20, 5), None);
         assert_eq!(g.cell_rect(5, 0, 3), None);
-    }
-
-    #[test]
-    fn panel_inner_width_agrees_with_compute_inner_width() {
-        let b = Rect::new(0, 0, 100, 50);
-        for &cw in &[8u16, 20, 60] {
-            for &s in &[1.0f32, 0.9, 0.5] {
-                // `content_rows` tall enough that the height guard passes at
-                // every scale, so the only difference is height-independence.
-                let inner_w =
-                    PanelGeometry::compute(b, cw, 20, Some("t"), s).map(|g| g.inner().width);
-                assert_eq!(panel_inner_width(b, cw, s), inner_w, "cw={cw} scale={s}");
-            }
-        }
     }
 
     #[test]
@@ -616,6 +570,14 @@ mod tests {
     }
 
     #[test]
+    fn window_range_gives_an_only_line_to_the_selection() {
+        let w = window_range(20, Some(5), 0, 1);
+        assert_eq!((w.start, w.count, w.cue), (5, 1, None));
+        let w = window_range(20, None, 0, 1);
+        assert_eq!((w.count, w.cue), (0, Some(20)));
+    }
+
+    #[test]
     fn window_range_drops_the_cue_when_selection_reaches_the_end() {
         let w = window_range(20, Some(19), 0, 6);
         assert_eq!(w.cue, None);
@@ -632,6 +594,49 @@ mod tests {
     #[test]
     fn overflow_cue_text_is_the_shared_vocabulary() {
         assert_eq!(overflow_cue(3), "  \u{22ee} 3 more \u{25be}");
+    }
+
+    /// A row wider than its panel says it was cut, whichever band it is in, the
+    /// title too.
+    #[test]
+    fn every_row_of_a_panel_fits_it_or_shows_its_cut() {
+        const CONTENT_W: u16 = 30;
+        let long = |lead: &str| {
+            let spans = [
+                lead,
+                " \u{65e5}\u{672c}\u{8a9e} ",
+                "and on",
+                " past",
+                " its end",
+            ];
+            Line::from(spans.map(|s| Span::raw(s.to_owned())).to_vec())
+        };
+        let title = "Title \u{65e5}\u{672c}\u{8a9e} and on past its end";
+        for cols in PANEL_MIN_W + 1..=CONTENT_W + 2 * PANEL_PAD_X {
+            let mut term = Terminal::new(TestBackend::new(cols, 20)).expect("a terminal");
+            term.draw(|f| {
+                Panel {
+                    title: Some(title),
+                    content_w: CONTENT_W,
+                    above: vec![long("above")],
+                    list: vec![long("list"), long("list")],
+                    below: vec![long("below")],
+                    overflow: Overflow::None,
+                }
+                .paint(f, f.area(), &pixtuoid_scene::theme::NORMAL);
+            })
+            .expect("a frame");
+            let buf = term.backend().buffer();
+            let rows: Vec<String> = (0..20)
+                .map(|y| (0..cols).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .filter(|row| !row.trim().is_empty())
+                .collect();
+            assert_eq!(rows.len(), 5, "{cols} cells: {rows:#?}");
+            for row in rows {
+                let cut = row.trim_end().ends_with('\u{2026}');
+                assert!(cut, "{cols} cells: {row:?}");
+            }
+        }
     }
 
     #[test]

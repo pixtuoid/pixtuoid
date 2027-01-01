@@ -170,7 +170,7 @@ fn a_released_agy_command_s_flag_switches_no_env_mode_on() {
 fn env_payload_folds_codewhale_env_into_the_payload() {
     let env: std::collections::HashMap<&str, &str> = [
         ("DEEPSEEK_WORKSPACE", "/repo"),
-        ("DEEPSEEK_TOOL_NAME", "exec_shell"),
+        ("DEEPSEEK_TOOL_NAME", "bash"),
         ("DEEPSEEK_TOOL_ARGS", r#"{"command":"ls -la"}"#),
         ("CODEWHALE_TOOL_CALL_ID", "call-1"),
         ("CODEWHALE_SESSION_ID", "sess_1a2b3c4d"),
@@ -181,7 +181,7 @@ fn env_payload_folds_codewhale_env_into_the_payload() {
     assert_eq!(map["event"], json!("tool_call_before"));
     assert_eq!(map["cwd"], json!("/repo"));
     assert_eq!(map["session_id"], json!("sess_1a2b3c4d"));
-    assert_eq!(map["tool"], json!("exec_shell"));
+    assert_eq!(map["tool"], json!("bash"));
     assert_eq!(map["tool_args"], json!(r#"{"command":"ls -la"}"#));
     assert_eq!(map["tool_call_id"], json!("call-1"));
 }

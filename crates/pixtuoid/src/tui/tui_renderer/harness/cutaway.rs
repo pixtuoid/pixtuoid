@@ -136,6 +136,17 @@ fn fit(cols: u16, rows: u16) -> pixtuoid_scene::render_scale::PixelFit {
     fit
 }
 
+/// [`fit`]'s plan over `route`, its probe's window without pixels.
+fn plan(cols: u16, rows: u16, route: crate::graphics::Route) -> crate::graphics::CutawayPlan {
+    crate::graphics::CutawayPlan {
+        fit: fit(cols, rows),
+        route,
+        cell: CELL,
+        window_cell: None,
+        chosen: crate::graphics::Chosen::Answer,
+    }
+}
+
 /// A renderer painting the cutaway over `protocol` into a `cols`×`rows`
 /// terminal.
 fn painter(cols: u16, rows: u16, protocol: ImageProtocol) -> (TuiRenderer<Window>, Wire) {
@@ -168,9 +179,7 @@ fn armed(
         enum_map::EnumMap::default(),
         Some(
             TileCutaway::new(
-                fit(cols, rows),
-                CELL,
-                crate::graphics::Route::direct(protocol, false),
+                plan(cols, rows, crate::graphics::Route::direct(protocol, false)),
                 Box::new(out),
             )
             .arming(in_grid),
@@ -280,17 +289,14 @@ fn the_onboarding_dims_the_cutaway_and_sends_its_tiles() {
     let bright = lum(&r);
     let bright_cells = r.frame_buffer().clone();
     wire.take();
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                ..OnboardingFrame::default()
-            },
-            ..RenderFrames::default()
+    r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            ..OnboardingFrame::default()
         },
-        t0(),
-    );
+        ..RenderFrames::default()
+    });
     r.render(&scene, t0()).expect("render");
     let dim = lum(&r);
     assert!(dim < bright * 0.6, "dim={dim} vs bright={bright}");
@@ -489,6 +495,122 @@ fn the_star_is_clickable_in_both_looks() {
     );
 }
 
+/// World text brings its own fill: no image lies under it, so a cell left on
+/// the terminal's own background is a hole in the office. The board's is the
+/// sign's, as the half-blocks beside its lines show it.
+#[test]
+fn no_world_text_sits_on_the_terminals_own_background() {
+    use ratatui::style::Color;
+    for protocol in [
+        ImageProtocol::Kitty,
+        ImageProtocol::Sixel,
+        ImageProtocol::Iterm2,
+    ] {
+        let (mut r, _wire) = painter(120, 40, protocol);
+        r.render(&office(), t0()).expect("render");
+        let text = text_cells(&world_text(&r));
+        assert!(
+            !text.is_empty(),
+            "premise: the office has a board and a badge"
+        );
+        let buf = r.frame_buffer();
+        let bare: Vec<_> = (text.into_iter())
+            .filter(|&at| buf[at].bg == Color::Reset)
+            .collect();
+        assert!(bare.is_empty(), "{protocol:?}: {bare:?}");
+    }
+    let mut r = build(120, 40, vec![]);
+    r.render(&office(), t0()).expect("render");
+    let board = r.session.picture().and_then(|picture| match picture {
+        pixtuoid_scene::look::Picture::Floor(floor) => Some(floor.hits.layout().board()),
+        _ => None,
+    });
+    let board = board.expect("a floor is drawn");
+    let buf = r.frame_buffer();
+    let bottom = board.y + board.height;
+    for row in board.y / 2..bottom / 2 {
+        let fills: std::collections::HashSet<_> = (board.x..board.x + board.width)
+            .map(|x| buf[(x, row)].bg)
+            .collect();
+        assert_eq!(fills.len(), 1, "row {row} of the sign: {fills:?}");
+    }
+}
+
+/// On every cell the sign's text keeps between the sides of its frame, where
+/// each cell of text is a hole in the image, fills the rows from its first
+/// one on, and says who needs you.
+#[test]
+fn the_signs_text_keeps_inside_its_frame_on_every_cell() {
+    const UP: Duration = Duration::from_secs(83 * 60);
+    let mut asking = idle("/k/0.jsonl", 0, t0() - UP);
+    asking.state = ActivityState::RequiresAction { reason: None };
+    let upstairs = slot(AgentId::from_transcript_path("/k/1.jsonl"), 1, 0, t0());
+    let mut scene = scene_with(vec![asking, upstairs], 16);
+    scene.today = Some(pixtuoid_core::state::Today::new(
+        jiff::civil::date(2027, 1, 15),
+        1_200_000,
+        38,
+    ));
+    for (w, h, lines) in [
+        // Narrower than a unit, so a line's first cell can start on the frame.
+        (14, 34, 3),
+        (15, 32, 3),
+        // And short, so three places a row apart in the office skip a row here.
+        (7, 14, 3),
+        (10, 20, 3),
+        (14, 28, 3),
+        // Wider than a unit, so the sign holds fewer cells than it is units
+        // wide.
+        (14, 25, 3),
+        (9, 18, 3),
+        (17, 37, 3),
+        // Tall enough that two of the three places share a row.
+        (17, 40, 2),
+        (17, 41, 2),
+        (9, 20, 2),
+        (9, 23, 2),
+    ] {
+        let (mut r, _wire) = kitty(130, 44);
+        r.render(&scene, t0()).expect("render");
+        r.terminal.backend_mut().zoom(CellSize { w, h });
+        r.render(&scene, t0()).expect("render");
+        let map = r.screen.shown().expect("a frame drawn").geometry().map();
+        assert_eq!((map.cell.w, map.cell.h), (w, h), "premise: refit");
+        let Some(pixtuoid_scene::look::Picture::Floor(floor)) = r.session.picture() else {
+            panic!("premise: a floor is drawn");
+        };
+        let board = floor.hits.layout().board();
+        let (west, east) = (board.x * map.scale, (board.x + board.width) * map.scale);
+        let south = (board.y + board.height + 1) * map.scale;
+        // The sign's cells and as much of the wall again, for a line that
+        // runs on past the frame.
+        let buf = world_text(&r);
+        let sign: Vec<(u16, u16)> = (text_cells(&buf).into_iter())
+            .filter(|&(x, y)| x * w < 2 * east && y * h < south)
+            .collect();
+        let over: Vec<_> = (sign.iter())
+            .filter(|&&(x, _)| x * w < west || (x + 1) * w > east)
+            .collect();
+        assert!(over.is_empty(), "{w}x{h}: text on the frame at {over:?}");
+        let written: Vec<(u16, String)> = (0..south.div_ceil(h))
+            .map(|y| (0..east / w).map(|x| buf[(x, y)].symbol()).collect())
+            .enumerate()
+            .filter(|(_, line): &(usize, String)| !line.trim().is_empty())
+            .map(|(y, line)| (y as u16, line.trim().to_owned()))
+            .collect();
+        let first = written.first().expect("premise: a sign").0;
+        let rows: Vec<u16> = written.iter().map(|&(y, _)| y).collect();
+        assert_eq!(rows, (first..first + lines).collect::<Vec<_>>(), "{w}x{h}");
+        for ((_, line), words) in
+            written
+                .iter()
+                .zip(["pixtuoid", "\u{25b2}1 req", "up 1h23m  F1/2"])
+        {
+            assert!(line.starts_with(words), "{w}x{h}: {line:?}");
+        }
+    }
+}
+
 /// A refused frame sends no tiles and leaves no hit targets behind.
 #[test]
 fn shrinking_under_the_minimum_refuses_the_cutaway_frame() {
@@ -566,9 +688,9 @@ fn whole_tile(cell: CellSize) -> String {
     )
 }
 
-/// The plan's cell is the terminal's own answer, which outranks the window's
-/// where they differ, so `doctor`, the boot seed and the painted office all
-/// read it until a font zoom moves the window's cell.
+/// The plan's cell may differ from the window's from the start, as inside tmux:
+/// `doctor`, the boot seed and the painted office all read the plan's until a
+/// font zoom moves the window's.
 #[test]
 fn the_plans_cell_holds_until_the_windows_moves() {
     let (cols, rows) = crate::tui::renderer::min_terminal_size();
@@ -582,16 +704,8 @@ fn the_plans_cell_holds_until_the_windows_moves() {
     let cadence = ImageProtocol::Sixel.cadence();
     render_at(&mut r, &screen, &scene, t0());
     assert!(wire.take().contains(&whole_tile(CELL)), "the plan's cell");
-    let plan = crate::graphics::Plan::Cutaway(crate::graphics::CutawayPlan {
-        fit: fit(cols, rows),
-        route: crate::graphics::Route::direct(ImageProtocol::Sixel, false),
-        cell: CELL,
-        chosen: crate::graphics::Chosen::Answer,
-    });
-    let office = plan
-        .cutaway()
-        .expect("a cutaway")
-        .office_extent(ratatui::layout::Size::new(cols, rows));
+    let route = crate::graphics::Route::direct(ImageProtocol::Sixel, false);
+    let office = plan(cols, rows, route).office_extent(ratatui::layout::Size::new(cols, rows));
     assert_eq!(
         r.office_extent(),
         (office.w, office.h),
@@ -610,9 +724,10 @@ fn the_plans_cell_holds_until_the_windows_moves() {
     assert!(wire.take().contains(&whole_tile(CELL)), "zoomed back");
 }
 
-/// A run that starts in the classic reads the window's cell from its first
-/// frame, as one starting in the cutaway does: a font zoom before the first
-/// switch to the cutaway refits it to the zoomed cell.
+/// Where the probe's window had no pixels, a run that starts in the classic
+/// reads the window's cell with its first frame, as one starting in the cutaway
+/// does, though it has room for the footer alone: a font zoom before the first
+/// switch refits it to the zoomed cell.
 #[test]
 fn a_zoom_before_the_first_switch_to_the_cutaway_is_still_a_zoom() {
     let (cols, rows) = crate::tui::renderer::min_terminal_size();
@@ -620,12 +735,15 @@ fn a_zoom_before_the_first_switch_to_the_cutaway_is_still_a_zoom() {
     r.set_look(LookKind::Classic).expect("start in the classic");
     let scene = office();
     let cadence = ImageProtocol::Sixel.cadence();
+    r.terminal.backend_mut().resize(cols, 1);
     r.render(&scene, t0()).expect("render");
+    assert!(r.cached_layout().is_none(), "no floor is laid out");
     let zoomed = CellSize {
         w: CELL.w * 2,
         h: CELL.h * 2,
     };
     r.terminal.backend_mut().zoom(zoomed);
+    r.terminal.backend_mut().resize(cols, rows);
     r.render(&scene, t0() + cadence).expect("render");
     wire.take();
     r.set_look(LookKind::Cutaway).expect("switch");
@@ -655,16 +773,8 @@ fn a_first_frame_with_no_pixels_does_not_pose_as_the_windows_baseline() {
         t0() + ImageProtocol::Sixel.cadence(),
     );
     assert_eq!(wire.take(), "", "the plan's cell holds, nothing re-cut");
-    let plan = crate::graphics::Plan::Cutaway(crate::graphics::CutawayPlan {
-        fit: fit(cols, rows),
-        route: crate::graphics::Route::direct(ImageProtocol::Sixel, false),
-        cell: CELL,
-        chosen: crate::graphics::Chosen::Answer,
-    });
-    let office = plan
-        .cutaway()
-        .expect("a cutaway")
-        .office_extent(ratatui::layout::Size::new(cols, rows));
+    let route = crate::graphics::Route::direct(ImageProtocol::Sixel, false);
+    let office = plan(cols, rows, route).office_extent(ratatui::layout::Size::new(cols, rows));
     assert_eq!(
         r.office_extent(),
         (office.w, office.h),
@@ -780,13 +890,10 @@ fn a_slide_the_office_cannot_lay_out_lands_at_once() {
 #[test]
 fn a_modal_over_the_image_shows_its_text() {
     let (mut r, _wire) = kitty(120, 40);
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&office(), t0()).expect("render");
     assert!(frame_text(r.frame_buffer()).contains("? Keyboard"));
 }
@@ -799,13 +906,10 @@ fn a_modal_shadow_leaves_kitty_placeholders_naming_their_images() {
     let scene = office();
     r.render(&scene, t0()).expect("render");
     let bare = r.frame_buffer().clone();
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&scene, t0()).expect("render");
     let modal = r.frame_buffer();
     assert!(frame_text(modal).contains("? Keyboard"));
@@ -907,6 +1011,38 @@ fn the_protocols_cadence_gates_its_transmits() {
     assert!(wire.take().contains(SIXEL));
 }
 
+/// Before iTerm2's picture numbers come round
+/// ([`PICTURES_BEFORE_WHOLE`](crate::tui::cutaway::PICTURES_BEFORE_WHOLE)) every
+/// tile is sent again, changed or not, once; kitty's images keep the ids we
+/// give them.
+#[test]
+fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
+    for (protocol, intro, again) in [
+        (ImageProtocol::Sixel, SIXEL, true),
+        (ImageProtocol::Iterm2, ITERM2, true),
+        (ImageProtocol::Kitty, TRANSMIT, false),
+    ] {
+        let (cols, rows) = crate::tui::renderer::min_terminal_size();
+        let (mut r, wire, screen) = on_screen(cols, rows, protocol);
+        let scene = office();
+        let sent = |r: &mut TuiRenderer<Window>| {
+            screen.advance(protocol.cadence());
+            r.render(&scene, t0()).expect("render");
+            wire.take().matches(intro).count()
+        };
+        let every = sent(&mut r);
+        assert!(every > 1, "{protocol:?}");
+        r.cutaway
+            .as_mut()
+            .expect("a cutaway")
+            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - every);
+        r.forget_frame();
+        let sends = [sent(&mut r), sent(&mut r), sent(&mut r)];
+        let owed = if again { every } else { 0 };
+        assert_eq!(sends, [every, owed, 0], "{protocol:?}");
+    }
+}
+
 /// The scene's cells last written with text the world does not set there now,
 /// such as a tooltip's or a panel's, open or gone: ratatui skips an image cell,
 /// so its backend keeps there what a terminal would.
@@ -964,7 +1100,7 @@ fn text_gone_under_a_pause_goes_back_to_the_image() {
             help_open,
             ..Default::default()
         };
-        r.set_frames(frames, t0());
+        r.set_frames(frames);
         r.render(&scene, t0()).expect("render");
     }
     let stale = &overlay_text(&r) - &sixel_cells(&wire.take());
@@ -1226,13 +1362,10 @@ fn each_strike_phase_holds_the_floor_in_the_cells_a_full_modal_leaves() {
         let (mut r, wire, screen) = on_screen(cols, rows, ImageProtocol::Sixel);
         r.set_weather(strike.weather);
         r.set_motion(pixtuoid_scene::anim::Motion::Full);
-        r.set_frames(
-            RenderFrames {
-                help_open: true,
-                ..Default::default()
-            },
-            t0(),
-        );
+        r.set_frames(RenderFrames {
+            help_open: true,
+            ..Default::default()
+        });
         let scene = office();
         let now = strike.start - lead(frame) + offset;
         render_at(&mut r, &screen, &scene, now);
@@ -1373,9 +1506,11 @@ fn shared_memory_carries_the_tiles_the_escapes_would() {
         r.set_looks(
             enum_map::EnumMap::default(),
             Some(TileCutaway::new(
-                fit(cols, rows),
-                CELL,
-                crate::graphics::Route::of(ImageProtocol::Kitty, false, shm),
+                plan(
+                    cols,
+                    rows,
+                    crate::graphics::Route::of(ImageProtocol::Kitty, false, shm),
+                ),
                 Box::new(out),
             )),
             pixtuoid_scene::look::LookKind::Cutaway,
@@ -1472,14 +1607,14 @@ fn the_cells_a_modal_held_go_back_to_the_image_when_it_closes() {
         help_open: true,
         ..Default::default()
     };
-    r.set_frames(frames, t0());
+    r.set_frames(frames);
     render_at(&mut r, &screen, &scene, t0() + cadence);
     let held = text_cells(r.frame_buffer());
     let open = sixel_cells(&wire.take());
     assert!(!open.is_empty(), "the modal's tiles are sent");
     assert!(open.is_disjoint(&held), "never over its text");
 
-    r.set_frames(RenderFrames::default(), t0());
+    r.set_frames(RenderFrames::default());
     render_at(&mut r, &screen, &scene, t0() + cadence * 2);
     let lost = &overlay_text(&r) - &sixel_cells(&wire.take());
     assert!(lost.is_empty(), "left to the modal's text: {lost:?}");
@@ -1507,13 +1642,10 @@ fn no_image_is_drawn_over_text() {
     let cadence = ImageProtocol::Sixel.cadence();
     render_at(&mut r, &screen, &scene, t0());
     wire.take();
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.redraw().expect("redraw");
     // The backend keeps a cell's last text under an image ratatui skips, so
     // a frame's text is the modal's, as the cleared screen first got it, and
@@ -1533,6 +1665,25 @@ fn no_image_is_drawn_over_text() {
             "tick {tick}: over the world's text"
         );
     }
+}
+
+/// Nor over the second cell of a wide character in an agent's badge.
+#[test]
+fn no_image_is_drawn_over_half_a_wide_character() {
+    let (mut r, wire) = painter(120, 40, ImageProtocol::Sixel);
+    let mut agent = idle("/k/0.jsonl", 0, t0() - Duration::from_secs(300));
+    agent.label = "cc\u{b7}\u{65e5}".into();
+    r.render(&scene_with(vec![agent], 16), t0())
+        .expect("render");
+    let buf = r.frame_buffer();
+    let wide = buf
+        .area
+        .positions()
+        .find(|&p| buf[p].symbol() == "\u{65e5}")
+        .expect("the agent's badge");
+    let sent = sixel_cells(&wire.take());
+    assert!(!sent.is_empty(), "premise: the office is sent");
+    assert!(!sent.contains(&(wide.x + 1, wide.y)), "at {wide:?}");
 }
 
 /// A backend that marks on its `tap` wire where each flush of cells lands
@@ -1575,9 +1726,7 @@ fn kitty_transmits_before_the_flush_and_sixel_after() {
             enum_map::EnumMap::default(),
             Some(
                 TileCutaway::new(
-                    fit(120, 40),
-                    CELL,
-                    crate::graphics::Route::direct(protocol, false),
+                    plan(120, 40, crate::graphics::Route::direct(protocol, false)),
                     Box::new(wire.clone()),
                 )
                 .arming(Box::leak(Box::new(AtomicBool::new(false)))),
@@ -1592,28 +1741,6 @@ fn kitty_transmits_before_the_flush_and_sixel_after() {
         );
         assert_eq!(image < flush, first, "{protocol:?}");
     }
-}
-
-/// The cutaway's twin of the classic's refused-frame clamp: the door closes
-/// on time while the frame is refused.
-#[test]
-fn a_refused_cutaway_frame_keeps_the_doors_clamp_on_time() {
-    let (mut r, _wire) = kitty(120, 40);
-    let scene = office();
-    r.render(&scene, t0()).expect("render");
-    assert!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms > 0,
-        "the entry walk holds the door"
-    );
-    let (small_cols, small_rows) = too_small_terminal();
-    r.terminal.backend_mut().resize(small_cols, small_rows);
-    r.render(&scene, t0() + Duration::from_secs(600))
-        .expect("render");
-    assert_eq!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms,
-        0,
-        "the walk long arrived"
-    );
 }
 
 /// A slide cancelled on its first frame never paints, so nothing marks the
@@ -1700,16 +1827,13 @@ fn w_follows_the_look_the_frame_drew() {
     };
     // The help the frame draws: its text, read off the composed cells.
     let help = |r: &mut TuiRenderer<Window>, at| {
-        r.set_frames(
-            RenderFrames {
-                help_open: true,
-                ..Default::default()
-            },
-            t0(),
-        );
+        r.set_frames(RenderFrames {
+            help_open: true,
+            ..Default::default()
+        });
         r.render(&scene, at).expect("render");
         let text = frame_text(r.frame_buffer());
-        r.set_frames(RenderFrames::default(), t0());
+        r.set_frames(RenderFrames::default());
         text
     };
     r.render(&scene, t0()).expect("render");
@@ -2014,7 +2138,7 @@ fn press(
     path: &Path,
     code: crossterm::event::KeyCode,
 ) {
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
     let action = crate::panels::dispatch_key(
         code,
         crossterm::event::KeyModifiers::NONE,
@@ -2030,7 +2154,7 @@ fn press(
     let mut audio_ctl = crate::audio::AudioController::new_with(
         crate::config::AudioConfig {
             muted: true,
-            volume: 1.0,
+            volume: 100,
         },
         saves.clone(),
         no_respawn,
@@ -2047,7 +2171,7 @@ fn press(
             now: t0(),
             respawn: no_respawn,
             saves: &saves,
-            focus: |_| panic!("a look key focuses nothing"),
+            focus: |_, _| panic!("a look key focuses nothing"),
             job_tx: &tokio::sync::mpsc::unbounded_channel().0,
             run_job: |_| panic!("a look key changes no source"),
         },
@@ -2142,9 +2266,11 @@ fn the_pacing_label_follows_what_drew_each_frame() {
     r.set_looks(
         enum_map::EnumMap::default(),
         Some(TileCutaway::new(
-            fit(140, 60),
-            CELL,
-            crate::graphics::Route::direct(ImageProtocol::Kitty, true),
+            plan(
+                140,
+                60,
+                crate::graphics::Route::direct(ImageProtocol::Kitty, true),
+            ),
             Box::new(out),
         )),
         LookKind::Cutaway,
@@ -2258,12 +2384,11 @@ fn a_named_classic_boots_in_the_classic_with_the_cutaway_at_hand() {
         LookKind::Cutaway => Motion::Calm,
         LookKind::Classic => Motion::Full,
     };
-    let cutaway = crate::graphics::CutawayPlan {
-        fit: fit(140, 60),
-        route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
-        cell: CELL,
-        chosen: crate::graphics::Chosen::Answer,
-    };
+    let cutaway = plan(
+        140,
+        60,
+        crate::graphics::Route::direct(ImageProtocol::Kitty, false),
+    );
     let scene = office();
     let cadence = ImageProtocol::Kitty.cadence();
     let (mut r, wire) = booted(
@@ -2315,9 +2440,13 @@ fn seats_never_outnumber_the_desks_of_a_look_to_return_to() {
     r.set_looks(
         enum_map::EnumMap::default(),
         Some(TileCutaway::new(
-            fit,
-            cell,
-            crate::graphics::Route::direct(ImageProtocol::Kitty, false),
+            crate::graphics::CutawayPlan {
+                fit,
+                route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
+                cell,
+                window_cell: None,
+                chosen: crate::graphics::Chosen::Answer,
+            },
             Box::new(out),
         )),
         LookKind::Cutaway,

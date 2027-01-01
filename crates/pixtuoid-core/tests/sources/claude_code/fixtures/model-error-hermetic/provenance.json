@@ -1,0 +1,16 @@
+{
+  "origin": "recorded",
+  "cli": "claude",
+  "version": "2.1.358 (Claude Code)",
+  "command": "just hermetic --record claude-code",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 13
+  },
+  "seed": "tests/sources/claude_code/hermetic/model-switch",
+  "aimock": "1.62.0",
+  "script": "tests/sources/claude_code/hermetic/model-error.json",
+  "dropped": {
+    "at": {}
+  }
+}

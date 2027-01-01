@@ -3,7 +3,7 @@
 // elevator's organs (floor readout, scrollspy, digit keys, jump list); elsewhere, the page's path. Sits on
 // --screen (the office's own hardware black) and is NEVER subject to the dimmer.
 import sources from '../sources.json';
-import { DIM_RESTING, floorHref } from '../consts';
+import { DIM_BARE_TEXT, floorHref } from '../consts';
 import { FLOORS, floorById, floorName } from '../../config/floors.mjs';
 import { GH_API_REPO, GH_FETCH_TIMEOUT_MS, REPO } from '../../config/github.mjs';
 
@@ -196,9 +196,6 @@ const FEED_ROTATE_MS = 6000;
   body {
     padding-bottom: var(--statusline-h);
   }
-  html {
-    scroll-padding-bottom: var(--statusline-h);
-  }
 </style>
 
 <style>
@@ -218,13 +215,7 @@ const FEED_ROTATE_MS = 6000;
     color: var(--chip-ink);
   }
   .sl__nav {
-    position: relative;
     flex: none;
-  }
-  .sl__floor,
-  .sl__copy {
-    /* As tall as the bar, whose end is the window's. */
-    --focus-ring-room: 0px;
   }
   .sl__floor {
     display: inline-flex;
@@ -234,6 +225,8 @@ const FEED_ROTATE_MS = 6000;
     border: 0;
     padding: 0.2rem 0.3rem;
     font: inherit;
+    /* Leaves the focus ring its room inside the bar. */
+    line-height: 1;
     color: inherit;
     cursor: pointer;
   }
@@ -243,10 +236,6 @@ const FEED_ROTATE_MS = 6000;
     color: var(--led);
     text-shadow: 0 0 6px var(--led-glow);
     letter-spacing: 0.05em;
-  }
-  .sl__floor .sl__digit {
-    /* Its larger font's line would make the button taller than the bar. */
-    line-height: 1;
   }
   .sl__name {
     color: var(--chip-ink);
@@ -263,7 +252,6 @@ const FEED_ROTATE_MS = 6000;
     --pop-gap: 0.4rem;
     position: absolute;
     bottom: calc(100% + var(--pop-gap));
-    left: 0;
     display: flex;
     flex-direction: column;
     background: var(--screen);
@@ -405,15 +393,8 @@ const FEED_ROTATE_MS = 6000;
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    background: none;
-    border: 0;
-    /* The margin cancels what the padding adds, so the ring's place moves nothing. */
-    padding: 0.2rem 0.3rem;
-    margin-inline: -0.3rem;
-    font: inherit;
     color: var(--chip-ink);
     text-decoration: none;
-    cursor: pointer;
   }
   .sl__copy:hover,
   .sl__copy:focus-visible {
@@ -496,7 +477,7 @@ const FEED_ROTATE_MS = 6000;
 <script
   is:inline
   define:vars={{
-    dimResting: DIM_RESTING,
+    dimResting: DIM_BARE_TEXT,
     feedFadeMs: FEED_FADE_MS,
     feedSwapGapMs: FEED_SWAP_GAP_MS,
     feedRotateMs: FEED_ROTATE_MS,
@@ -516,8 +497,8 @@ const FEED_ROTATE_MS = 6000;
         const on = b.dataset.floorBtn === String(n);
         if (on) {
           b.setAttribute('aria-current', 'location');
-          if (digit) digit.textContent = n;
-          if (name) name.textContent = b.dataset.name || '';
+          digit.textContent = n;
+          name.textContent = b.dataset.name;
         } else {
           b.removeAttribute('aria-current');
         }
@@ -531,10 +512,10 @@ const FEED_ROTATE_MS = 6000;
       closeList();
     }
     function closeList() {
-      if (list) list.hidden = true;
-      if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      list.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
     }
-    if (toggle && list) {
+    if (toggle) {
       toggle.addEventListener('click', function () {
         const open = list.hidden;
         list.hidden = !open;
@@ -577,15 +558,10 @@ const FEED_ROTATE_MS = 6000;
       // Another tab's toggle (https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).
       window.addEventListener('storage', renderKeys);
     }
-    window.__pixSpy(
-      document.querySelectorAll('[data-floor]'),
-      function () {
-        return window.innerHeight / 2;
-      },
-      function (floor) {
-        setActive(floor.dataset.floor);
-      }
-    );
+    const floors = Array.from(document.querySelectorAll('[data-floor]'));
+    window.__pixScrollspy(floors, function (current) {
+      setActive(floors[current].dataset.floor);
+    });
 
     // The office pause switch (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide)
     // governs every >5s auto-motion, so it holds the feed ticker too; reduced motion
@@ -615,7 +591,7 @@ const FEED_ROTATE_MS = 6000;
       showOnlyFeed(feedOn);
     }
     function startFeed() {
-      if (feedTimer || feedItems.length <= 1 || mq.matches || userPaused || document.hidden) return;
+      if (feedTimer || !feedItems.length || mq.matches || userPaused || document.hidden) return;
       feedTimer = setInterval(function () {
         feedItems[feedOn].classList.remove('is-on');
         feedOn = (feedOn + 1) % feedItems.length;
@@ -629,8 +605,8 @@ const FEED_ROTATE_MS = 6000;
     const lights = bar.querySelector('[data-sl-lights]');
     const clock = bar.querySelector('[data-sl-clock]');
     const onair = bar.querySelector('[data-sl-onair]');
+    const CLOCK_TICK_MS = 60_000;
     function tickClock() {
-      if (!clock) return;
       const d = new Date();
       const hh = String(d.getHours()).padStart(2, '0');
       const mm = String(d.getMinutes()).padStart(2, '0');
@@ -638,8 +614,10 @@ const FEED_ROTATE_MS = 6000;
       const night = window.__pixNight();
       clock.textContent = hh + ':' + mm + ' ' + (night ? 'night' : 'day');
     }
-    tickClock();
-    setInterval(tickClock, 60000);
+    if (clock) {
+      tickClock();
+      setInterval(tickClock, CLOCK_TICK_MS);
+    }
     if (lights) {
       function tickLights() {
         // reduced motion pins the dimmer at the resting level while
@@ -678,7 +656,7 @@ const FEED_ROTATE_MS = 6000;
     if (!mq.matches && document.querySelector('.backdrop.is-live')) isLive = true;
     renderAir();
     document.addEventListener('pix:onair', function (e) {
-      isLive = !!(e.detail && e.detail.live);
+      isLive = e.detail.live;
       renderAir();
     });
 
@@ -721,18 +699,16 @@ const FEED_ROTATE_MS = 6000;
     });
 
     document.addEventListener('pix:paused', function (e) {
-      userPaused = !!(e.detail && e.detail.paused);
+      userPaused = e.detail.paused;
       if (userPaused) stopFeed();
       else startFeed();
       renderAir();
     });
-    if (mq.addEventListener) {
-      mq.addEventListener('change', function () {
-        if (mq.matches) stopFeed();
-        else startFeed();
-        renderAir();
-      });
-    }
+    mq.addEventListener('change', function () {
+      if (mq.matches) stopFeed();
+      else startFeed();
+      renderAir();
+    });
     // A hidden tab freezes CSS transitions but keeps setInterval/setTimeout
     // firing, so a free-running ticker replays every queued fade at once on
     // refocus (ghosted double text).

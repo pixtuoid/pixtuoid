@@ -12,8 +12,9 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
 
 ## What it is
 
-- A shell over the CLI that does not bundle the binary: it resolves it through
-  the login shell's `$PATH` and a `binaryPath` preference.
+- A shell over the CLI that does not bundle the binary: it runs the binary the
+  `binaryPath` preference names, else the one on the user's shell's `$PATH`,
+  and runs it with that `PATH`.
 - `raycast/src/pixtuoid.ts` is the CLI bridge; `raycast/src/manage-sources.tsx`
   and `raycast/src/start-floating.tsx` are the command UIs.
 - No server and no state of its own: every fact comes from the CLI, its
@@ -41,7 +42,7 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
     (`just test`);
   - the schema↔type freshness check: raycast CI regenerates both files and
     fails on a diff;
-  - the type↔usage check, `tsc --noEmit`.
+  - the type↔usage check, `ray build -e dist`'s.
 - At runtime `raycast/src/conforms.ts` checks every CLI row against the same
   committed schemas (`npm test`):
   - a field the schema doesn't name is stripped, so a newer CLI's added field
@@ -65,38 +66,26 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
   - `eslint` and `typescript` stay within the installed
     `@raycast/eslint-config`'s peerDependencies ranges; read them before a
     bump.
-  - `@types/node` stays on its current major: `.github/dependabot.yml` ignores
-    its major updates, and minors still flow.
+  - `@types/node`, and `mise.toml`'s `node`, which CI tests the extension on,
+    stay at or below the major of Raycast's Node: `raycast/test/npm-policy.test.mjs`
+    holds both to it.
   - `@raycast/api`'s exact `@types/node` peer is not a pin the manifest must
     equal: it also lists `@types/node` as a dependency
     (`raycast/package-lock.json`'s `node_modules/@raycast/api` entry, installed
     nested under it), and npm loads a package's dependencies after its peers,
     the later edge replacing the earlier
     ([arborist `node.js:903-956`](https://github.com/npm/cli/blob/v12.2.1/workspaces/arborist/lib/node.js#L903-L956)).
-- `ray build -e dist` (the `check` job's step) type-checks with the local
-  `tsc -p tsconfig.json --noEmit`; the default dev build, `npm run build`,
-  does not
-  ([build/index.js](https://cdn.jsdelivr.net/npm/@raycast/api@2.12.1/dist/commands/build/index.js)).
 - `raycast/tsconfig.json`'s comments say why its options are set.
 
 ## Gates
 
 - CI runs `.github/workflows/raycast.yml`'s `check` job on a Linux runner when
-  a PR changes a path its `scope` job lists, and `ci-gate` judges it. Run its
+  a PR changes a path its `scope` job compares, and `ci-gate` judges it. Run its
   steps locally before calling a change done.
 - The pre-push hook still runs `just preflight` on a change scoped to
   `raycast/`.
 - Install scripts fail closed, as the site's do
   ([its README's Checks](../site/README.md#checks)): `strict-allow-scripts`
   with an exact-version `allowScripts`, enforced in CI by the npm version
-  `setup-npm` installs from `site/package.json`'s `packageManager`. Review
-  them with `npm install-scripts ls`.
-- `npm audit` documents no per-advisory ignore, and `--audit-level` is "the
-  minimum level of vulnerability for `npm audit` to exit with a non-zero exit
-  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit/#audit-level)). So
-  if an unfixable advisory recurs here, restore the per-advisory allow-list
-  script (`raycast/scripts/audit-adjudicated.mjs`, deleted in #856) rather
-  than loosen `--audit-level`: hiding one advisory that way stops its whole
-  severity band from failing the audit.
-  - Unfixable is realistic: a transitive chain we own no link of.
-  - An `overrides` patch can green the audit over code that throws (#792).
+  `setup-npm` installs from `mise.toml`. Review them with
+  `npm install-scripts ls`.

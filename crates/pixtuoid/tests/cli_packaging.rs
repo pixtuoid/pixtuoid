@@ -3,7 +3,9 @@
 //! in `cli.rs`) — that the SHELL arg reaches clap_complete and that stdout stays
 //! the clean artifact channel homebrew-core captures — the fatal-error exit, the
 //! clean exit when a printing command's reader leaves, the DLLs neither binary
-//! may import, and the two binaries talking over a real endpoint.
+//! may import, and the two binaries talking over a real endpoint. Two tests use
+//! neither binary: they check this crate's license, which only its own tests get
+//! as `CARGO_PKG_LICENSE`.
 
 use clap::ValueEnum;
 use pixtuoid_core::source::hook::{self, HookRouter};
@@ -188,11 +190,13 @@ fn a_file_logging_painters_fatal_error_reaches_its_log() {
 /// refusal is a failure: `pixtuoid && …` must not go on, nor a terminal profile
 /// close as on a clean exit, as if the office had run.
 #[test]
-fn a_color_refusal_exits_1_with_its_reason() {
+fn a_refused_office_exits_1_with_its_reason() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     for (var, value, reason) in [
         ("NO_COLOR", "1", "$NO_COLOR is set"),
         ("TERM", "dumb", "$TERM=dumb"),
+        // `output` pipes stdout.
+        ("TERM", "xterm-256color", "stdout is not a terminal"),
     ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pixtuoid"))
             .arg("run")
@@ -269,23 +273,33 @@ fn home_reading_commands_exit_0_when_their_reader_leaves() {
     }
 }
 
-/// `doctor` reads `run`'s `look` setting, so a typo in it is one of
-/// doctor's config warnings, as it is `run`'s.
 #[cfg(unix)]
 #[test]
-fn doctor_warns_on_an_unknown_look_setting() {
+fn doctor_lists_every_config_warning_a_launch_prints() {
     let home = tempfile::TempDir::new().expect("tempdir");
     let config = home.path().join(".config/pixtuoid");
     std::fs::create_dir_all(&config).expect("config dir");
-    std::fs::write(config.join("config.toml"), "look = \"clasic\"\n").expect("config");
+    std::fs::write(
+        config.join("config.toml"),
+        "theme = \"Dracula\"\nmax-desks = 0\nlook = \"clasic\"\nmotion = \"off\"\n\n\
+         [[pets]]\nkind = \"rabbit\"\n",
+    )
+    .expect("config");
     let out = common::isolated(&["doctor"], home.path())
         .output()
         .expect("run pixtuoid");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        stdout.contains("unknown look \"clasic\" in config"),
-        "{stdout}"
-    );
+    let missing: Vec<&str> = [
+        "unknown theme \"Dracula\"",
+        "max-desks = 0 in config",
+        "unknown look \"clasic\"",
+        "unknown motion \"off\"",
+        "unknown pet `kind` \"rabbit\"",
+    ]
+    .into_iter()
+    .filter(|warning| !stdout.contains(*warning))
+    .collect();
+    assert!(missing.is_empty(), "{missing:?} not in:\n{stdout}");
 }
 
 /// The tracing sink's own report of a failed write is an `eprintln!` onto the
@@ -341,14 +355,50 @@ fn a_log_on_stderr_colors_by_the_one_stream_rule() {
     }
 }
 
+/// The binary holds what that crate embeds.
+#[test]
+fn this_crates_license_covers_pixtuoid_scenes() {
+    let manifest = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join("crates/pixtuoid-scene/Cargo.toml"),
+    )
+    .expect("pixtuoid-scene's manifest");
+    let manifest: toml::Table = manifest.parse().expect("TOML");
+    let scene = manifest["package"]["license"].as_str().expect("a license");
+    let ours: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
+    for id in scene.split(" AND ") {
+        assert!(
+            ours.contains(&id),
+            "crates/pixtuoid/Cargo.toml must list {id}, as crates/pixtuoid-scene/Cargo.toml does"
+        );
+    }
+}
+
+/// The formula builds this crate, and `all_of` is Homebrew's `AND`
+/// (<https://docs.brew.sh/Formula-Cookbook>).
+#[test]
+fn the_homebrew_formula_states_this_crates_license() {
+    let formula = std::fs::read_to_string(
+        pixtuoid_core::harness::repo_root().join(".github/actions/packaging-build/pixtuoid.rb"),
+    )
+    .expect("the formula");
+    let ids: Vec<String> = (env!("CARGO_PKG_LICENSE").split(" AND "))
+        .map(|id| format!("{id:?}"))
+        .collect();
+    let license = format!("license all_of: [{}]", ids.join(", "));
+    assert!(
+        formula.lines().any(|line| line.trim() == license),
+        "pixtuoid.rb must say `{license}`, as crates/pixtuoid/Cargo.toml does"
+    );
+}
+
 /// Start Floating spawns the contract's `args`, reads an exit with `usage_exit`
 /// as a binary too old for them, and shows a failed boot's stderr from its last
 /// line starting with `error_prefix`. So this binary accepts the args, exits
 /// `usage_exit` on an unknown flag, and starts its fatal report with the prefix.
 #[test]
 fn the_floating_launch_contract_holds() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../integrations/raycast/contract/floating-launch.json");
+    let path = pixtuoid_core::harness::repo_root()
+        .join("integrations/raycast/contract/floating-launch.json");
     let contract: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).expect("the contract")).expect("json");
     let args: Vec<&str> = contract["args"]
@@ -412,6 +462,40 @@ fn neither_binary_imports_the_vc_runtime_or_opengl() {
             );
         }
     }
+}
+
+/// A classic console prints a color code as text until a program that writes to it
+/// turns the codes on
+/// (<https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#output-sequences>).
+#[cfg(windows)]
+#[test]
+fn a_command_turns_on_its_consoles_color_codes() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FreeConsole,
+        GetConsoleMode, SetConsoleMode,
+    };
+    // The console this test starts in is every other test's too.
+    // SAFETY: neither call takes a pointer.
+    let allocated = unsafe {
+        FreeConsole();
+        AllocConsole()
+    };
+    assert_ne!(allocated, 0, "a console of our own");
+    let screen = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("CONOUT$")
+        .expect("the console's screen");
+    // SAFETY: `screen` is a live console handle.
+    let off = unsafe { SetConsoleMode(screen.as_raw_handle(), ENABLE_PROCESSED_OUTPUT) };
+    assert_ne!(off, 0, "the codes off");
+    assert!(run(&["--version"]).status.success());
+    let mut mode = 0;
+    // SAFETY: `screen` is a live console handle, `mode` a live out-param.
+    let read = unsafe { GetConsoleMode(screen.as_raw_handle(), &mut mode) };
+    assert_ne!(read, 0, "the console's mode");
+    assert_ne!(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING, 0, "{mode:#x}");
 }
 
 /// `pixtuoid doctor` with `home` as every home the environment can name.
@@ -616,6 +700,47 @@ fn doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of() {
     assert!(
         !spawned.exists(),
         "doctor ran an undetected opencode's --version"
+    );
+}
+
+/// A CLI pixtuoid only watches has no hooks to go by, so its folder alone is the
+/// evidence.
+#[cfg(unix)]
+#[test]
+fn doctor_asks_an_unconnected_copilot_its_version_once_its_folder_is_there() {
+    let home = tempfile::TempDir::new().expect("tempdir");
+    let bin = home.path().join(".fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake bin dir");
+    fake_cli(&bin, "copilot", "echo it-was-asked");
+    let asked = || doctor_stdout(home.path(), &[("PATH", &path_to(&bin))]).contains("it-was-asked");
+    assert!(!asked(), "no folder, no evidence");
+    std::fs::create_dir_all(home.path().join(".copilot/session-state")).expect("copilot home");
+    assert!(asked());
+}
+
+/// A CLI's own runtime can run a project's code when it starts there, as Bun runs a
+/// `bunfig.toml`'s `preload`.
+#[cfg(unix)]
+#[test]
+fn doctor_probes_versions_from_the_home_not_the_folder_it_is_typed_in() {
+    let home = tempfile::TempDir::new().expect("tempdir");
+    let project = tempfile::TempDir::new().expect("tempdir");
+    std::fs::create_dir_all(home.path().join(".codex")).expect("codex home");
+    std::fs::write(home.path().join(".codex/config.toml"), "").expect("codex config");
+    let bin = home.path().join(".fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake bin dir");
+    let ran_in = home.path().join("ran-in");
+    fake_cli(&bin, "codex", &format!("pwd -P > '{}'", ran_in.display()));
+    let out = doctor(home.path(), &hook::private_endpoint(home.path(), "none"))
+        .env("PATH", path_to(&bin))
+        .current_dir(project.path())
+        .output()
+        .expect("run pixtuoid doctor");
+    assert!(out.status.success(), "{out:?}");
+    let ran_in = std::fs::read_to_string(&ran_in).expect("the probe ran");
+    assert_eq!(
+        std::path::Path::new(ran_in.trim_end()),
+        home.path().canonicalize().expect("canonical home")
     );
 }
 

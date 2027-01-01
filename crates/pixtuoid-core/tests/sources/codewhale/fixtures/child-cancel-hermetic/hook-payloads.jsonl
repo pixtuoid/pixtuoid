@@ -1,0 +1,10 @@
+{"event":"session_start","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","_shim_ts_ms":1798646587908,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"message_submit","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","_shim_ts_ms":1798646588146,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"session_busy","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","_shim_ts_ms":1798646588220,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"tool_call_before","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","tool":"agent","tool_args":"","tool_call_id":"cddad7bf-907f-45bd-8c8f-d802d9053c71","_shim_ts_ms":1798646591024,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"subagent_spawn","agent_id":"agent_209b615e","session_id":"sess_24ca1558","workspace":"/tmp/pixtuoid-capture/proj","mode":"","model":"","total_tokens":0,"prompt_preview":"","prompt_truncated":false,"_shim_ts_ms":1798646591152,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"tool_call_after","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","tool":"","tool_args":"","tool_call_id":"cddad7bf-907f-45bd-8c8f-d802d9053c71","_shim_ts_ms":1798646591238,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"tool_call_before","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","tool":"agent","tool_args":"","tool_call_id":"89fec07c-1bb3-4e22-9331-f665ad7c9e40","_shim_ts_ms":1798646594272,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"session_idle","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","_shim_ts_ms":1798646594312,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"subagent_complete","agent_id":"agent_209b615e","session_id":"","workspace":"","mode":"","model":"","total_tokens":0,"result_preview":"","result_truncated":false,"status":"","_shim_ts_ms":1798646594373,"_pixtuoid_source":"codewhale","_pid":8815}
+{"event":"session_end","cwd":"/tmp/pixtuoid-capture/proj","session_id":"sess_24ca1558","_shim_ts_ms":1798646603652,"_pixtuoid_source":"codewhale","_pid":8815}

@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.353
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /private/tmp/pixtuoid-run-oebP5d/pixtuoid-capture/proj/moved
+
+
+❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                    
+
+  Read 1 file
+
+⏺ pong
+
+✻ Baked for 0s · done 6:41 AM
+
+❯ /cd moved 
+  ⎿  Moved to /private/tmp/pixtuoid-run-oebP5d/pixtuoid-capture/proj/moved
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← for agents

@@ -5,6 +5,9 @@ inputs:
   paths:
     description: 'Space-separated paths to compare'
     required: true
+  npm:
+    description: '"false" leaves out setup-npm and mise.toml, its Node''s and npm''s versions, compared otherwise'
+    default: 'true'
 
 outputs:
   changed:
@@ -21,19 +24,18 @@ runs:
       shell: bash
       env:
         CHANGED_PATHS: ${{ inputs.paths }}
+        NPM: ${{ inputs.npm }}
       run: |
         set -uo pipefail
         read -ra paths <<< "$CHANGED_PATHS"
+        [[ "$NPM" == false ]] || paths+=(.github/actions/setup-npm mise.toml)
         changed=false
-        # A typo or a rename would otherwise read as "unchanged" forever.
-        for path in "${paths[@]}"; do
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-            ! git cat-file -e "HEAD:$path" 2>/dev/null && ! git cat-file -e "HEAD^1:$path" 2>/dev/null; then
-            echo "::error title=Unknown path::$path is on neither side of the pull request"
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          # A typo or a rename would otherwise read as "unchanged" forever.
+          if ! git ls-files --error-unmatch -- "${paths[@]}" >/dev/null; then
+            echo "::error title=Unknown path::the pull request's merge commit lacks each path git names above"
             exit 1
           fi
-        done
-        if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^1 HEAD -- "${paths[@]}"; then
-          changed=true
+          git diff --quiet HEAD^1 HEAD -- "${paths[@]}" || changed=true
         fi
         echo "changed=$changed" >> "$GITHUB_OUTPUT"

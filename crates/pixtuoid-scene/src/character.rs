@@ -101,8 +101,9 @@ fn recolor<'c>(
     cache: &'c mut FrameCache,
 ) -> CharacterFrame<'c> {
     let flip_x = key.frame.flip_x;
-    // A cwd backfill re-keys the outfit (Team Palette) mid-lifetime — flag the
-    // change so the cache drops the agent's stale recolors before the lookup.
+    // A cwd backfill or a move re-keys the outfit (Team Palette) mid-lifetime —
+    // flag the change so the cache drops the agent's stale recolors before the
+    // lookup.
     cache.note_outfit_seed(key.frame.agent_id, key.outfit);
     let frame = cache.get_or_make(key.frame.clone(), || {
         let bare = dense.recolorable.recolored(&key.palette);
@@ -270,7 +271,7 @@ mod tests {
     fn the_readme_banner_art_is_the_office_s_own() {
         const BANNER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/character/banner.golden");
         let (transcript, cwd) = BANNER_AGENT;
-        let agent = test_support::make_slot_cwd(transcript, cwd, false);
+        let agent = test_support::make_slot_cwd(transcript, cwd);
         let pinned = snapbox::Data::read_from(
             std::path::Path::new(BANNER),
             Some(snapbox::data::DataFormat::Text),

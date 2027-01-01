@@ -22,6 +22,7 @@ import {
 } from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
+import { demo } from '../demos';
 import sources from '../sources.json';
 
 const CLI_COUNT = sources.filter((s) => s.status === 'supported').length;
@@ -42,7 +43,7 @@ const {
 } = Astro.props;
 
 const SITE = Astro.site;
-const ogImage = new URL(asset('demos/hero-poster.png'), SITE).href;
+const ogImage = new URL(demo('hero-poster.png'), SITE).href;
 // Astro.url.pathname includes the configured base in the static build, so /config
 // doesn't self-declare the homepage as canonical.
 const canonical = new URL(Astro.url.pathname, SITE).href;
@@ -103,32 +104,98 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         return h >= 19 || h < 7;
       };
       window.__pixTheme = { KEY: themeKey, BG: themeBG };
-      // Marks the section being read: the last whose top is at or above its line. Those the page
-      // ends too soon to raise share its last scroll position: there it marks the one the URL
-      // names, or else the last.
-      window.__pixSpy = function (sections, lineOf, mark) {
-        // scrollY + innerHeight can fall a subpixel short of scrollHeight
+      // Runs `swap` under a view transition, unless motion is reduced or the browser has none. A second one
+      // skips the first, whose `ready` rejects if it had not begun to animate
+      // (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap` throws
+      // still surfaces, through `updateCallbackDone`.
+      window.__pixTransition = function (swap) {
+        if (
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+          !document.startViewTransition
+        )
+          swap();
+        else document.startViewTransition(swap).ready.catch(function () {});
+      };
+      // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
+      // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction). `select` gets the tab the reader
+      // picks; the function returned marks one as picked, for `select`'s swap to call.
+      window.__pixTabs = function (tabs, select) {
+        tabs.forEach(function (tab, i) {
+          tab.addEventListener('click', function () {
+            select(tab);
+          });
+          tab.addEventListener('keydown', function (e) {
+            const to = {
+              ArrowLeft: (i - 1 + tabs.length) % tabs.length,
+              ArrowRight: (i + 1) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1,
+            }[e.key];
+            if (to === undefined || !window.__pixKeys.claimable(e)) return;
+            e.preventDefault();
+            tabs[to].focus();
+            select(tabs[to]);
+          });
+        });
+        return function (picked) {
+          tabs.forEach(function (tab) {
+            tab.setAttribute('aria-selected', tab === picked ? 'true' : 'false');
+            tab.tabIndex = tab === picked ? 0 : -1;
+          });
+        };
+      };
+      // Calls `light` with the index of the section being read each time it changes, or -1 while the
+      // first is still half a viewport or more ahead. `sections` are what the page's links scroll to,
+      // in page order. It follows the "selected position" step of CSS's example algorithm for
+      // `:target-current` (https://www.w3.org/TR/css-overflow-5/#active-scroll-marker), but where that
+      // falls back to the first section it gives -1, and it handles the page's end its own way. Only
+      // Chromium has the selector
+      // (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:target-current#browser_compatibility).
+      window.__pixScrollspy = function (sections, light) {
+        if (!sections.length) return;
+        const root = document.documentElement;
+        // A finished scroll can read just short of its place: Chromium reports it at a whole device pixel
+        // (https://github.com/chromium/chromium/blob/161.0.8219.4/third_party/blink/renderer/core/scroll/scrollable_area.h#L361-L369),
+        // where a section's top may be a fraction, and `scrollHeight` is rounded
         // (https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollHeight#determine_if_an_element_has_been_totally_scrolled).
-        const END_SLACK_PX = 2;
-        let marked;
-        function spy() {
-          const end = document.documentElement.scrollHeight - END_SLACK_PX;
-          const atEnd = window.scrollY + window.innerHeight >= end;
-          let reading;
-          for (const s of sections) {
-            const reached = s.getBoundingClientRect().top <= lineOf(s);
-            if (reached || atEnd) reading = s;
-            if (!reached && atEnd && s.matches(':target')) break;
+        const SLACK_PX = 1;
+        let lit;
+        function sync() {
+          const padding = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+          // How far the page has yet to scroll to where a link to each section lands.
+          const ahead = sections.map(function (s) {
+            const margin = parseFloat(getComputedStyle(s).scrollMarginTop);
+            return s.getBoundingClientRect().top - margin - padding;
+          });
+          const landed = ahead.findLastIndex(function (px) {
+            return px <= SLACK_PX;
+          });
+          let current = landed;
+          // The next section takes over once it is under half a viewport ahead, provided none has landed or the
+          // landed one is over half a viewport gone.
+          const half = root.clientHeight / 2;
+          if (ahead[landed + 1] < half && !(ahead[landed] >= -half)) current = landed + 1;
+          // At the page's end no section after `landed` can land: light the one of them linked to, else the last.
+          // `innerHeight`, since `clientHeight` stays short once a phone hides its URL bar
+          // (https://developer.chrome.com/blog/url-bar-resizing).
+          if (root.scrollHeight - window.innerHeight - window.scrollY <= SLACK_PX) {
+            const linked = sections.findIndex(function (s) {
+              return s.matches(':target');
+            });
+            current = linked > landed ? linked : sections.length - 1;
           }
-          if (reading !== marked) mark((marked = reading));
+          if (current === lit) return;
+          lit = current;
+          light(current);
         }
         // straight from the scroll event: it already fires at the frame rate
         // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
-        window.addEventListener('scroll', spy, { passive: true });
-        window.addEventListener('resize', spy);
-        // At the page's end a jump can scroll nothing.
-        window.addEventListener('hashchange', spy);
-        spy();
+        window.addEventListener('scroll', sync, { passive: true });
+        window.addEventListener('resize', sync);
+        window.addEventListener('hashchange', sync); // at the page's end a link may scroll nothing
+        // A panel that opens or a late image moves the sections with no scroll. It fires on starting too
+        // (https://drafts.csswg.org/resize-observer/#intro), the first `sync`.
+        new ResizeObserver(sync).observe(document.body);
       };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
@@ -254,7 +321,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         function setup() {
           const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           const els = document.querySelectorAll('.reveal');
-          if (reduce || !('IntersectionObserver' in window)) {
+          if (reduce) {
             els.forEach(function (el) {
               el.classList.add('in');
             });
@@ -319,7 +386,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         document.addEventListener(
           'pix:revealed',
           function () {
-            if (reduce || !('IntersectionObserver' in window)) return;
+            if (reduce) return;
             const co = new IntersectionObserver(
               function (es) {
                 es.forEach(function (e) {

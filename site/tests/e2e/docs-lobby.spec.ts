@@ -206,47 +206,6 @@ test('in a short window every link of the rails can be reached', async ({ page }
   }
 });
 
-test('the rail marks the section being read, wherever the scroll came from', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const mark = page.locator('[data-toc-link][aria-current]');
-  for (const height of [800, 1300]) {
-    await page.setViewportSize({ width: 1440, height });
-    await page.goto('./config/');
-    await page.locator('[data-toc-link="themes"]').click();
-    await expect(mark, `${height}px: clicked`).toHaveAttribute('data-toc-link', 'themes');
-    // Down past the next heading, then back up into the section.
-    await page.locator('#logging--troubleshooting').evaluate((h) => h.scrollIntoView());
-    await expect(mark).toHaveAttribute('data-toc-link', 'logging--troubleshooting');
-    await page.evaluate(() => window.scrollBy(0, -100));
-    await expect(mark, `${height}px: scrolled back up`).not.toHaveAttribute(
-      'data-toc-link',
-      'logging--troubleshooting'
-    );
-  }
-});
-
-test('a clicked contents entry is marked where the page ends too soon to raise its heading', async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./how-it-works/');
-  const entry = (n: number) => page.locator('[data-toc-link]').nth(n);
-  // As tall as the last three sections, so the last two stop short of the top, at one scroll position.
-  const height = await entry(-3).evaluate((a) => {
-    const heading = document.getElementById((a as HTMLElement).dataset.tocLink!)!;
-    return document.documentElement.scrollHeight - heading.getBoundingClientRect().top - scrollY;
-  });
-  await page.setViewportSize({ width: 1280, height: Math.ceil(height) });
-  const stops = new Set<number>();
-  for (const n of [-2, -1, -2]) {
-    await entry(n).click();
-    await expect(entry(n), `entry ${n}`).toHaveAttribute('aria-current', 'location');
-    await expect(page.locator('[data-toc-link][aria-current]')).toHaveCount(1);
-    stops.add(await page.evaluate(() => scrollY));
-  }
-  expect(stops.size, 'the entries scroll to one place').toBe(1);
-});
-
 test('pantry FAQ: an indented answer stays inside the chat column', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));

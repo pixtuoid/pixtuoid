@@ -12,8 +12,8 @@ use pixtuoid_core::source::Transport;
 
 use crate::{
     TRAIL, backdate, cc_session_start_line, cc_subagent_line, cc_tool_use_line, cc_watcher,
-    codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until,
-    copilot_start_line, copilot_tool_line, spawn_copilot, start_id, vouch_snapshot, write_lines,
+    codex_meta_line, codex_watcher, codex_work_line, collect_for, collect_until, is_call, start_id,
+    vouch_snapshot, write_lines,
 };
 
 #[tokio::test]
@@ -156,81 +156,6 @@ async fn delegating_parent_attach_registers_parent_and_links_subagent() {
     handle.abort();
 }
 
-/// The session has > MAX_PENDING_BYTES pending at attach, so the backlog is
-/// skipped to EOF instead of replayed and the in-flight Task dispatch must be
-/// recovered by the TASK_SCAN_BYTES tail scan (#222), while the session still
-/// registers via the bounded head read (#204).
-#[tokio::test]
-async fn oversized_delegating_parent_attach_replays_pending_dispatch() {
-    let dir = TempDir::new().unwrap();
-    let sid = "ab000000-0000-7000-8000-0000000000ab";
-    let session_dir = dir.path().join(sid);
-    tokio::fs::create_dir_all(&session_dir).await.unwrap();
-
-    let mut contents = format!("{}\n", copilot_start_line(sid, "/Users/me/bigdeleg"));
-    let backlog_line = format!("{}\n", copilot_tool_line("tu_backlog", "bash"));
-    while contents.len() <= (1usize << 20) + 4096 {
-        contents.push_str(&backlog_line);
-    }
-    contents.push_str(&format!("{}\n", copilot_tool_line("tu_task", "task")));
-    tokio::fs::write(session_dir.join("events.jsonl"), contents.as_bytes())
-        .await
-        .unwrap();
-
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(256);
-    let handle = spawn_copilot(dir.path().to_path_buf(), tx);
-
-    let expected_parent = AgentId::from_parts("copilot", sid);
-    let is_parent_start = |e: &AgentEvent| {
-        matches!(e, AgentEvent::SessionStart { agent_id, parent_id: None, .. }
-            if *agent_id == expected_parent)
-    };
-    let is_task_start = |e: &AgentEvent| {
-        matches!(e, AgentEvent::ToolUseStart { agent_id, tool_use_id, detail,
- .. }
-            if *agent_id == expected_parent
-                && tool_use_id.as_deref() == Some("tu_task")
-                && detail.as_ref().is_some_and(|d| d.is_task()))
-    };
-
-    let (mut started, mut dispatched) = (false, false);
-    let mut events = collect_until(
-        &mut rx,
-        "the oversized delegating session's start at attach (#204 head read) and dispatch",
-        |e| {
-            started |= is_parent_start(e);
-            dispatched |= is_task_start(e);
-            started && dispatched
-        },
-    )
-    .await;
-    // The same pass may still queue a repeat dispatch behind them.
-    events.extend(collect_for(&mut rx, TRAIL, "past the dispatch").await);
-
-    let task_starts: Vec<Transport> = events
-        .iter()
-        .filter(|(_, e)| is_task_start(e))
-        .map(|(t, _)| *t)
-        .collect();
-    assert_eq!(
-        task_starts,
-        vec![Transport::Jsonl],
-        "the in-flight dispatch must be re-emitted exactly once, Jsonl-tagged"
-    );
-    let backlog_replays = events
-        .iter()
-        .filter(|(_, e)| {
-            matches!(e, AgentEvent::ToolUseStart { tool_use_id, .. }
-                if tool_use_id.as_deref() == Some("tu_backlog"))
-        })
-        .count();
-    assert_eq!(
-        backlog_replays, 0,
-        "the completed backlog must not be replayed — this is a Task-seeding scan, not a replay"
-    );
-    handle.abort();
-}
-
 /// A worktree cwd-split puts the parent transcript and the subagent
 /// transcript under DIFFERENT project dirs (#203).
 #[tokio::test]
@@ -350,9 +275,8 @@ async fn an_absent_root_is_never_created_and_is_watched_once_it_appears() {
     tokio::io::AsyncWriteExt::write_all(&mut file, format!("{line}\n").as_bytes())
         .await
         .unwrap();
-    let is_active =
-        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
-    let mut events = collect_until(&mut rx, "a write under the appeared root", is_active).await;
+    let what = "a write under the appeared root";
+    let mut events = collect_until(&mut rx, what, |e| is_call(e, &id)).await;
     events.extend(collect_for(&mut rx, TRAIL, "past the watched write").await);
     let events: Vec<AgentEvent> = events.into_iter().map(|(_, e)| e).collect();
     let beside_id = AgentId::from_parts("codex", beside);

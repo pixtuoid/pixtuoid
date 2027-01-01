@@ -74,7 +74,7 @@ WHITE = (255, 255, 255)
 
 
 class SelfTest(unittest.TestCase):
-    """The comparator can actually FAIL: two required gates ride on it, so an
+    """The comparator can actually FAIL: an
     always-green one would report success for any render."""
 
     def setUp(self):

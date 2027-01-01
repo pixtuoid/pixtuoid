@@ -1,11 +1,11 @@
-//! opencode's cites are at v2.0.28, the release that added the system
-//! config below.
+//! opencode's cites are at v2.0.28 unless they name another release.
 
 use super::type_field;
 use crate::harness::hermetic::{
     ConfigFile, Daemon, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface,
     Turn, TurnExit, tui,
 };
+use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
 
 /// opencode's daemon, as its `--server` commands name it.
@@ -92,12 +92,12 @@ pub(crate) const PROFILE: Profile = Profile {
         // `packages/cli/src/server-process.ts:86-89` at v2.1.0).
         ("OPENCODE_PASSWORD", "{key}"),
     ],
-    // On Windows its system config is under `env.ProgramData`
-    // (`packages/core/src/config/discovery.ts:27-31`), so a sandboxed
-    // ProgramData holds none.
-    homes: &["OPENCODE_CONFIG_DIR", "ProgramData"],
-    // System config and managed preferences
-    // (`packages/core/src/config/discovery.ts:27-38`).
+    homes: &["OPENCODE_CONFIG_DIR"],
+    // System config, managed preferences and HKLM's policy key, which no
+    // variable moves (`packages/core/src/config/discovery.ts:31-49`, `:69`,
+    // `:165` at v2.7.0). Windows's is `ProgramData` on its own drive, the known
+    // folder's default
+    // (https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid).
     system_config: PerOs {
         unix: &[
             HostConfig::Path("/Library/Application Support/opencode"),
@@ -105,7 +105,13 @@ pub(crate) const PROFILE: Profile = Profile {
             HostConfig::Path("/Library/Managed Preferences/ai.opencode.managed.plist"),
             HostConfig::Path("/Library/Managed Preferences/{user}/ai.opencode.managed.plist"),
         ],
-        windows: &[],
+        windows: &[
+            HostConfig::Path(r"{FOLDERID_ProgramData}\opencode"),
+            HostConfig::Registry {
+                hive: Hive::Hklm,
+                sub: r"SOFTWARE\Policies\opencode",
+            },
+        ],
     },
     // Project config up to `/` (`packages/core/src/config/discovery.ts:12`,
     // `:80`); its AGENTS.md walk stops at the git worktree
@@ -177,6 +183,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "session.execution.started",
                 "session.tool.input.started",
                 "permission.asked",
+                "permission.replied",
                 "session.tool.failed",
                 "session.execution.succeeded",
             ],

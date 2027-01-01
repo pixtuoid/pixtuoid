@@ -5,24 +5,24 @@ use crate::anim::{Motion, epoch_ms};
 use crate::character::test_support::{color_of, make_slot, make_slot_cwd};
 use crate::character::{HAIR_KEY, PANTS_KEY, SHIRT_KEY, SKIN_KEY, work_glow_tint};
 use crate::cutaway::wall::paint_wall;
+use crate::display::compose::tests::empty_frame;
 use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
-use crate::layout::{HomeDesk, Point, Size, sort_row_at};
-use crate::pack::Piece;
+use crate::layout::{HomeDesk, Point, Size, sort_row_at, upright_top_left};
+use crate::look::tests::inputs;
 use crate::pack::desk_art_top;
+use crate::pack::{Desk, Piece, Walk};
 use crate::physics::LegProgress;
 use crate::pose;
-use crate::sim::anchors::{
-    back_couch_top_left, compute_door_frame_idx, seated_top_left, walking_top_left,
-    waypoint_top_left,
-};
+use crate::sim::anchors::{back_couch_top_left, seated_top_left};
 use crate::sim::seat::{Seat, settle_seat};
 use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_step};
 use crate::sprite::Frame;
 use pixtuoid_core::AgentSlot;
-use pixtuoid_core::state::{ActivityState, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse};
-use std::sync::Arc;
+use pixtuoid_core::state::{
+    ActivityState, CalledTool, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse,
+};
 use std::time::SystemTime;
 use strum::VariantArray as _;
 
@@ -577,16 +577,14 @@ fn a_person_from_a_faithful_variant_renders_as_their_upscaled_base() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + std::time::Duration::from_millis(250),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + std::time::Duration::from_millis(250),
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let anim = frame
@@ -818,16 +816,14 @@ fn a_desk_variant_lands_where_the_base_does_and_draws_its_own_front() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + std::time::Duration::from_secs(40),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + std::time::Duration::from_secs(40),
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
@@ -934,8 +930,7 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
     slot.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Edit,
+            tool: CalledTool::Kind(ToolKind::Edit),
         }),
     };
     let coffee = HashMap::new();
@@ -946,16 +941,14 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
             sim_step(
                 &mut owned.stores(),
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now: now0 + Duration::from_millis(100 * n),
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(
+                        &crate::floor::project_floor_scene(&scene, 0),
+                        now0 + Duration::from_millis(100 * n),
+                    )
+                    .world,
                     pack: &bundled,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             )
         })
@@ -969,16 +962,14 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
     let unlit = sim_step(
         &mut OwnedSimStores::new().stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&SceneState::uniform(16), 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&SceneState::uniform(16), 0),
+                now0,
+            )
+            .world,
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
@@ -1091,8 +1082,7 @@ fn a_desk_screen_glows_only_for_a_seated_tool_user_facing_north() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: None,
-                kind: ToolKind::Edit,
+                tool: CalledTool::Kind(ToolKind::Edit),
             }),
         },
     );
@@ -1289,35 +1279,6 @@ fn a_seeded_seat_moves_the_chair_the_sitter_and_the_walk_together() {
 }
 
 #[test]
-fn desk_walk_anchor_settles_exactly_on_the_seat() {
-    for desk in [
-        Point { x: 40, y: 30 },
-        Point { x: 100, y: 60 },
-        Point { x: 7, y: 5 }, // near-origin: saturating_sub edge
-    ] {
-        for w in [CHARACTER_SPRITE_W, 10] {
-            // Only X has teeth — on Y both facings reduce to the same `saturating_sub`.
-            // Y drift: `a_back_turned_seat_puts_the_occupant_past_the_desk_body`.
-            for facing in [crate::layout::Facing::South, crate::layout::Facing::North] {
-                assert_eq!(
-                    walking_top_left(
-                        crate::layout::desk_walk_anchor_facing(
-                            desk,
-                            facing,
-                            crate::layout::BARE_OFFICE
-                        ),
-                        w
-                    ),
-                    seated_top_left(desk, w, facing, crate::layout::BARE_OFFICE),
-                    "walking_top_left(desk_walk_anchor_facing({desk:?}, {facing:?}), {w}) \
-                     must equal seated_top_left",
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn seated_foot_cell_settles_exactly_on_the_render_top_left() {
     use crate::layout::{Furniture, seated_foot_cell};
     for pos in [
@@ -1330,30 +1291,30 @@ fn seated_foot_cell_settles_exactly_on_the_render_top_left() {
                 let s = seated_foot_cell(f, pos, crate::layout::BARE_OFFICE)
                     .expect("occupies_pos seat");
                 assert_eq!(
-                    walking_top_left(s, w),
+                    upright_top_left(s, w),
                     back_couch_top_left(pos, w),
-                    "{f:?}: walking_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
+                    "{f:?}: upright_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
                 );
             }
             let s = seated_foot_cell(Furniture::MeetingChair, pos, crate::layout::BARE_OFFICE)
                 .expect("occupies_pos seat");
             assert_eq!(
-                walking_top_left(s, w),
+                upright_top_left(s, w),
                 back_couch_top_left(pos, w),
-                "MeetingChair: walking_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
+                "MeetingChair: upright_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
             );
             let sd = seated_foot_cell(Furniture::Desk, pos, crate::layout::BARE_OFFICE)
                 .expect("desk is occupies_pos");
             assert_eq!(
-                walking_top_left(sd, w),
+                upright_top_left(sd, w),
                 seated_top_left(
                     pos,
                     w,
                     crate::layout::Facing::South,
                     crate::layout::BARE_OFFICE
                 ),
-                "Desk: walking_top_left(seated_foot_cell)={:?} must equal seated_top_left",
-                walking_top_left(sd, w),
+                "Desk: upright_top_left(seated_foot_cell)={:?} must equal seated_top_left",
+                upright_top_left(sd, w),
             );
         }
         assert_eq!(
@@ -1523,7 +1484,7 @@ fn desk_sitter_feet_row_is_its_sort_row_on_the_documented_side_of_the_desk() {
             for w in [CHARACTER_SPRITE_W, 10] {
                 let seat = Seat::at_desk(desk, facing, crate::layout::BARE_OFFICE);
                 assert_eq!(
-                    seat.render_top_left(w).y + crate::layout::WALKING_Y_OFF,
+                    seat.render_top_left(w).y + crate::layout::UPRIGHT_Y_OFF,
                     seat.sort_row(),
                     "{facing:?}: the sitter's feet row must BE the row they sort on"
                 );
@@ -1566,7 +1527,7 @@ fn sit_arc_sort_row_is_stable_and_on_the_right_side_of_its_furniture() {
                 back_couch_top_left(w.pos, CHARACTER_SPRITE_W).y + 9
             }
             // The AtWaypoint default.
-            WaypointKind::Island => waypoint_top_left(w.pos, CHARACTER_SPRITE_W).y + 12,
+            WaypointKind::Island => upright_top_left(w.pos, CHARACTER_SPRITE_W).y + 12,
             _ => unreachable!("{:?} has a foot cell but no oracle arm — add one", w.kind),
         };
         assert_eq!(
@@ -1684,29 +1645,6 @@ fn every_hover_size_is_its_painted_sprite_size() {
                 sprite.name()
             );
         }
-    }
-}
-
-/// A frame with nobody in it, for `layout`.
-fn empty_frame(layout: &SceneLayout) -> SimFrame {
-    SimFrame {
-        floor_place: crate::floor::FloorPlace::at(0, 1),
-        agents: Vec::new(),
-        poses: HashMap::new(),
-        seated_agents: HashMap::new(),
-        characters: Vec::new(),
-        indoor_scale: 0.0,
-        neon: crate::floor::NeonLevels::VACANT,
-        neon_stutter: false,
-        chitchat_bubbles: Vec::new(),
-        new_coffee_carriers: Vec::new(),
-        occupied_waypoints: Default::default(),
-        pet: None,
-        mascots: Vec::new(),
-        desks: vec![Default::default(); layout.home_desks.len()],
-        door_frame: 0,
-        occasion: Default::default(),
-        next_change: None,
     }
 }
 
@@ -2014,152 +1952,6 @@ fn every_pod_occludes_via_overhang() {
     }
 }
 
-fn entry_slot(arrived_ms_ago: u64, now: SystemTime) -> AgentSlot {
-    let id = pixtuoid_core::AgentId::from_transcript_path("/door.jsonl");
-    let mut s = make_slot(id, ActivityState::Idle);
-    s.arrived_at = Some(now - std::time::Duration::from_millis(arrived_ms_ago));
-    s
-}
-
-fn exit_slot(exit_ms_ago: u64, now: SystemTime) -> AgentSlot {
-    let id = pixtuoid_core::AgentId::from_transcript_path("/exit.jsonl");
-    let mut s = make_slot(id, ActivityState::Idle);
-    s.created_at = now - std::time::Duration::from_secs(300);
-    s.arrived_at = Some(s.created_at);
-    s.exiting_at = Some(now - std::time::Duration::from_millis(exit_ms_ago));
-    s
-}
-
-#[test]
-fn door_frame_closed_when_no_agents() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    assert_eq!(compute_door_frame_idx(&[], now, 0), 0);
-}
-
-#[test]
-fn door_frame_just_spawned_is_half_open() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 50 ms into the `DOOR_TRANSITION_MS` opening ramp — first half = frame 1.
-    let slot = entry_slot(50, now);
-    assert_eq!(compute_door_frame_idx(&[slot], now, 0), 1);
-}
-
-#[test]
-fn door_frame_after_opening_ramp_is_fully_open() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 150 ms (still inside opening ramp but past midpoint) → frame 2.
-    let s1 = entry_slot(150, now);
-    assert_eq!(compute_door_frame_idx(&[s1], now, 0), 2);
-    // 2 s into the entry window → fully open.
-    let s2 = entry_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[s2], now, 0), 2);
-}
-
-#[test]
-fn door_frame_closing_then_closed_at_end_of_entry() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 150 ms left in the entry window → closing ramp first half → frame 1.
-    let mid_close = entry_slot(pose::ENTRY_ANIMATION_MS - 150, now);
-    assert_eq!(compute_door_frame_idx(&[mid_close], now, 0), 1);
-    // 50 ms left → closing ramp final half → frame 0 (closed).
-    let near_end = entry_slot(pose::ENTRY_ANIMATION_MS - 50, now);
-    assert_eq!(compute_door_frame_idx(&[near_end], now, 0), 0);
-}
-
-#[test]
-fn door_frame_expired_entry_contributes_nothing() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // Older than the entry window → no contribution.
-    let old = entry_slot(pose::ENTRY_ANIMATION_MS + 1, now);
-    assert_eq!(compute_door_frame_idx(&[old], now, 0), 0);
-}
-
-#[test]
-fn door_frame_is_fully_open_mid_exit() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let exiting = exit_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[exiting], now, 0), 2);
-}
-
-#[test]
-fn door_frame_takes_max_across_agents() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let opening = entry_slot(50, now);
-    let open = entry_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[opening, open], now, 0), 2);
-}
-
-#[test]
-fn door_frame_uses_physics_window_when_nonzero() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // A short physics window replaces ENTRY_ANIMATION_MS as the total.
-    let short_window_ms: u64 = 2_500;
-    // elapsed 3000 > total 2500 → remaining 0 → closed.
-    let slot = entry_slot(3_000, now);
-    let frame = compute_door_frame_idx(&[slot], now, short_window_ms);
-    assert_eq!(
-        frame, 0,
-        "with short physics window elapsed>total should yield closed door, got frame {frame}"
-    );
-
-    // 500 ms into the 2500 ms window → still mid-flight.
-    let slot_mid = entry_slot(500, now);
-    let frame_mid = compute_door_frame_idx(&[slot_mid], now, short_window_ms);
-    assert_eq!(
-        frame_mid, 2,
-        "500ms into 2500ms window should be fully open, got frame {frame_mid}"
-    );
-}
-
-#[test]
-fn waypoint_rank_offset_x_decollision_table() {
-    use crate::layout::WaypointKind;
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Couch, 0), 0);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 0), 0);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 1), 9);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 2), -9);
-    assert_eq!(
-        waypoint_rank_offset_x(WaypointKind::Pantry, 5),
-        0,
-        "rank >2 collapses to 0"
-    );
-}
-
-#[test]
-fn no_exclusive_waypoint_kind_ever_steps_aside() {
-    use crate::layout::{WaypointKind, furniture_def};
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    let mut exclusive = 0;
-    let (mut saw_booth, mut saw_shareable_steps) = (false, false);
-    for &kind in WaypointKind::ALL {
-        if furniture_def(kind.furniture()).exclusive {
-            exclusive += 1;
-            if matches!(kind, WaypointKind::PhoneBooth) {
-                saw_booth = true;
-            }
-            for rank in 0..4 {
-                assert_eq!(
-                    waypoint_rank_offset_x(kind, rank),
-                    0,
-                    "{kind:?} is exclusive — rank {rank} must not slide it off the spot"
-                );
-            }
-        } else if waypoint_rank_offset_x(kind, 1) != 0 {
-            saw_shareable_steps = true;
-        }
-    }
-    assert!(
-        exclusive >= 6,
-        "expected couch/sofa/chair/island + booth + standing desk, got {exclusive}"
-    );
-    assert!(saw_booth, "phone booth must be an exclusive spot");
-    assert!(
-        saw_shareable_steps,
-        "a shareable queue spot (pantry/vending/printer/snack) must still step aside"
-    );
-}
-
 #[test]
 fn degraded_pixel_desaturates_reddens_and_dims() {
     // Expected value hand-traced through the three blend stages: desaturate,
@@ -2369,10 +2161,6 @@ fn furniture_painters_fill_exactly_their_rect_authority() {
         counter_size: crate::layout::COMPACT_COUNTER,
         kitchen_island: None,
     };
-    let meeting = crate::layout::MeetingRoom {
-        bounds: big,
-        trio: None,
-    };
     let painted_bbox = |f: &dyn Fn(&mut RgbBuffer)| -> Option<crate::layout::Bounds> {
         let mut buf = RgbBuffer::filled(120, 80, bg);
         f(&mut buf);
@@ -2397,7 +2185,11 @@ fn furniture_painters_fill_exactly_their_rect_authority() {
         })
     };
     let bin = pantry.trash_bin_rect().expect("fits");
-    let mat = meeting.doormat_rect().expect("fits");
+    let mat = crate::layout::Bounds {
+        width: 4,
+        height: 5,
+        ..big
+    };
     let cooler = pantry.water_cooler_rect().expect("fits");
     assert_eq!(
         painted_bbox(&|b| paint_trash_bin(b, bin)),
@@ -2456,20 +2248,20 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
         .collect();
     assert_eq!(
         ids,
-        crate::sky::weather_names(),
+        crate::sky::Weather::ALL.map(|w| w.name()),
         "site/src/weather.json ids must match Weather::ALL names in order — \
-         update the manifest + run `just gen-media` when the enum changes"
+         update the manifest when the enum changes"
     );
 }
 
 #[test]
 fn cwd_backfill_invalidates_cached_outfit_frames() {
     let pack = crate::pack::test_office();
-    let unknown = make_slot_cwd("/p/heal.jsonl", "", true);
+    let unknown = make_slot_cwd("/p/heal.jsonl", "");
     // Pick a cwd whose Team-Palette outfit differs from the id-seeded fallback,
     // or the assertion has no teeth.
     let healed = (0..64)
-        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}"), false))
+        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}")))
         .find(|h| color_of(h, SHIRT_KEY) != color_of(&unknown, SHIRT_KEY))
         .expect("some cwd lands on a different outfit than the fallback");
 
@@ -2547,7 +2339,7 @@ struct OwnedSimStores {
 impl OwnedSimStores {
     fn new() -> Self {
         Self {
-            route: pose::RouteRig::new(crate::pathfind::AStarRouter::new()),
+            route: pose::RouteRig::new(crate::pathfind::AStarRouter),
             vacancy_dim: VacancyDim::new(),
             offline_dim: VacancyDim::new(),
             neon: crate::floor::NeonState::new(),
@@ -2559,8 +2351,6 @@ impl OwnedSimStores {
 
     fn stores(&mut self) -> SimStores<'_> {
         SimStores {
-            router: &mut self.route.router,
-            history: &mut self.route.history,
             walks: &mut self.route.walks,
             vacancy_dim: &mut self.vacancy_dim,
             offline_dim: &mut self.offline_dim,
@@ -2606,7 +2396,7 @@ fn sim_step_clears_the_route_of_an_agent_without_a_desk_in_the_layout() {
     owned.route.walks.insert(
         id,
         crate::walk::WalkState {
-            walk_path: Some(vec![Point { x: 5, y: 5 }, Point { x: 80, y: 80 }]),
+            walk_path: Some([Point { x: 5, y: 5 }, Point { x: 80, y: 80 }].into()),
             ..Default::default()
         },
     );
@@ -2640,16 +2430,10 @@ fn sim_step_keeps_the_sign_lit_through_a_gap_in_a_room_that_once_dimmed() {
                 sim_step(
                     &mut owned.stores(),
                     SimInputs {
-                        world: FloorInputs {
-                            scene: &crate::floor::project_floor_scene(scene, 0),
-                            now,
-                            conditions: crate::floor::Conditions::default(),
-                            pets: PetInputs::default(),
-                        },
+                        world: inputs(&crate::floor::project_floor_scene(scene, 0), now).world,
                         pack: &pack,
                         layout: &layout,
                         coffee: &coffee,
-                        door_anim_max_ms: 0,
                     },
                 )
                 .neon,
@@ -2691,16 +2475,14 @@ fn seat_desk_is_set_exactly_when_the_sim_seats_someone_at_a_desk() {
         let f = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0 + Duration::from_millis(ms),
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(
+                    &crate::floor::project_floor_scene(&scene, 0),
+                    now0 + Duration::from_millis(ms),
+                )
+                .world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let Some(c) = f.characters.first() else {
@@ -2755,16 +2537,10 @@ fn sim_step_decides_each_desks_props_from_its_occupant() {
         sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         )
         .desks
@@ -2815,15 +2591,12 @@ fn sim_step_roams_the_pet_and_holds_a_petted_one_where_it_stands() {
             &mut owned.stores(),
             SimInputs {
                 world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0,
-                    conditions: crate::floor::Conditions::default(),
                     pets,
+                    ..inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world
                 },
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         )
         .pet
@@ -2914,35 +2687,22 @@ fn a_mascot_hovers_as_its_instance_and_greys_when_degraded() {
 
 #[test]
 fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
-    let key = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
-    apply_presence(
-        &mut scene,
-        &key,
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        now0,
-    );
+    crate::creatures::gateway_at(&mut scene, "18789", now0);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_secs(6),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_secs(6),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let [mascot] = frame.mascots.as_slice() else {
@@ -2959,35 +2719,18 @@ fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
 /// A drawn mascot hovers sized by the frame it blitted.
 #[test]
 fn a_mascot_hovers_sized_by_its_frame() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
-    let key = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
-    apply_presence(
-        &mut scene,
-        &key,
-        DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-        now0,
-    );
+    let key = crate::creatures::gateway_at(&mut scene, "18789", now0);
     let now = now0 + Duration::from_secs(6);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let [drawn] = frame.mascots.as_slice() else {
@@ -3010,22 +2753,11 @@ fn a_mascot_hovers_sized_by_its_frame() {
 
 #[test]
 fn sim_step_fits_every_mascot_frame_on_the_canvas() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
     use std::time::Duration;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let coffee = HashMap::new();
     for port in 0..32 {
-        let key = DaemonInstanceKey::new(
-            pixtuoid_core::source::openclaw::SOURCE_NAME,
-            DaemonInstanceId::new(format!("{}", 18789 + port)).expect("id"),
-        );
-        apply_presence(
-            &mut scene,
-            &key,
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            now0,
-        );
+        crate::creatures::gateway_at(&mut scene, &(18789 + port).to_string(), now0);
     }
     let mut owned = OwnedSimStores::new();
     let mut edge = false;
@@ -3033,16 +2765,14 @@ fn sim_step_fits_every_mascot_frame_on_the_canvas() {
         let frame = sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now: now0 + Duration::from_secs(s),
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(
+                    &crate::floor::project_floor_scene(&scene, 0),
+                    now0 + Duration::from_secs(s),
+                )
+                .world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         for m in &frame.mascots {
@@ -3080,31 +2810,27 @@ fn sim_step_advances_walks_without_painting() {
     let f1 = sim_step(
         &mut stores,
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_millis(50),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_millis(50),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let f2 = sim_step(
         &mut stores,
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0 + Duration::from_millis(250),
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(
+                &crate::floor::project_floor_scene(&scene, 0),
+                now0 + Duration::from_millis(250),
+            )
+            .world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     assert!(
@@ -3153,16 +2879,10 @@ fn a_requires_action_agent_stays_seated_and_gets_its_mark_whichever_way_the_desk
         let f = sim_step(
             &mut owned.stores(),
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let p = f
@@ -3222,16 +2942,10 @@ fn the_hover_list_omits_the_undrawn_and_follows_sort_drawables() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let hover = paint_drawn(&owned, &scene, &layout, &pack, now, &frame);
@@ -3420,9 +3134,8 @@ fn a_pixel_badge_rings_its_plate_and_writes_no_marker() {
                 run.spans.iter().all(|s| !s.text().contains(marker)),
                 "{run:?}"
             );
-            let (Some(plate), Some(ring)) = (run.plate, run.ring) else {
-                panic!("a ringed plate: {run:?}");
-            };
+            let plate = run.plate;
+            let ring = run.ring.expect("a badge has one");
             assert_ne!(plate, ring, "premise: the ring shows on its plate");
             let mut buf = RgbBuffer::filled(size(layout.buf_w), size(layout.buf_h), room);
             crate::cutaway::paint::paint_run(run, (&pack, pen), &mut buf);
@@ -3495,10 +3208,10 @@ fn a_bubble_hangs_over_its_speakers_badge_in_both_looks() {
     );
 }
 
-/// Whichever chitchat spot its speaker stands at, in offices of every shape, a
-/// bubble's plate clears its speaker's ringed badge's by one gap on the grid a
-/// fit bakes text on: no spot sits high enough for the frame's top to squeeze
-/// them together. On the base art's grid a badge's plate stands taller than `BUBBLE_LIFT`.
+/// Whichever chitchat spot its speaker is at, on every side of a machine and in
+/// offices of every shape, a bubble's plate clears its speaker's ringed badge's
+/// by one gap on the grid a fit bakes text on: no spot sits high enough for the
+/// frame's top to squeeze them together. On the base art's grid a badge's plate stands taller than `BUBBLE_LIFT`.
 #[test]
 fn a_bubble_clears_its_speakers_badge_at_every_chitchat_spot() {
     use crate::display::TextRole;
@@ -3519,18 +3232,27 @@ fn a_bubble_clears_its_speakers_badge_at_every_chitchat_spot() {
             SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("lays out");
         let spots: Vec<_> = (layout.waypoints.iter().enumerate())
             .filter(|(_, wp)| crate::chitchat::supports_chitchat(wp.kind))
-            .map(|(i, wp)| (i, wp.kind))
+            .flat_map(|(i, wp)| {
+                let furniture = wp.kind.furniture();
+                let stood: Vec<_> = if crate::layout::furniture_def(furniture).occupies_pos {
+                    vec![wp.pos]
+                } else {
+                    (layout.approach_cells(furniture, wp.pos, wp.facing)).collect()
+                };
+                assert!(!stood.is_empty(), "{w}x{h}: nobody can speak at {wp:?}");
+                stood.into_iter().map(move |at| (i, wp.kind, at))
+            })
             .collect();
         let mut scene = SceneState::uniform(16);
         let mut poses = HashMap::new();
-        for (n, &(wp, kind)) in spots.iter().enumerate() {
+        for (n, &(wp, kind, dest)) in spots.iter().enumerate() {
             let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/chat/{n}.jsonl"));
             let mut s = make_slot(id, ActivityState::Idle);
             s.desk = Some(FloorDesk::new(0, n % layout.home_desks.len()));
             (s.created_at, s.state_started_at, s.last_event_at) = (now, now, now);
             s.arrived_at = Some(now);
             scene.agents.insert(id, s);
-            poses.insert(id, Some(Pose::AtWaypoint { wp, kind }));
+            poses.insert(id, Some(Pose::AtWaypoint { wp, kind, dest }));
         }
         let (mut frame, _) = sim_and_paint(&mut OwnedSimStores::new(), &scene, &layout, &pack, now);
         (frame.characters, ..) = crate::sim::resolve_characters(
@@ -3741,31 +3463,19 @@ fn the_classic_layers_creatures_under_characters_in_any_queue_order() {
 /// in paint order.
 #[test]
 fn each_mascot_hovers_as_its_own_instance() {
-    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     let (mut scene, layout, _, now0, pack) = sim_rig();
     for port in ["18789", "18790"] {
-        apply_presence(
-            &mut scene,
-            &crate::creatures::openclaw_key(port),
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            now0,
-        );
+        crate::creatures::gateway_at(&mut scene, port, now0);
     }
     let now = now0 + std::time::Duration::from_secs(6);
     let mut owned = OwnedSimStores::new();
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let mut painted: Vec<_> = frame.mascots.iter().collect();
@@ -3800,22 +3510,15 @@ fn paint_frame_is_pure_and_byte_identical() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
     let light_before = owned.vacancy_dim.level();
     let walks_before = format!("{:?}", owned.route.walks);
-    let history_before = format!("{:?}", owned.route.history);
     let chitchat_before = owned.chitchat.len();
 
     let theme = crate::theme::theme_by_name("normal").expect("normal theme");
@@ -3865,11 +3568,6 @@ fn paint_frame_is_pure_and_byte_identical() {
         format!("{:?}", owned.route.walks),
         walks_before,
         "paint must not move walk state"
-    );
-    assert_eq!(
-        format!("{:?}", owned.route.history),
-        history_before,
-        "paint must not record pose history"
     );
     assert_eq!(
         owned.chitchat.len(),
@@ -4442,16 +4140,10 @@ fn sim_reports_occupied_waypoints_and_enqueue_marks_them_busy() {
         let f = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let at_wp: Vec<usize> = f
@@ -4548,21 +4240,15 @@ fn no_two_agents_ever_occupy_the_same_exclusive_waypoint() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let mut occupants: HashMap<usize, usize> = HashMap::new();
         for pose in frame.poses.values().flatten() {
-            let Pose::AtWaypoint { wp, kind } = pose else {
+            let Pose::AtWaypoint { wp, kind, .. } = pose else {
                 continue;
             };
             if !furniture_def(kind.furniture()).exclusive {
@@ -4617,16 +4303,10 @@ fn a_placement_is_seated_exactly_when_its_figure_sits_on_furniture() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         for c in &frame.characters {
@@ -4689,19 +4369,13 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
-        if let Some(Pose::AtWaypoint { wp, kind }) = frame.poses.get(&id).copied().flatten()
+        if let Some(Pose::AtWaypoint { wp, kind, .. }) = frame.poses.get(&id).copied().flatten()
             && furniture_def(kind.furniture()).occupies_pos
         {
             sat_at = Some(wp);
@@ -4720,35 +4394,32 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
     scene.agents.get_mut(&id).expect("slot").state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: None,
-            detail: None,
-            kind: ToolKind::Other,
+            tool: CalledTool::Kind(ToolKind::Other),
         }),
     };
     scene.agents.get_mut(&id).expect("slot").state_started_at = now;
     let mut stores = owned.stores();
-    now += Duration::from_millis(250);
-    sim_step(
-        &mut stores,
-        SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
+    let at_work = (0..2_000).any(|_| {
+        now += Duration::from_millis(250);
+        let frame = sim_step(
+            &mut stores,
+            SimInputs {
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
+                pack: &pack,
+                layout: &layout,
+                coffee: &coffee,
             },
-            pack: &pack,
-            layout: &layout,
-            coffee: &coffee,
-            door_anim_max_ms: 0,
-        },
-    );
+        );
+        frame.poses[&id] == Some(Pose::SeatedTyping)
+    });
+    assert!(at_work, "it never got back to its desk");
 
     assert!(
         matches!(
             owned.route.walks[&id].wander.target.kind,
             WanderKind::Aimless
         ),
-        "an agent that left the wander machine must release its seat claim"
+        "an agent back at work must release its seat claim"
     );
 }
 
@@ -4819,16 +4490,10 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
         let frame = sim_step(
             &mut stores,
             SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let n = frame
@@ -4849,8 +4514,8 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
 }
 
 #[test]
-fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
-    use crate::layout::{TEST_DEFAULT_DESKS, WaypointKind, stand_point};
+fn a_meeting_room_sitter_is_drawn_on_its_seat() {
+    use crate::layout::{TEST_DEFAULT_DESKS, WaypointKind};
     use crate::pose::Pose;
     use std::time::Duration;
 
@@ -4876,7 +4541,7 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
     }
     let coffee = HashMap::new();
     let mut owned = OwnedSimStores::new();
-    let mut checked = false;
+    let mut unseen = vec![WaypointKind::MeetingChair, WaypointKind::MeetingSofa];
     for step in 0..4_000u64 {
         let now = now0 + Duration::from_millis(250 * step);
         let frame = {
@@ -4884,62 +4549,34 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
             sim_step(
                 &mut stores,
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             )
         };
-        let mc = frame.poses.iter().find_map(|(id, p)| match p {
-            Some(Pose::AtWaypoint {
-                wp,
-                kind: WaypointKind::MeetingChair,
-            }) => Some((*id, *wp)),
-            _ => None,
-        });
-        let Some((id, wp)) = mc else { continue };
-        let agent = scene.agents.get(&id).unwrap();
-        let desk = layout.home_desk_of(agent).unwrap();
-        let w = &layout.waypoints[wp];
-        let stand = stand_point(
-            w.kind,
-            w.pos,
-            layout.pantry_counter_size(),
-            &layout.walkable,
-            desk.at,
-            w.facing,
-            &layout.reachable,
-        );
-        let drawn = frame
-            .characters
-            .iter()
-            .find(|c| frame.agents[c.agent_idx].agent_id == id)
-            .map(|c| c.top_left)
-            .expect("chair sitter is placed");
-        let seat = back_couch_top_left(stand, CHARACTER_SPRITE_W);
-        let walk = waypoint_top_left(stand, CHARACTER_SPRITE_W);
-        assert!(
-            (i32::from(drawn.y) - i32::from(seat.y)).abs() <= 1,
-            "meeting-chair sitter y {} must track the seat top-left {} (±breath)",
-            drawn.y,
-            seat.y
-        );
-        assert!(
-            (i32::from(drawn.y) - i32::from(walk.y)).abs() >= 4,
-            "meeting-chair sitter must NOT sit on the 5px-high waypoint_top_left {} (the bug)",
-            walk.y
-        );
-        checked = true;
-        break;
+        for c in &frame.characters {
+            let id = frame.agents[c.agent_idx].agent_id;
+            let Some(Pose::AtWaypoint { wp, kind, .. }) = frame.poses[&id] else {
+                continue;
+            };
+            if !unseen.contains(&kind) {
+                continue;
+            }
+            let seat = back_couch_top_left(layout.waypoints[wp].pos, CHARACTER_SPRITE_W);
+            assert!(
+                c.top_left.x == seat.x && c.top_left.y.abs_diff(seat.y) <= 1,
+                "{kind:?} sitter at {:?}, its seat at {seat:?} (±breath)",
+                c.top_left
+            );
+            unseen.retain(|&k| k != kind);
+        }
+        if unseen.is_empty() {
+            return;
+        }
     }
-    assert!(checked, "no meeting-chair sitter appeared in 1000s of sim");
+    panic!("nobody sat on a {unseen:?} in 1000s of sim");
 }
 
 #[test]
@@ -4953,7 +4590,7 @@ fn render_top_left_matches_the_pre_lift_kind_partition() {
             WaypointKind::Couch | WaypointKind::MeetingSofa | WaypointKind::MeetingChair => {
                 back_couch_top_left(stand, w)
             }
-            _ => waypoint_top_left(stand, w),
+            _ => upright_top_left(stand, w),
         };
         for facing in [Facing::North, Facing::South, Facing::East, Facing::West] {
             assert_eq!(
@@ -4979,7 +4616,7 @@ fn an_upright_occupant_sorts_on_the_row_their_sprite_bottoms_out_on() {
         }
         let seat = Seat::at_waypoint(kind, stand, Facing::South);
         assert_eq!(
-            seat.render_top_left(w).y + crate::layout::WALKING_Y_OFF,
+            seat.render_top_left(w).y + crate::layout::UPRIGHT_Y_OFF,
             seat.sort_row(),
             "{kind:?}: an upright occupant's feet row must BE the row they sort on"
         );
@@ -4995,15 +4632,12 @@ fn an_upright_occupant_sorts_on_the_row_their_sprite_bottoms_out_on() {
 // so no single port/instant demonstrates it.
 #[test]
 fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    use pixtuoid_core::state::DaemonInstanceId;
     use std::time::Duration;
 
     let pack = crate::pack::test_office();
     let layout =
         SceneLayout::compute(crate::layout::Viewport::full(192, 128), None, 0).expect("layout");
     let boot = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let src = pixtuoid_core::source::openclaw::SOURCE_NAME;
     let pet = crate::pet::Pet::defaulted(crate::pet::PetKind::Cat);
 
     let mut escapes: Vec<String> = Vec::new();
@@ -5012,13 +4646,7 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
         // The pet's roam is keyed on the layout seed, the mascot's on its
         // instance id — vary both, or the pet half of the sweep rides one trajectory.
         let mut scene = SceneState::uniform(16);
-        let key = DaemonInstanceKey::new(src, DaemonInstanceId::new(port.to_string()).expect("id"));
-        apply_presence(
-            &mut scene,
-            &key,
-            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
-            boot,
-        );
+        crate::creatures::gateway_at(&mut scene, &port.to_string(), boot);
         // One office's stores across the sweep: the creatures walk on state
         // they keep. Past the enter stagger + walk-in, then across several roams,
         // so both the walking legs and the resting cells get sampled.
@@ -5029,19 +4657,20 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
                 &mut owned.stores(),
                 SimInputs {
                     world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0)
-                            .with_floor_seed(u64::from(port)),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
                         pets: PetInputs {
                             pet: Some(&pet),
                             petting: None,
                         },
+                        ..inputs(
+                            &crate::floor::project_floor_scene(&scene, 0)
+                                .with_floor_seed(u64::from(port)),
+                            now,
+                        )
+                        .world
                     },
                     pack: &pack,
                     layout: &layout,
                     coffee: &HashMap::new(),
-                    door_anim_max_ms: 0,
                 },
             );
             walking += frame
@@ -5157,7 +4786,7 @@ fn east_rim_targets(layout: &SceneLayout) -> Vec<(u32, u64)> {
                     let target = resolve_wander_target(id, n, layout, desk, &SpotClaims::default());
                     takes_trip(id, n)
                         && matches!(target.kind, WanderKind::Aimless)
-                        && waypoint_top_left(target.dest, w).x + w > layout.buf_w
+                        && upright_top_left(target.dest, w).x + w > layout.buf_w
                 })
                 .map(|(_, secs)| (aid, secs))
         })
@@ -5205,20 +4834,14 @@ fn a_wandering_character_is_never_sliced_by_the_canvas_edge() {
             let f = sim_step(
                 &mut stores,
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             );
             if let Some(Some(Pose::AimlessAt { dest })) = f.poses.get(&id)
-                && waypoint_top_left(*dest, w).x + w > layout.buf_w
+                && upright_top_left(*dest, w).x + w > layout.buf_w
             {
                 hit += 1;
             }
@@ -5252,16 +4875,10 @@ fn sim_and_paint(
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(scene, 0), now).world,
             pack,
             layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let drawn = badged(&paint_drawn(owned, scene, layout, pack, now, &frame));
@@ -5310,6 +4927,38 @@ fn paint_pixels(
         frame,
     );
     (drawn, buf)
+}
+
+/// Under a clear sky.
+fn paint_empty_office(
+    layout: &SceneLayout,
+    pack: &OfficeArt,
+    theme: &crate::theme::Theme,
+    now: SystemTime,
+    frame: &SimFrame,
+) -> RgbBuffer {
+    let mut buf = RgbBuffer::filled(layout.buf_w, layout.buf_h, Rgb { r: 0, g: 0, b: 0 });
+    paint_frame(
+        &mut PaintCtx {
+            scene: &SceneState::uniform(16),
+            layout,
+            pack,
+            timing: Motion::Full.timing(now),
+            sky: crate::sky::Sky::at_with(now, crate::sky::Weather::Clear),
+            window_sky: None,
+            buf: &mut buf,
+            cache: &mut FrameCache::new(),
+            base_fill: &mut BaseFillCache::new(),
+            shadows: &mut crate::ground::DepthsCache::default(),
+            theme,
+            walks: &HashMap::new(),
+            debug_walkable: false,
+            outside: &mut crate::outside::OutsideCache::default(),
+            text: crate::look::WorldText::Baked,
+        },
+        frame,
+    );
+    buf
 }
 
 /// A drawn sprite's badge: whose, and where it hangs.
@@ -5703,7 +5352,6 @@ fn only_a_placement_that_breathes_takes_the_breath() {
     };
     let walker = place(Pose::Walking {
         segment: crate::physics::Segment::straight(mid, mid, LegProgress::ZERO),
-        carrying_coffee: false,
     });
     let idler = place(Pose::AimlessAt { dest: mid });
     let sitter = place(Pose::SeatedTyping);
@@ -5745,7 +5393,6 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
         Pose::SeatedIdle,
         Pose::Walking {
             segment: crate::physics::Segment::straight(mid, mid, LegProgress::ZERO),
-            carrying_coffee: false,
         },
         Pose::Held { at: mid },
         Pose::Held { at: rim },
@@ -5786,47 +5433,260 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
     }
 }
 
-/// Co-located visitors step aside, and each one's badge goes with them.
+/// `layout`'s pantry waypoint, and agents whose first trip goes there.
+fn pantry_goers(layout: &SceneLayout) -> (usize, Vec<pixtuoid_core::AgentId>) {
+    let pantry = (layout.waypoints.iter())
+        .position(|w| w.kind == crate::layout::WaypointKind::Pantry)
+        .expect("the layout has a pantry");
+    (pantry, pose::first_trips_to(layout, pantry).collect())
+}
+
+/// What cuts a coffee run short, at the counter.
+#[derive(Debug, Clone, Copy)]
+enum Cut {
+    Never,
+    CalledToWork,
+    Lifted,
+}
+
+/// An agent's coffee is in its hand from the counter until it sits at its desk,
+/// and on its desk from there, whatever comes between.
 #[test]
-fn co_located_visitors_badges_step_aside_with_their_sprites() {
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    let (mut scene, layout, _, now, pack) = sim_rig();
-    scene.agents.clear();
-    let (wp, kind) = layout
-        .waypoints
-        .iter()
-        .enumerate()
-        .find(|(_, w)| waypoint_rank_offset_x(w.kind, 1) != 0)
-        .map(|(i, w)| (i, w.kind))
-        .expect("the layout has a shareable spot");
-    for i in 0..3 {
-        let mut s = make_slot(
-            pixtuoid_core::AgentId::from_transcript_path(&format!("/queue/{i}.jsonl")),
-            ActivityState::Idle,
-        );
-        s.desk = Some(FloorDesk::new(0, i));
-        scene.agents.insert(s.agent_id, s);
+fn a_coffee_is_in_the_hand_or_on_the_desk() {
+    for cut in [Cut::Never, Cut::CalledToWork, Cut::Lifted] {
+        bring_a_coffee_home(cut);
     }
-    let mut owned = OwnedSimStores::new();
-    let (mut frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, now);
-    let poses = scene
-        .agents
-        .keys()
-        .map(|&id| (id, Some(crate::pose::Pose::AtWaypoint { wp, kind })))
-        .collect();
-    (frame.characters, ..) = crate::sim::resolve_characters(
-        &frame.agents,
-        &poses,
-        &layout,
-        &pack,
-        &HashMap::new(),
-        Motion::Full.beat(now),
+}
+
+/// One that takes the cup off its desk on its way out, and is back before it is
+/// gone, brings the same coffee back.
+#[test]
+fn a_cancelled_exit_brings_the_desks_cup_back() {
+    use std::time::Duration;
+
+    let (mut scene, _, id, now0, _) = sim_rig();
+    scene.agents.get_mut(&id).expect("inserted").arrived_at = None;
+    let fetched = now0 - Duration::from_secs(crate::floor::CoffeeState::STEAM_WINDOW_SECS);
+    let mut run = CoffeeRun::new(id);
+    run.session.office.coffee.insert(id, fetched);
+    let sat = run.step(&scene, now0);
+    let cold = Some(crate::sim::Cup::Cold);
+    assert_eq!(
+        (sat.pose, sat.cup),
+        (pose::Pose::SeatedIdle, cold),
+        "premise: at its desk"
     );
-    let drawn = badged(&paint_drawn(&owned, &scene, &layout, &pack, now, &frame));
-    assert_eq!(drawn.len(), 3, "premise: all three are drawn");
-    assert_badges_top_their_frames(&frame, &drawn, &pack);
-    let xs: std::collections::BTreeSet<_> = drawn.iter().map(|(f, _)| f.label_anchor.x).collect();
-    assert_eq!(xs.len(), 3, "the badges stacked: {drawn:?}");
+    for i in 1..crate::anim::frames_in(Duration::from_secs(20)) {
+        let now = now0 + crate::anim::PAINT_FRAME * i;
+        let slot = scene.agents.get_mut(&id).expect("inserted");
+        slot.exiting_at = (i < crate::anim::frames_in(Duration::from_secs(1)))
+            .then_some(now0 + crate::anim::PAINT_FRAME);
+        let seen = run.step(&scene, now);
+        if !matches!(seen.pose, pose::Pose::Walking { .. }) {
+            assert!(i > 1, "premise: it set off");
+            assert_eq!(seen.cup, cold, "the same coffee");
+            return;
+        }
+        assert_eq!((seen.in_hand, seen.cup), (true, None), "frame {i}");
+    }
+    panic!("it never sat down again");
+}
+
+/// One agent's coffee, followed frame by frame.
+struct CoffeeRun {
+    session: crate::floor::FloorSession,
+    id: pixtuoid_core::AgentId,
+}
+
+/// Where a frame draws an agent and its coffee.
+struct Seen {
+    pose: pose::Pose,
+    in_hand: bool,
+    cup: Option<crate::sim::Cup>,
+}
+
+impl CoffeeRun {
+    fn new(id: pixtuoid_core::AgentId) -> Self {
+        let pack = std::sync::Arc::new(crate::pack::test_office());
+        Self {
+            session: crate::floor::FloorSession::new(pack),
+            id,
+        }
+    }
+
+    fn step(&mut self, scene: &SceneState, now: SystemTime) -> Seen {
+        let viewport = crate::layout::Viewport::full(160, 96);
+        let stepped = self.session.step(inputs(scene, now).world, viewport);
+        let frame = stepped.expect("lays out").frame;
+        let pose = frame.poses[&self.id].expect("it has a desk");
+        let desk = scene.agents[&self.id].desk.expect("holds a desk").index.0;
+        let drawn = &frame.characters[0];
+        Seen {
+            pose,
+            // Seen from behind, a figure hides what it holds.
+            in_hand: [
+                Piece::HoldingCoffee,
+                Walk::WalkingCoffee.piece(),
+                Walk::WalkingBack.piece(),
+            ]
+            .contains(&drawn.anim_name),
+            cup: frame.desks[desk].cup,
+        }
+    }
+}
+
+/// One coffee run, frame by frame until its agent sits at its desk again.
+fn bring_a_coffee_home(cut: Cut) {
+    use crate::anim::{PAINT_FRAME, frames_in};
+    use crate::interact::{Figure, Gesture};
+    use crate::pose::Pose;
+    use std::time::Duration;
+
+    const HAND: Point = Point { x: 60, y: 60 };
+    let (mut scene, layout, _, now0, _) = sim_rig();
+    let id = pantry_goers(&layout).1[0];
+    scene.agents.clear();
+    let mut slot = make_slot(id, ActivityState::Idle);
+    (slot.state_started_at, slot.arrived_at) = (now0, None);
+    scene.agents.insert(id, slot);
+    let mut run = CoffeeRun::new(id);
+    let mut fetched = false;
+    let mut cut_at = None;
+    for i in 0..frames_in(Duration::from_secs(80)) {
+        let now = now0 + PAINT_FRAME * i;
+        let seen = run.step(&scene, now);
+        fetched |= matches!(seen.pose, Pose::AtWaypoint { .. });
+        if !fetched {
+            continue;
+        }
+        if matches!(seen.pose, Pose::SeatedIdle | Pose::SeatedTyping) {
+            let steaming = Some(crate::sim::Cup::Steaming);
+            assert_eq!(seen.cup, steaming, "{cut:?}: it set the cup down");
+            assert_eq!(cut_at.is_some(), !matches!(cut, Cut::Never), "{cut:?}");
+            return;
+        }
+        // A figure in a pointer's hand hangs with empty arms.
+        let in_hand = !matches!(seen.pose, Pose::Held { .. });
+        assert_eq!(
+            (seen.in_hand, seen.cup),
+            (in_hand, None),
+            "{cut:?}, frame {i}: {:?}",
+            seen.pose
+        );
+        let slot = scene.agents.get_mut(&id).expect("inserted");
+        let since = cut_at.map(|at| i - at);
+        let second = frames_in(Duration::from_secs(1));
+        match cut {
+            Cut::CalledToWork if cut_at.is_none() => {
+                slot.state = ActivityState::Running { item: None };
+                slot.state_started_at = now + PAINT_FRAME;
+                cut_at = Some(i);
+            }
+            Cut::Lifted if cut_at.is_none() => {
+                let (figure, at) = (Figure::Agent(id), HAND);
+                run.session.floor_mut().grip(&Gesture::Lift { figure, at });
+                cut_at = Some(i);
+            }
+            Cut::Lifted if since == Some(second) => {
+                run.session.floor_mut().grip(&Gesture::Drop(HAND));
+            }
+            _ => {}
+        }
+    }
+    panic!("{cut:?}: it never brought a coffee home");
+}
+
+/// Two idle agents meet at the pantry counter, each followed frame by frame
+/// from its desk and home again. A continuity test of one agent can't see what
+/// another's arrival or departure does to where it is drawn.
+#[test]
+fn two_visitors_meeting_at_the_pantry_never_jump() {
+    use crate::anim::{PAINT_FRAME, frames_in};
+    use crate::layout::WaypointKind;
+    use crate::pose::{Pose, seated_dwell_ms};
+    use pixtuoid_core::AgentId;
+    use std::time::Duration;
+
+    // Well over a walk's pixel a frame, under a step aside.
+    const MAX_STEP: u16 = CHARACTER_SPRITE_W / 2;
+    let (mut scene, layout, _, now0, pack) = sim_rig();
+    let (pantry, goers) = pantry_goers(&layout);
+    // The second gets up while the first is there, whose stay is at least this long.
+    let stay = crate::layout::furniture_def(WaypointKind::Pantry.furniture())
+        .dwell
+        .base_ms;
+    let (first, second) = (goers.iter())
+        .find_map(|&a| {
+            let later = |&&b: &&AgentId| {
+                let gap = seated_dwell_ms(b).saturating_sub(seated_dwell_ms(a));
+                (stay * 2 / 5..stay * 3 / 5).contains(&gap)
+            };
+            goers.iter().find(later).map(|&b| (a, b))
+        })
+        .expect("two agents whose visits overlap");
+    let pos = layout.waypoints[pantry].pos;
+    let spots = [0, 1].map(|desk: usize| {
+        let desk = layout.home_desks[desk].at;
+        layout.approach_point(
+            WaypointKind::Pantry.furniture(),
+            pos,
+            desk,
+            layout.waypoints[pantry].facing,
+        )
+    });
+    assert_eq!(spots[0], spots[1], "premise: both desks use one spot");
+    assert!(spots[0].is_some(), "premise: the counter can be reached");
+    scene.agents.clear();
+    for (desk, id) in [first, second].into_iter().enumerate() {
+        let mut slot = make_slot(id, ActivityState::Idle);
+        (slot.state_started_at, slot.arrived_at) = (now0, None);
+        slot.desk = Some(FloorDesk::new(0, desk));
+        scene.agents.insert(id, slot);
+    }
+    let coffee = HashMap::new();
+    let mut owned = OwnedSimStores::new();
+    let mut last: HashMap<AgentId, Point> = HashMap::new();
+    let mut met = 0usize;
+    for i in 0..frames_in(Duration::from_secs(80)) {
+        let now = now0 + PAINT_FRAME * i;
+        let frame = sim_step(
+            &mut owned.stores(),
+            SimInputs {
+                world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
+                pack: &pack,
+                layout: &layout,
+                coffee: &coffee,
+            },
+        );
+        let mut standing = Vec::new();
+        for c in &frame.characters {
+            let id = frame.agents[c.agent_idx].agent_id;
+            let (at, pose) = (c.top_left, frame.poses[&id]);
+            if let Some(was) = last.insert(id, at) {
+                let step = at.x.abs_diff(was.x).max(at.y.abs_diff(was.y));
+                assert!(
+                    step <= MAX_STEP,
+                    "frame {i}: the {} visitor jumped {step}px, {was:?} to {at:?}, now {pose:?}",
+                    if id == first { "first" } else { "second" },
+                );
+            }
+            if matches!(pose, Some(Pose::AtWaypoint { wp, .. }) if wp == pantry) {
+                standing.push(at);
+            }
+        }
+        if let [a, b] = standing[..] {
+            met += 1;
+            assert!(
+                a.x.abs_diff(b.x) >= CHARACTER_SPRITE_W,
+                "frame {i}: one stands inside the other, {a:?} and {b:?}"
+            );
+        }
+        let home = |p: &Option<Pose>| matches!(p, Some(Pose::SeatedIdle));
+        if met > 0 && frame.poses.values().all(home) {
+            return;
+        }
+    }
+    panic!("they never met and went home, {met} frames together");
 }
 
 /// At the canvas rim the fit moves the sprite, and the badge moves with it.
@@ -5859,22 +5719,16 @@ fn a_badge_follows_its_sprite_fitted_to_the_canvas_rim() {
             let frame = sim_step(
                 &mut owned.stores(),
                 SimInputs {
-                    world: FloorInputs {
-                        scene: &crate::floor::project_floor_scene(&scene, 0),
-                        now,
-                        conditions: crate::floor::Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
+                    world: inputs(&crate::floor::project_floor_scene(&scene, 0), now).world,
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             );
             let Some(Some(Pose::AimlessAt { dest })) = frame.poses.get(&id) else {
                 continue;
             };
-            if waypoint_top_left(*dest, w).x + w <= layout.buf_w {
+            if upright_top_left(*dest, w).x + w <= layout.buf_w {
                 continue;
             }
             let drawn = badged(&paint_drawn(&owned, &scene, &layout, &pack, now, &frame));
@@ -6156,8 +6010,7 @@ fn a_pose_is_its_placements_frame_facing_and_glow() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some(Arc::from("Edit src/main.rs")),
-                kind: ToolKind::Edit,
+                tool: CalledTool::Detail("Edit: main.rs".into()),
             }),
         },
     );
@@ -6273,16 +6126,10 @@ fn the_outside_reaches_only_the_glass() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let (w, h) = (layout.buf_w, layout.buf_h);
@@ -6416,16 +6263,10 @@ fn the_neon_halo_lifts_the_window_glass_it_falls_on() {
     let frame = sim_step(
         &mut owned.stores(),
         SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now: now0,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
-            },
+            world: inputs(&crate::floor::project_floor_scene(&scene, 0), now0).world,
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let night = crate::localclock::at_hour(23);
@@ -6484,7 +6325,6 @@ fn the_neon_halo_lifts_the_window_glass_it_falls_on() {
 fn the_classics_dark_carries_past_the_insets() {
     let pack = crate::pack::test_office();
     let theme = crate::theme::theme_by_name("normal").expect("normal theme");
-    let (scene, walks) = (SceneState::uniform(16), HashMap::new());
     let black = Rgb { r: 0, g: 0, b: 0 };
     let (midnight, noon) = (
         crate::localclock::at_hour(0),
@@ -6495,33 +6335,14 @@ fn the_classics_dark_carries_past_the_insets() {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
         let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
         let frame = SimFrame {
+            indoor_scale: 0.0,
             neon: crate::floor::NeonLevels {
                 alert: 0.0,
                 power: 0.0,
             },
             ..empty_frame(&layout)
         };
-        let mut night = RgbBuffer::filled(layout.buf_w, layout.buf_h, black);
-        paint_frame(
-            &mut PaintCtx {
-                scene: &scene,
-                layout: &layout,
-                pack: &pack,
-                timing: Motion::Full.timing(midnight),
-                sky: crate::sky::Sky::at_with(midnight, crate::sky::Weather::Clear),
-                window_sky: None,
-                buf: &mut night,
-                cache: &mut FrameCache::new(),
-                base_fill: &mut BaseFillCache::new(),
-                shadows: &mut crate::ground::DepthsCache::default(),
-                theme,
-                walks: &walks,
-                debug_walkable: false,
-                outside: &mut crate::outside::OutsideCache::default(),
-                text: crate::look::WorldText::Baked,
-            },
-            &frame,
-        );
+        let night = paint_empty_office(&layout, &pack, theme, midnight, &frame);
         let mut day = RgbBuffer::filled(layout.buf_w, layout.buf_h, black);
         paint_ground_and_walls(
             &mut BaseFillCache::new(),
@@ -6542,4 +6363,149 @@ fn the_classics_dark_carries_past_the_insets() {
         );
     }
     assert!(judged > 0, "no margin pixel lies below the window wall");
+}
+
+/// The sun, the floor lamp and the furniture's shadows fall on the rugs as on
+/// the carpet round them. Each is read off two frames that differ in its
+/// colour alone, so nothing else that lands on a rug can pass for it.
+#[test]
+fn light_and_shadows_fall_on_the_rugs() {
+    let pack = crate::pack::test_office();
+    let normal = crate::theme::theme_by_name("normal").expect("normal theme");
+    let layout = SceneLayout::compute(
+        crate::layout::Viewport::full(192, 160),
+        Some(crate::layout::TEST_DEFAULT_DESKS),
+        0,
+    )
+    .expect("192x160 fits");
+    let frame = empty_frame(&layout);
+    let paint = |theme, hour| {
+        let now = crate::localclock::at_hour(hour);
+        paint_empty_office(&layout, &pack, theme, now, &frame)
+    };
+    let rug = |is: fn(FixtureKind) -> bool| {
+        let f = layout.fixtures().find(|f| is(f.kind));
+        f.expect("192x160 lays both rugs").visual
+    };
+    let meeting = rug(|k| matches!(k, FixtureKind::MeetingRug { .. }));
+    let lounge = rug(|k| k == FixtureKind::LoungeRug);
+    let green = Rgb { r: 0, g: 255, b: 0 };
+    let (mut green_shadow, mut green_sun, mut green_lamp) =
+        (normal.clone(), normal.clone(), normal.clone());
+    green_shadow.office.shadow = green;
+    green_sun.lighting.sun_spill = green;
+    green_lamp.lighting.floor_lamp_halo = green;
+    let mut missing = Vec::new();
+    for (what, theme, hour, rugs) in [
+        ("shadow", &green_shadow, 12, vec![meeting, lounge]),
+        ("sun", &green_sun, 12, vec![lounge]),
+        ("floor lamp", &green_lamp, 23, vec![lounge]),
+    ] {
+        let (plain, recoloured) = (paint(normal, hour), paint(theme, hour));
+        let shows = |(x, y)| plain.get(x, y) != recoloured.get(x, y);
+        let cells = |b: crate::layout::Bounds| {
+            (b.y..b.y + b.height).flat_map(move |y| (b.x..b.x + b.width).map(move |x| (x, y)))
+        };
+        let office = crate::layout::Bounds {
+            x: 0,
+            y: 0,
+            width: layout.buf_w,
+            height: layout.buf_h,
+        };
+        assert!(cells(office).any(shows), "premise: a {what} on the floor");
+        missing.extend(
+            rugs.into_iter()
+                .filter(|&at| !cells(at).any(shows))
+                .map(|at| (what, at)),
+        );
+    }
+    assert!(missing.is_empty(), "stopped at a rug's edge: {missing:?}");
+}
+
+/// A desk lamp lights its desk, the monitor's front included, and never darkens
+/// the floor its pool falls on: at night, on a vacant floor's dimmed lights and on
+/// a working floor's full ones, bare floor in its reach is at least as light as
+/// with the room's lights off. A desk's light is told by its colour, since a
+/// screen's standby glow brightens with the room's lights too.
+#[test]
+fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
+    let pack = crate::pack::test_office();
+    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
+    let layout = SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0)
+        .expect("192x160 fits");
+    let night = crate::localclock::at_hour(23);
+    let sky = crate::sky::Sky::at_with(night, crate::sky::Weather::Clear);
+    let timing = Motion::Full.timing(night);
+    let frame = empty_frame(&layout);
+    let moment = Moment::resolve(sky, theme, frame.floor_place.altitude(), timing);
+
+    let mut ground = RgbBuffer::filled(layout.buf_w, layout.buf_h, Rgb { r: 0, g: 0, b: 0 });
+    paint_ground_and_walls(
+        &mut BaseFillCache::new(),
+        &mut ground,
+        &crate::outside::Wall::of(&layout),
+        &moment,
+        theme,
+    );
+    let band_h = layout.wall_band_h();
+    paint_ground_wash(&mut ground, band_h, layout.buf_h, moment.look.ground_wash);
+
+    let paint = |theme, indoor_scale| {
+        let frame = SimFrame {
+            indoor_scale,
+            ..frame.clone()
+        };
+        paint_empty_office(&layout, &pack, theme, night, &frame)
+    };
+    let unlit = paint(theme, 0.0);
+    let mut green_lamp = theme.clone();
+    green_lamp.lighting.desk_lamp = Rgb { r: 0, g: 255, b: 0 };
+    for indoor_scale in [crate::floor::VacancyDim::MIN_LEVEL, 1.0] {
+        let desk_lights = Lights::of(
+            &layout,
+            &moment.look,
+            &LightInputs {
+                indoor_scale,
+                neon: frame.neon,
+                beat: timing.beat,
+                bulbs: crate::lighting::DeskBulbs::of(&pack),
+                text: crate::look::WorldText::Baked,
+            },
+        )
+        .desks;
+        let lit = paint(theme, indoor_scale);
+        let mut pooled = 0;
+        for y in band_h..layout.buf_h {
+            for x in 0..layout.buf_w {
+                let floor = ground.get(x, y);
+                let bare = unlit.get(x, y) == floor;
+                if !bare || desk_lights.iter().all(|d| d.lamp.level_at(x, y).is_none()) {
+                    continue;
+                }
+                let under_lamp = lit.get(x, y);
+                assert!(
+                    under_lamp.lightness() >= floor.lightness(),
+                    "lights at {indoor_scale}: the lamp turns the floor at ({x}, {y}) \
+                     from {floor:?} to {under_lamp:?}"
+                );
+                pooled += usize::from(under_lamp != floor);
+            }
+        }
+        assert!(
+            pooled > 0,
+            "lights at {indoor_scale}: no pool reaches the floor"
+        );
+        let recoloured = paint(&green_lamp, indoor_scale);
+        for desk in &layout.home_desks {
+            let which = Desk::facing(desk.facing);
+            let art = pack.piece(which.front().unwrap_or(which.piece())).first();
+            let top = desk_art_top(&pack, desk.at.y, art.height());
+            let shows = (0..art.height())
+                .flat_map(|y| (0..art.width()).map(move |x| (x, y)))
+                .filter(|&(x, y)| art.get(x, y).copied().flatten().is_some())
+                .map(|(x, y)| (desk.at.x + x, top + y))
+                .any(|(x, y)| lit.get(x, y) != recoloured.get(x, y));
+            assert!(shows, "lights at {indoor_scale}: no lamplight on {desk:?}");
+        }
+    }
 }

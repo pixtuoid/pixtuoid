@@ -14,10 +14,11 @@ use pixtuoid_scene::theme::Theme;
 
 /// `key` with `mods` held as the TUI reads it; `None` for a key it binds
 /// nothing to, or a Cmd chord, which a terminal keeps for itself and never
-/// hands the TUI.
+/// hands the TUI, but macOS's Cmd+Q, which quits.
 pub(crate) fn key(key: &Key, mods: ModifiersState) -> Option<(KeyCode, KeyModifiers)> {
     if mods.super_key() {
-        return None;
+        let quits = cfg!(target_os = "macos") && *key == Key::Character("q".into());
+        return quits.then_some((crate::panels::keys::QUIT, KeyModifiers::NONE));
     }
     let code = match key {
         Key::Named(named) => match named {
@@ -80,25 +81,15 @@ fn first_chord(zoom: ZoomKey) -> &'static str {
         .map_or("", |&(key, _)| key)
 }
 
-/// The zoom chords, as the help lists them.
-pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 2]> =
+/// The zoom chords, as the help lists them: in one row, since a small window
+/// cuts the help's last rows.
+pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::Shortcut; 1]> =
     std::sync::LazyLock::new(|| {
-        use crate::panels::widgets::shortcut;
-        let hold = ZOOM_HOLD.1;
-        [
-            shortcut(
-                format!(
-                    "{hold} {}/{}",
-                    first_chord(ZoomKey::In),
-                    first_chord(ZoomKey::Out)
-                ),
-                "zoom in / out",
-            ),
-            shortcut(
-                format!("{hold} {}", first_chord(ZoomKey::Reset)),
-                "reset zoom",
-            ),
-        ]
+        let keys = [ZoomKey::In, ZoomKey::Out, ZoomKey::Reset].map(first_chord);
+        [crate::panels::widgets::shortcut(
+            format!("{} {}", ZOOM_HOLD.1, keys.join("/")),
+            "zoom in / out / reset",
+        )]
     });
 
 /// The zoom a pressed `key` held with `mods` leaves `window` at,
@@ -290,8 +281,12 @@ mod tests {
         assert_eq!(key(&Key::Named(NamedKey::F1), none), None);
         assert_eq!(
             key(&Key::Character("q".into()), ModifiersState::SUPER),
-            None,
-            "Cmd+Q is the platform's, never the TUI's q"
+            cfg!(target_os = "macos").then_some((KeyCode::Char('q'), KeyModifiers::NONE)),
+            "Cmd+Q quits on macOS alone"
+        );
+        assert_eq!(
+            key(&Key::Character("h".into()), ModifiersState::SUPER),
+            None
         );
     }
 
@@ -311,7 +306,7 @@ mod tests {
     }
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     impl Keys {
         fn new() -> Self {
@@ -337,7 +332,7 @@ mod tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: true,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,
@@ -401,7 +396,7 @@ mod tests {
                     now: SystemTime::UNIX_EPOCH,
                     respawn: no_respawn,
                     saves: &self.saves,
-                    focus: |_| panic!("a window key focuses nothing"),
+                    focus: |_, _| panic!("a window key focuses nothing"),
                     job_tx: &tokio::sync::mpsc::unbounded_channel().0,
                     run_job: |_| panic!("a window key here changes no source"),
                 },
@@ -446,11 +441,11 @@ mod tests {
         // The harness starts muted at full volume, so down comes first: up
         // then both raises the volume and unmutes.
         k.hold(VOLUME_DOWN);
-        let lowered = k.audio_ctl.handle().volume();
+        let lowered = k.audio_ctl.handle().master();
         assert!(lowered < 1.0, "a held volume-down stopped");
         k.hold(VOLUME_UP);
         assert!(
-            k.audio_ctl.handle().volume() > lowered,
+            k.audio_ctl.handle().master() > lowered,
             "a held volume-up stopped"
         );
         assert!(!k.audio_ctl.handle().is_muted());
@@ -496,7 +491,8 @@ mod tests {
         assert_eq!(k.ui.connection.selected, 0, "a held Up stopped in Sources");
         k.ui.close_connection();
 
-        k.ui.toggle_dashboard(&k.snapshot);
+        k.ui.toggle_dashboard();
+        k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let top = k.ui.dashboard.selected;
         k.hold(Down);
         assert_ne!(
@@ -533,7 +529,7 @@ mod tests {
     fn a_held_dashboard_fold_repeats_both_ways() {
         use crossterm::event::KeyCode::{Left, Right};
         let mut k = Keys::new();
-        k.ui.toggle_dashboard(&k.snapshot);
+        k.ui.toggle_dashboard();
         let rows = |k: &Keys| {
             crate::panels::dashboard::build_dashboard_rows(&k.snapshot, &k.ui.dashboard.folds).len()
         };
@@ -623,7 +619,8 @@ mod tests {
             assert!(!k.press(code));
         }
         k.land_saves();
-        let frames = k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[]);
+        let frames =
+            k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let at = super::super::geometry::window_geometry(
             super::super::fixtures::window_1x(960, 640),
             crate::test_flash::pack_arc().max_density_variant(),
@@ -633,7 +630,7 @@ mod tests {
             super::super::overlays::footer_budget(960, pixtuoid_scene::cutaway::chrome_cell(at));
         let footer = k
             .renderer
-            .footer(&k.snapshot, budget, true, None, frames.warning.as_deref())
+            .footer(&k.snapshot, budget, true, None, &frames)
             .text();
         assert!(footer.contains("appearance, mute not saved"), "{footer}");
         assert!(footer.contains("[q]"), "{footer}");

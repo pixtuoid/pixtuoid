@@ -1,13 +1,11 @@
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 use super::to_color;
-use crate::panels::clip_widget_rect;
 use pixtuoid_core::AgentId;
 use pixtuoid_scene::display::cells::{CellMap, CellRect};
-use pixtuoid_scene::display::{Badge, HostText, TextRole, TextRun};
+use pixtuoid_scene::display::{Badge, HostText, Icon, TextRole, TextRun};
 use pixtuoid_scene::layout::Bounds;
 use pixtuoid_scene::look::Dim;
 use pixtuoid_scene::tooltip::Tooltip;
@@ -66,9 +64,10 @@ fn set_signs(signs: &[TextRun], map: CellMap) -> Vec<(&TextRun, CellRect)> {
     )
 }
 
-/// Paint `badges` as terminal text on their plates, each a ● in its marker's
-/// ink then its name in the name's, in the cells [`Badge::line_at`] gives
-/// the line on `map`; `hovered`'s reads `▸name` in bold white.
+/// Paint `badges` as terminal text on their plates, each a
+/// [`BADGE_MARKER`](pixtuoid_scene::badge::BADGE_MARKER) in its marker's ink
+/// then its name in the name's, in the cells [`Badge::line_at`] gives the line
+/// on `map`; `hovered`'s reads `▸name` in bold white.
 pub(crate) fn paint_badges(
     f: &mut ratatui::Frame<'_>,
     badges: &[Badge],
@@ -88,7 +87,8 @@ pub(crate) fn paint_badges(
         let on_plate = Style::default().bg(to_color(*plate));
         let line = if hovered == Some(*agent) {
             let style = on_plate.fg(Color::White).add_modifier(Modifier::BOLD);
-            Line::from(Span::styled(format!("\u{25b8}{}", name.text()), style))
+            let pointer = Icon::Pointer.terminal();
+            Line::from(Span::styled(format!("{pointer}{}", name.text()), style))
         } else {
             Line::from(vec![
                 Span::styled(
@@ -118,43 +118,28 @@ pub(crate) fn paint_text_runs(
     }
 }
 
-/// The line a terminal writes `run` as. The board's brand and star and the
-/// floor indicator are bold, the indicator and a chitchat bubble padded a
-/// cell each side on their plates.
+/// The line a terminal writes `run` as, on its plate. The board's brand and
+/// star and the floor indicator are bold, the indicator and a chitchat bubble
+/// padded a cell each side.
 fn run_line(run: &TextRun) -> Line<'_> {
     use ratatui::style::Modifier;
     let bold = matches!(
         run.role,
         TextRole::Brand | TextRole::Star | TextRole::Indicator
     );
+    let plate = Style::default().bg(to_color(run.plate));
     let style = |ink| {
-        let style = Style::default().fg(to_color(ink));
+        let style = plate.fg(to_color(ink));
         if bold {
             style.add_modifier(Modifier::BOLD)
         } else {
             style
         }
     };
-    let spans: Vec<Span<'_>> = match (run.role, run.plate) {
-        (TextRole::Indicator | TextRole::Bubble(_), Some(plate)) => {
-            let on_plate = |s: Style| s.bg(to_color(plate));
-            let pad = || Span::styled(" ", on_plate(Style::default()));
-            std::iter::once(pad())
-                .chain(
-                    run.spans
-                        .iter()
-                        .map(|s| Span::styled(s.text(), on_plate(style(s.ink)))),
-                )
-                .chain(std::iter::once(pad()))
-                .collect()
-        }
-        _ => run
-            .spans
-            .iter()
-            .map(|s| Span::styled(s.text(), style(s.ink)))
-            .collect(),
-    };
-    Line::from(spans)
+    let pad = matches!(run.role, TextRole::Indicator | TextRole::Bubble(_))
+        .then(|| Span::styled(" ", plate));
+    let text = (run.spans.iter()).map(|s| Span::styled(s.text(), style(s.ink)));
+    pad.iter().cloned().chain(text).chain(pad.clone()).collect()
 }
 
 /// The cells `line` takes.
@@ -165,17 +150,18 @@ fn line_width(line: &Line<'_>) -> u16 {
 
 /// Write `line` into scene cells `at`, clipped to `scene_rect`.
 fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect: Rect) {
-    if let Some(r) = clip_widget_rect(
-        Rect {
-            x: scene_rect.x.saturating_add(at.x),
-            y: scene_rect.y.saturating_add(at.y),
-            width: at.w,
-            height: at.h,
-        },
-        scene_rect,
-    ) {
-        f.render_widget(Paragraph::new(line), r);
+    let r = Rect {
+        x: scene_rect.x.saturating_add(at.x),
+        y: scene_rect.y.saturating_add(at.y),
+        width: at.w,
+        height: at.h,
     }
+    .intersection(scene_rect);
+    if r.is_empty() {
+        return;
+    }
+    super::blank_cut_halves(f.buffer_mut(), r);
+    f.buffer_mut().set_line(r.x, r.y, &line, r.width);
 }
 
 /// Paint `tip` by the pointer at `at`: its [`card`](Tooltip::card) where
@@ -188,7 +174,7 @@ pub(crate) fn paint_tooltip(
     theme: &pixtuoid_scene::theme::Theme,
 ) {
     let TooltipAt { mx, my, scene_rect } = at;
-    let card = tip.card(theme);
+    let card = tip.card(theme, scene_rect.width);
     let area = CellRect {
         x: scene_rect.x,
         y: scene_rect.y,
@@ -201,12 +187,11 @@ pub(crate) fn paint_tooltip(
         y: placed.y,
         width: placed.w,
         height: placed.h,
-    };
-    let Some(clipped) = clip_widget_rect(rect, scene_rect) else {
-        return;
-    };
-    super::cast_drop_shadow(f, clipped);
-    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), clipped);
+    }
+    .intersection(scene_rect);
+    super::cast_drop_shadow(f, rect);
+    super::blank_cut_halves(f.buffer_mut(), rect);
+    super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), rect);
 }
 
 #[cfg(test)]
@@ -214,7 +199,7 @@ mod tests {
     use super::super::tests::{idle, slot_with};
     use super::{Dim, TooltipAt, paint_tooltip};
     use pixtuoid_scene::display::GatewayCard;
-    use pixtuoid_scene::tooltip::{DETAIL_CHARS, Tooltip, mascot_text as mascot_tooltip_text};
+    use pixtuoid_scene::tooltip::{Tooltip, mascot_text as mascot_tooltip_text};
 
     /// Each tooltip the TUI shows, built by the shared model and painted by
     /// [`paint_tooltip`], as `renderer::flush_classic` does.
@@ -368,10 +353,11 @@ mod tests {
         };
         let model = pixtuoid_scene::neon_sign::build_board(
             counts,
-            0,
-            None,
-            None,
-            Some(DaemonState::Idle),
+            pixtuoid_scene::neon_sign::BoardContext {
+                gateway: Some(DaemonState::Idle),
+                ..Default::default()
+            },
+            pixtuoid_scene::layout::NEON_PANEL_INNER_W.into(),
             pixtuoid_scene::anim::Motion::Full,
             std::time::SystemTime::UNIX_EPOCH,
         );
@@ -380,7 +366,11 @@ mod tests {
         term.draw(|f| {
             super::paint_text_runs(
                 f,
-                &model.runs(&theme::NORMAL, board, BARE_OFFICE),
+                &model.runs(
+                    &theme::NORMAL,
+                    (board, theme::NORMAL.office.neon_panel_bg),
+                    (BARE_OFFICE, CellMap::HALF_BLOCK),
+                ),
                 (scene_rect, CellMap::HALF_BLOCK),
                 Dim::NONE,
             );
@@ -423,10 +413,11 @@ mod tests {
                 exiting: 0,
                 total: 4,
             },
-            0,
-            None,
-            None,
-            Some(DaemonState::Idle),
+            pixtuoid_scene::neon_sign::BoardContext {
+                gateway: Some(DaemonState::Idle),
+                ..Default::default()
+            },
+            pixtuoid_scene::layout::NEON_PANEL_INNER_W.into(),
             pixtuoid_scene::anim::Motion::Full,
             std::time::SystemTime::UNIX_EPOCH,
         );
@@ -459,9 +450,6 @@ mod tests {
                 badge.at
             );
         }
-        let runs = model.runs(&theme::NORMAL, office_board(), BARE_OFFICE);
-        let stars = runs.iter().filter(|r| r.role == super::TextRole::Star);
-        assert_eq!(stars.count(), 1, "the board has its star");
         let grid = |w, h, scale| CellMap {
             scale,
             cell: pixtuoid_scene::display::cells::CellPx { w, h },
@@ -472,6 +460,13 @@ mod tests {
             grid(8, 16, 4),
             grid(10, 20, 4),
         ] {
+            let runs = model.runs(
+                &theme::NORMAL,
+                (office_board(), theme::NORMAL.office.neon_panel_bg),
+                (BARE_OFFICE, map),
+            );
+            let stars = runs.iter().filter(|r| r.role == super::TextRole::Star);
+            assert_eq!(stars.count(), 1, "the board has its star");
             for run in &runs {
                 let at = run.line_at(super::line_width(&super::run_line(run)), map);
                 let cells: Vec<(u16, u16)> = (at.x..at.x + at.w).map(|x| (x, at.y)).collect();
@@ -533,6 +528,7 @@ mod tests {
         let at = Point { x: 28, y: 8 };
         let run = super::TextRun {
             at,
+            below: 0,
             align: pixtuoid_scene::display::Align::Centre,
             within: BARE_OFFICE,
             spans: pixtuoid_scene::layout::floor_indicator(
@@ -548,7 +544,7 @@ mod tests {
                 ink: theme.ui.neon_brand,
             })
             .collect(),
-            plate: Some(theme.ui.tooltip_bg),
+            plate: theme.ui.tooltip_bg,
             ring: None,
             role: super::TextRole::Indicator,
         };
@@ -617,6 +613,126 @@ mod tests {
         }
     }
 
+    /// The cell a wide character covered is written again once the badge steps
+    /// off it: the terminal showed the character there, not the office.
+    #[test]
+    fn a_cell_a_wide_character_leaves_is_written_again() {
+        use pixtuoid_scene::layout::Point;
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        let agent = idle("cc\u{b7}\u{65e5}");
+        let mut office_with_badge_at = |x: u16| {
+            term.draw(|f| {
+                for cell in &mut f.buffer_mut().content {
+                    cell.set_symbol("\u{2580}");
+                }
+                super::paint_badges(
+                    f,
+                    &[badge(Point { x, y: 8 }, &agent, &theme::NORMAL)],
+                    (f.area(), CellMap::HALF_BLOCK),
+                    None,
+                    Dim::NONE,
+                )
+            })
+            .unwrap()
+            .buffer
+            .clone()
+        };
+        let (before, after) = (office_with_badge_at(20), office_with_badge_at(19));
+        let wide_at = |buf: &ratatui::buffer::Buffer| {
+            buf.area
+                .positions()
+                .find(|&p| buf[p].symbol() == "\u{65e5}")
+                .expect("the badge painted")
+        };
+        let (was, is) = (wide_at(&before), wide_at(&after));
+        assert_eq!((is.x + 1, is.y), (was.x, was.y), "premise: one cell left");
+        let written: Vec<(u16, u16)> = before
+            .diff(&after)
+            .into_iter()
+            .map(|(x, y, _)| (x, y))
+            .collect();
+        assert!(
+            written.contains(&(was.x + 1, was.y)),
+            "the office behind the badge stays blank: {written:?}"
+        );
+    }
+
+    /// A badge over another's wide characters loses none of its own cells, and
+    /// what it leaves of each one it cuts is blank plate.
+    #[test]
+    fn a_badge_cuts_no_wide_character_in_two() {
+        use pixtuoid_scene::badge::BADGE_MARKER;
+        use pixtuoid_scene::layout::Point;
+        let at = Point { x: 20, y: 8 };
+        let under = idle("cc\u{b7}\u{5ba2}\u{6237}\u{7ba1}\u{7406}\u{7cfb}");
+        let badges = [under, idle("api")].map(|agent| badge(at, &agent, &theme::NORMAL));
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        term.draw(|f| {
+            let office = (f.area(), CellMap::HALF_BLOCK);
+            super::paint_badges(f, &badges, office, None, Dim::NONE)
+        })
+        .unwrap();
+        let row = row_of(&term, "api").expect("the upper badge painted");
+        let buf = term.backend().buffer();
+        let left = (0..40)
+            .find(|&x| buf[(x, row)].symbol() == "a")
+            .expect("its name")
+            - 1;
+        let shown: Vec<&str> = (left - 1..left + 5)
+            .map(|x| buf[(x, row)].symbol())
+            .collect();
+        let marker = BADGE_MARKER.to_string();
+        assert_eq!(shown, [" ", &marker, "a", "p", "i", " "]);
+        let plate = super::to_color(theme::NORMAL.ui.tooltip_bg);
+        assert_eq!(
+            [left - 1, left + 4].map(|x| buf[(x, row)].bg),
+            [plate, plate]
+        );
+    }
+
+    /// The same for a tooltip: all of it shows over wide characters, whichever
+    /// column they start on, and the cell right of its first row, where it casts
+    /// no shadow, keeps their colours.
+    #[test]
+    fn a_tooltip_cuts_no_wide_character_in_two() {
+        let under = super::Color::Rgb(1, 2, 3);
+        let shown = |from: u16| -> (Vec<(u16, u16)>, super::Color) {
+            let mut term = Terminal::new(TestBackend::new(81, 12)).unwrap();
+            term.draw(|f| {
+                let scene_rect = f.area();
+                for y in scene_rect.top()..scene_rect.bottom() {
+                    let row = "\u{5ba2}".repeat(40);
+                    f.buffer_mut()
+                        .set_string(from, y, row, super::Style::default().bg(under));
+                }
+                let at = TooltipAt {
+                    mx: 40,
+                    my: 8,
+                    scene_rect,
+                };
+                paint_coffee_tooltip(f, at, &theme::NORMAL);
+            })
+            .unwrap();
+            let card = super::to_color(theme::NORMAL.ui.tooltip_bg);
+            let buf = term.backend().buffer();
+            let on_card = |&p: &ratatui::layout::Position| buf[p].bg == card;
+            let cells: Vec<(u16, u16)> = (buf.area.positions())
+                .filter(on_card)
+                .map(Into::into)
+                .collect();
+            let top = cells[0].1;
+            let past = cells.iter().filter(|c| c.1 == top).count() as u16 + cells[0].0;
+            (cells, buf[(past, top)].bg)
+        };
+        let (even, odd) = (shown(0), shown(1));
+        assert!(
+            even.0.iter().all(|&(x, _)| x > 0),
+            "premise: it has a left edge"
+        );
+        assert_eq!(even, odd);
+        assert_eq!(even.1, under);
+    }
+
     /// A badge's text centres on its anchor, the sprite's top-centre.
     #[test]
     fn a_badge_centres_its_text_on_the_anchor() {
@@ -645,14 +761,14 @@ mod tests {
         let left = (0..buf.area.width)
             .find(|&x| buf[(x, row)].symbol() != " ")
             .expect("a painted cell");
-        // The ● marker plus the name.
+        // The marker plus the name.
         let width = 1 + text.chars().count() as u16;
         assert_eq!(left, scene_rect.x + anchor.x - width / 2);
     }
 
     /// The classic badge paints the shared model's ink, which
     /// `every_badge_ink_reads_on_its_plate_in_every_theme` holds at WCAG AA:
-    /// the ● in the source's hue, the name in the tone, in every theme.
+    /// the marker in the source's hue, the name in the tone, in every theme.
     #[test]
     fn a_badge_paints_the_models_ink() {
         use pixtuoid_core::AgentSlot;
@@ -700,6 +816,38 @@ mod tests {
     }
 
     #[test]
+    fn a_run_is_padded_and_bold_as_its_role_says() {
+        use super::TextRole::{Board, Brand, Bubble, Indicator, Star};
+        let bubble = Bubble(idle("x").agent_id);
+        for (role, text, bold) in [
+            (Brand, "x", true),
+            (Star, "x", true),
+            (Board, "x", false),
+            (Indicator, " x ", true),
+            (bubble, " x ", false),
+        ] {
+            let run = super::TextRun {
+                at: pixtuoid_scene::layout::Point { x: 0, y: 0 },
+                below: 0,
+                align: pixtuoid_scene::display::Align::Left,
+                within: BARE_OFFICE,
+                spans: vec![pixtuoid_scene::display::TextSpan::new(
+                    "x",
+                    theme::NORMAL.ui.tooltip_text,
+                )],
+                plate: theme::NORMAL.ui.tooltip_bg,
+                ring: None,
+                role,
+            };
+            let line = super::run_line(&run);
+            let written: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            let bolds = (line.spans.iter())
+                .any(|s| (s.style.add_modifier).contains(ratatui::style::Modifier::BOLD));
+            assert_eq!((written.as_str(), bolds), (text, bold), "{role:?}");
+        }
+    }
+
+    #[test]
     fn a_chitchat_bubble_centres_over_its_speakers_badge() {
         use pixtuoid_scene::layout::Point;
         let mut term = Terminal::new(TestBackend::new(40, 12)).unwrap();
@@ -717,13 +865,14 @@ mod tests {
                 y: speaker.at.y - 2 * pixtuoid_scene::layout::CELL_ROWS,
                 ..speaker.at
             },
+            below: 0,
             align: pixtuoid_scene::display::Align::Over,
             within: BARE_OFFICE,
             spans: vec![pixtuoid_scene::display::TextSpan::new(
                 quip,
                 theme::NORMAL.ui.tooltip_text,
             )],
-            plate: Some(theme::NORMAL.ui.tooltip_bg),
+            plate: theme::NORMAL.ui.tooltip_bg,
             ring: None,
             role: super::TextRole::Bubble(id),
         };
@@ -930,88 +1079,42 @@ mod tests {
         );
     }
 
+    /// A card over a narrow office is laid out for it, not cut by its edge.
     #[test]
-    fn both_detail_sources_clip_at_the_one_card_budget() {
-        use std::path::Path;
-        use std::sync::Arc;
-        use std::time::{Duration, SystemTime};
-
-        use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
-        use pixtuoid_core::{AgentId, SceneState};
-
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_716_286_800);
-        let id = AgentId::from_transcript_path("/budget/0.jsonl");
-        // Long enough that DETAIL_CHARS + 1 chars still exist to over-render.
-        let payload: String = ('a'..='z').chain('A'..='Z').collect();
-        let render = |state: ActivityState| {
-            let slot = AgentSlot {
-                agent_id: id,
-                source: Arc::from("claude-code"),
-                session_id: Arc::from("s"),
-                cwd: Arc::from(Path::new("/repo")),
-                label: "budget".into(),
-                state,
-                state_started_at: now,
-                created_at: now - Duration::from_secs(2),
-                arrived_at: Some(now - Duration::from_secs(2)),
-                last_event_at: now,
-                exiting_at: None,
-                desk: Some(FloorDesk::new(0, 0)),
-                tool_call_count: 0,
-                running_ms: 0,
-                unknown_cwd: false,
-                parent_id: None,
-                pid: None,
-                model: None,
-                effort: None,
-                ultracode: false,
-                tokens_used: 0,
-                last_usage: None,
-            };
-            let mut scene = SceneState::uniform(12);
-            scene.agents.insert(id, slot);
-            let mut term = Terminal::new(TestBackend::new(90, 30)).unwrap();
+    fn a_card_fits_the_office_it_opens_over() {
+        use pixtuoid_core::state::{ActivityState, CalledTool, ToolUse};
+        let tool = format!("mcp__{}", "x".repeat(80));
+        let slot = slot_with(
+            ActivityState::Running {
+                item: Some(ToolUse {
+                    tool: CalledTool::Detail(tool.as_str().into()),
+                    tool_use_id: None,
+                }),
+            },
+            "cc\u{b7}web",
+        );
+        let id = slot.agent_id;
+        let mut scene = pixtuoid_core::SceneState::uniform(12);
+        scene.agents.insert(id, slot);
+        for cols in [30, 55, 160] {
+            let mut term = Terminal::new(TestBackend::new(cols, 30)).unwrap();
             term.draw(|f| {
-                paint_hover_tooltip(
-                    f,
-                    &scene,
-                    id,
-                    TooltipAt {
-                        mx: 20,
-                        my: 12,
-                        scene_rect: f.area(),
-                    },
-                    now,
-                    &theme::NORMAL,
-                );
+                let at = TooltipAt {
+                    mx: 2,
+                    my: 2,
+                    scene_rect: f.area(),
+                };
+                let now = std::time::SystemTime::UNIX_EPOCH;
+                paint_hover_tooltip(f, &scene, id, at, now, &theme::NORMAL);
             })
             .unwrap();
-            buffer_text(&term)
-        };
-
-        let budget = DETAIL_CHARS;
-        let fits: String = payload.chars().take(budget).collect();
-        let overruns: String = payload.chars().take(budget + 1).collect();
-
-        let running = render(ActivityState::Running {
-            item: Some(ToolUse {
-                detail: Some(Arc::from(format!("Read {payload}").as_str())),
-                kind: ToolKind::Read,
-                tool_use_id: None,
-            }),
-        });
-        assert!(
-            running.contains(&fits) && !running.contains(&overruns),
-            "the Running tool-detail row must clip at exactly {budget} chars, got: {running:?}"
-        );
-
-        let requires_action = render(ActivityState::RequiresAction {
-            reason: Some(Arc::from(payload.as_str())),
-        });
-        assert!(
-            requires_action.contains(&fits) && !requires_action.contains(&overruns),
-            "the RequiresAction reason row must clip at the SAME {budget} chars, got: {requires_action:?}"
-        );
+            let buf = term.backend().buffer();
+            let row = (0..buf.area.height)
+                .map(|y| -> String { (0..cols).map(|x| buf[(x, y)].symbol()).collect() })
+                .find(|row| row.contains("Running"))
+                .expect("the state's row");
+            assert!(row.trim_end().ends_with('\u{2026}'), "{cols}: {row:?}");
+        }
     }
 
     #[test]
@@ -1023,8 +1126,8 @@ mod tests {
             height: 24,
         };
 
-        // Box height is 3 (1 content line wrapped in `Padding::uniform(1)`), so the
-        // content row = box-top + 1.
+        // Box height is 3 (1 content line inside its padding), so the content row
+        // = box-top + 1.
         let mut top = Terminal::new(TestBackend::new(40, 24)).unwrap();
         top.draw(|f| {
             paint_simple_tooltip(

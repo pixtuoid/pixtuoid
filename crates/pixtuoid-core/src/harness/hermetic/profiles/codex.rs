@@ -56,6 +56,25 @@ const TUI_APPROVE: tui::Tui = tui::Tui {
 /// (`core/src/tools/approvals.rs:483-505` at `rust-v0.164.0`).
 const TUI_POLICY: tui::Tui = tui::Tui { gates: &[], ..TUI };
 
+/// [`TUI`] where codex's own reviewer, a model, decides every approval, so no
+/// dialog shows. Set, it is taken as it is; the default wants OpenAI's own
+/// provider and a workspace-write sandbox
+/// (`codex-rs/core/src/config/mod.rs:4775-4803` at `rust-v0.180.0`).
+const TUI_AUTO_REVIEW: tui::Tui = tui::Tui {
+    args: &{
+        let [bypass, ask, policy] = TUI_ARGS;
+        [
+            bypass,
+            ask,
+            policy,
+            "-c",
+            "approvals_reviewer=\"auto_review\"",
+        ]
+    },
+    gates: &[],
+    ..TUI
+};
+
 /// Code mode: the model's `exec` cell runs JavaScript whose tools are nested
 /// calls (`code-mode-protocol/src/description.rs:23-48` at `rust-v0.164.0`),
 /// off by default for the profile's model (at `rust-v0.172.0`:
@@ -85,7 +104,7 @@ const TUI_CODE_MODE_APPROVE: tui::Tui = tui::Tui {
 /// `request_user_input` only under this feature
 /// (`codex-rs/tools/src/tool_config.rs:6-15`), and Enter submits a lone question
 /// (`codex-rs/tui/src/bottom_pane/request_user_input/mod.rs:625-632`), all at
-/// `rust-v0.179.0`.
+/// `rust-v0.180.0`.
 const TUI_ASK: tui::Tui = tui::Tui {
     args: &{
         let [bypass, ask, policy] = TUI_ARGS;
@@ -353,6 +372,23 @@ trust_level = "trusted"
             },
         },
         Scenario {
+            name: "auto-review",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui {
+                row: &TUI_AUTO_REVIEW,
+            },
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PermissionRequest",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
             name: "code-mode-failure",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
@@ -484,8 +520,9 @@ trust_level = "trusted"
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A `write_stdin` approval and a plugin's install, which no shape scripts.
-    not_yet_literals: &["approval_id", "request_plugin_install"],
+    // A `write_stdin` approval, a granular approval policy and a plugin's
+    // install, which no shape scripts.
+    not_yet_literals: &["approval_id", "granular", "request_plugin_install"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

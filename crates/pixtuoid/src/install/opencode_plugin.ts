@@ -51,6 +51,7 @@ const FORWARDED = [
   "session.tool.success",
   "session.tool.failed",
   "permission.asked",
+  "permission.replied",
   "form.created",
   "form.replied",
   "form.cancelled",
@@ -74,6 +75,7 @@ const allowlisted = (data: Data | undefined) => ({
   name: data?.name,
   action: data?.action,
   source: data?.source && { id: data.source.id },
+  requestID: data?.requestID,
 })
 // Only a form's `metadata` is copied: a tool's can hold the user's answers
 // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/plugin/question.ts#L109).
@@ -87,7 +89,6 @@ const allowlistedForm = (form: Form) => ({
 const send = (payload: string) =>
   new Promise<void>((resolve) => {
     try {
-      // No `detached`: on Windows it gives each shim its own console window.
       const child = spawn(HOOK_PATH, ["--source", "opencode"], {
         stdio: ["pipe", "ignore", "ignore"],
         windowsHide: true,
@@ -175,8 +176,8 @@ export default {
                 location: event.location && { directory: event.location.directory },
                 turn,
                 data,
-                // The opencode server's pid; the daemon's HookPidWatch ends every
-                // sprite bound to it when it dies.
+                // The opencode server's pid; the daemon's HookPidWatch ends a
+                // sprite once the last such pid bound to it dies.
                 _pid: process.pid,
               }),
             )
