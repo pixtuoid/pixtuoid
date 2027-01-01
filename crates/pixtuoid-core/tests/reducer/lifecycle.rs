@@ -1679,6 +1679,40 @@ fn a_resurrect_keeps_its_models_owner() {
     assert_eq!(scene.agents[&id].model.as_deref(), Some("claude-fable-5"));
 }
 
+/// A resurrect keeps the replies met: one its last life met, read again, ends no
+/// call of the next.
+#[test]
+fn a_resurrect_keeps_the_replies_met() {
+    let (mut r, mut scene, id, t0) = usage_scene();
+    let reply = |reply_id: &str| AgentEvent::Reply {
+        agent_id: id,
+        reply_id: reply_id.into(),
+    };
+    r.apply(&mut scene, reply("one"), t0, Transport::Jsonl);
+    sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
+    let revived = t0 + EXIT_GRACE_WINDOW / 2;
+    start_at(&mut r, &mut scene, id, revived);
+    assert!(
+        scene.agents[&id].exiting_at.is_none(),
+        "precondition: resurrected in place"
+    );
+    r.apply(&mut scene, reply("two"), revived, Transport::Jsonl);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        id,
+        Some("t1"),
+        Some("Bash"),
+        revived,
+        Transport::Jsonl,
+    );
+    r.apply(&mut scene, reply("one"), revived, Transport::Jsonl);
+    assert!(matches!(
+        scene.agents[&id].state,
+        ActivityState::Running { .. }
+    ));
+}
+
 /// A call the dead life left open ended with it: its late gate raises no wait
 /// on the revived slot.
 #[test]
