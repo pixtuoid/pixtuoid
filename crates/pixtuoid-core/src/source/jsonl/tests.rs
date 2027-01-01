@@ -1342,6 +1342,32 @@ async fn walk_jsonl_gates_a_first_sight_stale_file() {
     assert_eq!(cursor, Some(len), "stale file must be seeded at EOF");
 }
 
+/// However long a transcript is, all of it is read: on the first sight of one at
+/// work, and on the next append to one met idle.
+#[tokio::test]
+async fn a_long_transcript_is_read_whole() {
+    const TOOL: &str = "{\"type\":\"tool_use\"}\n";
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.jsonl");
+    let long = format!("{TOOL}\"{}\"\n{TOOL}", "x".repeat(3 << 20));
+    let calls = async |(cursors, seen)| {
+        let window = Duration::from_secs(60);
+        let events = walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
+        let calls = events
+            .iter()
+            .filter(|(_, ev)| matches!(ev, AgentEvent::ToolUseStart { .. }));
+        calls.count()
+    };
+
+    std::fs::write(&path, &long).unwrap();
+    assert_eq!(calls(Default::default()).await, 2);
+
+    let idle = gated_fixture(&path, &long).await;
+    std::fs::write(&path, long + TOOL).unwrap();
+    assert_eq!(calls(idle).await, 3);
+}
+
 /// What each desk still taken says of its session.
 fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
     let office = office_after(events);
@@ -1445,7 +1471,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
         sent
     }
 
-    let mut uncut = Vec::new();
+    let mut unchecked = Vec::new();
     for row in crate::source::registry::REGISTRY {
         let source = row.name;
         if crate::source::registry::transcript_for(source).is_none() {
@@ -1458,7 +1484,7 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
             activity_recency: super::no_activity_recency,
             ..watcher.expect("it has transcripts").decoders
         };
-        let mut cuts = 0;
+        let mut compared = 0;
         for scenario in std::fs::read_dir(fixtures_dir(&sources_root(), source)).unwrap() {
             let scenario = scenario.unwrap().path();
             for transcript in transcripts_in(source, &scenario) {
@@ -1489,17 +1515,17 @@ async fn a_transcript_read_in_two_gives_the_desk_one_read_gives() {
                         whole,
                         "{transcript:?} cut after line {cut}, idle: {idle}, {events:?}"
                     );
-                    cuts += whole.len();
+                    compared += whole.len();
                 }
             }
         }
-        if cuts == 0 {
-            uncut.push(source);
+        if compared == 0 {
+            unchecked.push(source);
         }
     }
     // None of grok's recorded lines decodes to a start or a turn's traffic, so none
-    // of its transcripts is cut.
-    assert_eq!(uncut, [crate::source::grok::SOURCE_NAME]);
+    // of its transcripts is cut, and no desk is compared.
+    assert_eq!(unchecked, [crate::source::grok::SOURCE_NAME]);
 }
 
 #[tokio::test]

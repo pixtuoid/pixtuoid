@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::harness::{Drive, Fold, Reach, WireLine};
-use pixtuoid_core::id::normalize_path_key;
+use pixtuoid_core::id::path_key;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::omp::omp_id_from_path;
 use pixtuoid_core::state::ActivityState;
@@ -39,8 +39,8 @@ fn parsed(line: &str) -> serde_json::Value {
 /// A raw path's session key through the decoder's own fold — the ONE way an
 /// expectation may be spelled here (a literal holds on Unix and reds only in
 /// `windows-test`).
-fn folded_key(raw: &str) -> String {
-    omp_id_from_path(std::path::Path::new(&normalize_path_key(raw)))
+fn folded_key(raw: impl AsRef<std::path::Path>) -> String {
+    omp_id_from_path(std::path::Path::new(&path_key(raw.as_ref())))
 }
 
 fn lines(scenario: &str) -> Vec<WireLine> {
@@ -296,13 +296,12 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
         "tool-run-hermetic",
     ] {
         let transcript = transcript(scenario);
-        let tpath = normalize_path_key(&transcript.to_string_lossy());
         let (hooks, hook_lines) = (Drive::hooks(), lines(scenario));
         let hook_events = events(scenario);
         let id = hook_events[0].agent_id();
         assert_eq!(
             id,
-            AgentId::from_parts("omp", &folded_key(&tpath)),
+            AgentId::from_parts("omp", &folded_key(&transcript)),
             "{scenario}: the hook id must be the transcript file's own folded key"
         );
 

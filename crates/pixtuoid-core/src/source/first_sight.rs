@@ -62,20 +62,19 @@ impl Sight {
     /// Fold `life`, one life of `read`, and the read's `folder_fields` into
     /// `sight`, and return what to send ahead of it: the registration when it
     /// [registers](SessionRead::registers), else the folder they are the first to
-    /// name of a claimed session. `first` is asked for the claim when no read has
-    /// made one.
+    /// name of a claimed session. `first` is the claim when no read has made one.
     pub(crate) fn take_in(
         sight: &mut Option<Self>,
         read: SessionRead,
         life: &[AgentEvent],
         folder_fields: Option<FolderFields>,
-        first: impl FnOnce() -> Option<Registration>,
+        first: Option<Registration>,
     ) -> (Option<Registration>, Option<AgentEvent>) {
         let claimed = matches!(sight, Some(Self::Claimed(_)));
         let registers = read.registers(sight.as_ref(), life);
         let over = last_life(life, read.own) == Some(Life::Ended)
             || (matches!(sight, Some(Self::Ended(_))) && !registers);
-        let mut claim = sight.take().and_then(Self::claim).or_else(first);
+        let mut claim = sight.take().and_then(Self::claim).or(first);
         let folder = claim.as_mut().and_then(|claim| {
             let folder = folder_fields.and_then(|fields| claim.place(fields));
             claim.take_in(life);

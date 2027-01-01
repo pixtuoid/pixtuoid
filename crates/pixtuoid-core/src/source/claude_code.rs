@@ -1964,17 +1964,6 @@ mod cc_id_tests {
     }
 
     #[test]
-    fn cc_id_from_path_is_stable_across_path_separators() {
-        // The first-sight deriver gets a raw &Path while the per-line decoder
-        // gets the `normalize_path_key`'d string — lowercased on Windows.
-        let raw =
-            Path::new("/Users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        let normalized =
-            Path::new("/users/me/.claude/projects/p/01000000-0000-7000-8000-0000000000cc.jsonl");
-        assert_eq!(cc_id_from_path(raw), cc_id_from_path(normalized));
-    }
-
-    #[test]
     fn attribution_agent_label_is_capped_at_the_decode_boundary() {
         let path = "/p/x/s.jsonl";
         let long = "é".repeat(MAX_DECODED_FIELD_CHARS * 10);

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::id::normalize_path_key;
+use crate::id::path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 use crate::state::ToolKind;
@@ -198,7 +198,7 @@ impl MetaFile {
 pub type IdDeriver = fn(&Path) -> String;
 
 pub(crate) fn default_id_from_path(p: &Path) -> String {
-    normalize_path_key(&p.to_string_lossy())
+    path_key(p)
 }
 
 /// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
