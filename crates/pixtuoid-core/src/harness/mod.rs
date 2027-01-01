@@ -659,7 +659,7 @@ impl Decode {
 impl Drive {
     /// [`Drive::transcript`] over the transcript at `path`.
     pub fn transcript_at(source: &str, path: &Path) -> Option<Self> {
-        Self::transcript(source, &path.to_string_lossy())
+        Self::keyed(source, &crate::id::path_key(path))
     }
 
     /// The drive for a capture's `file` of `source`'s: its hook payloads, a
@@ -681,7 +681,7 @@ impl Drive {
     /// `None` when the source is hook-only, a daemon, or unregistered: a caller
     /// that silently fell back to some other decoder would census the wrong one.
     pub fn transcript(source: &str, logical: &str) -> Option<Self> {
-        Self::keyed(source, &crate::id::normalize_path_key(logical))
+        Self::transcript_at(source, Path::new(logical))
     }
 
     /// [`Drive::transcript`] on a `key` already normalized, so a test can
