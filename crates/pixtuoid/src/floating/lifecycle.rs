@@ -164,7 +164,7 @@ impl SizedBy {
     /// The system, for a window minimized on Windows, which [parks it off every
     /// screen][parked], and for one maximized on Windows or Linux, which has the
     /// screen's size. X11 only [unmaps a minimized one][iconic], and macOS keeps
-    /// its frame.
+    /// its frame (opinion, seen on macOS 27.4).
     ///
     /// On macOS `maximized` is not asked: a window the green button enlarged
     /// reopens at that size, and winit swaps a frameless window's style mask to

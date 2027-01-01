@@ -144,8 +144,7 @@ impl Setting {
     }
 }
 
-/// A save of `setting`, and whether it was `written`: one that wasn't leaves the
-/// run's choice to revert at the next launch.
+/// A save of `setting`, and whether it was `written`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SaveOutcome {
     pub(crate) setting: Setting,
