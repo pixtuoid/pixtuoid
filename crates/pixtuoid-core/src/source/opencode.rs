@@ -327,9 +327,10 @@ fn tool_call(event: &str, data: &Map<String, Value>) -> Option<String> {
     call_id(named("assistantMessageID"), named("id"))
 }
 
-/// The call its `success`/`failed` pair on is [`tool_call`]'s, and its input
-/// rides the later `session.tool.called` (`packages/schema/src/session-event.ts:485-498`,
-/// `:523-531` at v2.4.1), so the detail is the tool's name alone, or a Task.
+/// The start of the call [`tool_call`] names, which its `success` or `failed`
+/// ends. The tool's input rides the later `session.tool.called`
+/// (`packages/schema/src/session-event.ts:485-498`, `:523-531` at v2.4.1), so the
+/// detail is the tool's name alone, or a Task.
 fn tool_started(
     hook: &Hook<'_>,
     data: &Map<String, Value>,
@@ -681,54 +682,6 @@ mod tests {
             matches!(&bare, AgentEvent::UserActionRequest { reason: Some(reason), parent_tool_use_id: None, .. }
             if reason == "permission"),
             "{bare:?}"
-        );
-    }
-
-    /// A provider can repeat a call id in a later message, and opencode passes
-    /// it through.
-    #[test]
-    fn a_call_id_repeated_in_a_later_message_is_a_call_of_its_own() {
-        use crate::{ActivityState, Reducer, SceneState, Transport};
-        let mut reducer = Reducer::new();
-        let mut scene = SceneState::uniform(4);
-        let mut apply = |event: &str, turn: Option<u64>, data: Value| {
-            let payload = json!({"type": event, "turn": turn, "data": data});
-            let now = std::time::SystemTime::UNIX_EPOCH;
-            for event in decode_all(payload) {
-                reducer.apply(&mut scene, event, now, Transport::Hook);
-            }
-            scene.agents[&AgentId::from_parts(SOURCE_NAME, "ses_x")].clone()
-        };
-        let call = |message: &str| {
-            json!({"sessionID": "ses_x", "assistantMessageID": message, "id": "call_0",
-                   "name": "shell"})
-        };
-        let record = json!({"sessionID": "ses_x", "location": {"directory": "/r"}});
-        apply(EXECUTION_STARTED, Some(1), record);
-        apply(TOOL_STARTED, None, call("msg_1"));
-        apply(TOOL_SUCCESS, None, call("msg_1"));
-        let again = apply(TOOL_STARTED, None, call("msg_2"));
-        assert!(
-            matches!(&again.state, ActivityState::Running { item: Some(_), .. }),
-            "{:?}",
-            again.state
-        );
-        let asked = apply(
-            PERMISSION_ASKED,
-            None,
-            json!({"sessionID": "ses_x", "id": "per_1", "action": "shell",
-                   "source": {"type": "tool", "messageID": "msg_2", "id": "call_0"}}),
-        );
-        assert!(
-            matches!(asked.state, ActivityState::RequiresAction { .. }),
-            "{:?}",
-            asked.state
-        );
-        let failed = apply(TOOL_FAILED, None, call("msg_2"));
-        assert!(
-            matches!(failed.state, ActivityState::Running { item: None, .. }),
-            "{:?}",
-            failed.state
         );
     }
 

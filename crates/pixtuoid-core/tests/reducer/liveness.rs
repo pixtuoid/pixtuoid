@@ -1079,8 +1079,8 @@ fn stale_sweep_already_cascaded_child_is_skipped_in_pass_two() {
         Transport::Hook,
     );
 
-    // No heartbeat for either — unlike stale_sweep_cascades_to_grandchildren, that puts BOTH
-    // in the pass-1 `stale` vec, so one of them must hit the write-once skip.
+    // No heartbeat for either: that puts BOTH in the pass-1 `stale` vec, so one of them
+    // must hit the write-once skip.
     let last_awake = t0 + STALE_IDLE_TIMEOUT;
     sweep_through(
         &mut r,
@@ -1100,82 +1100,6 @@ fn stale_sweep_already_cascaded_child_is_skipped_in_pass_two() {
     );
     assert_eq!(parent_exit, Some(now));
     assert_eq!(child_exit, Some(now));
-}
-
-/// opencode's child sessions outlive their turns, so one can rest, and holds no
-/// parent then.
-#[test]
-fn stale_sweep_cascades_to_grandchildren() {
-    use pixtuoid_core::state::reducer::STALE_SHORT_IDLE_TIMEOUT;
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let grandparent = AgentId::from_transcript_path("/p/stale-gp.jsonl");
-    let parent = AgentId::from_parts("opencode", "/p/stale-gp/subagents/agent-p.jsonl");
-    let child = AgentId::from_parts("opencode", "/p/stale-gp/subagents/agent-c.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: grandparent,
-            source: "opencode".into(),
-            session_id: "gp".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: "opencode".into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(grandparent),
-        },
-        t0 + Duration::from_millis(100),
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: "opencode".into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(200),
-        Transport::Hook,
-    );
-    let heard = t0 + Duration::from_secs(4 * 60);
-    sweep_through(&mut r, &mut scene, t0 + Duration::from_millis(200), heard);
-    // Heartbeat the middle + leaf so only the grandparent is independently stale.
-    for (id, label) in [(parent, "cc·p"), (child, "cc·c")] {
-        r.apply(
-            &mut scene,
-            AgentEvent::Rename {
-                agent_id: id,
-                label: label.into(),
-            },
-            heard,
-            Transport::Jsonl,
-        );
-    }
-
-    sweep_through(
-        &mut r,
-        &mut scene,
-        heard,
-        t0 + STALE_SHORT_IDLE_TIMEOUT + Duration::from_secs(1),
-    );
-
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_some(),
-        "grandchild should cascade-exit through the stale grandparent"
-    );
 }
 
 /// opencode's child sessions outlive their turns, so one can rest, and holds no

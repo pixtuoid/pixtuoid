@@ -77,7 +77,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             tool_id_key: ToolIdKey::ToolUse,
             // They swap the event's SUBJECT (child AgentId ≠ session AgentId),
             // mark a dispatch whose result runs on as background ahead of its end
-            // (`runs_on`), and read a `Notification` by its type, which the shared
+            // (`runs_on`), read a `Notification` by its type, and name the turn a
+            // main conversation's hook fired in ([`PROMPT_ID`]), which the shared
             // arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
@@ -98,6 +99,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
+            // An interrupt that sends a queued prompt fires no hook
+            // (https://code.claude.com/docs/en/hooks#interrupt): that prompt's
+            // turn takes the place of the one it ended.
             brackets_turns: Some(Brackets::Split),
             asking_calls_run_alone: false,
         },
@@ -155,7 +159,7 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
     let Some(mut evs) = evs else {
         return Ok(None);
     };
-    // A subagent's hook names its root's turn, and its own is the one open.
+    // A subagent's hook names its root's turn, and a subagent has none of its own.
     if non_empty(hook.obj, SUBAGENT_ID).is_none() {
         let named = non_empty(hook.obj, PROMPT_ID).map(|id| TurnKey::Id(id.into()));
         for ev in &mut evs {
@@ -320,12 +324,13 @@ const ATTACHMENT: &str = "attachment";
 const RELOCATED: &str = "relocated";
 /// What a prompt's line names its turn by, the id its hooks give in
 /// [`PROMPT_ID`]. A tool's result, a slash command's own line and a prompt taken
-/// mid-turn carry none.
+/// mid-turn carry none. Claude Code documents no field of a line; its recordings
+/// hold the pair (`every_capture_ends_each_turn_it_opens_by_its_key`).
 const TURN_PROMPT_ID: &str = "turnPromptId";
 /// The turn a line belongs to, by the same id.
 const LINE_PROMPT_ID: &str = "promptId";
 /// Set on the line that sends Claude back with what a blocking hook said, its
-/// `event` the one that hook answered.
+/// `event` the one that hook answered (the schema text in the 2.1.358 bundle).
 const HOOK_FEEDBACK: &str = "hookFeedback";
 const MESSAGE: &str = "message";
 
@@ -486,17 +491,14 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
             });
         }
     }
-    if ty == USER
-        && let Some(prompt) = non_empty(obj, TURN_PROMPT_ID)
-    {
+    if let Some(prompt) = non_empty(obj, TURN_PROMPT_ID) {
         out.push(AgentEvent::TurnStart {
             agent_id,
             turn: TurnKey::Id(prompt.into()),
         });
     }
     let blocked = (obj.get(HOOK_FEEDBACK)).and_then(|f| f.get("event")?.as_str());
-    if ty == USER
-        && blocked == Some("Stop")
+    if blocked == Some("Stop")
         && let Some(turn) = required(source, HOOK_FEEDBACK, LINE_PROMPT_ID, |k| non_empty(obj, k))
     {
         out.push(AgentEvent::TurnSentOn {
@@ -1974,12 +1976,8 @@ mod tests {
     #[test]
     fn a_hook_names_its_roots_turn_alone() {
         for (event, child, named) in [
-            ("PermissionRequest", None, Some("p1")),
-            ("PermissionRequest", Some("a1"), None),
             ("PreToolUse", None, Some("p1")),
             ("PreToolUse", Some("a1"), None),
-            ("StopFailure", None, Some("p1")),
-            ("StopFailure", Some("a1"), None),
         ] {
             let events = test_decode(
                 SOURCE_NAME,

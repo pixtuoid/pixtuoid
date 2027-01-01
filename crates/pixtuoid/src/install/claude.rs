@@ -385,9 +385,9 @@ mod tests {
             .flat_map(|t| (t.registers)())
             .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
             .collect();
-        // It would only register the session, as the turn's first call or its
-        // `Stop` does, and holds every prompt until the shim returns
-        // (<https://code.claude.com/docs/en/hooks#userpromptsubmit>).
+        // It can't start a turn: it fires for a prompt that another hook then
+        // blocks, which no hook ends, and names a queued prompt by the turn
+        // already running.
         assert_eq!(unregistered, ["UserPromptSubmit"].into());
     }
 }

@@ -142,10 +142,11 @@ pub(crate) struct SourceCaps {
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
     /// How each turn's start and its end arrive, where its wire carries both,
-    /// the end on every in-process exit: an open turn then shows the agent
-    /// running between its items. `None` on any other source, where a start
-    /// with no sure end would hold Running until the stale sweep. The hermetic
-    /// profile names the scenario recording each exit.
+    /// the end on every in-process exit but one the next turn's start follows:
+    /// an open turn then shows the agent running between its items. `None` on
+    /// any other source, where a start with no sure end would hold Running until
+    /// the stale sweep. The hermetic profile names the scenario recording each
+    /// exit.
     pub(crate) brackets_turns: Option<Brackets>,
     /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its
@@ -158,8 +159,8 @@ pub(crate) struct SourceCaps {
 pub(crate) enum Brackets {
     /// One ordered stream carries the starts and the ends.
     OneStream,
-    /// The starts and the ends arrive in no order between them: on two
-    /// transports, or on hooks the listener serves concurrently (grok's).
+    /// The starts and the ends arrive in no order between them, as on two
+    /// transports.
     Split,
 }
 

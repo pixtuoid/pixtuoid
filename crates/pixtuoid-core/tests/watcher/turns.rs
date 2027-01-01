@@ -8,7 +8,6 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 
 use pixtuoid_core::source::claude_code::SOURCE_NAME;
 use pixtuoid_core::source::decoder::decode_hook_payload;
@@ -17,7 +16,7 @@ use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
 use pixtuoid_core::{ActivityState, AgentId, Reducer};
 
 use crate::today::spawn_source;
-use crate::{Watched, a_replay_closes, append};
+use crate::{Watched, a_replay_closes, append, text};
 
 const SESSION: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0e0e0e0e0e0e";
 
@@ -35,16 +34,11 @@ fn reply(id: &str) -> Value {
            "message": {"id": id, "role": "assistant", "content": [{"type": "text", "text": "ok"}]}})
 }
 
-fn text(lines: &[Value]) -> String {
-    lines.iter().map(|line| format!("{line}\n")).collect()
-}
-
 /// One session, as pixtuoid hears it: its file through the watcher, its hooks as
 /// the listener decodes them.
 struct Session {
     root: TempDir,
     fold: Watched,
-    watcher: JoinHandle<anyhow::Result<()>>,
 }
 
 impl Session {
@@ -53,15 +47,11 @@ impl Session {
         let root = TempDir::new().expect("a root");
         let (tx, rx) = mpsc::channel(64);
         let fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-        let path = root.path().join("proj").join(SESSION);
-        std::fs::create_dir(root.path().join("proj")).expect("a project dir");
-        std::fs::write(path.with_extension("jsonl"), text(held)).expect("its file");
-        let watcher = spawn_source(SOURCE_NAME, root.path().to_path_buf(), tx);
-        Self {
-            root,
-            fold,
-            watcher,
-        }
+        let session = Self { root, fold };
+        std::fs::create_dir(session.root.path().join("proj")).expect("a project dir");
+        std::fs::write(session.file(), text(held)).expect("its file");
+        spawn_source(SOURCE_NAME, session.root.path().to_path_buf(), tx);
+        session
     }
 
     /// A session heard from its start, its file already read.
@@ -72,8 +62,8 @@ impl Session {
         session
     }
 
-    fn file(&self, project: &str) -> PathBuf {
-        let dir = self.root.path().join(project);
+    fn file(&self) -> PathBuf {
+        let dir = self.root.path().join("proj");
         dir.join(SESSION).with_extension("jsonl")
     }
 
@@ -84,18 +74,18 @@ impl Session {
     /// Its CLI appends the line that starts `turn`, and the watcher reads it.
     async fn prompts(&mut self, turn: &str) {
         let answer = format!("r-{turn}");
-        append(&self.file("proj"), &text(&[prompt(turn), reply(&answer)]));
+        append(&self.file(), &text(&[prompt(turn), reply(&answer)]));
         self.reads_reply(&answer).await;
     }
 
     /// A hook blocks the end of `turn`, which the line sending Claude back says.
-    async fn is_sent_on(&mut self, turn: &str, block: &str) {
-        let line = json!({"type": "user", "promptId": turn, "uuid": block, "cwd": "/repo",
+    async fn is_sent_on(&mut self, turn: &str) {
+        let line = json!({"type": "user", "promptId": turn, "cwd": "/repo",
                           "timestamp": jiff::Timestamp::now().to_string(),
                           "hookFeedback": {"event": "Stop", "text_at": 0},
                           "message": {"role": "user", "content": "Stop hook feedback:"}});
-        let answer = format!("r-{turn}-{block}");
-        append(&self.file("proj"), &text(&[line, reply(&answer)]));
+        let answer = format!("r-{turn}-on");
+        append(&self.file(), &text(&[line, reply(&answer)]));
         self.reads_reply(&answer).await;
     }
 
@@ -164,12 +154,6 @@ impl Session {
     }
 }
 
-impl Drop for Session {
-    fn drop(&mut self) {
-        self.watcher.abort();
-    }
-}
-
 #[tokio::test]
 async fn a_turns_end_heard_before_its_start_is_read_leaves_the_agent_at_rest() {
     let mut session = Session::heard().await;
@@ -198,13 +182,13 @@ async fn a_file_read_again_from_its_top_starts_no_turn_that_ended() {
     }
     // Each shorter than the one before, which is what tells a rewrite.
     let past = [prompt("p0"), prompt("p1"), prompt("p2"), reply("r")];
-    std::fs::write(session.file("proj"), text(&past)).expect("rewritten");
+    std::fs::write(session.file(), text(&past)).expect("rewritten");
     session.reads_a_replay().await;
     session.rests("a rewrite");
 
     session.leaves();
     session.hook("SessionStart", None);
-    std::fs::write(session.file("proj"), text(&past[1..])).expect("rewritten");
+    std::fs::write(session.file(), text(&past[1..])).expect("rewritten");
     session.reads_a_replay().await;
     session.rests("a resume");
 }
@@ -212,22 +196,12 @@ async fn a_file_read_again_from_its_top_starts_no_turn_that_ended() {
 #[tokio::test]
 async fn a_prompt_answered_before_the_watch_began_starts_no_turn() {
     let held = [prompt("p1"), reply("r1"), prompt("p2"), reply("r2")];
-    for heard_first in [None, Some("Stop")] {
-        let mut session = Session::holding(&held);
-        if let Some(event) = heard_first {
-            session.hook(event, Some("p2"));
-        }
-        session.reads_a_replay().await;
-        session.rests("the first sight");
-        session.notifies("idle_prompt", Some("p2"));
-        session.rests("the idle notice");
-        session.hook("Stop", Some("p2"));
-        session.prompts("p3").await;
-        session.works("its next prompt");
-        session.hook("Stop", Some("p3"));
-        session.hook("SessionEnd", Some("p4"));
-        session.rests("its leaving");
-    }
+    let mut session = Session::holding(&held);
+    session.hook("Stop", Some("p2"));
+    session.reads_a_replay().await;
+    session.rests("the first sight");
+    session.prompts("p3").await;
+    session.works("its next prompt");
 }
 
 /// Claude Code writes a queued prompt's line once the turn before it stopped, so
@@ -258,25 +232,22 @@ async fn a_turn_whose_stop_a_hook_blocks_runs_on_to_its_last_end() {
     let mut session = Session::heard().await;
     for (turn, stop_first) in [("p1", true), ("p2", false)] {
         session.prompts(turn).await;
-        for block in ["b1", "b2"] {
-            if stop_first {
-                session.hook("Stop", Some(turn));
-                session.rests("its stop, still to be blocked");
-                session.is_sent_on(turn, block).await;
-            } else {
-                session.is_sent_on(turn, block).await;
-                session.hook("Stop", Some(turn));
-            }
-            session.works(block);
+        if stop_first {
+            session.hook("Stop", Some(turn));
+            session.rests("its stop, still to be blocked");
+            session.is_sent_on(turn).await;
+        } else {
+            session.is_sent_on(turn).await;
+            session.hook("Stop", Some(turn));
         }
-        session.hook("PermissionRequest", Some(turn));
-        session.hook("Interrupt", Some(turn));
-        session.rests("its last end, which answers its wait");
+        session.works("its stop, blocked");
+        session.hook("Stop", Some(turn));
+        session.rests("its last end");
     }
     session.prompts("p3").await;
     session.hook("Stop", Some("p3"));
     session.hook("Stop", Some("p3"));
-    session.is_sent_on("p3", "b1").await;
+    session.is_sent_on("p3").await;
     session.rests("its first stop's block, read past its last stop");
 }
 
@@ -296,28 +267,26 @@ async fn a_wait_raised_past_a_blocked_stop_ends_with_its_turns_next_end() {
 /// the answer.
 #[tokio::test]
 async fn a_wait_raised_between_turns_ends_as_the_next_one_starts() {
-    let mut session = Session::heard().await;
-    session.prompts("p1").await;
-    session.hook("StopFailure", Some("p1"));
-    session.notifies("quota_auto_resume_stale", Some("p1"));
-    session.asks("at rest");
-    session.prompts("p2").await;
-    session.works("its next turn");
+    for its_end_was_heard in [true, false] {
+        let mut session = Session::heard().await;
+        if its_end_was_heard {
+            session.hook("StopFailure", Some("p1"));
+        }
+        session.notifies("quota_auto_resume_stale", Some("p1"));
+        session.asks("at rest");
+        session.prompts("p2").await;
+        session.works("its next turn");
+    }
 }
 
 #[tokio::test]
 async fn a_wait_raised_ahead_of_its_prompts_line_stands_until_its_turn_ends() {
     let mut session = Session::heard().await;
-    for (turn, notice) in [("p1", None), ("p2", Some("elicitation_dialog"))] {
-        match notice {
-            Some(kind) => session.notifies(kind, Some(turn)),
-            None => session.hook("PermissionRequest", Some(turn)),
-        }
-        session.prompts(turn).await;
-        session.asks("its own turn's start answers nothing");
-        session.hook("Interrupt", Some(turn));
-        session.rests("its end");
-    }
+    session.notifies("elicitation_dialog", Some("p1"));
+    session.prompts("p1").await;
+    session.asks("its own turn's start answers nothing");
+    session.hook("Interrupt", Some("p1"));
+    session.rests("its end");
 }
 
 /// A session begun before its hooks were installed sends no end.

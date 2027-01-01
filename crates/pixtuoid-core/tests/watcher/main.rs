@@ -61,13 +61,12 @@ fn cc_watcher(root: std::path::PathBuf) -> JsonlWatcher {
 
 /// Write a complete transcript (each line + trailing newline) in one shot, so
 /// the watcher's first sight always reads the full fixture content.
+fn text(lines: &[serde_json::Value]) -> String {
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
 async fn write_lines(path: &std::path::Path, lines: &[serde_json::Value]) {
-    let mut content = String::new();
-    for l in lines {
-        content.push_str(&l.to_string());
-        content.push('\n');
-    }
-    tokio::fs::write(path, content).await.unwrap();
+    tokio::fs::write(path, text(lines)).await.unwrap();
 }
 
 fn backdate(path: &std::path::Path, secs: u64) {

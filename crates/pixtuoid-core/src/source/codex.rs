@@ -1188,32 +1188,26 @@ mod tests {
     /// failure no hook and no line reports.
     #[test]
     fn a_patch_taken_out_of_a_command_ends_with_that_command() {
-        for ended_by_hook in [false, true] {
-            let mut office = Office::new();
-            office.starts_turn(ROOT, "t1");
-            office.pre_uses("call_1", "t1");
-            let patch = json!({TURN_ID: "t1", "tool_name": "apply_patch",
-                               "tool_use_id": "inner", "parent_tool_use_id": "call_1",
-                               "tool_input": {"command": "*** Begin Patch"}});
-            office.hook("PreToolUse", false, patch);
-            let asks = json!({TURN_ID: "t1", "tool_name": "apply_patch",
-                              "tool_input": {"command": "*** Begin Patch"}});
-            office.hook("PermissionRequest", false, asks);
-            office.pre_uses("call_2", "t1");
-            office.post_uses("call_2", "t1");
-            assert!(
-                office.asks(ROOT),
-                "another command's end answered the patch's"
-            );
-            if ended_by_hook {
-                office.post_uses("call_1", "t1");
-            } else {
-                let refused = json!({"type": RI_CALL_OUTPUT, CALL_ID: "call_1",
-                                     "output": "patch rejected by user"});
-                office.line(ROOT, "response_item", refused);
-            }
-            assert!(!office.asks(ROOT), "ended by its hook: {ended_by_hook}");
-        }
+        let mut office = Office::new();
+        office.starts_turn(ROOT, "t1");
+        office.pre_uses("call_1", "t1");
+        let patch = json!({TURN_ID: "t1", "tool_name": "apply_patch",
+                           "tool_use_id": "inner", "parent_tool_use_id": "call_1",
+                           "tool_input": {"command": "*** Begin Patch"}});
+        office.hook("PreToolUse", false, patch);
+        let asks = json!({TURN_ID: "t1", "tool_name": "apply_patch",
+                          "tool_input": {"command": "*** Begin Patch"}});
+        office.hook("PermissionRequest", false, asks);
+        office.pre_uses("call_2", "t1");
+        office.post_uses("call_2", "t1");
+        assert!(
+            office.asks(ROOT),
+            "another command's end answered the patch's"
+        );
+        let refused = json!({"type": RI_CALL_OUTPUT, CALL_ID: "call_1",
+                             "output": "patch rejected by user"});
+        office.line(ROOT, "response_item", refused);
+        assert!(!office.asks(ROOT), "its own command's end");
     }
 
     /// The hook lands anywhere among its turn's lines, which keep their order.

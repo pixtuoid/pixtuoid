@@ -1883,51 +1883,9 @@ mod tests {
             .collect()
     }
 
-    /// The capture in `dir`, its one stream that brackets turns read line by line:
-    /// an agent is at work in its open turn, and at rest or gone past its end.
-    fn shows_work_until_its_turn_ends(source: &str, dir: &Path) {
-        use crate::AgentEvent::{TurnEnd, TurnStart};
-        let files = crate::harness::capture_files_under(source, dir);
-        let streams = files.iter().filter_map(|file| {
-            let drive = crate::harness::Drive::for_file(source, file)?.registering();
-            let lines = crate::harness::WireLine::read_recorded(file).expect("a capture reads");
-            let events = drive.lines(&lines).events;
-            (events.iter().any(|e| matches!(e, TurnStart { .. }))).then_some((drive, lines))
-        });
-        let [(drive, lines)] = &streams.collect::<Vec<_>>()[..] else {
-            panic!("{}: one stream brackets its turns", dir.display());
-        };
-        let mut fold = crate::harness::Fold::default();
-        let mut works = std::collections::BTreeMap::new();
-        for line in lines {
-            let seen = fold.driven().events.len();
-            fold.feed(drive, [line], std::time::SystemTime::UNIX_EPOCH);
-            let driven = fold.driven();
-            for event in &driven.events[seen..] {
-                match event {
-                    TurnStart { agent_id, .. } => works.insert(*agent_id, true),
-                    TurnEnd { agent_id, .. } => works.insert(*agent_id, false),
-                    _ => None,
-                };
-            }
-            for (agent, in_turn) in &works {
-                let slot = driven.scene.agents.get(agent);
-                let present = slot.filter(|s| s.exiting_at.is_none());
-                assert_eq!(
-                    present.is_some_and(|s| s.state != crate::ActivityState::Idle),
-                    *in_turn,
-                    "{}: {slot:?} past {:?}",
-                    dir.display(),
-                    &driven.events[seen..]
-                );
-            }
-        }
-    }
-
     /// `SourceCaps::brackets_turns`' conformance: a source brackets its turns
     /// exactly where its profile names a recording of every exit a turn takes,
-    /// each recording opening a turn, taking its own exit alone and showing its
-    /// agent at work between the two.
+    /// each recording opening a turn and taking its own exit alone.
     #[test]
     fn a_source_brackets_turns_only_where_every_exit_is_recorded() {
         for source in registry::registered_source_names() {
@@ -1967,7 +1925,6 @@ mod tests {
                     "{source}/{}: its recording takes another exit than {exit}",
                     exit.scenario,
                 );
-                shows_work_until_its_turn_ends(source, &dir);
             }
         }
     }

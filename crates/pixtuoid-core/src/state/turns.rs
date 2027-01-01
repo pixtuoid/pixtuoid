@@ -1,11 +1,13 @@
-//! The agents' turns: the one turn each has open, the turns its slot has closed,
-//! those its CLI's own reviewer decides and the turn its hooks last named, and
-//! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnEnd`] or
+//! The agents' turns: the one turn each has open, which of its slot's turns are
+//! over ([`Ends`]), those its CLI's own reviewer decides and the turn its hooks
+//! last named, and the rules a [`AgentEvent::TurnStart`],
+//! [`AgentEvent::TurnSentOn`], [`AgentEvent::TurnEnd`] or
 //! [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a
 //! start of another turn proves the open one ended, and so does another turn's
 //! end where one ordered stream carries both brackets ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
+//! [`AgentEvent::TurnSentOn`]: crate::AgentEvent::TurnSentOn
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
 //! [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
 
@@ -59,10 +61,9 @@ pub(crate) enum End {
     /// turn scoped was its.
     StartUnseen,
     /// The turn is over, a replay or an older turn's end, or another turn is
-    /// open on [`Brackets::Split`]: it ends only what runs in the turn it names.
+    /// open on [`Brackets::Split`], or a hook sent the agent on past this end: it
+    /// ends only what runs in the turn it names.
     Stale,
-    /// A hook sent the agent on past it, which was heard first: it ends nothing.
-    Overruled,
 }
 
 /// What a turn's end closes.
@@ -192,11 +193,8 @@ impl TurnLedger {
         };
         let was_over = self.is_closed(id, key);
         self.ends.entry(id).or_default().count(key.clone(), 1);
-        if was_over {
+        if was_over || !self.is_closed(id, key) {
             return End::Stale;
-        }
-        if !self.is_closed(id, key) {
-            return End::Overruled;
         }
         let older = self.is_older_than_newest(id, key);
         self.note_newest(id, key);
@@ -232,11 +230,10 @@ impl TurnLedger {
         turn: Option<&'a TurnKey>,
         end: End,
     ) -> Closing<'a> {
-        let (turn, ends, turnless) = match end {
-            End::Applied => (turn, self.ends.get(id), turn.is_none()),
-            End::StartUnseen => (turn, self.ends.get(id), true),
-            End::Stale => (turn, None, false),
-            End::Overruled => (None, None, false),
+        let (ends, turnless) = match end {
+            End::Applied => (self.ends.get(id), turn.is_none()),
+            End::StartUnseen => (self.ends.get(id), true),
+            End::Stale => (None, false),
         };
         Closing {
             turn,
@@ -499,37 +496,19 @@ mod tests {
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
     }
 
-    /// An end and the word that a hook sent the agent on past it come on two
-    /// transports, in no order.
+    /// Its end is heard first, then its start is read, then the word that a hook
+    /// sent the agent on past that end.
     #[test]
-    fn a_turn_sent_on_is_over_once_its_ends_outnumber_the_times_it_was() {
-        let (ends, sent_on) = ('e', 's');
-        for (heard, over) in [
-            ("es", false),
-            ("se", false),
-            ("ese", true),
-            ("see", true),
-            ("ees", true),
-            ("eses", false),
-            ("sees", false),
-            ("esese", true),
-        ] {
-            let mut turns = TurnLedger::default();
-            turns.start(id(), key("a"));
-            for word in heard.chars() {
-                if word == ends {
-                    turns.end(id(), Some(&key("a")), Brackets::Split);
-                } else {
-                    assert_eq!(word, sent_on);
-                    turns.send_on(id(), key("a"));
-                }
-            }
-            let open = (!over).then(|| key("a"));
-            assert_eq!(turns.open(&id()), open.as_ref(), "{heard}");
-            let next = turns.start(id(), key("b"));
-            assert_eq!(next, Start::Opened { superseded: open }, "{heard}");
-            assert_eq!(turns.start(id(), key("a")), Start::Stale, "{heard}");
-        }
+    fn a_turn_sent_on_past_its_one_end_is_open_until_the_next_starts() {
+        let mut turns = TurnLedger::default();
+        let end = turns.end(id(), Some(&key("a")), Brackets::Split);
+        assert_eq!(end, End::StartUnseen);
+        assert_eq!(turns.start(id(), key("a")), Start::Stale);
+        turns.send_on(id(), key("a"));
+        assert_eq!(turns.open(&id()), Some(&key("a")));
+        let superseded = Some(key("a"));
+        assert_eq!(turns.start(id(), key("b")), Start::Opened { superseded });
+        assert_eq!(turns.start(id(), key("a")), Start::Stale);
     }
 
     #[test]

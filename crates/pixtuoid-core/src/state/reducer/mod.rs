@@ -73,10 +73,7 @@ fn ends_with_own_turn(slot: &AgentSlot) -> bool {
 fn is_one_run(slot: &AgentSlot) -> bool {
     slot.parent_id.is_some()
         && brackets_turns(slot).is_some()
-        && caps_of(slot).is_some_and(|c| match c.child_end_inference {
-            ChildEndInference::None | ChildEndInference::UntrackedTaskEnd => true,
-            ChildEndInference::Durable | ChildEndInference::OwnTurnEnd => false,
-        })
+        && infers_child_ends(slot, ChildEndInference::None)
 }
 
 /// The Task `slot` shows.
@@ -150,7 +147,8 @@ struct IdentityCtx<'a> {
 }
 
 /// Link `slot` under the `parent` [`Reducer::resolve_parent_link`] returned,
-/// recording the link: the one write every arm that links a slot applies.
+/// recording the link, and show a child that is one run ([`is_one_run`]) at work:
+/// the one write every arm that links a slot applies.
 fn link_child(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId, now: SystemTime) {
     slot.parent_id = Some(parent);
     let life = if slot.exiting_at.is_some() {
@@ -160,7 +158,7 @@ fn link_child(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId, now
     };
     corr.link_applied_parent(slot.agent_id, parent, life);
     if life == LinkedLife::Live && is_one_run(slot) {
-        fsm::enter_turn(slot, now);
+        fsm::enter_work(slot, now);
     }
 }
 
@@ -311,10 +309,10 @@ impl Reducer {
         {
             scene.today = None;
         }
-        // What no slot holds: a backlog marker, a gone slot's turns, which
-        // `remove_agent_correlation` keeps through a revive, and a linked or
-        // dispatched child whose slot and parent's are both gone: their one
-        // release.
+        // What no slot holds: a backlog marker, a hook heard, a gone slot's
+        // turns, which `remove_agent_correlation` keeps through a revive, and a
+        // linked or dispatched child whose slot and parent's are both gone: their
+        // one release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         for marked in [&mut self.corr.caught_up, &mut self.corr.hooks_heard] {
             marked.retain(|id| scene.agents.contains_key(id));
@@ -855,7 +853,7 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// The `TurnStart` and `TurnSentOn` arms, each by its own `opens`: the turn
+    /// The `TurnStart` and `TurnSentOn` arms, each by its own `record`: the turn
     /// scopes the agent's later requests and calls, and on a source that brackets
     /// its turns an Idle agent works. A thread runs one turn at a time, so a start
     /// of another turn ends the open one.
@@ -864,7 +862,7 @@ impl Reducer {
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: TurnKey,
-        opens: fn(&mut TurnLedger, AgentId, TurnKey) -> Start,
+        record: fn(&mut TurnLedger, AgentId, TurnKey) -> Start,
         from: Transport,
         now: SystemTime,
     ) {
@@ -896,20 +894,19 @@ impl Reducer {
             }
             self.revive_in_place(scene, agent_id, now);
         }
-        let Start::Opened { superseded } = opens(&mut self.corr.turns, agent_id, turn) else {
+        let started = record(&mut self.corr.turns, agent_id, turn.clone());
+        let Start::Opened { superseded } = started else {
             return;
         };
         let ends_item = superseded.is_some();
         let resolved = superseded
             .is_some_and(|open| self.close_turn(agent_id, Some(&open), End::Applied))
-            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart);
-        if resolved || ends_item {
-            self.end_item(scene, agent_id, resolved, ends_item, now);
-        }
+            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart(&turn));
+        self.end_item(scene, agent_id, resolved, ends_item, now);
         if brackets.is_some()
             && let Some(slot) = scene.agents.get_mut(&agent_id)
         {
-            fsm::enter_turn(slot, now);
+            fsm::enter_work(slot, now);
         }
     }
 
@@ -929,7 +926,7 @@ impl Reducer {
         let brackets = brackets_turns(slot).unwrap_or(Brackets::Split);
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
         let resolved = self.close_turn(agent_id, turn.as_ref(), end);
-        let applies = matches!(end, End::Applied | End::StartUnseen);
+        let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead
@@ -986,7 +983,7 @@ impl Reducer {
         let id = &slot.agent_id;
         SettleCtx {
             in_flight: self.corr.calls.newest_in_flight(id),
-            turn_shown: is_one_run(slot)
+            at_work: is_one_run(slot)
                 || brackets_turns(slot).is_some() && self.corr.turns.open(id).is_some(),
         }
     }

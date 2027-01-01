@@ -21,7 +21,8 @@ pub(crate) enum Seen<'a> {
     /// A call or a question ended: the id it names, or `None` where its wire
     /// names none (`source/reasonix.rs`'s).
     End(Option<&'a str>),
-    TurnStart,
+    /// This turn started.
+    TurnStart(&'a TurnKey),
     TurnEnd(Closing<'a>),
     /// A Task's end that drained it.
     Drained(&'a str),
@@ -145,14 +146,13 @@ impl ActionRequest {
             }
             // Reasonix: its prompt and its tool's end both name no call.
             Seen::End(None) => !self.has_id(),
-            // Raised at rest, its own turn over, as Claude Code's notice that a
-            // usage limit passed is
-            // (<https://code.claude.com/docs/en/hooks#notification>). One that
+            // Raised at rest, as Claude Code's notice that a usage limit passed
+            // is (<https://code.claude.com/docs/en/hooks#notification>). One that
             // names its tool, as codex's do, stands: the turn starting may run
             // it, where a cell asks past its own (`TurnLedger::place`).
-            Seen::TurnStart => {
+            Seen::TurnStart(turn) => {
                 matches!(self.binding, Binding::Deduced { call: None, .. })
-                    && self.turns.as_ref().is_some_and(|t| t.runs.is_none())
+                    && self.turns.as_ref().is_some_and(|t| t.own != *turn)
             }
             Seen::TurnEnd(closing) => closing.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
