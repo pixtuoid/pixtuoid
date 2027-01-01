@@ -12,6 +12,7 @@ fn event(v: &Value) -> Option<Cow<'_, str>> {
     Some(Cow::Borrowed(match v.get("type")?.as_str()? {
         "session_start" => "agent/created",
         "session_end" => "agent/disposed",
+        "turn_start" => "turn/start",
         "turn_end" => "turn/end",
         "model" => "request/header",
         "usage" => "assistant/message",
@@ -59,6 +60,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Headless,
             expects: &[
                 "agent/created",
+                "turn/start",
                 "request/header",
                 "assistant/message",
                 "tool/call",
@@ -74,6 +76,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Headless,
             expects: &[
                 "agent/created",
+                "turn/start",
                 "request/header",
                 "assistant/message",
                 "tool/call",
@@ -91,6 +94,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Headless,
             expects: &[
                 "agent/created",
+                "turn/start",
                 "request/header",
                 "assistant/message",
                 "tool/call",
@@ -106,6 +110,7 @@ pub(crate) const PROFILE: Profile = Profile {
             surface: Surface::Headless,
             expects: &[
                 "agent/created",
+                "turn/start",
                 "request/header",
                 "turn/end",
                 "agent/disposed",

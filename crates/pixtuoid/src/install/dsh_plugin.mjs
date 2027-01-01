@@ -5,7 +5,7 @@
 // no second cordis instance; its `@import`s are comments only tsc reads.
 //
 // Privacy allowlist: event type, session id, parent link (subagent only),
-// cwd, tool name, tool call id, approval id/reason, token counts,
+// cwd, turn number, tool name, tool call id, approval id/reason, token counts,
 // model/effort names, and process.pid. Never prompts, messages, tool
 // arguments, tool results, or model output.
 const HOOK_PATH = "{{HOOK_PATH_JSON}}"
@@ -102,8 +102,11 @@ export function apply(ctx) {
       const header = session.header
       const { type, data: d } = event
       switch (type) {
+        case "turn/start":
+          send({ type: "turn_start", ...base(header), turn: d.turn })
+          break
         case "turn/end":
-          send({ type: "turn_end", ...base(header) })
+          send({ type: "turn_end", ...base(header), turn: d.turn })
           break
         case "tool/call":
           send({
