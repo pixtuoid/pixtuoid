@@ -411,12 +411,25 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
                 ..
-            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now),
+            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
+            }
+            AgentEvent::Reply { agent_id, reply_id } => {
+                if !scene.agents.contains_key(&agent_id)
+                    || !self.corr.met_replies.first(agent_id, Some(&reply_id))
+                {
+                    return;
+                }
+                // A call that only a hook has named can be this reply's own.
+                let over = (self.corr.calls.pending(&agent_id))
+                    .filter(|p| p.seen_on(Transport::Jsonl))
+                    .map(|p| Arc::clone(p.call))
+                    .collect();
+                self.end_calls(scene, agent_id, over, now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -732,8 +745,27 @@ impl Reducer {
         today.as_mut()
     }
 
+    /// Ends each of `calls`, which a later event proved over, as its own end
+    /// would.
+    fn end_calls(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        calls: Vec<Arc<str>>,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        for call in calls {
+            let end = AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: Some(call.to_string()),
+            };
+            self.fold(scene, end, now, from);
+        }
+    }
+
     /// The pre-use of pending `call` ends each other asking call, which it
-    /// proves over, as its own end would
+    /// proves over
     /// ([`SourceCaps::asking_calls_run_alone`]): one from another turn too,
     /// since a codex cell can outlive its own
     /// (`codex-rs/core/src/tools/code_mode/mod.rs:377` at rust-v0.180.0).
@@ -743,6 +775,7 @@ impl Reducer {
         agent_id: AgentId,
         call: &str,
         now: SystemTime,
+        from: Transport,
     ) {
         let Some(source) = (scene.agents.get(&agent_id))
             .and_then(|slot| crate::source::registry::descriptor_for(&slot.source))
@@ -750,14 +783,11 @@ impl Reducer {
         else {
             return;
         };
-        let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
+        let over = (self.corr.calls.pending(&agent_id))
             .filter(|p| **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();
-        for asked in over {
-            self.corr.calls.end(&agent_id, &asked);
-            self.apply_tool_use_end(scene, agent_id, Some(&asked), false, now);
-        }
+        self.end_calls(scene, agent_id, over, now, from);
     }
 
     /// The `ToolUseEnd` arm. It settles the slot when it answers the last of its
@@ -1556,9 +1586,10 @@ impl Reducer {
             self.remove_agent_correlation(&id);
             // Evict with the slot, else a same-id ghost inherits the vouch.
             self.corr.recent_proof_of_life.remove(&id);
-            // A resurrect keeps `tokens_used`, `tool_call_count` and `model`, so
-            // it keeps the records behind them.
+            // A resurrect keeps `tokens_used`, `tool_call_count` and `model` and refuses
+            // its last life's replays, so it keeps the records behind both.
             self.corr.counted_readings.forget(&id);
+            self.corr.met_replies.forget(&id);
             self.corr.calls.forget(&id);
             self.corr.model_set_by_info.remove(&id);
             self.corr.reading_holders.release(id, now);

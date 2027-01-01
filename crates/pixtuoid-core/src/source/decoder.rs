@@ -534,6 +534,17 @@ pub(crate) fn test_obj(v: &Value) -> &crate::source::registry::HookObject {
     v.as_object().expect("a test payload is an object")
 }
 
+/// What a line of reply `id` decodes to behind its [`AgentEvent::Reply`], which
+/// comes first.
+#[cfg(test)]
+pub(crate) fn behind_reply(mut events: Vec<AgentEvent>, id: &str) -> Vec<AgentEvent> {
+    assert!(
+        matches!(&events[0], AgentEvent::Reply { reply_id, .. } if reply_id == id),
+        "{events:?}"
+    );
+    events.split_off(1)
+}
+
 /// A test payload decoded as `source`'s, through the entry every payload takes.
 #[cfg(test)]
 pub(crate) fn test_decode(source: &str, v: &Value) -> DecodeResult<Vec<AgentEvent>> {

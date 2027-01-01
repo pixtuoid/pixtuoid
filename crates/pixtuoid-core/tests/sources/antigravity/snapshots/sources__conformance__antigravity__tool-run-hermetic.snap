@@ -2,6 +2,9 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 16654378992439854548
+    reply_id: "1"
 - ToolUseStart:
     agent_id: 16654378992439854548
     tool_use_id: ag-2

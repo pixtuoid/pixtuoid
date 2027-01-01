@@ -1113,6 +1113,13 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 Transport::Jsonl,
             ),
             (
+                AgentEvent::Reply {
+                    agent_id: c,
+                    reply_id: "r1".into(),
+                },
+                Transport::Jsonl,
+            ),
+            (
                 AgentEvent::TurnEnd {
                     agent_id: c,
                     turn: Some(turn),
@@ -1172,9 +1179,9 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
     }
 }
 
-/// A transcript tool or backlog line registers no slot: a Task it starts keeps
-/// no record, and a backlog marker it carries is kept by id, which the tick
-/// reaps while no slot holds it.
+/// A transcript tool or backlog line registers no slot: a Task it starts and a
+/// reply it names keep nothing, and a backlog marker it carries is kept by id,
+/// which the tick reaps while no slot holds it.
 #[test]
 fn the_tick_reaps_what_an_id_no_slot_holds_left() {
     use crate::AgentId;
@@ -1193,6 +1200,11 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
         copy_id: None,
     };
     r.apply(&mut scene, task, t0, Transport::Jsonl);
+    let reply = AgentEvent::Reply {
+        agent_id: id,
+        reply_id: "r1".into(),
+    };
+    r.apply(&mut scene, reply, t0, Transport::Jsonl);
     let backlog = AgentEvent::Backlog {
         agent_id: id,
         replaying: false,
@@ -1200,6 +1212,7 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
     r.apply(&mut scene, backlog, t0, Transport::Jsonl);
     assert!(!scene.agents.contains_key(&id), "premise: no slot");
     assert!(r.corr.calls.len() == 0, "a Task with no slot keeps nothing");
+    assert!(r.corr.met_replies.len() == 0, "nor does a reply");
     assert!(r.corr.caught_up.contains(&id), "premise: a marker kept");
 
     r.tick(&mut scene, t0);

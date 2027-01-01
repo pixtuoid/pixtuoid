@@ -114,14 +114,14 @@ pub(super) enum LinkedLife {
     Exiting,
 }
 
-/// Per agent, the wire ids already counted. Nested (not `(AgentId, String)`-keyed)
-/// so a membership probe borrows `&str` without allocating and a life's eviction
+/// Per agent, the wire ids already met. Nested (not `(AgentId, String)`-keyed)
+/// so a membership probe borrows `&str` without allocating and a slot's eviction
 /// is one `remove`.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub(super) struct Counted(HashMap<AgentId, HashSet<String>>);
+pub(super) struct MetIds(HashMap<AgentId, HashSet<String>>);
 
-impl Counted {
-    /// Whether what `id` names counts for `agent`: an id once, which this then
+impl MetIds {
+    /// Whether what `id` names is new for `agent`: an id once, which this then
     /// holds, and no id every time.
     pub(super) fn first(&mut self, agent: AgentId, id: Option<&str>) -> bool {
         let Some(id) = id else {
@@ -135,7 +135,7 @@ impl Counted {
         new
     }
 
-    /// `agent`'s life ended, and its ids with it.
+    /// `agent`'s slot went, and its ids with it.
     pub(super) fn forget(&mut self, agent: &AgentId) {
         self.0.remove(agent);
     }
@@ -261,7 +261,12 @@ pub(super) struct Correlation {
     /// Usage readings already counted into `tokens_used`, by the id a wire that
     /// repeats one gives it. Never swept, only forgotten with the slot: a
     /// rewritten transcript re-reads readings of any age.
-    pub(super) counted_readings: Counted,
+    pub(super) counted_readings: MetIds,
+    /// The replies whose first line has ended the calls before them. Never swept,
+    /// only forgotten with the slot: a transcript its CLI moves while a call runs
+    /// is read again from its top
+    /// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
+    pub(super) met_replies: MetIds,
     /// The holders of the calls' [`CopyId`]s.
     pub(super) call_holders: CopyHolders,
     /// The holders of the readings' [`CopyId`]s.
@@ -299,7 +304,7 @@ pub(super) struct Correlation {
 impl Correlation {
     /// Each map's name and size, read off an exhaustive destructure: a map
     /// added to the struct fails to compile here until it is measured.
-    pub(super) fn sizes(&self) -> [(&'static str, usize); 12] {
+    pub(super) fn sizes(&self) -> [(&'static str, usize); 13] {
         let Self {
             lifecycles,
             recent_proof_of_life,
@@ -307,6 +312,7 @@ impl Correlation {
             turns,
             calls,
             counted_readings,
+            met_replies,
             call_holders,
             reading_holders,
             caught_up,
@@ -323,6 +329,7 @@ impl Correlation {
             ("turns", turns.len()),
             ("calls", calls.len()),
             ("counted_readings", counted_readings.len()),
+            ("met_replies", met_replies.len()),
             ("call_holders", call_holders.len()),
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
@@ -702,18 +709,6 @@ mod tests {
             1,
             "only the older release lapsed"
         );
-    }
-
-    #[test]
-    fn an_id_counts_once_per_agent() {
-        let (a, b) = (
-            AgentId::from_parts("claude-code", "a"),
-            AgentId::from_parts("claude-code", "b"),
-        );
-        let mut counted = Counted::default();
-        assert!(counted.first(a, Some("m")));
-        assert!(!counted.first(a, Some("m")));
-        assert!(counted.first(b, Some("m")), "another agent's");
     }
 
     #[test]

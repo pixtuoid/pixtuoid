@@ -362,8 +362,7 @@ fn turn_effort(obj: &serde_json::Map<String, Value>) -> Option<&str> {
 
 /// FRESH spend from an assistant line's `usage` — new input + cache WRITES +
 /// output. `cache_read_input_tokens` is re-served context, not new spend, and
-/// dwarfs the rest. Sidechain lines carry usage too and key to the same session
-/// id, so the meter is the SESSION's burn, subagents included.
+/// dwarfs the rest.
 fn fresh_spend(message: &serde_json::Map<String, Value>) -> u64 {
     let Some(usage) = message.get("usage").and_then(|u| u.as_object()) else {
         return 0;
@@ -437,6 +436,11 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         return out;
     };
     if ty == ASSISTANT {
+        let message_id = non_empty(message, "id");
+        out.extend(message_id.map(|id| AgentEvent::Reply {
+            agent_id,
+            reply_id: id.to_owned(),
+        }));
         // `<synthetic>` is CC's marker for tool-generated/error turns, not a model.
         let model = message
             .get("model")
@@ -445,14 +449,13 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         out.extend(AgentEvent::model_info(agent_id, model, turn_effort(obj)));
         let fresh = fresh_spend(message);
         if fresh > 0 {
-            let reading_id = non_empty(message, "id");
             out.push(AgentEvent::Usage {
                 agent_id,
                 fresh_tokens: fresh,
                 // A message writes one line per content block, each with its
                 // whole usage since CC 2.1.310.
-                reading_id: reading_id.map(str::to_owned),
-                copy_id: reading_id
+                reading_id: message_id.map(str::to_owned),
+                copy_id: message_id
                     .filter(|id| id.strip_prefix("msg_").is_some_and(looks_random))
                     .map(CopyId::new),
             });
@@ -760,7 +763,7 @@ pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::{test_decode, test_hook};
+    use crate::source::decoder::{behind_reply, test_decode, test_hook};
     use serde_json::json;
 
     /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
@@ -1187,6 +1190,13 @@ mod tests {
             None
         );
         assert_eq!(reading_id(json!({"content": [], "usage": usage})), None);
+    }
+
+    #[test]
+    fn a_line_with_no_usage_names_its_reply_too() {
+        let v = json!({"type": "assistant", "message": {"id": "msg_1", "content": []}});
+        let events = decode_cc_line("/p/ses-1.jsonl", "claude-code", v);
+        assert!(behind_reply(events, "msg_1").is_empty());
     }
 
     /// Only a random-shaped id is unique across sessions, so only it is a copy

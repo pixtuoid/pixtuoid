@@ -1049,6 +1049,9 @@ pub pixtuoid_core::source::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id:
 pub pixtuoid_core::source::AgentEvent::Rename
 pub pixtuoid_core::source::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Rename::label: alloc::string::String
+pub pixtuoid_core::source::AgentEvent::Reply
+pub pixtuoid_core::source::AgentEvent::Reply::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::Reply::reply_id: alloc::string::String
 pub pixtuoid_core::source::AgentEvent::SessionEnd
 pub pixtuoid_core::source::AgentEvent::SessionEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::SessionEnd::as_child: bool
@@ -1914,6 +1917,9 @@ pub pixtuoid_core::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Rename
 pub pixtuoid_core::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Rename::label: alloc::string::String
+pub pixtuoid_core::AgentEvent::Reply
+pub pixtuoid_core::AgentEvent::Reply::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::Reply::reply_id: alloc::string::String
 pub pixtuoid_core::AgentEvent::SessionEnd
 pub pixtuoid_core::AgentEvent::SessionEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::SessionEnd::as_child: bool

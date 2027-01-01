@@ -445,6 +445,10 @@ that fails without it.
      - **How does a hook get its payload?** When not on stdin, the shim needs
        an arm and `shim_stamp_parity.rs` a pin, and it forwards only what a
        decoder reads.
+     - **What ends a call the CLI was killed in?** Where neither an end of its
+       own nor a new turn does once the session is resumed, the transcript's
+       decoder names each reply (`AgentEvent::Reply`), which ends the calls its
+       transcript named before it.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
    `PathLabel` where a path names its agent, and unit tests for mappings no

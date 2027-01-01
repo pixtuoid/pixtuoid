@@ -115,6 +115,7 @@ impl<'a> Fact<'a> {
                 tool_use_id: None, ..
             }
             | AgentEvent::SessionStart { .. }
+            | AgentEvent::Reply { .. }
             | AgentEvent::TurnStart { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::TurnNamed { .. }
@@ -468,14 +469,6 @@ impl CallLedger {
             observed.first_here = first_here;
         }
         observed
-    }
-
-    /// `agent`'s `call` ended by what no record met: a later call that proves it
-    /// over. A call the ledger never met stays unrecorded.
-    pub(crate) fn end(&mut self, agent: &AgentId, call: &str) {
-        if let Some(calls) = self.calls.get_mut(agent) {
-            calls.end(call);
-        }
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending
