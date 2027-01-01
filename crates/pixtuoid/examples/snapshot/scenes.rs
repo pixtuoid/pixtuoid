@@ -887,7 +887,7 @@ mod tests {
 
     #[test]
     fn meeting_scene_stages_a_convergent_group() {
-        use pixtuoid_scene::layout::{SceneLayout, WaypointKind};
+        use pixtuoid_scene::layout::WaypointKind;
         use pixtuoid_scene::pose::{
             est_wander_cycle_ms, is_aimless_cycle, seated_dwell_ms, takes_trip,
             waypoint_index_for_cycle,
@@ -898,13 +898,7 @@ mod tests {
         let (scene, warmup_ms) = meeting_scene(now, 3, cols, rows, max_desks, 12).unwrap();
         assert_eq!(scene.agents.len(), 12, "staged 3 + 9 archetype fillers");
 
-        let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(cols, rows);
-        let layout = SceneLayout::compute(
-            pixtuoid_scene::layout::Viewport::full(buf_w, buf_h),
-            Some(max_desks),
-            0,
-        )
-        .unwrap();
+        let layout = crate::encode::drawn_layout(cols, rows).unwrap();
         let staged: Vec<_> = scene
             .agents
             .values()
