@@ -93,13 +93,8 @@ const tall = clipPoster('proof-tall');
           v.pause();
           return;
         }
-        if (!v.hidden && inView && !userPaused) {
-          v.play().catch(function (e) {
-            if (e.name === 'NotAllowedError') v.controls = true;
-          });
-        } else {
-          v.pause();
-        }
+        if (!v.hidden && inView && !userPaused) window.__pixPlay(v);
+        else v.pause();
       });
     }
     // Two viewports of lead: enough for a scroll on a slow link. A JUMP to

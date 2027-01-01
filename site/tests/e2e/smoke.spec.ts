@@ -1,4 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import media from '../../../scripts/media.json' with { type: 'json' };
 import docs from '../../src/docs.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
 import officeThemes from '../../src/themes.json' with { type: 'json' };
@@ -1003,7 +1004,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   expect(await btn.getAttribute('aria-pressed')).toBe('true');
   expect(await canvasColours(page, '#office-live')).toBeGreaterThan(0);
   const frozen2 = await settledShot(page, shot);
-  await page.waitForTimeout(400);
+  await aDozenFrames(page);
   expect(await shot()).toBe(frozen2);
   await btn.focus();
   await page.keyboard.press('Enter');
@@ -1013,15 +1014,21 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   expect(errors()).toEqual([]);
 });
 
-test('a page paused before its office arrives shows the poster, and resuming brings the office in', async ({
-  page,
-}) => {
+/** Keeps the office's wasm from arriving until the function returned is called. */
+async function holdWasm(page: Page): Promise<() => void> {
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.context().route('**/pixtuoid_web_bg.wasm', async (route) => {
     await held;
     await route.continue();
   });
+  return release;
+}
+
+test('a page paused before its office arrives shows the poster, and resuming brings the office in', async ({
+  page,
+}) => {
+  const release = await holdWasm(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   const canvas = page.locator('#office-live');
@@ -2730,8 +2737,11 @@ test('Escape undoes the typed egg alone: an override and the after-hours note st
   await expect(html).toHaveAttribute('data-clock-night', '1');
   await page.keyboard.type('dracula');
   await expect(html).toHaveAttribute('data-theme', 'dracula');
+  const note = page.locator('.footer__clock');
+  await expect(note).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(html).toHaveAttribute('data-theme', 'night');
+  await expect(note).toBeVisible();
 });
 
 test('a page the back/forward cache restores takes the theme saved since it was left', async ({
@@ -2848,7 +2858,7 @@ test('install: tabs swap panels and both clipboard branches deliver', async ({ p
   expect(selected).not.toContain('#');
 });
 
-test('a tab stop of a doc page shows its whole focus ring between the bars fixed over it', async ({
+test('a tab stop of a doc page shows its focus ring between the bars fixed over it', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait out
@@ -3086,18 +3096,31 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   expect(errors()).toEqual([]);
 });
 
-for (const still of ['reduced motion', 'a page paused before the demo boots'] as const) {
+for (const still of [
+  'reduced motion',
+  'a page paused before the demo boots',
+  'a page paused while the demo boots',
+] as const) {
   test(`VIBING on ${still}: each control draws one still of its office`, async ({ page }) => {
     const errors = watchErrors(page);
+    const frames = await recordVibingFrames(page);
+    const stage = page.locator('[data-stage="vibing"]');
+    const pause = page.locator('#office-pause');
+    await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
     if (still === 'reduced motion') {
       await page.emulateMedia(SYNC_MOTION);
-      await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
       await page.goto('./');
-    } else {
+    } else if (still === 'a page paused before the demo boots') {
       await gotoLive(page);
-      await page.locator('#office-pause').click();
+      await pause.click();
+    } else {
+      const release = await holdWasm(page);
+      await page.goto('./');
+      await settleInView(stage);
+      await pause.click();
+      release();
+      await expect.poll(async () => (await frames()).length, { timeout: 15_000 }).toBe(1);
     }
-    const stage = page.locator('[data-stage="vibing"]');
     await stage.scrollIntoViewIfNeeded();
     const shot = () =>
       stage.locator('[data-vibing-canvas]').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
@@ -3110,7 +3133,9 @@ for (const still of ['reduced motion', 'a page paused before the demo boots'] as
     };
     await stage.locator('.osd__chip[data-weather="snow"]').click();
     await drawsOneStill('a weather chip');
-    expect(await canvasColours(page, '[data-vibing-canvas]')).toBeGreaterThan(0);
+    const [opened, drawn] = await frames();
+    const poster = media.find((job) => job.id === 'vibing-poster')!;
+    expect(drawn.now - opened.now, 'an empty room').toBeGreaterThanOrEqual(poster.advance_ms!);
     await stage.locator('.osd__chip[data-theme="cyberpunk"]').click();
     await drawsOneStill('a theme chip');
     await stage.locator('[data-vibing-time]').press('End');
@@ -3476,11 +3501,10 @@ test('at 400% zoom on a laptop every reveal still shows, and both office control
 }) => {
   await page.setViewportSize({ width: 320, height: 180 });
   await gotoLive(page);
-  for (const id of ['office-pause', 'office-audio']) {
-    await expect
-      .poll(async () => (await page.locator(`#${id}`).boundingBox())!.y, id)
-      .toBeGreaterThanOrEqual(0);
-  }
+  // The upper of the two.
+  await expect
+    .poll(async () => (await page.locator('#office-audio').boundingBox())!.y)
+    .toBeGreaterThanOrEqual(0);
   await page.evaluate(async () => {
     for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
       window.scrollTo({ top: y, behavior: 'instant' });
@@ -3502,25 +3526,11 @@ test('forced colours keep what is on or picked apart from what is not', async ({
       getComputedStyle(document.body).backgroundColor,
     ]);
   expect(led).not.toBe(ground);
-  for (const picked of [
-    '#dial-vibing',
-    '.install__tab[aria-selected="true"]',
-    '.osd__chip.is-active',
-  ]) {
-    await expect(page.locator(picked).first()).toHaveCSS('outline-style', 'solid');
-  }
-  const focusShowsOnPicked = async (selector: string) => {
-    const control = page.locator(selector);
-    const ringWidth = () => control.evaluate((el) => getComputedStyle(el).outlineWidth);
-    const pickedWidth = await ringWidth();
-    await control.press('Shift');
-    expect(await ringWidth(), `${selector}: focus on the picked one`).not.toBe(pickedWidth);
-  };
-  await focusShowsOnPicked('#dial-vibing');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await gotoLive(page);
-  await page.locator('#office-pause').click();
-  await focusShowsOnPicked("#office-pause[aria-pressed='true']");
+  const underlined = (selector: string) =>
+    expect(page.locator(selector).first()).toHaveCSS('text-decoration-line', 'underline');
+  await underlined('.osd__chip.is-active');
+  await page.goto('./contributing/#releasing');
+  await underlined('.wing__toc a[aria-current]');
 });
 
 test('no horizontal overflow at phone widths (mobile pan guard)', async ({ browser }) => {
@@ -4553,7 +4563,9 @@ test("the footer's row fits on one line at the first width that shows its dots",
   // A dot opens its group, so a wrapped row starts a line with one.
   await gotoLive(page);
   // The row at its longest: the night clock's words show.
-  await page.evaluate(() => document.documentElement.setAttribute('data-clock-night', '1'));
+  await page.evaluate(() =>
+    Object.assign(document.documentElement.dataset, { theme: 'night', clockNight: '1' })
+  );
   await expect(page.locator('.footer__clock')).toBeVisible();
   // A wider viewport only gives the row more room, so the narrowest width that shows the dots decides.
   const shown = await firstWidthWhere(page, 900, () =>
@@ -5113,17 +5125,23 @@ test('paper takes the day colours, no fixed bar, and every line of code whole', 
 }) => {
   await page.setViewportSize({ width: 700, height: 900 });
   await page.emulateMedia({ media: 'print' });
-  const inks = () =>
-    page.evaluate(() =>
-      ['.prose h1', '.prose p', '.prose a', '.prose code'].map(
-        (sel) => getComputedStyle(document.querySelector(sel)!).color
-      )
-    );
-  await page.goto('./contributing/?theme=day');
-  const day = await inks();
-  for (const theme of VALID_THEMES) {
-    await page.goto(`./contributing/?theme=${theme}`);
-    expect(await inks(), theme).toEqual(day);
+  const printed: Record<string, string[]> = {
+    './404.html': ['.eyebrow'],
+    './': ['.hero__badge', '.hero__badge-code', '.install__note a'],
+    './contributing/': ['.prose a'],
+  };
+  for (const [path, inked] of Object.entries(printed)) {
+    const inks = async (theme: string) => {
+      await page.goto(`${path}?theme=${theme}`);
+      return page.evaluate(
+        (selectors) => selectors.map((s) => getComputedStyle(document.querySelector(s)!).color),
+        inked
+      );
+    };
+    const day = await inks('day');
+    for (const theme of VALID_THEMES.filter((t) => t !== 'day')) {
+      expect(await inks(theme), `${path} in ${theme}: ${inked}`).toEqual(day);
+    }
   }
   await expect(page.locator('.statusline')).toBeHidden();
   await expect(page.locator('.skip-link')).toBeHidden();

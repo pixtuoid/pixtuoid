@@ -63,9 +63,9 @@ const WASM_INIT_BACKOFF_MS = 400;
 // instance serves the page. A module worker runs it wherever a canvas can hand its drawing to one, so the wasm's boot
 // and frames never block the page's thread; else the page's thread does. A host whose wasm never
 // loaded clears the memo, so a later consumer starts a fresh one (#671). Resolves to
-// `{ offThread, open(seed, canvas, as) }`; `open` resolves to the office's handle, whose `frame`, `call` and
+// `{ offThread, open(seed, canvas, opts) }`; `open` resolves to the office's handle, whose `frame`, `call` and
 // `warmAudio` are office-host.js's ops of those names, and whose `journey` (`{ lines, jumpMs }`) a journey office
-// carries. `as` is what office-host.js's `open` takes beside them.
+// carries. `opts` holds the `journey` or `words` of office-host.js's `open`.
 export function officeHost() {
   if (!window.__pixOfficeHost) {
     const host = startHost(HOST_URL, WASM_JS_URL);
@@ -120,12 +120,12 @@ async function startHost(hostUrl, wasmJsUrl) {
   }
   return {
     offThread: !!worker,
-    open(seed, canvas, as) {
+    open(seed, canvas, opts) {
       const id = ++ids;
       const target = worker ? canvas.transferControlToOffscreen() : canvas;
       return rpc(
         'open',
-        Object.assign({ id, seed, canvas: target }, as),
+        Object.assign({ id, seed, canvas: target }, opts),
         worker ? [target] : []
       ).then(function (info) {
         let busy = false;

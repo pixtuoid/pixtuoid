@@ -643,21 +643,16 @@ section[data-lit] {
   color: var(--led);
   text-shadow: 0 0 6px var(--led-glow);
 }
-/* Forced colours drop every fill and shadow that tells the lit or picked one from the rest,
-   and keep a system colour
+/* Forced colours drop every fill and shadow that tells the lit or picked one from the rest, and
+   keep a system colour and an underline
    (https://drafts.csswg.org/css-color-adjust-1/#forced-colors-properties). */
 @media (forced-colors: active) {
   .led-dot.is-on {
     background: CanvasText;
   }
   [aria-pressed='true'],
-  [aria-selected='true'],
   [aria-current] {
-    outline: 2px solid Highlight;
-  }
-  /* Thicker than the picked one's, since focus can land on that one. */
-  :focus-visible {
-    outline-width: 4px;
+    text-decoration-line: underline !important; /* over the rails' own `none` */
   }
 }
 /* Every bare muted-text surface over the office rides the hero's tuned inks
@@ -728,9 +723,10 @@ section[data-lit] .section-head .lead a {
   mix-blend-mode: multiply;
 }
 
-/* Pixel art shown at its own size or larger. Chromium scales it without interpolation
+/* Hard-edged pixel art. Chromium scales it without interpolation
    (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/style/computed_style.cc#1338),
-   so a recording, which is shrunk, would lose whole rows and columns of pixels: it goes without. */
+   which drops whole rows and columns of pixels from an image it shrinks, so a recording, whose words
+   must stay whole, goes without. */
 .px {
   image-rendering: pixelated;
 }

@@ -177,14 +177,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           v.setAttribute('controls', '');
           return;
         }
-        v.removeAttribute('controls');
-        if (!st.hidden && inView && !userPaused) {
-          v.play().catch(function (e) {
-            if (e.name === 'NotAllowedError') v.controls = true;
-          });
-        } else {
-          v.pause();
-        }
+        if (!st.hidden && inView && !userPaused) window.__pixPlay(v);
+        else v.pause();
       });
     }
     new IntersectionObserver(
@@ -270,7 +264,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     }
 
     function showHour(h) {
-      // The slider's top is the 24:00 its bottom starts the next day from.
+      // At the slider's top, 24, the office reads 00:00: the thumb stays there, not jumping to the bottom.
       if (h === vHour % 24) return;
       vHour = h;
       if (vibingTime) vibingTime.value = h;
@@ -333,11 +327,11 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           const t0 = vibingStage.querySelector('.osd__chip[data-theme].is-active');
           if (t0) vOffice.call('set_theme', t0.dataset.theme);
           setSliderPhase(vHour);
-          if (vOwed) drawOffice(officeNow() - STILL_ADVANCE_MS, null);
+          if (!vRunning) drawOffice(officeNow() - STILL_ADVANCE_MS, null);
           wake();
         })
         .catch(function () {
-          /* the stage stays blank; officeHost lets a later consumer retry */
+          /* the poster stays up; officeHost lets a later consumer retry */
         });
     }
     function syncCanvas() {

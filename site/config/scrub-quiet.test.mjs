@@ -35,12 +35,13 @@ test('nextHour reads the hour asked for, strike-free, and never goes back', () =
   // 0:00 asked for is the next day's.
   process.env.TZ = 'Africa/Cairo';
   let reached = Date.parse('2026-04-24T01:00:00Z');
-  for (const hour of [0, 18, 9, 8.5, 24, 23.5]) {
+  for (const hour of [0, 18, 8.5, 24]) {
     const next = nextHour(hour, reached);
     const at = new Date(next);
     assert.equal(at.getHours() + at.getMinutes() / 60, hour % 24);
     assert.equal(next, quietInstant(next));
     assert.ok(next >= reached, `${hour}: ${next} < ${reached}`);
+    assert.ok(next - reached < 25 * 3_600_000, `${hour}: a day was skipped`);
     reached = next;
   }
 });

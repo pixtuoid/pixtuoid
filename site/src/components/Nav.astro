@@ -82,6 +82,7 @@ const { floating = false } = Astro.props;
         // label so dracula has a one-click path back
         const next = root.dataset.theme === 'day' ? 'night' : 'day';
         root.dataset.theme = next;
+        delete root.dataset.clockNight; // the visitor chose, not the clock
         try {
           localStorage.setItem(window.__pixTheme.KEY, next);
         } catch (e) {}

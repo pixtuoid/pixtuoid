@@ -171,7 +171,8 @@ test('the tenant board shows its Windows column at phone widths', async ({ page 
   const board = page.locator('#tools .tools__board');
   const windows = board.getByRole('columnheader', { name: 'Windows' });
   await page.goto('./');
-  for (const width of [360, 390, 430, 500]) {
+  // The narrowest window of each of the board's two layouts there.
+  for (const width of [360, 481]) {
     await page.setViewportSize({ width, height: 844 });
     const b = (await board.boundingBox())!;
     const col = (await windows.boundingBox())!;

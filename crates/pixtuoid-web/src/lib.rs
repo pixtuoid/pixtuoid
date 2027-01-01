@@ -213,20 +213,26 @@ const MIN_UPSCALE: u16 = 2;
 
 #[wasm_bindgen]
 impl Office {
-    /// Build an office seeded with `seed` (drives the layout variant), its page
-    /// laying the office's words from [`Office::overlay_json`] where `words`.
+    /// Build an office seeded with `seed` (drives the layout variant), with
+    /// nowhere for words to hang: its page lays none.
     ///
     /// # Errors
     ///
     /// If the bundled sprite pack fails to parse.
     #[wasm_bindgen(constructor)]
-    pub fn new(seed: u32, words: bool) -> Result<Office, JsError> {
-        let world_text = if words {
-            WorldText::HALF_BLOCKS
-        } else {
-            WorldText::Hidden
-        };
-        Self::on_screen(seed, page_clock(), Show::Hero(None), world_text)
+    pub fn new(seed: u32) -> Result<Office, JsError> {
+        Self::on_screen(seed, page_clock(), Show::Hero(None), WorldText::Hidden)
+            .map_err(|e| JsError::new(&format!("{e:#}")))
+    }
+
+    /// [`Office::new`]'s, whose page lays its words from
+    /// [`Office::overlay_json`].
+    ///
+    /// # Errors
+    ///
+    /// If the bundled sprite pack fails to parse.
+    pub fn with_words(seed: u32) -> Result<Office, JsError> {
+        Self::on_screen(seed, page_clock(), Show::Hero(None), WorldText::HALF_BLOCKS)
             .map_err(|e| JsError::new(&format!("{e:#}")))
     }
 
@@ -902,17 +908,9 @@ mod tests {
     /// The hero [`office`] draws.
     const SEED: u32 = 1;
 
-    /// `Office::new`'s error arm constructs a `JsError`, so unwrap via match.
-    fn opened(office: Result<Office, JsError>) -> Office {
-        match office {
-            Ok(o) => o,
-            Err(_) => panic!("bundled pack must parse"),
-        }
-    }
-
     /// The hero's, whose page lays its words.
     fn office() -> Office {
-        opened(Office::new(SEED, true))
+        Office::with_words(SEED).unwrap()
     }
 
     /// The board and the plates hang only where a page sets their words, so no
@@ -923,15 +921,14 @@ mod tests {
             o.step(T0_MS, 160, 96);
             o.frame().to_vec()
         };
-        let wordless: [fn() -> Result<Office, JsError>; 2] =
-            [|| Office::new(SEED, false), || Office::journey(SEED)];
+        let wordless: [fn(u32) -> Result<Office, JsError>; 2] = [Office::new, Office::journey];
         for open in wordless {
             let set_by = |words| {
-                let mut o = opened(open());
+                let mut o = open(SEED).unwrap();
                 o.world_text = words;
                 first(o)
             };
-            let shown = first(opened(open()));
+            let shown = first(open(SEED).unwrap());
             assert!(shown == set_by(WorldText::Hidden));
             assert!(
                 shown != set_by(WorldText::HALF_BLOCKS),
@@ -1333,7 +1330,7 @@ mod tests {
     fn a_still_anchored_in_a_strike_is_the_frame_the_page_shows_after_it() {
         let strike = storm_strike();
         let (t0, at) = (strike.changes[0], strike.end);
-        let (mut page, screen) = storm(opened(Office::new(SEED, false)));
+        let (mut page, screen) = storm(Office::new(SEED).unwrap());
         step_at(&mut page, &screen, t0);
         let anchor = page.frame().to_vec();
         step_at(&mut page, &screen, at);
@@ -1595,7 +1592,7 @@ mod tests {
 
     #[test]
     fn the_journey_walks_one_agent_in_through_its_read_and_out() {
-        let mut o = opened(Office::journey(SEED));
+        let mut o = Office::journey(SEED).unwrap();
         let mut t = T0_MS;
         o.step(t, 160, 96);
         t += 60_000.0;
@@ -1922,12 +1919,12 @@ mod tests {
 
     #[test]
     fn set_weather_forces_that_weather_and_two_offices_dont_fight() {
-        let mut storm = Office::new(1, false).unwrap();
+        let mut storm = Office::new(1).unwrap();
         storm.set_weather(Some("storm".into()));
         storm.step(T0_MS, 160, 96);
         let storm_frame = storm.frame().to_vec();
 
-        let mut clear = Office::new(1, false).unwrap();
+        let mut clear = Office::new(1).unwrap();
         clear.set_weather(Some("clear".into()));
         clear.step(T0_MS, 160, 96);
         let clear_frame = clear.frame().to_vec();
@@ -1940,12 +1937,12 @@ mod tests {
             "storm office must keep its own weather after another office stepped"
         );
 
-        let mut typo = Office::new(1, false).unwrap();
+        let mut typo = Office::new(1).unwrap();
         typo.set_weather(Some("stormy".into()));
         typo.step(T0_MS, 160, 96);
         let typo_frame = typo.frame().to_vec();
 
-        let mut unforced = Office::new(1, false).unwrap();
+        let mut unforced = Office::new(1).unwrap();
         unforced.step(T0_MS, 160, 96);
         // `assert!` over the slices, not `assert_eq!`: a mismatch would otherwise
         // dump two whole frames into the failure output.
@@ -1964,12 +1961,12 @@ mod tests {
             let conditions = o.conditions();
             o.session.audio_frame(&o.scene, conditions, now).stems
         };
-        let mut storm = Office::new(1, false).unwrap();
+        let mut storm = Office::new(1).unwrap();
         storm.set_weather(Some("storm".into()));
         storm.step(T0_MS, 160, 96);
         let alone = rain(&mut storm);
 
-        let mut clear = Office::new(1, false).unwrap();
+        let mut clear = Office::new(1).unwrap();
         clear.set_weather(Some("clear".into()));
         clear.step(T0_MS, 160, 96);
         assert_ne!(rain(&mut clear), alone, "storm vs clear must sound apart");
@@ -1982,7 +1979,7 @@ mod tests {
 
     #[test]
     fn set_theme_recolors_and_unknown_is_noop() {
-        let mut a = Office::new(2, false).unwrap();
+        let mut a = Office::new(2).unwrap();
         a.step(T0_MS, 160, 96);
         let normal = a.frame().to_vec();
 

@@ -116,6 +116,14 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           swap();
         else document.startViewTransition(swap).ready.catch(function () {});
       };
+      // Plays `video` with no controls, or with the browser's own if it refuses to start one by itself
+      // (https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/play#exceptions).
+      window.__pixPlay = function (video) {
+        video.controls = false;
+        video.play().catch(function (e) {
+          if (e.name === 'NotAllowedError') video.controls = true;
+        });
+      };
       // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
       // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction). `select` gets the tab the reader
       // picks; the function returned marks one as picked, for `select`'s swap to call.
@@ -378,7 +386,6 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           if (themeMeta && window.__pixTheme.BG[t])
             themeMeta.setAttribute('content', window.__pixTheme.BG[t]);
           syncBrand();
-          if (t !== 'night') delete document.documentElement.dataset.clockNight;
         });
 
         // defer until after boot so the CRT doesn't power on hidden behind the

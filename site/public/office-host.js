@@ -28,7 +28,11 @@ export function serve(port) {
     // `journey` opens the How it works page's office, which plays only the hook lines it is sent; `words`, the hero's
     // show on a page that lays the office's captions itself, from each frame's `overlay`.
     open({ id, seed, canvas, journey = false, words = false }) {
-      const office = journey ? mod.Office.journey(seed) : new mod.Office(seed, words);
+      const office = journey
+        ? mod.Office.journey(seed)
+        : words
+          ? mod.Office.with_words(seed)
+          : new mod.Office(seed);
       offices.set(id, { office, canvas, ctx: canvas.getContext('2d'), img: null, words });
       return [
         {

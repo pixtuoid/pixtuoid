@@ -567,8 +567,8 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
     let mut wide = FrameSink::pngs(&job.frames_dir.join("wide"))?;
     let mut tall = FrameSink::pngs(&job.frames_dir.join("tall"))?;
 
-    // The callouts say the session's monitor lights up, and only a desk that faces away from
-    // the viewer shows its screen.
+    // The callouts say the session's monitor flips, and only a desk that faces away from the
+    // viewer shows its screen.
     let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(job.cols, job.rows);
     let seat = SceneLayout::compute(Viewport::full(buf_w, buf_h), None, floor_seed(0))
         .and_then(|l| l.home_desks.iter().position(|d| d.facing == Facing::North))
