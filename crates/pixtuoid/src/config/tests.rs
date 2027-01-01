@@ -568,15 +568,6 @@ fn pets_absent_returns_all_with_default_names() {
 }
 
 #[test]
-fn pets_empty_vec_returns_none() {
-    let cfg = AppConfig {
-        pets: Some(vec![]),
-        ..AppConfig::default()
-    };
-    assert!(resolve_pets(&cfg, &mut Vec::new()).is_empty());
-}
-
-#[test]
 fn pets_entry_absent_name_falls_back_to_default() {
     let cfg = AppConfig {
         pets: Some(vec![PetEntry {
@@ -642,32 +633,9 @@ fn pets_full_toml_resolves_names() {
 }
 
 #[test]
-fn pets_empty_vec_serializes_as_inline_empty_array() {
-    let cfg = AppConfig {
-        pets: Some(vec![]),
-        ..AppConfig::default()
-    };
-    let s = toml::to_string_pretty(&cfg).unwrap();
-    assert!(s.contains("pets = []"), "expected 'pets = []' in:\n{s}");
-    let reloaded: AppConfig = toml::from_str(&s).unwrap();
-    assert_eq!(reloaded.pets, Some(vec![]));
-}
-
-#[test]
-fn pets_section_is_last_in_serialized_toml() {
-    // A scalar emitted after the `[[pets]]` array-of-tables would be invalid TOML.
-    let cfg = AppConfig {
-        theme: Some("normal".into()),
-        pets: Some(vec![PetEntry {
-            kind: Some("cat".into()),
-            name: None,
-        }]),
-        ..AppConfig::default()
-    };
-    let s = toml::to_string_pretty(&cfg).unwrap();
-    let theme_pos = s.find("theme").expect("theme not in output");
-    let pets_pos = s.find("[[pets]]").expect("[[pets]] not in output");
-    assert!(theme_pos < pets_pos, "theme must precede [[pets]]:\n{s}");
+fn an_empty_pets_array_means_no_pets() {
+    let cfg: AppConfig = toml::from_str("pets = []\n").unwrap();
+    assert!(resolve_pets(&cfg, &mut Vec::new()).is_empty());
 }
 
 #[test]
@@ -876,21 +844,6 @@ fn save_version_inserts_new_key_before_pets_section() {
             name: None
         }])
     );
-}
-
-#[test]
-fn sources_table_roundtrips_and_empty_is_omitted() {
-    let cfg: AppConfig =
-        toml::from_str("theme = \"normal\"\n[sources]\nclaude-code = false\ncodex = true\n")
-            .unwrap();
-    assert_eq!(cfg.sources.get("claude-code"), Some(&false));
-    assert_eq!(cfg.sources.get("codex"), Some(&true));
-    assert_eq!(cfg.sources.get("antigravity"), None);
-    let c = AppConfig {
-        theme: Some("normal".into()),
-        ..Default::default()
-    };
-    assert!(!toml::to_string(&c).unwrap().contains("[sources]"));
 }
 
 #[test]

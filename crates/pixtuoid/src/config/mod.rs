@@ -10,15 +10,13 @@ use crate::floating::geometry::{DesktopSpot, Zoom};
 /// `resolve_pets` rather than failing the whole `toml::from_str` and tripping
 /// `load`'s all-or-nothing malformed arm, which would silently revert EVERY user
 /// setting to defaults.
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct PetEntry {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub(crate) struct AppConfig {
     pub theme: Option<String>,
     /// Per-floor desk cap; excess agents overflow to additional floors. Absent ⇒
@@ -27,36 +25,19 @@ pub(crate) struct AppConfig {
     pub max_desks: Option<usize>,
     /// A [`LookMode`](crate::graphics::LookMode) name, raw so a typo warns in
     /// `resolve_look` instead of failing the whole load.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
     /// A [`MotionMode`] name, raw so a typo warns in `resolve_motion`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<String>,
-    #[serde(
-        rename = "last-seen-version",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "last-seen-version")]
     pub last_seen_version: Option<String>,
     /// The connection flags `sources::is_on` reads (registry source id →
-    /// connected). Keep BEFORE `pets` (see `pets`).
-    #[serde(
-        rename = "sources",
-        default,
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
+    /// connected).
+    #[serde(default)]
     pub sources: BTreeMap<String, bool>,
-    /// Keep BEFORE `pets` (see `pets`).
-    #[serde(rename = "floating", default, skip_serializing_if = "Option::is_none")]
     pub floating: Option<FloatingConfigRaw>,
     /// Ambient office sound. Absent ⇒ MUTED — the office starts silent and
-    /// [`keys::MUTE`](crate::panels::keys::MUTE) is the whole opt-in. Keep
-    /// BEFORE `pets` (see `pets`).
-    #[serde(rename = "audio", default, skip_serializing_if = "Option::is_none")]
+    /// [`keys::MUTE`](crate::panels::keys::MUTE) is the whole opt-in.
     pub audio: Option<AudioConfigRaw>,
-    /// Keep `pets` LAST in the struct: it is an array-of-tables, and any `[table]`
-    /// serialized after it would re-parent under it.
-    #[serde(rename = "pets", default, skip_serializing_if = "Option::is_none")]
     pub pets: Option<Vec<PetEntry>>,
 }
 
@@ -65,23 +46,18 @@ pub(crate) struct AppConfig {
 pub const FLOATING_DEFAULT_W: u32 = 720;
 pub const FLOATING_DEFAULT_H: u32 = 500;
 
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct FloatingConfigRaw {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<i32>,
     /// Wider than the zoom it holds: a hand-edited value past it clamps
     /// instead of failing the whole file's parse.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<i64>,
     /// The table's one key the user sets: a launcher starts `floating` with
     /// fixed args, so a flag would not reach its users.
-    #[serde(rename = "title-bar", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "title-bar")]
     pub title_bar: Option<bool>,
 }
 
@@ -123,11 +99,9 @@ pub(crate) fn resolve_floating(config: &AppConfig) -> FloatingConfig {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct AudioConfigRaw {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<f32>,
 }
 
