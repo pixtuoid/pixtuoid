@@ -33,12 +33,13 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use crate::source::DEFAULT_POLL_INTERVAL;
+use crate::source::admit::read_whole;
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    FolderFields, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    FolderFields, Registration, SessionRead, Sight, each_life, first_sight_start,
     past_registration, transcript_session,
 };
 use crate::source::registry;
@@ -912,16 +913,19 @@ impl Fold {
         self.run(drive, text, at);
     }
 
-    /// [`Self::feed`] over wire bytes, cut into lines as the watcher cuts them: a
-    /// line that is not UTF-8 is unparseable, and costs only itself.
+    /// [`Self::feed`] over wire bytes, which the watcher's own [`read_whole`] cuts
+    /// into lines: one that is not UTF-8 is unparseable, and costs only itself.
     ///
     /// # Panics
     ///
     /// As [`Self::feed`].
     pub fn feed_body(&mut self, drive: &Drive, body: &WireBody, at: SystemTime) {
-        use crate::source::admit::{lines, whole};
         self.hold_read(drive, [&body.vouch]);
-        let lines = lines(whole(body.as_bytes())).map(Result::ok);
+        let mut lines = Vec::new();
+        read_whole(body.as_bytes(), |line| {
+            lines.push(line.ok().map(str::to_owned));
+        })
+        .expect("bytes in memory read");
         self.run(drive, lines, at);
     }
 
@@ -1041,10 +1045,14 @@ impl Fold {
             return (None, None);
         };
         let mut sight = self.sights.remove(&id);
-        let verdict = last_life(life, id);
-        let registers = Sight::registers(sight.as_ref(), holds_life(life), verdict, false);
+        let read = SessionRead {
+            own: id,
+            // A recording blanks the line types that tell a sidecar line.
+            shows_activity: true,
+            replays: false,
+        };
         let first = || drive.first_sight();
-        let sent = Sight::take_in(&mut sight, life, id, registers, folder_fields, first);
+        let sent = Sight::take_in(&mut sight, read, life, folder_fields, first);
         self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }

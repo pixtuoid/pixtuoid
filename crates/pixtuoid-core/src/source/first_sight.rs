@@ -59,20 +59,21 @@ impl Sight {
         }
     }
 
-    /// Fold `life`, one life of a read, and the read's `folder_fields` into
-    /// `sight`, and return what to send ahead of it: the registration when the
-    /// read `registers`, else the folder they are the first to name of a claimed
-    /// session. `first` is asked for the claim when no read has made one.
+    /// Fold `life`, one life of `read`, and the read's `folder_fields` into
+    /// `sight`, and return what to send ahead of it: the registration when it
+    /// [registers](SessionRead::registers), else the folder they are the first to
+    /// name of a claimed session. `first` is asked for the claim when no read has
+    /// made one.
     pub(crate) fn take_in(
         sight: &mut Option<Self>,
+        read: SessionRead,
         life: &[AgentEvent],
-        own: AgentId,
-        registers: bool,
         folder_fields: Option<FolderFields>,
         first: impl FnOnce() -> Option<Registration>,
     ) -> (Option<Registration>, Option<AgentEvent>) {
         let claimed = matches!(sight, Some(Self::Claimed(_)));
-        let over = last_life(life, own) == Some(Life::Ended)
+        let registers = read.registers(sight.as_ref(), life);
+        let over = last_life(life, read.own) == Some(Life::Ended)
             || (matches!(sight, Some(Self::Ended(_))) && !registers);
         let mut claim = sight.take().and_then(Self::claim).or_else(first);
         let folder = claim.as_mut().and_then(|claim| {
@@ -87,6 +88,25 @@ impl Sight {
             _ => None,
         };
         (registration, folder.filter(|_| claimed && !registers))
+    }
+}
+
+/// A read of a session's transcript, as [`Sight`] judges the events it holds.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionRead {
+    pub(crate) own: AgentId,
+    /// Whether a line of it shows the session at work: a sidecar line alone does
+    /// not.
+    pub(crate) shows_activity: bool,
+    /// Whether it may send again what was sent before.
+    pub(crate) replays: bool,
+}
+
+impl SessionRead {
+    /// [`Sight::registers`] for `events` of this read after `prev`.
+    pub(crate) fn registers(self, prev: Option<&Sight>, events: &[AgentEvent]) -> bool {
+        let verdict = last_life(events, self.own);
+        self.shows_activity && Sight::registers(prev, holds_life(events), verdict, self.replays)
     }
 }
 
@@ -164,9 +184,9 @@ impl Registration {
     }
 
     /// Take the folder a read's `fields` name, and the parent beside it, when none
-    /// is known, and return the folder's event: Claude Code's first turn lines
-    /// (`queue-operation`) name none, and a read can end between them and the line
-    /// that does.
+    /// is known, and return the folder's event: a Claude Code transcript's first
+    /// line names none (`claude_code/fixtures/tool-run-hermetic`), and a read can
+    /// end before the one that does.
     fn place(&mut self, fields: FolderFields) -> Option<AgentEvent> {
         if !self.folder_unconfirmed {
             return None;

@@ -11,6 +11,8 @@
 //! the harness's is a plain recursion.
 
 #[cfg(any(feature = "native", feature = "harness"))]
+use std::io::{BufRead, Read};
+#[cfg(any(feature = "native", feature = "harness"))]
 use std::path::Path;
 use std::str::Utf8Error;
 
@@ -87,6 +89,31 @@ pub(crate) fn lines(span: &[u8]) -> impl Iterator<Item = Result<&str, Utf8Error>
         .map(std::str::from_utf8)
 }
 
+/// The longest line [`read_whole`] holds, which bounds the memory a file that
+/// never ends one takes. The pieces of a longer line are no JSON, and so skipped.
+#[cfg(any(feature = "native", feature = "harness"))]
+pub(crate) const MAX_LINE_BYTES: u64 = 32 << 20;
+
+/// Gives `each` the [`lines`] of `span`'s [`whole`] ones, holding one at a time,
+/// and returns how many bytes they take.
+#[cfg(any(feature = "native", feature = "harness"))]
+pub(crate) fn read_whole(
+    mut span: impl BufRead,
+    mut each: impl FnMut(Result<&str, Utf8Error>),
+) -> std::io::Result<u64> {
+    let (mut taken, mut held) = (0, Vec::new());
+    loop {
+        held.clear();
+        let mut line = span.by_ref().take(MAX_LINE_BYTES);
+        let len = line.read_until(b'\n', &mut held)? as u64;
+        if len < MAX_LINE_BYTES && !held.ends_with(b"\n") {
+            return Ok(taken);
+        }
+        taken += len;
+        lines(&held).for_each(&mut each);
+    }
+}
+
 /// The record on each of `head`'s whole lines, `None` for one that does not
 /// parse: what a source's head filter judges.
 pub(crate) fn records(head: &[u8]) -> impl Iterator<Item = Option<Value>> {
@@ -114,6 +141,19 @@ pub(crate) fn first_whole_line(window: &[u8], from_start: bool) -> usize {
 #[cfg(all(test, any(feature = "native", feature = "harness")))]
 mod tests {
     use super::*;
+
+    /// A line of [`MAX_LINE_BYTES`] is read whole, and no more than that is held
+    /// of one that never ends.
+    #[test]
+    fn a_line_is_held_up_to_the_longest() {
+        let longest = MAX_LINE_BYTES as usize;
+        let mut span = vec![b'x'; 2 * longest + 1];
+        span[longest - 1] = b'\n';
+        let mut held = Vec::new();
+        let taken = read_whole(&*span, |line| held.push(line.unwrap().len())).unwrap();
+        assert_eq!(held, [longest - 1, longest]);
+        assert_eq!(taken, 2 * MAX_LINE_BYTES);
+    }
 
     fn meta_of(p: &Path) -> std::fs::Metadata {
         std::fs::symlink_metadata(p).expect("symlink_metadata")
