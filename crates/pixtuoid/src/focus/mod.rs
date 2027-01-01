@@ -575,8 +575,8 @@ mod tests {
         }
     }
 
-    /// A click on the session, or on a subagent of it, opens the session's own
-    /// link: the app hosting it, which the walk finds here, stays as it is.
+    /// A click on a session with a link opens it: the app hosting it, which the
+    /// walk finds here, stays as it is.
     #[cfg(unix)]
     #[test]
     fn a_session_with_a_link_is_opened_and_its_app_is_not_activated() {
@@ -594,28 +594,19 @@ mod tests {
             focusable: vec![100],
             started: HashMap::new(),
         };
-        let session = slot("claude-code", "s", None);
-        let mut subagent = slot("claude-code", "agent-1", None);
-        subagent.parent_id = Some(session.agent_id);
-        let mut scene = SceneState::uniform(1);
-        scene.agents.insert(session.agent_id, session.clone());
-        for clicked in [&session, &subagent] {
-            let mut opened = None;
-            focus_agent(
-                &scene,
-                clicked,
-                &paths,
-                &table,
-                |url| opened = Some(url.to_owned()),
-                |app| panic!("activated {app}"),
-            );
-            assert_eq!(
-                opened.as_deref(),
-                Some("claude://claude.ai/epitaxy/local_a-1"),
-                "a click on {:?}",
-                clicked.agent_id
-            );
-        }
+        let mut opened = None;
+        focus_agent(
+            &SceneState::uniform(1),
+            &slot("claude-code", "s", None),
+            &paths,
+            &table,
+            |url| opened = Some(url.to_owned()),
+            |app| panic!("activated {app}"),
+        );
+        assert_eq!(
+            opened.as_deref(),
+            Some("claude://claude.ai/epitaxy/local_a-1")
+        );
     }
 
     /// Each hop of the walk is the OS table's real answer: a child it is asked

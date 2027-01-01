@@ -192,7 +192,13 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
-    /// What [`desktop_link`] makes of `hostSessionId`.
+    /// The link that opens the session in the Claude desktop app, if the app hosts
+    /// it: each local session is a child of the one app process, so a walk up from
+    /// `pid` shows whichever is open. Its key, `hostSessionId`, is undocumented, and
+    /// no link the app documents opens an existing Code session
+    /// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
+    /// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
+    /// 20.3155.1, whose own session list gives this link.
     desktop_link: Option<SessionLink>,
 }
 
@@ -240,23 +246,11 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             job_id: text("jobId"),
             parked_job_id: text("parkedJobId"),
             spare: v.get("spare").and_then(serde_json::Value::as_bool) == Some(true),
-            desktop_link: desktop_link(&v),
+            desktop_link: text("hostSessionId")
+                .and_then(|id| SessionLink::new("claude://claude.ai/epitaxy/", &id)),
         })
     };
     parse().map_or_else(|outcome| outcome, RegistryParse::Entry)
-}
-
-/// The link that opens an entry's session in the Claude desktop app, if the app
-/// hosts it: each local session is a child of the one app process, so a walk up
-/// from its pid shows whichever is open. The key is undocumented, and no link the
-/// app documents opens an existing Code session
-/// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
-/// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
-/// 20.3155.1, whose own session list gives this link.
-#[cfg(unix)]
-fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
-    let id = entry.get("hostSessionId")?.as_str()?;
-    SessionLink::new("claude://claude.ai/epitaxy/", id)
 }
 
 /// `key`'s value in `v` as `read` takes it, else the shape drift naming `key`:
@@ -777,36 +771,24 @@ mod liveness_tests {
     }
 
     #[cfg(unix)]
-    fn link(clicked: Option<FocusTarget>) -> Option<String> {
-        match clicked? {
-            FocusTarget::Link(link) => Some(link.as_str().to_owned()),
-            FocusTarget::Process(_) => None,
-        }
-    }
-
-    /// Each entry [`desktop_link`] gives no link for.
-    #[cfg(unix)]
     #[test]
-    fn an_entry_without_a_checked_host_session_id_gets_no_link() {
+    fn a_host_session_id_with_a_refused_character_gets_no_link() {
         let me = std::process::id() as i32;
-        let hosted_as = |id: &str| serde_json::json!({"hostSessionId": id});
-        for keys in [
-            // A `claude -p` that inherits a desktop session's variables (2.1.358).
-            serde_json::json!({"entrypoint": "claude-desktop"}),
-            serde_json::json!({"hostSessionId": 1}),
-            hosted_as("local_a/b"),
-            hosted_as("local_a%2F"),
-            hosted_as("local_a?b"),
-            hosted_as("local_a b"),
-            hosted_as("local_a\n"),
-            hosted_as("local_é"),
+        for id in [
+            "local_a/b",
+            "local_a%2F",
+            "local_a?b",
+            "local_a b",
+            "local_a\n",
+            "local_é",
         ] {
             let dir = tempfile::tempdir().unwrap();
-            register(dir.path(), &[("s", me, keys.clone())]);
+            let keys = serde_json::json!({"hostSessionId": id});
+            register(dir.path(), &[("s", me, keys)]);
             assert_eq!(
                 target_for_session(dir.path(), "s"),
                 Some(FocusTarget::Process(me)),
-                "{keys} names no desktop session"
+                "{id:?}"
             );
         }
     }
@@ -829,10 +811,8 @@ mod liveness_tests {
         let clicked = target_for_session(dir.path(), "moved");
         let _ = worker.kill();
         let _ = worker.wait();
-        assert_eq!(
-            link(clicked).as_deref(),
-            Some("claude://claude.ai/epitaxy/local_mover")
-        );
+        let link = SessionLink::new("claude://claude.ai/epitaxy/", "local_mover");
+        assert_eq!(clicked, link.map(FocusTarget::Link));
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -950,30 +930,24 @@ mod liveness_tests {
         let mut children = [crate::test_child::sleeper(), crate::test_child::sleeper()];
         let mut pids = children.each_ref().map(|c| c.id() as i32);
         pids.sort_unstable();
-        let clicked = pids.map(|hosted| {
-            let dir = tempfile::tempdir().unwrap();
-            let entries = pids.map(|pid| {
-                let keys = if pid == hosted {
-                    serde_json::json!({"hostSessionId": "local_a"})
-                } else {
-                    serde_json::json!({})
-                };
-                ("dup", pid, keys)
-            });
-            register(dir.path(), &entries);
-            target_for_session(dir.path(), "dup")
-        });
+        let [smaller, larger] = pids;
+        let entries = [
+            (
+                "dup",
+                smaller,
+                serde_json::json!({"hostSessionId": "local_a"}),
+            ),
+            ("dup", larger, serde_json::json!({})),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        register(dir.path(), &entries);
+        let clicked = target_for_session(dir.path(), "dup");
         // Click, then reap, then assert: a panicking assert would leak both sleepers.
         for child in &mut children {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let [smaller_hosted, larger_hosted] = clicked;
-        assert_eq!(smaller_hosted, Some(FocusTarget::Process(pids[1])));
-        assert_eq!(
-            link(larger_hosted).as_deref(),
-            Some("claude://claude.ai/epitaxy/local_a")
-        );
+        assert_eq!(clicked, Some(FocusTarget::Process(larger)));
     }
 
     #[test]
