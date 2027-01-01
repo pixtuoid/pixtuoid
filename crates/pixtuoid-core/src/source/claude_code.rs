@@ -101,9 +101,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
-            // An interrupt that sends a queued prompt fires no hook
-            // (https://code.claude.com/docs/en/hooks#interrupt): that prompt's
-            // turn takes the place of the one it ended.
+            // Two exits can fire no hook: an interrupt that sends a queued prompt
+            // (https://code.claude.com/docs/en/hooks#interrupt), whose turn takes
+            // the place of the one it ended, and an Agent SDK session's turn limit
+            // (https://code.claude.com/docs/en/agent-sdk/hooks), after which the
+            // desk shows at work until a later turn ends.
             brackets_turns: Some(Brackets::Split),
             asking_calls_run_alone: false,
         },
@@ -335,6 +337,7 @@ const LINE_PROMPT_ID: &str = "promptId";
 /// `event` the one that hook answered (the schema text in the 2.1.358 bundle).
 const HOOK_FEEDBACK: &str = "hookFeedback";
 const MESSAGE: &str = "message";
+const TIMESTAMP: &str = "timestamp";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
 /// TRANSCRIPT has no fetchable schema: the nightly's latest-release census and
@@ -349,7 +352,7 @@ const DECODED_TYPES: &[&str] = &[ASSISTANT, USER];
 /// mirroring CC's vocabulary (#935); `api-request-blob` stores a request's
 /// message untimestamped (#1694).
 fn is_turn_record(obj: &serde_json::Map<String, Value>) -> bool {
-    obj.contains_key("timestamp")
+    obj.contains_key(TIMESTAMP)
         && obj
             .get(MESSAGE)
             .and_then(Value::as_object)
@@ -495,7 +498,7 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     }
     let written_at = || {
         let read = |k| rfc3339_to_epoch(non_empty(obj, k)?);
-        required(source, ty, "timestamp", read).map(|since| SystemTime::UNIX_EPOCH + since)
+        required(source, ty, TIMESTAMP, read).map(|since| SystemTime::UNIX_EPOCH + since)
     };
     if let Some(prompt) = non_empty(obj, TURN_PROMPT_ID) {
         out.push(AgentEvent::TurnStart {
@@ -791,7 +794,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
         }
         saw_turn = true;
         if let Some(secs) = v
-            .get("timestamp")
+            .get(TIMESTAMP)
             .and_then(|t| t.as_str())
             .and_then(crate::source::decoder::rfc3339_to_epoch_secs)
         {
@@ -1984,27 +1987,22 @@ mod tests {
     /// A subagent's hook names its root's turn, not its own.
     #[test]
     fn a_hook_names_its_roots_turn_alone() {
-        for (event, child, named) in [
-            ("PreToolUse", None, Some("p1")),
-            ("PreToolUse", Some("a1"), None),
-        ] {
+        for (child, named) in [(None, Some("p1")), (Some("a1"), None)] {
             let events = test_decode(
                 SOURCE_NAME,
-                &json!({"hook_event_name": event, "session_id": "s", "cwd": "/repo",
+                &json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/repo",
                     "agent_id": child, "tool_name": "Bash", "tool_use_id": "t1",
                     "prompt_id": "p1"}),
             )
             .expect("decodes");
             let turns: Vec<_> = (events.iter())
                 .filter_map(|ev| match ev {
-                    AgentEvent::ToolUsePending { turn, .. }
-                    | AgentEvent::UserActionRequest { turn, .. }
-                    | AgentEvent::TurnEnd { turn, .. } => Some(turn.clone()),
+                    AgentEvent::ToolUsePending { turn, .. } => Some(turn.clone()),
                     _ => None,
                 })
                 .collect();
             let named = named.map(|id| TurnKey::Id(id.into()));
-            assert_eq!(turns, [named], "{event} of {child:?}: {events:?}");
+            assert_eq!(turns, [named], "{child:?}: {events:?}");
         }
     }
 }

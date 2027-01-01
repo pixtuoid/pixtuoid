@@ -27,7 +27,7 @@ pub(crate) enum Start {
     Stale,
 }
 
-/// The ends heard of each of an agent's turns.
+/// What says which of an agent's turns are over.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Ends(HashMap<TurnKey, TurnEnds>);
 
@@ -38,14 +38,15 @@ pub(crate) struct Ends(HashMap<TurnKey, TurnEnds>);
 /// [`AgentEvent::TurnSentOn`]: crate::AgentEvent::TurnSentOn
 #[derive(Debug, Default, Clone, PartialEq)]
 struct TurnEnds {
-    heard: usize,
+    /// Those heard, or as many as make it over ([`TurnLedger::close`]).
+    ends: usize,
     /// When each was written: a file read again tells of it twice.
     sent_on: HashSet<SystemTime>,
 }
 
 impl TurnEnds {
     fn over(&self) -> bool {
-        self.heard > self.sent_on.len()
+        self.ends > self.sent_on.len()
     }
 }
 
@@ -198,7 +199,7 @@ impl TurnLedger {
             return End::Applied;
         };
         let was_over = self.is_closed(id, key);
-        self.ends_of(id, key).heard += 1;
+        self.ends_of(id, key).ends += 1;
         if was_over || !self.is_closed(id, key) {
             return End::Stale;
         }
@@ -326,8 +327,8 @@ impl TurnLedger {
 
     /// `id`'s turn `key` is over, whatever its own ends say.
     fn close(&mut self, id: AgentId, key: &TurnKey) {
-        let ends = self.ends_of(id, key);
-        ends.heard = ends.heard.max(ends.sent_on.len() + 1);
+        let turn = self.ends_of(id, key);
+        turn.ends = turn.ends.max(turn.sent_on.len() + 1);
     }
 
     fn ends_of(&mut self, id: AgentId, key: &TurnKey) -> &mut TurnEnds {

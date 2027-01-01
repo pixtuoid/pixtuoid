@@ -113,7 +113,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // Its hooks would be `Brackets::Split`: each rides its own connection,
             // served concurrently (`hook/unix.rs`'s accept loop), and a cancelled
             // turn's report can arrive after the next turn's start
-            // (`10-hooks.md:702`). Its profile names no recording of its exits.
+            // (`10-hooks.md:702`). Its starts name no time, which `Split` needs, and
+            // its profile no recording of its exits.
             brackets_turns: None,
             asking_calls_run_alone: false,
         },

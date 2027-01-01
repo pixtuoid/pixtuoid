@@ -850,10 +850,11 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// Whether the end of a turn whose start was written `at` can still be heard,
-    /// where a hook brings it apart from that start ([`Brackets::Split`]): one
-    /// written before the session's first hook was heard may have ended unheard,
-    /// and a session no hook was heard from may have none to send.
+    /// Whether the end of a turn can still be heard, where a hook brings it apart
+    /// from the line, written `at`, that starts the turn or sends it on
+    /// ([`Brackets::Split`]): a turn with a line from before the session's first
+    /// hook was heard may have ended unheard, and a session no hook was heard from
+    /// may have none to send.
     fn end_to_come(&self, scene: &SceneState, agent_id: AgentId, at: Option<SystemTime>) -> bool {
         let brackets = scene.agents.get(&agent_id).and_then(brackets_turns);
         let heard = self.corr.hooks_heard.get(&agent_id);

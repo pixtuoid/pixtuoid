@@ -142,8 +142,8 @@ pub(crate) struct SourceCaps {
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
     /// How each turn's start and its end arrive, where its wire carries both,
-    /// the end on every in-process exit but one the next turn's start follows:
-    /// an open turn then shows the agent running between its items. `None` on
+    /// the end on every in-process exit but those its row names: an open turn
+    /// then shows the agent running between its items. `None` on
     /// any other source, where a start with no sure end would hold Running until
     /// the stale sweep. The hermetic profile names the scenario recording each
     /// exit.
@@ -160,7 +160,8 @@ pub(crate) enum Brackets {
     /// One ordered stream carries the starts and the ends.
     OneStream,
     /// The starts and the ends arrive in no order between them, as on two
-    /// transports.
+    /// transports: a start counts only by its [`AgentEvent::TurnStart`]'s `at`,
+    /// so the decoder gives one.
     Split,
 }
 

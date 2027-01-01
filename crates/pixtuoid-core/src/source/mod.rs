@@ -205,10 +205,10 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The turn.
         turn: TurnKey,
-        /// When the line that says so was written; `None` from a source whose
-        /// turns need no such time. One whose turns end on another transport
-        /// does: a turn written before that transport was first heard, or with
-        /// no time, doesn't open.
+        /// When the line that says so was written; `None` where it names no time,
+        /// or from a source whose turns need none. One whose turns end on another
+        /// transport does: a turn written before that transport was first heard
+        /// from the agent, or with no time, doesn't open.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<SystemTime>,
     },
@@ -219,8 +219,8 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The turn that goes on.
         turn: TurnKey,
-        /// When the line that says so was written, which also tells it from its
-        /// copy in a file read again.
+        /// When the line that says so was written, which also names it: read
+        /// again, it tells of the same time.
         at: SystemTime,
     },
     /// The agent's foreground work ended: its turn, or a wait outside one

@@ -59,12 +59,13 @@ fn cc_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "claude-code".to_string()).expect("a transcript source")
 }
 
-/// Write a complete transcript (each line + trailing newline) in one shot, so
-/// the watcher's first sight always reads the full fixture content.
+/// `lines` as a transcript holds them, each ended by a newline.
 fn text(lines: &[serde_json::Value]) -> String {
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
+/// Write a complete transcript in one shot, so the watcher's first sight always
+/// reads the full fixture content.
 async fn write_lines(path: &std::path::Path, lines: &[serde_json::Value]) {
     tokio::fs::write(path, text(lines)).await.unwrap();
 }

@@ -386,8 +386,9 @@ mod tests {
             .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
             .collect();
         // It can't start a turn: it fires for a prompt that another hook then
-        // blocks, which no hook ends, and names a queued prompt by the turn
-        // already running.
+        // blocks (<https://code.claude.com/docs/en/hooks#userpromptsubmit>), which
+        // no hook ends, and names a queued prompt by the turn already running
+        // (seen in a run; the page doesn't say).
         assert_eq!(unregistered, ["UserPromptSubmit"].into());
     }
 }
