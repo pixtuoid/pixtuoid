@@ -371,10 +371,29 @@ pub(crate) struct NativeTranscript {
 pub enum FocusTarget {
     /// The process the click walks up from, to the app that shows the session.
     Process(i32),
-    /// A link that opens the session in the app that hosts it. The source builds
-    /// all of it from an id it has checked, and never passes on a string it read:
-    /// the click opens whatever it is given.
-    Link(String),
+    /// The link that opens the session in the app that hosts it.
+    Link(SessionLink),
+}
+
+/// A URL with a checked id at its end, since a click opens whatever it is given.
+#[cfg(feature = "native")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLink(String);
+
+#[cfg(feature = "native")]
+impl SessionLink {
+    /// `None` for an id that is empty or holds anything a URL could read as
+    /// structure.
+    // Gated with its only caller: on Windows this would be dead code.
+    #[cfg(unix)]
+    pub(crate) fn new(base: &'static str, id: &str) -> Option<Self> {
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            .then(|| Self(format!("{base}{id}")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// A source's click-time lookup: a point query against the CLI's live

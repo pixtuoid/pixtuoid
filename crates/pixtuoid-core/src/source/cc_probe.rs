@@ -8,6 +8,8 @@ use super::proc_start::{StartPins, pid_start};
 use crate::source::decoder::checked_pid;
 use crate::source::jsonl::ProbeSnapshot;
 use crate::source::registry::FocusTarget;
+#[cfg(unix)]
+use crate::source::registry::SessionLink;
 
 /// One set for every reader of this host's registry, the probe and the focus
 /// lookup alike: `FocusProbe` takes a stateless `fn`.
@@ -191,7 +193,7 @@ struct RegistryEntry {
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
     /// What [`desktop_link`] makes of `entrypoint` and `hostSessionId`.
-    desktop_link: Option<String>,
+    desktop_link: Option<SessionLink>,
 }
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
@@ -245,29 +247,30 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
 }
 
 /// The link that opens an entry's session in the Claude desktop app, if the app
-/// hosts it: each session there is a child of the one app process, so a walk up
+/// hosts it: each local session is a child of the one app process, so a walk up
 /// from its pid shows whichever is open. The keys are undocumented, and no link the
 /// app documents opens an existing Code session
 /// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
 /// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
 /// 20.3155.1, whose own session list gives this link.
 #[cfg(unix)]
-fn desktop_link(entry: &serde_json::Value) -> Option<String> {
+fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
     // `-3p`: the app in its third-party mode
     // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
-    // is unrecorded. The code of app 20.3155.1 gives such a session this name and an id,
-    // and opens an `/epitaxy/` link without testing the mode.
+    // is unrecorded. Read in `app.asar` of app 20.12914.0: `"3p"?"claude-desktop-3p"`
+    // (offset 43166417) names its sessions, and the link handler's `/epitaxy/` case,
+    // above "epitaxy deep link normalized outside its route" (40556583), tests no mode.
     if !matches!(
         entry.get("entrypoint")?.as_str()?,
         "claude-desktop" | "claude-desktop-3p"
     ) {
         return None;
     }
-    let session = entry.get("hostSessionId")?.as_str()?;
-    // The id goes into a URL, so it may hold nothing a URL reads as structure.
-    let id = session.strip_prefix("local_")?;
-    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-        .then(|| format!("claude://claude.ai/epitaxy/{session}"))
+    let id = entry.get("hostSessionId")?.as_str()?;
+    SessionLink::new(
+        "claude://claude.ai/epitaxy/local_",
+        id.strip_prefix("local_")?,
+    )
 }
 
 /// `key`'s value in `v` as `read` takes it, else the shape drift naming `key`:
@@ -340,24 +343,30 @@ mod liveness_tests {
     // Gated with its only callers: on Windows this would be dead code.
     #[cfg(unix)]
     fn write_entry(dir: &Path, name: &str, pid: i64, session_id: &str) {
+        write_entry_with(dir, name, pid, session_id, &serde_json::json!({}));
+    }
+
+    /// `keys` go beside the ones the probe requires, or in place of one.
+    #[cfg(unix)]
+    fn write_entry_with(
+        dir: &Path,
+        name: &str,
+        pid: i64,
+        session_id: &str,
+        keys: &serde_json::Value,
+    ) {
         // The pid's real start, so the PID-reuse guard vouches for a live one.
         let started = i32::try_from(pid)
             .ok()
             .and_then(pid_start)
             .map_or(0, |start| start.secs);
-        write_entry_started(dir, name, pid, session_id, started * 1000);
-    }
-
-    #[cfg(unix)]
-    fn write_entry_started(dir: &Path, name: &str, pid: i64, session_id: &str, started_ms: u64) {
-        std::fs::write(
-            dir.join(name),
-            serde_json::json!({
-                "pid": pid, "sessionId": session_id, "startedAt": started_ms, "status": "idle"
-            })
-            .to_string(),
-        )
-        .unwrap();
+        let mut entry = serde_json::json!({
+            "pid": pid, "sessionId": session_id, "startedAt": started * 1000
+        });
+        for (key, value) in keys.as_object().expect("an entry's keys") {
+            entry[key] = value.clone();
+        }
+        std::fs::write(dir.join(name), entry.to_string()).unwrap();
     }
 
     #[test]
@@ -527,17 +536,13 @@ mod liveness_tests {
     #[test]
     fn multi_kib_entry_still_parses_within_the_read_cap() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("padded.json"),
-            serde_json::json!({
-                "pid": i64::from(std::process::id()),
-                "sessionId": "padded-session",
-                "startedAt": pid_start(std::process::id() as i32).map_or(0, |start| start.secs) * 1000,
-                "future_upstream_key": "y".repeat(8 * 1024),
-            })
-            .to_string(),
-        )
-        .unwrap();
+        write_entry_with(
+            dir.path(),
+            "padded.json",
+            i64::from(std::process::id()),
+            "padded-session",
+            &serde_json::json!({"future_upstream_key": "y".repeat(8 * 1024)}),
+        );
         let live = live_cc_session_ids(dir.path()).expect("readable dir is a healthy probe");
         assert!(
             live.contains("padded-session"),
@@ -693,36 +698,19 @@ mod liveness_tests {
         let own_pid = std::process::id() as i32;
         let own_start = pid_start(own_pid).expect("own start time").secs;
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("recycled.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "recycled-session",
-                "startedAt": (own_start - 3600) * 1000
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("genuine.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "genuine-session",
-                "startedAt": own_start * 1000 + 1200
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("claimed.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "claimed-an-old-spare",
-                "startedAt": (own_start + 3600) * 1000
-            })
-            .to_string(),
-        )
-        .unwrap();
+        for (session_id, started_ms) in [
+            ("recycled-session", (own_start - 3600) * 1000),
+            ("genuine-session", own_start * 1000 + 1200),
+            ("claimed-an-old-spare", (own_start + 3600) * 1000),
+        ] {
+            write_entry_with(
+                dir.path(),
+                &format!("{session_id}.json"),
+                i64::from(own_pid),
+                session_id,
+                &serde_json::json!({"startedAt": started_ms}),
+            );
+        }
         let pins = StartPins::new();
         for scan_no in 1..=2 {
             let live = scan(dir.path(), &pins).expect("readable dir is a healthy probe");
@@ -791,17 +779,20 @@ mod liveness_tests {
         );
     }
 
-    /// Registers each session id with its process, claimed at that one's start,
-    /// and its other keys.
+    /// Registers each session id with its process and its other keys.
     #[cfg(unix)]
     fn register(dir: &Path, entries: &[(&str, i32, serde_json::Value)]) {
         for (session_id, pid, keys) in entries {
-            let mut entry = keys.clone();
-            entry["pid"] = (*pid).into();
-            entry["sessionId"] = (*session_id).into();
-            entry["startedAt"] = (pid_start(*pid).map_or(0, |start| start.secs) * 1000).into();
-            let path = dir.join(format!("{session_id}-{pid}.json"));
-            std::fs::write(path, entry.to_string()).unwrap();
+            let name = format!("{session_id}-{pid}.json");
+            write_entry_with(dir, &name, i64::from(*pid), session_id, keys);
+        }
+    }
+
+    #[cfg(unix)]
+    fn link(clicked: Option<FocusTarget>) -> Option<String> {
+        match clicked? {
+            FocusTarget::Link(link) => Some(link.as_str().to_owned()),
+            FocusTarget::Process(_) => None,
         }
     }
 
@@ -817,19 +808,13 @@ mod liveness_tests {
             register(dir.path(), &[("s", me, keys)]);
             target_for_session(dir.path(), "s")
         };
-        for entrypoint in ["claude-desktop", "claude-desktop-3p"] {
-            let mut keys = desktop("local_00000000-0000-4000-8000-000000000001");
-            keys["entrypoint"] = entrypoint.into();
-            assert_eq!(
-                target(keys),
-                Some(FocusTarget::Link(
-                    "claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001".into()
-                )),
-                "{entrypoint}"
-            );
-        }
+        let mut third_party = desktop("local_00000000-0000-4000-8000-000000000001");
+        third_party["entrypoint"] = "claude-desktop-3p".into();
+        assert_eq!(
+            link(target(third_party)).as_deref(),
+            Some("claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001")
+        );
         for keys in [
-            serde_json::json!({}),
             // A `claude -p` that inherits a desktop session's variables (2.1.358).
             serde_json::json!({"entrypoint": "claude-desktop"}),
             serde_json::json!({"hostSessionId": "local_a"}),
@@ -874,8 +859,10 @@ mod liveness_tests {
         let clicked = target_for_session(dir.path(), "moved");
         let _ = worker.kill();
         let _ = worker.wait();
-        let link = "claude://claude.ai/epitaxy/local_mover".to_owned();
-        assert_eq!(clicked, Some(FocusTarget::Link(link)));
+        assert_eq!(
+            link(clicked).as_deref(),
+            Some("claude://claude.ai/epitaxy/local_mover")
+        );
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -887,12 +874,12 @@ mod liveness_tests {
         let start = pid_start(pid).expect("own start time");
         let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
-        write_entry_started(
+        write_entry_with(
             dir.path(),
             "kept.json",
             i64::from(pid),
             "kept",
-            claimed_secs * 1000,
+            &serde_json::json!({"startedAt": claimed_secs * 1000}),
         );
         let at_claim = Start {
             secs: claimed_secs,
@@ -917,12 +904,12 @@ mod liveness_tests {
         let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
         let write = || {
-            write_entry_started(
+            write_entry_with(
                 dir.path(),
                 "stepped.json",
                 i64::from(pid),
                 "stepped",
-                claimed_secs * 1000,
+                &serde_json::json!({"startedAt": claimed_secs * 1000}),
             );
         };
         write();
@@ -1011,13 +998,11 @@ mod liveness_tests {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let link = "claude://claude.ai/epitaxy/local_a".to_owned();
+        let [smaller_hosted, larger_hosted] = clicked;
+        assert_eq!(smaller_hosted, Some(FocusTarget::Process(pids[1])));
         assert_eq!(
-            clicked,
-            [
-                Some(FocusTarget::Process(pids[1])),
-                Some(FocusTarget::Link(link))
-            ]
+            link(larger_hosted).as_deref(),
+            Some("claude://claude.ai/epitaxy/local_a")
         );
     }
 

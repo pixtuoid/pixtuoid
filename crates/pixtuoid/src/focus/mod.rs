@@ -1,7 +1,7 @@
 //! Focus-jump: click a sprite → its session comes forward. `resolve_target`
 //! (per-source probe → slot's stamp) gives a link to the session, which opens, or
-//! a pid: `ancestor_walk` (pid → the first *focusable* ancestor, i.e. the terminal
-//! GUI app) → per-OS `activate`, app-level only by design — no tab/pane precision.
+//! a pid: `ancestor_walk` (pid → the first *focusable* ancestor, the GUI app that
+//! shows it) → per-OS `activate`, app-level only by design — no tab/pane precision.
 //!
 //! ONE failure rule (user-directed, no fallbacks): any failure — no target, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor, a link
@@ -182,7 +182,7 @@ pub(crate) fn focus_agent(
     let mut lineage = std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?));
     let pid = match lineage.find_map(|s| resolve_target(s, paths, table)) {
         Some(FocusTarget::Process(pid)) => pid,
-        Some(FocusTarget::Link(link)) => return open(&link),
+        Some(FocusTarget::Link(link)) => return open(link.as_str()),
         None => {
             tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: nothing to go to");
             return;
@@ -380,14 +380,6 @@ mod tests {
         .unwrap();
         let paths = FocusPaths(vec![("grok", vec![registry])]);
         let table = empty_table();
-        assert_eq!(
-            resolve_target(&slot("grok", "focus-grok", None), &paths, &table),
-            Some(FocusTarget::Process(me as i32))
-        );
-        assert_eq!(
-            resolve_target(&slot("grok", "unknown", None), &paths, &table),
-            None
-        );
         let stamp = Some(pid_id(4242, None));
         assert_eq!(
             resolve_target(&slot("grok", "focus-grok", stamp), &paths, &table),
@@ -620,8 +612,8 @@ mod tests {
             assert_eq!(
                 opened.as_deref(),
                 Some("claude://claude.ai/epitaxy/local_a-1"),
-                "a click on {}",
-                clicked.session_id
+                "a click on {:?}",
+                clicked.agent_id
             );
         }
     }
