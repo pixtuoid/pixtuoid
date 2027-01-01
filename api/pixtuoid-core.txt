@@ -1066,6 +1066,7 @@ pub pixtuoid_core::source::AgentEvent::ToolUseEnd::agent_id: pixtuoid_core::id::
 pub pixtuoid_core::source::AgentEvent::ToolUseEnd::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::ToolUsePending
 pub pixtuoid_core::source::AgentEvent::ToolUsePending::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::ToolUsePending::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::ToolUsePending::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::ToolUsePending::tool_use_id: alloc::string::String
 pub pixtuoid_core::source::AgentEvent::ToolUsePending::turn: core::option::Option<pixtuoid_core::state::TurnKey>
@@ -1080,6 +1081,9 @@ pub pixtuoid_core::source::AgentEvent::TurnEnd::turn: core::option::Option<pixtu
 pub pixtuoid_core::source::AgentEvent::TurnNamed
 pub pixtuoid_core::source::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
+pub pixtuoid_core::source::AgentEvent::TurnSentOn
+pub pixtuoid_core::source::AgentEvent::TurnSentOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::TurnSentOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::TurnStart
 pub pixtuoid_core::source::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey
@@ -1934,6 +1938,7 @@ pub pixtuoid_core::AgentEvent::ToolUseEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ToolUseEnd::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::ToolUsePending
 pub pixtuoid_core::AgentEvent::ToolUsePending::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::ToolUsePending::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::ToolUsePending::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::ToolUsePending::tool_use_id: alloc::string::String
 pub pixtuoid_core::AgentEvent::ToolUsePending::turn: core::option::Option<pixtuoid_core::state::TurnKey>
@@ -1948,6 +1953,9 @@ pub pixtuoid_core::AgentEvent::TurnEnd::turn: core::option::Option<pixtuoid_core
 pub pixtuoid_core::AgentEvent::TurnNamed
 pub pixtuoid_core::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
+pub pixtuoid_core::AgentEvent::TurnSentOn
+pub pixtuoid_core::AgentEvent::TurnSentOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::TurnSentOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::TurnStart
 pub pixtuoid_core::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey
