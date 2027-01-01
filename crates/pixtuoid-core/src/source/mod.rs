@@ -165,12 +165,12 @@ pub enum AgentEvent {
         /// The id that ended: the call's, or the question's.
         tool_use_id: Option<String>,
     },
-    /// A line of one of the model's replies. A CLI sends the model a first result
-    /// for each call of one reply before the model writes the next, as Claude's
-    /// API requires
-    /// (<https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>),
-    /// so the first line of a reply ends the calls of those before it: a call
-    /// whose CLI died under it has no end of its own.
+    /// A line of one of the model's replies. Only a CLI that sends the model a
+    /// first result for each call of one reply before the model writes the next
+    /// (Claude's API requires it:
+    /// <https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>)
+    /// gives one, since the first line of a reply ends the calls its transcript
+    /// named before it: a call whose CLI died under it has no end of its own.
     Reply {
         /// The agent replying.
         agent_id: AgentId,
