@@ -237,15 +237,6 @@ mod tests {
             }
         }
     }
-
-    #[cfg(unix)]
-    #[test]
-    fn valid_source_keeps_the_env_prefix_form_byte_for_byte() {
-        assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "codex"),
-            "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'"
-        );
-    }
 }
 
 #[cfg(test)]

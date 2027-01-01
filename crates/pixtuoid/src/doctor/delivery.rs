@@ -176,7 +176,9 @@ fn named_as_the_shim(path: &Path) -> bool {
 async fn probe(shim: &Path, endpoint: &Path, exit_deadline: Duration) -> ShimProbe {
     if !shim.is_absolute() {
         return ShimProbe::NotTested(
-            "its path is not absolute, so what runs depends on the CLI's PATH or folder".into(),
+            "its path is not absolute, so what runs depends on the CLI's PATH or the folder it \
+             runs in"
+                .into(),
         );
     }
     if !named_as_the_shim(shim) {

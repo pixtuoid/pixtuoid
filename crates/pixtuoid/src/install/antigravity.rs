@@ -14,7 +14,7 @@ use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, assemble, shell_shim};
-use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
+use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, gemini_dir};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
@@ -76,13 +76,6 @@ fn shared_hooks_path() -> Result<PathBuf> {
 /// too.
 pub(crate) fn detect_installed() -> bool {
     gemini_dir().is_some_and(|dir| dir.join(CLI_APP_DATA_DIR).exists())
-}
-
-/// agy shells a hook's command (`sh -c`, `cmd /c`), so the OS forms are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
@@ -304,7 +297,7 @@ mod tests {
         for &(event, _) in AG_EVENTS {
             let payload = json!({
                 "hookEventName": event,
-                "_pixtuoid_source": SOURCE_NAME,
+                "_pixtuoid_source": pixtuoid_core::source::antigravity::SOURCE_NAME,
                 "conversationId": "c1",
                 "workspacePaths": ["/repo"],
                 "stepIdx": 2,

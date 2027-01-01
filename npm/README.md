@@ -15,18 +15,15 @@ npm i -g pixtuoid
 ```
 
 Each platform package is a **pure payload** (both native binaries, no `bin`).
-The launcher exposes `pixtuoid` alone, since a hook names the native shim by its path:
-
-- **`bin/pixtuoid.js`** — the launcher: finds the installed platform package's `pixtuoid`
-  via `require.resolve` and execs it, or says why it can't and exits 1.
-- **`bin/names.js`** — the platform→package naming generate.mjs also uses.
+The launcher exposes `pixtuoid` alone, since a hook names the native shim by its path.
 
 ## Files (committed)
 
 | File | Role |
 |---|---|
 | `pixtuoid/package.json` | launcher manifest (`0.0.0` version placeholder; the version, the description, the homepage, the repository, the license, the `os`/`cpu` lists and the platform deps are stamped at publish) |
-| `pixtuoid/bin/{pixtuoid.js,names.js}` | the launcher + the names it looks up |
+| `pixtuoid/bin/pixtuoid.js` | the launcher: finds the installed platform package's `pixtuoid` via `require.resolve` and execs it, or says why it can't and exits 1 |
+| `pixtuoid/bin/names.js` | the platform→package naming `generate.mjs` also uses |
 | `generate.mjs` | emits a `@pixtuoid/cli-*` package per TARGETS entry from prebuilt binaries + stamps the launcher |
 
 The per-platform packages are **generated, not committed** (see `.gitignore`).

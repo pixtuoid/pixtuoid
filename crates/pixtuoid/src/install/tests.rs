@@ -1705,7 +1705,7 @@ fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
             "the host CLI's own config, which the strip refuses: {strip:?}"
         );
         let kimi = tmp.path().join("config.toml");
-        let command = kimi::hook_command(&ghost).unwrap();
+        let command = (target::KIMI.hook_command)(&ghost).unwrap();
         std::fs::write(&kimi, kimi::merge_install("", &command).unwrap().content).unwrap();
         let (got, why) = temp_env::with_vars(
             [
@@ -3700,25 +3700,24 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     });
 }
 
-/// v0.24.0 wrote Claude Code's hooks for a shell, with the shim's bare name, which can
-/// name a file in the folder pixtuoid starts in.
+/// v0.24.0 wrote Claude Code's hooks for a shell, with the shim's bare name.
 #[cfg(unix)]
 #[test]
-fn converge_bakes_the_located_shim_over_one_that_is_not_absolute() {
-    with_a_shim_on_path(|bin| {
-        let relative = relative_into(bin).join(io::HOOK_BIN);
-        assert!(relative.exists());
+fn a_bare_shim_name_is_missing_until_a_launch_bakes_the_located_one() {
+    with_a_shim_on_path(|_| {
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = plugin_hooks_path(tmp.path());
         std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
-        let source = CLAUDE.core_source;
-        let command = hook_cmd::shell_hook_command(relative.to_str().unwrap(), source);
+        let command = hook_cmd::shell_hook_command(io::HOOK_BIN, CLAUDE.core_source);
         let hook = serde_json::json!({ "hooks": [{ "type": "command", "command": command }] });
         std::fs::write(
             &cfg,
             host_plugin::render_hooks(claude::EVENTS, &hook).unwrap(),
         )
         .unwrap();
+        let issues = verify_installed(&CLAUDE_FILE, &cfg).issues;
+        let missing = "shim binary missing: pixtuoid-hook";
+        assert!(issues.iter().any(|i| i == missing), "{issues:?}");
         converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
         assert_eq!(
             io::read_config(&cfg).unwrap(),

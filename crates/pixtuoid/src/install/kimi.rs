@@ -19,7 +19,7 @@
 //!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L54-L55>),
 //!   so the OS forms are `hook_cmd::shell_hook_command`'s.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Result;
 
@@ -90,14 +90,6 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 /// that dir, not the file we write.
 pub(crate) fn detect_installed() -> bool {
     kimi_config_dir().is_ok_and(|d| d.exists())
-}
-
-/// Kimi runs the `command` under a shell (module doc), so the OS forms are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s. Err on non-UTF-8 (prevents
-/// the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    Ok(crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME))
 }
 
 pub(crate) fn merge_install(content: &str, hook_cmd: &str) -> Result<MergeOutcome> {
@@ -405,36 +397,6 @@ command = "terminal-notifier -message done"
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, None);
         assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_env_prefix_shell_form() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'");
-        assert!(
-            is_managed_command(&cmd),
-            "the written command must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source kimi");
-        assert!(
-            is_managed_command(&cmd),
-            "the Windows form must self-detect"
-        );
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad).is_err());
     }
 
     #[test]

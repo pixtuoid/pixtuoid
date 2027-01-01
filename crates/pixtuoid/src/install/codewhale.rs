@@ -6,8 +6,8 @@
 //!
 //! - **Per-event command.** CodeWhale sets no event env var
 //!   (`crates/engine/src/hooks/executor.rs:366-451`), so the event name
-//!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
-//!   returns the BASE command and `merge_install` appends the suffix.
+//!   is BAKED into each entry's command as ` --event <name>`, which
+//!   `merge_install` appends.
 //! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
 //!   defaulting true (`crates/config/src/hooks.rs:364-365`, `:386-388`, `:500-503`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
@@ -184,15 +184,6 @@ pub(crate) fn detect_installed() -> bool {
         Some(h) => h.is_absolute() && h.exists(),
         None => home.is_some_and(|h| h.join(".codewhale").exists() || h.join(".deepseek").exists()),
     }
-}
-
-/// The BASE hook command — no `--event`, which `merge_install` appends per event.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    Ok(crate::install::hook_cmd::shell_hook_command(
-        p,
-        pixtuoid_core::source::codewhale::SOURCE_NAME,
-    ))
 }
 
 pub(crate) fn merge_install(content: &str, base_cmd: &str) -> Result<MergeOutcome> {
@@ -666,32 +657,6 @@ command = "echo hi"
     #[test]
     fn merge_install_rejects_invalid_toml() {
         assert!(merge_install("not = valid = toml", BASE).is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_is_the_base_env_prefix_form_without_event() {
-        let cmd = hook_command(Path::new("/opt/bin/pixtuoid-hook")).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=codewhale '/opt/bin/pixtuoid-hook'");
-        assert!(
-            !cmd.contains("--event"),
-            "the event is appended by merge_install"
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codewhale");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad).is_err());
     }
 
     #[test]

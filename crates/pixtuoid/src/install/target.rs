@@ -413,7 +413,11 @@ pub(crate) const CODEX: Target = Target {
     name: "codex",
     core_source: pixtuoid_core::source::codex::SOURCE_NAME,
     default_config_path: crate::install::codex::default_config_path,
-    hook_command: crate::install::codex::hook_command,
+    // Codex runs it on Windows too unless the entry sets a `commandWindows`
+    // (https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739).
+    hook_command: |p| {
+        crate::install::merge::shell_command(p, pixtuoid_core::source::codex::SOURCE_NAME)
+    },
     primary: Primary::Owned {
         render: crate::install::codex::render_hooks,
         holds_hooks: |c| {
@@ -439,7 +443,9 @@ pub(crate) const REASONIX: Target = Target {
     name: "reasonix",
     core_source: pixtuoid_core::source::reasonix::SOURCE_NAME,
     default_config_path: crate::install::reasonix::default_config_path,
-    hook_command: crate::install::reasonix::hook_command,
+    hook_command: |p| {
+        crate::install::merge::shell_command(p, pixtuoid_core::source::reasonix::SOURCE_NAME)
+    },
     primary: Primary::Owned {
         render: crate::install::reasonix::render_manifest,
         holds_hooks: crate::install::reasonix::holds_hooks,
@@ -458,7 +464,9 @@ pub(crate) const CODEWHALE: Target = Target {
     name: "codewhale",
     core_source: pixtuoid_core::source::codewhale::SOURCE_NAME,
     default_config_path: crate::install::codewhale::default_config_path,
-    hook_command: crate::install::codewhale::hook_command,
+    hook_command: |p| {
+        crate::install::merge::shell_command(p, pixtuoid_core::source::codewhale::SOURCE_NAME)
+    },
     primary: Primary::Config {
         merge_install: crate::install::codewhale::merge_install,
         merge_uninstall: crate::install::codewhale::merge_uninstall,
@@ -615,7 +623,9 @@ pub(crate) const KIMI: Target = Target {
     name: "kimi",
     core_source: pixtuoid_core::source::kimi::SOURCE_NAME,
     default_config_path: crate::install::kimi::default_config_path,
-    hook_command: crate::install::kimi::hook_command,
+    hook_command: |p| {
+        crate::install::merge::shell_command(p, pixtuoid_core::source::kimi::SOURCE_NAME)
+    },
     primary: Primary::Config {
         merge_install: crate::install::kimi::merge_install,
         merge_uninstall: crate::install::kimi::merge_uninstall,
@@ -689,7 +699,10 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     name: "antigravity",
     core_source: pixtuoid_core::source::antigravity::SOURCE_NAME,
     default_config_path: crate::install::antigravity::default_config_path,
-    hook_command: crate::install::antigravity::hook_command,
+    // agy shells it: `sh -c`, `cmd /c`.
+    hook_command: |p| {
+        crate::install::merge::shell_command(p, pixtuoid_core::source::antigravity::SOURCE_NAME)
+    },
     primary: Primary::Owned {
         render: crate::install::antigravity::render_hooks,
         holds_hooks: crate::install::antigravity::holds_hooks,
@@ -895,6 +908,21 @@ mod tests {
                     t.name
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_shell_targets_command_names_its_own_source() {
+        for t in [CODEX, REASONIX, CODEWHALE, KIMI, ANTIGRAVITY] {
+            let source = t.core_source;
+            let (shim, command) = if cfg!(windows) {
+                let shim = r"C:\tools\pixtuoid-hook.exe";
+                (shim, format!("{shim} --source {source}"))
+            } else {
+                let shim = "/opt/bin/pixtuoid-hook";
+                (shim, format!("PIXTUOID_SOURCE={source} '{shim}'"))
+            };
+            assert_eq!((t.hook_command)(Path::new(shim)).unwrap(), command);
         }
     }
 

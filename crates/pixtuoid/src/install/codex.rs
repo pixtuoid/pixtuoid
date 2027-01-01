@@ -99,18 +99,6 @@ pub(crate) fn detect_installed() -> bool {
     config_toml().is_ok_and(|p| crate::install::target::config_present(&p))
 }
 
-/// The Codex hook `command`, which Codex runs on Windows too unless the entry sets a
-/// `commandWindows`
-/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739>).
-/// The forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s.
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    let p = merge::hook_path_str(resolved)?;
-    Ok(crate::install::hook_cmd::shell_hook_command(
-        p,
-        pixtuoid_core::source::codex::SOURCE_NAME,
-    ))
-}
-
 /// SECONDS, one value for every event: Codex lowers a `SessionEnd` that asks for more,
 /// and warns
 /// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1082-L1094>).
@@ -480,38 +468,6 @@ command = "/hand/written/pixtuoid-hook"
             parse(&cleaned.content).get("hooks").is_none(),
             "{}",
             cleaned.content
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(std::path::Path::new(r"C:\tools\pixtuoid-hook.exe")).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codex");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad).is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_prefixes_source_for_valid_path() {
-        let cmd = hook_command(std::path::Path::new("/opt/bin/pixtuoid-hook")).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_quotes_path_with_spaces() {
-        let cmd = hook_command(std::path::Path::new("/Users/Jane Doe/bin/pixtuoid-hook")).unwrap();
-        assert_eq!(
-            cmd,
-            "PIXTUOID_SOURCE=codex '/Users/Jane Doe/bin/pixtuoid-hook'"
         );
     }
 

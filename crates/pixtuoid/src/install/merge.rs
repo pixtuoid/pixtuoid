@@ -70,6 +70,11 @@ pub(crate) fn path_command(p: &std::path::Path) -> anyhow::Result<String> {
     hook_path_str(p).map(str::to_owned)
 }
 
+/// The hook command of a target whose CLI runs it in a shell, naming `source`.
+pub(crate) fn shell_command(p: &std::path::Path, source: &str) -> anyhow::Result<String> {
+    hook_path_str(p).map(|p| crate::install::hook_cmd::shell_hook_command(p, source))
+}
+
 /// A TOML parse error as its first line, the place. The rest quotes the faulty line,
 /// and its reason can quote a value; in another CLI's config, either can be an API key.
 fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {
@@ -780,10 +785,12 @@ command = \"notify-send done\" # theirs
     }
 
     #[test]
-    fn path_command_refuses_a_path_that_is_not_utf8() {
+    fn a_hook_command_refuses_a_path_that_is_not_utf8() {
         let bad = non_utf8_path();
-        let err = path_command(&bad).unwrap_err().to_string();
-        assert!(err.contains("non-UTF-8"), "{err}");
+        for refused in [path_command(&bad), shell_command(&bad, "codex")] {
+            let err = refused.unwrap_err().to_string();
+            assert!(err.contains("non-UTF-8"), "{err}");
+        }
     }
 
     #[cfg(unix)]

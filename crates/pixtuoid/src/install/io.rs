@@ -110,9 +110,9 @@ pub(crate) fn default_hook_binary() -> Result<PathBuf> {
 /// This install's shim, else the first on PATH. That one can be another install's, of
 /// another version, or a version manager's
 /// [stub](https://github.com/nodenv/nodenv/blob/v1.6.2/libexec/nodenv-which#L61-L73) that
-/// starts none. Its own goes by its link on PATH where it has one:
-/// [Homebrew's](https://docs.brew.sh/Formula-Cookbook#homebrew-terminology) outlives the
-/// versioned folder the exe runs from.
+/// starts none. Its own goes by its link on PATH where it has one: Homebrew's outlives the
+/// versioned folder the exe runs from, which `brew upgrade`
+/// [uninstalls](https://docs.brew.sh/FAQ#how-do-i-keep-old-versions-of-a-formula-when-upgrading).
 fn default_hook_binary_from(
     mut on_path: impl Iterator<Item = PathBuf>,
     exe_dir: &Path,

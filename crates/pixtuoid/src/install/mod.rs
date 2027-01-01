@@ -398,14 +398,9 @@ fn shim_to_bake(installed: PathBuf) -> Option<PathBuf> {
 
 /// Whether no program is at `shim`: nothing, a folder, or a path no file can have, as a
 /// name the platform refuses or one under a file. A path that only can't be read isn't
-/// gone. One that isn't absolute is, whatever is there from pixtuoid's folder: what it
-/// runs turns on its CLI's `PATH` or folder. v0.24.0 baked the bare name into Claude
-/// Code's hooks.
+/// gone.
 fn shim_is_gone(shim: &std::path::Path) -> bool {
     use std::io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
-    if !shim.is_absolute() {
-        return true;
-    }
     match std::fs::metadata(shim) {
         Ok(there) => there.is_dir(),
         Err(e) => matches!(e.kind(), NotFound | InvalidFilename | NotADirectory),

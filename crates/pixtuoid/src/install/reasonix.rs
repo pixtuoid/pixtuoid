@@ -23,10 +23,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use pixtuoid_core::source::reasonix::SOURCE_NAME;
 use serde_json::{Value, json};
 
-use crate::install::hook_cmd::shell_hook_command;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
@@ -216,19 +214,11 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// A shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix
+/// A shell [`shell_command`](merge::shell_command) writes for: `auto` is `sh` on Unix
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
 /// but on Windows Git Bash, which it doesn't, or PowerShell
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
 const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
-
-/// Err on non-UTF-8 (prevents the to_string_lossy dead-hook).
-pub(crate) fn hook_command(resolved: &Path) -> Result<String> {
-    Ok(shell_hook_command(
-        merge::hook_path_str(resolved)?,
-        SOURCE_NAME,
-    ))
-}
 
 pub(crate) fn render_manifest(hook_cmd: &str) -> Result<String> {
     let entry = json!({
@@ -520,7 +510,7 @@ mod tests {
                 "auto",
             )
         };
-        let cmd = hook_command(Path::new(shim)).unwrap();
+        let cmd = (crate::install::target::REASONIX.hook_command)(Path::new(shim)).unwrap();
         let rendered = render_manifest(&cmd).unwrap();
         let doc: Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
@@ -553,7 +543,9 @@ mod tests {
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
         let root = tempfile::tempdir().unwrap();
         for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
-            let command = hook_command(&dir.join(io::hook_sibling_name())).unwrap();
+            let command =
+                (crate::install::target::REASONIX.hook_command)(&dir.join(io::hook_sibling_name()))
+                    .unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")
                 .args(["-c", &command])
@@ -578,14 +570,6 @@ mod tests {
         let removed = crate::install::target::REASONIX.removed();
         assert!(!holds_hooks(&removed).unwrap());
         assert!(host_plugin::names_us(&removed));
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad).is_err());
     }
 
     #[test]

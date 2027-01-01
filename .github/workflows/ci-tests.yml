@@ -57,13 +57,13 @@ jobs:
       - name: Clippy
         if: runner.os != 'Linux'
         run: just clippy
-      # ci-lint runs these on Linux, and npm's packages install on these OSes.
+      # ci-lint runs these on Linux; Windows takes its own arms.
       - uses: ./.github/actions/setup-npm
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         with:
           directory: .
       - name: Node tests
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         run: just npm-check
       # Every tier runs the instrumented suite: rust-cache keys a job's cache on
       # the job and toolchain, not the build, and a PR restores what main's

@@ -84,7 +84,8 @@ impl Changed {
         }
     }
 
-    /// What a v0.24 server's connect answered with its shim off PATH.
+    /// An answer with both notes. A v0.24 server set `hook_off_path` for Claude Code alone;
+    /// the fuzz seed names another source.
     #[cfg(test)]
     pub(super) fn off_path() -> Self {
         let step = Some("restart the gateway");

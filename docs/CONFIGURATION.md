@@ -195,8 +195,8 @@ Every packaged install (Homebrew, npm, the release archives) ships both, but
 by hand can separate them.
 
 Either install the shim (`cargo install pixtuoid-hook`), or set
-**`$PIXTUOID_HOOK`** to its absolute path. That wins over both places, and it
-is written into the agent CLI's config, which is why it must be absolute.
+**`$PIXTUOID_HOOK`** to its absolute path when you connect. That wins over both
+places, and `connect` writes it into the agent CLI's config.
 
 ### The truecolor check
 
