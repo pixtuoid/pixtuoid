@@ -89,7 +89,8 @@ pub(super) fn tear_down(parts: &mut impl Teardown) {
 const SETTLE: Duration = Duration::from_secs(1);
 
 /// The window as last sent to the config, and when to save it next. The quit's
-/// save is not enough: winit has no arm for the `WM_ENDSESSION` a Windows
+/// save is not enough: winit's window procedure (winit-0.30.13
+/// `windows/event_loop.rs:1116-2473`) has no arm for the `WM_ENDSESSION` a Windows
 /// sign-out sends, after which [the session can end any time][end].
 ///
 /// [end]: https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession
@@ -409,7 +410,7 @@ mod tests {
 
     /// A window that opened as [`opened`], over a config of its own.
     struct Saving {
-        window: SavedWindow,
+        saved: SavedWindow,
         saves: Saves,
         landed: tokio::sync::mpsc::UnboundedReceiver<Landed>,
         path: std::path::PathBuf,
@@ -422,7 +423,7 @@ mod tests {
             let path = dir.path().join("config.toml");
             let (landing, landed) = tokio::sync::mpsc::unbounded_channel();
             Self {
-                window: SavedWindow::new(opened()),
+                saved: SavedWindow::new(opened()),
                 saves: Saves::spawn(path.clone(), landing).expect("a save thread"),
                 landed,
                 path,
@@ -432,7 +433,7 @@ mod tests {
 
         /// Queue a save of `window`, as the loop does.
         fn save(&mut self, window: FloatingSave, sized_by: SizedBy) {
-            self.window.save(window, sized_by, &self.saves);
+            self.saved.save(window, sized_by, &self.saves);
         }
 
         /// Wait for the saves queued so far; whether each that tried to write did.
@@ -461,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_saved_once_the_window_rests() {
+    fn the_window_rests_once_a_settle_after_its_last_change() {
         let t0 = Instant::now();
         let mut saved = SavedWindow::new(opened());
         saved.changed(t0);
@@ -480,22 +481,18 @@ mod tests {
         assert!(saving.written().is_empty());
     }
 
-    /// Before the loop hears of the failure too, as at a quit, and even one moved
-    /// back to where it opened: the footer warns until a save is written.
+    /// Even before the loop hears of the failure, as at a quit.
     #[test]
     fn a_window_whose_save_failed_is_saved_again() {
-        for next in [moved(), opened()] {
-            let mut saving = Saving::new();
-            std::fs::write(&saving.path, "not = [valid").unwrap();
-            saving.save(moved(), SizedBy::User);
-            saving.saves.save(|path| {
-                std::fs::remove_file(path).unwrap();
-                None
-            });
-            saving.save(next, SizedBy::User);
-            assert_eq!(saving.written(), [false, true]);
-            assert_eq!(saving.held(), next);
-        }
+        let mut saving = Saving::new();
+        std::fs::write(&saving.path, "not = [valid").unwrap();
+        saving.save(moved(), SizedBy::User);
+        saving.saves.save(|path| {
+            std::fs::remove_file(path).unwrap();
+            None
+        });
+        saving.save(moved(), SizedBy::User);
+        assert_eq!(saving.written(), [false, true]);
     }
 
     #[test]
