@@ -359,14 +359,7 @@ const nameRules = badges
       raf = 0;
     }
     resize();
-    let rraf = 0;
-    window.addEventListener('resize', function () {
-      if (rraf) return; // coalesce a burst of resize events into one rAF
-      rraf = requestAnimationFrame(function () {
-        rraf = 0;
-        resize();
-      });
-    });
+    window.addEventListener('resize', resize);
     new IntersectionObserver(
       function (es) {
         es.forEach(function (e) {
