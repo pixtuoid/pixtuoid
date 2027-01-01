@@ -17,15 +17,14 @@ use std::fs;
 use std::path::Path;
 
 use crate::encode::{
-    FrameSink, ImageCanvas, Timeline, compose, draw_frame, fill_rect, terminal_cell,
+    FrameSink, ImageCanvas, Timeline, compose, draw_frame, drawn_layout, fill_rect, terminal_cell,
 };
 use crate::pixel::PixelOffice;
 use crate::{CELL_H, CELL_W};
 use pixtuoid_scene::cutaway::{GridInk, paint_grid};
 use pixtuoid_scene::display::cells::CellGrid;
 use pixtuoid_scene::display::text::cells;
-use pixtuoid_scene::floor::floor_seed;
-use pixtuoid_scene::layout::{Facing, SceneLayout, Viewport};
+use pixtuoid_scene::layout::Facing;
 
 // Geometry (px); every canvas dim must stay even so yuv420p never crops.
 // PANEL_W targets the pinned mock's ~44/56 typed-panel/office split against the
@@ -569,8 +568,7 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
 
     // The callouts say the session's monitor flips, and only a desk that faces away from the
     // viewer shows its screen.
-    let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(job.cols, job.rows);
-    let seat = SceneLayout::compute(Viewport::full(buf_w, buf_h), None, floor_seed(0))
+    let seat = drawn_layout(job.cols, job.rows)
         .and_then(|l| l.home_desks.iter().position(|d| d.facing == Facing::North))
         .map(|index| FloorDesk::new(0, index))
         .context("no home desk shows its screen")?;

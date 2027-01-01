@@ -674,6 +674,7 @@ const officeDriverUrl = asset('office-driver.js');
     let restoreArmed = false;
     let loopGains = [];
     let oneShotBufs = {};
+    const oneShots = new Set(); // the sources not yet played out
 
     function audioBuffer(samples) {
       if (!samples.length) return null;
@@ -770,21 +771,31 @@ const officeDriverUrl = asset('office-driver.js');
           const s = audioCtx.createBufferSource();
           s.buffer = buf;
           s.connect(g);
+          oneShots.add(s);
+          s.onended = function () {
+            oneShots.delete(s);
+          };
           s.start(now + p[3]);
         }
       } catch (e) {
         audioDisable();
       }
     }
-    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one fires every node queued
-    // against it at once on resume, so nothing is scheduled while it is.
+    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one plays every node queued
+    // against it on resume, so nothing is scheduled while it is, and what a tick queued ahead is dropped.
     function audible() {
       return audioPlaying && !paused && live;
     }
     function syncAudioCtx() {
       if (!audioCtx) return;
-      if (audible()) audioCtx.resume();
-      else audioCtx.suspend();
+      if (audible()) {
+        audioCtx.resume();
+        return;
+      }
+      oneShots.forEach(function (s) {
+        s.stop();
+      });
+      audioCtx.suspend();
     }
     // WebAudio can fail outright (headless CI, locked-down browser, no output device): hide the ♩ and stop
     // re-trying, so no "playing" button is left making no sound.
@@ -948,7 +959,7 @@ const officeDriverUrl = asset('office-driver.js');
         })
         .then(function (host) {
           hostOffThread = host.offThread;
-          return host.open(SEED, canvas, { words: true });
+          return host.open(SEED, canvas, { overlay: true });
         })
         .then(function (o) {
           hero = o;

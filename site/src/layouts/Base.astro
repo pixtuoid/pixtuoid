@@ -278,7 +278,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             if (!ok(pick) && afterHours && !sysDark) root.dataset.clockNight = '1';
             else delete root.dataset.clockNight;
           } catch (e) {
-            root.dataset.theme = 'day';
+            /* site data is blocked: the page keeps the theme it has, the markup's or the visitor's pick */
           }
           document
             .querySelector('meta[name="theme-color"]')
@@ -383,8 +383,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         syncBrand();
         document.addEventListener('pix:theme', function () {
           const t = document.documentElement.dataset.theme;
-          if (themeMeta && window.__pixTheme.BG[t])
-            themeMeta.setAttribute('content', window.__pixTheme.BG[t]);
+          themeMeta.setAttribute('content', window.__pixTheme.BG[t]);
           syncBrand();
         });
 

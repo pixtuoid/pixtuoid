@@ -395,22 +395,14 @@ pub(crate) fn meeting_scene(
     max_desks: usize,
     n_agents: usize,
 ) -> Result<(SceneState, u64)> {
-    use pixtuoid_scene::layout::{SceneLayout, WaypointKind};
+    use pixtuoid_scene::layout::WaypointKind;
     use pixtuoid_scene::pose::{
         est_wander_cycle_ms, is_aimless_cycle, seated_dwell_ms, takes_trip,
         waypoint_index_for_cycle,
     };
 
-    // The renderer's own buffer and `None` desk fill: any other layout shifts the
-    // waypoint indices and the staging silently misses.
-    let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(cols, rows);
-    let floor_seed = pixtuoid_scene::floor::floor_seed(0);
-    let l = SceneLayout::compute(
-        pixtuoid_scene::layout::Viewport::full(buf_w, buf_h),
-        None,
-        floor_seed,
-    )
-    .ok_or_else(|| anyhow::anyhow!("--meeting: scene too small to compute a layout"))?;
+    let l = crate::encode::drawn_layout(cols, rows)
+        .ok_or_else(|| anyhow::anyhow!("--meeting: scene too small to compute a layout"))?;
     let nw = l.waypoints.len();
 
     // Candidate sweep over deterministic synthetic ids: the LOWEST cycle ≥1 whose
@@ -499,7 +491,7 @@ pub(crate) fn meeting_scene(
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "--meeting {n}: no candidate group found ({} meeting-bound candidates at \
-             {buf_w}x{buf_h} seed {floor_seed})",
+             {cols}x{rows})",
                 cands.len()
             )
         })?;
@@ -718,21 +710,12 @@ pub(crate) fn anim_scene(
     rows: u16,
     want_facing: Option<Facing>,
 ) -> (SceneState, u64) {
-    use pixtuoid_scene::layout::{CLASSIC_OFFICE_DESKS, SceneLayout};
+    use pixtuoid_scene::layout::CLASSIC_OFFICE_DESKS;
     use pixtuoid_scene::pose::{
         is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
     };
 
-    // The renderer's own buffer: a 2px mismatch shifts the waypoint set and the
-    // agent targets the wrong furniture.
-    let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(cols, rows);
-    let floor_seed = pixtuoid_scene::floor::floor_seed(0);
-    let l = SceneLayout::compute(
-        pixtuoid_scene::layout::Viewport::full(buf_w, buf_h),
-        None,
-        floor_seed,
-    )
-    .expect("anim layout computes");
+    let l = crate::encode::drawn_layout(cols, rows).expect("anim layout computes");
     let n = l.waypoints.len();
 
     let target_idxs: Vec<usize> = l
@@ -761,7 +744,7 @@ pub(crate) fn anim_scene(
                 i
             }
             None => panic!(
-                "no home desk faces {:?} at {buf_w}x{buf_h} seed {floor_seed} — staging \
+                "no home desk faces {:?} at {cols}x{rows} — staging \
                  another one would render a pose you did not ask for",
                 want_facing.expect("a None filter matches desk 0")
             ),
@@ -782,8 +765,8 @@ pub(crate) fn anim_scene(
             );
         } else {
             panic!(
-                "ANIM target={target}{}: no matching waypoint at {buf_w}x{buf_h} seed \
-                 {floor_seed}. Staging a DIFFERENT waypoint here is what let three \
+                "ANIM target={target}{}: no matching waypoint at {cols}x{rows}. \
+                 Staging a DIFFERENT waypoint here is what let three \
                  captures in one review claim a pose they never rendered.",
                 want_facing.map_or(String::new(), |f| format!(" facing {f:?}"))
             );
@@ -800,9 +783,7 @@ pub(crate) fn anim_scene(
                 && (target_kind.is_none()
                     || (n > 0 && target_idxs.contains(&waypoint_index_for_cycle(id, 0, n))))
         })
-        .unwrap_or_else(|| {
-            panic!("no agent id in 40k trips lands on {target} at seed {floor_seed}")
-        });
+        .unwrap_or_else(|| panic!("no agent id in 40k trips lands on {target} at {cols}x{rows}"));
 
     let id = AgentId::from_transcript_path(&path);
     // The agent's ACTUAL cycle-0 target — NOT the first matching waypoint above,

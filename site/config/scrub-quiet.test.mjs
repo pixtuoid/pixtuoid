@@ -30,19 +30,18 @@ test('quietInstant lands in its own bucket\u2019s strike-free tail', () => {
   }
 });
 
-test('nextHour reads the hour asked for, strike-free, and never goes back', () => {
-  // A day whose clocks skip its first hour (https://github.com/eggert/tz/blob/2026f/africa#L338), so the
-  // 0:00 asked for is the next day's.
+test('nextHour is the next time the clock reads the hour asked for, strike-free', () => {
   process.env.TZ = 'Africa/Cairo';
-  let reached = Date.parse('2026-04-24T01:00:00Z');
-  for (const hour of [0, 18, 8.5, 24]) {
-    const next = nextHour(hour, reached);
-    const at = new Date(next);
-    assert.equal(at.getHours() + at.getMinutes() / 60, hour % 24);
-    assert.equal(next, quietInstant(next));
-    assert.ok(next >= reached, `${hour}: ${next} < ${reached}`);
-    assert.ok(next - reached < 25 * 3_600_000, `${hour}: a day was skipped`);
-    reached = next;
+  let reached = +new Date('2026-04-23T12:00');
+  for (const [hour, next] of [
+    // The 24th has no 0:00: its clocks skip it (https://github.com/eggert/tz/blob/2026f/africa#L338).
+    [0, '2026-04-25T00:00'],
+    [18, '2026-04-25T18:00'],
+    [8.5, '2026-04-26T08:30'],
+    [24, '2026-04-27T00:00'],
+  ]) {
+    reached = nextHour(hour, reached);
+    assert.equal(reached, quietInstant(+new Date(next)), `${hour}: ${new Date(reached)}`);
   }
 });
 

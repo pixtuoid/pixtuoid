@@ -71,8 +71,8 @@ panic         = "abort"
 # The browser engines (`just gen-wasm`). `release` is tuned for the native
 # binary's speed; the office's wasm is a DOWNLOAD every visitor pays for before
 # the hero goes live, so it trades the other way. The price is the frame step: the
-# cutaway's heaviest frames take longer than under `2`, which doesn't fit
-# `gen-wasm-check`'s cap, and a slow machine can miss its paints.
+# cutaway's heaviest frames take longer than under `2`, and a slow machine can
+# miss its paints. Built under `2`, the wasm is over `gen-wasm-check`'s cap.
 [profile.wasm-release]
 inherits  = "release"
 opt-level = "z"

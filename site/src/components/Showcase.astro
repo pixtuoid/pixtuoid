@@ -381,7 +381,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     const markPicked = window.__pixTabs(monitors, function (m) {
       tune(m.dataset.ch);
     });
-    function tune(id, fromLink) {
+    function tune(id, byHash) {
       if (id === picked) return;
       picked = id;
       const next = studio.querySelector('[data-stage="' + id + '"]');
@@ -399,11 +399,10 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         syncVideos();
         syncCanvas();
         // On a phone the wall and the demo don't fit one screen. A demo picked by arrow key
-        // stays put: scrolling to it would take the focused tab out of view.
-        if (!fromLink && !studio.querySelector('[role="tab"]:focus-visible'))
-          next
-            .querySelector('.terminal__screen')
-            .scrollIntoView({ block: 'nearest', behavior: mq.matches ? 'auto' : 'smooth' });
+        // stays put, since scrolling to it would take the focused tab out of view; to one the
+        // address names, the browser has scrolled.
+        if (!byHash && !studio.querySelector('[role="tab"]:focus-visible'))
+          next.querySelector('.terminal__screen').scrollIntoView({ block: 'nearest' });
       }
       window.__pixTransition(swap);
       history.replaceState(null, '', '#showcase-' + id);

@@ -62,7 +62,7 @@ test('every roster row sets its text right under its name', async ({ page }) => 
       return row.querySelector('.roster__body')!.getBoundingClientRect().top - name.bottom;
     })
   );
-  expect(Math.max(...gaps)).toBeLessThan(1);
+  expect(Math.max(...gaps.map(Math.abs))).toBeLessThan(1);
 });
 
 test('the feature roster stays a quiet, non-interactive grid — the dial is the switcher', async ({

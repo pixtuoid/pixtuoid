@@ -25,15 +25,15 @@ export function serve(port) {
       wasm = await mod.default();
       return [true];
     },
-    // `journey` opens the How it works page's office, which plays only the hook lines it is sent; `words`, the hero's
-    // show on a page that lays the office's captions itself, from each frame's `overlay`.
-    open({ id, seed, canvas, journey = false, words = false }) {
+    // `journey` opens the How it works page's office, which plays only the hook lines it is sent; `overlay`, the
+    // hero's show on a page that lays each frame's `overlay` over it.
+    open({ id, seed, canvas, journey, overlay }) {
       const office = journey
         ? mod.Office.journey(seed)
-        : words
-          ? mod.Office.with_words(seed)
+        : overlay
+          ? mod.Office.with_overlay(seed)
           : new mod.Office(seed);
-      offices.set(id, { office, canvas, ctx: canvas.getContext('2d'), img: null, words });
+      offices.set(id, { office, canvas, ctx: canvas.getContext('2d'), img: null, overlay });
       return [
         {
           journey: journey
@@ -61,7 +61,7 @@ export function serve(port) {
       return [
         {
           written,
-          overlay: o.words && draw === 1 ? o.office.overlay_json() : null,
+          overlay: o.overlay && draw === 1 ? o.office.overlay_json() : null,
           audio: audio ? o.office.audio_tick(now) : null,
         },
       ];

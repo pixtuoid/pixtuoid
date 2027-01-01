@@ -175,15 +175,17 @@
     --glow: rgba(217, 119, 87, 0.15);
     --chip-bg: rgba(14, 13, 12, 0.82);
   }
-  :root[data-theme='night'] {
-    --border: rgba(244, 238, 226, 0.13);
-    --border-strong: rgba(244, 238, 226, 0.24);
-    --glow: rgba(227, 132, 95, 0.24);
-  }
-  :root[data-theme='dracula'] {
-    --border: rgba(248, 248, 242, 0.13); /* #f8f8f2 @ 13% */
-    --border-strong: rgba(248, 248, 242, 0.24); /* #f8f8f2 @ 24% */
-    --glow: rgba(189, 147, 249, 0.26); /* --coral #bd93f9 @ 26% */
+  @media screen {
+    :root[data-theme='night'] {
+      --border: rgba(244, 238, 226, 0.13);
+      --border-strong: rgba(244, 238, 226, 0.24);
+      --glow: rgba(227, 132, 95, 0.24);
+    }
+    :root[data-theme='dracula'] {
+      --border: rgba(248, 248, 242, 0.13); /* #f8f8f2 @ 13% */
+      --border-strong: rgba(248, 248, 242, 0.24); /* #f8f8f2 @ 24% */
+      --glow: rgba(189, 147, 249, 0.26); /* --coral #bd93f9 @ 26% */
+    }
   }
 }
 
@@ -1021,7 +1023,7 @@ code {
   font-family: var(--font-mono);
 }
 @media print {
-  /* The code too: Prism's sheet sets its own
+  /* The `code` by name: Prism's sheet sets `white-space` on it as well as on its `pre`
      (https://github.com/PrismJS/prism/blob/v1.30.0/themes/prism-tomorrow.css#L14). */
   .prose pre,
   .prose pre code {

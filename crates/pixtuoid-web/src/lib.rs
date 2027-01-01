@@ -164,8 +164,9 @@ pub struct Office {
     theme: &'static Theme,
     /// The cutaway at the pack's densest art, which the browser upscales.
     fit: PixelFit,
-    /// Who sets the office's words: its page, or no one. Never the frame: this
-    /// wasm carries no pixel font, so its letters would draw as boxes.
+    /// Who sets the office's text: its page, in the DOM overlay, or no one.
+    /// Never the frame: this wasm carries no pixel font, so its letters would
+    /// draw as boxes.
     world_text: WorldText,
     reducer: Reducer,
     show: Show,
@@ -213,8 +214,8 @@ const MIN_UPSCALE: u16 = 2;
 
 #[wasm_bindgen]
 impl Office {
-    /// Build an office seeded with `seed` (drives the layout variant), with
-    /// nowhere for words to hang: its page lays none.
+    /// Build an office seeded with `seed` (drives the layout variant), whose
+    /// page lays no overlay, so nothing hangs in it for one.
     ///
     /// # Errors
     ///
@@ -225,13 +226,13 @@ impl Office {
             .map_err(|e| JsError::new(&format!("{e:#}")))
     }
 
-    /// [`Office::new`]'s, whose page lays its words from
+    /// [`Office::new`]'s, whose page lays the overlay of
     /// [`Office::overlay_json`].
     ///
     /// # Errors
     ///
     /// If the bundled sprite pack fails to parse.
-    pub fn with_words(seed: u32) -> Result<Office, JsError> {
+    pub fn with_overlay(seed: u32) -> Result<Office, JsError> {
         Self::on_screen(seed, page_clock(), Show::Hero(None), WorldText::HALF_BLOCKS)
             .map_err(|e| JsError::new(&format!("{e:#}")))
     }
@@ -908,24 +909,24 @@ mod tests {
     /// The hero [`office`] draws.
     const SEED: u32 = 1;
 
-    /// The hero's, whose page lays its words.
+    /// The hero's, whose page lays the overlay.
     fn office() -> Office {
-        Office::with_words(SEED).unwrap()
+        Office::with_overlay(SEED).unwrap()
     }
 
-    /// The board and the plates hang only where a page sets their words, so no
-    /// other office shows an empty one.
+    /// The board and the plates hang only where a page lays the overlay that
+    /// fills them, so no other office shows an empty one.
     #[test]
-    fn an_office_whose_page_lays_no_words_hangs_nothing_for_them() {
+    fn an_office_whose_page_lays_no_overlay_hangs_nothing_for_one() {
         let first = |mut o: Office| {
             o.step(T0_MS, 160, 96);
             o.frame().to_vec()
         };
-        let wordless: [fn(u32) -> Result<Office, JsError>; 2] = [Office::new, Office::journey];
-        for open in wordless {
-            let set_by = |words| {
+        let without: [fn(u32) -> Result<Office, JsError>; 2] = [Office::new, Office::journey];
+        for open in without {
+            let set_by = |world_text| {
                 let mut o = open(SEED).unwrap();
-                o.world_text = words;
+                o.world_text = world_text;
                 first(o)
             };
             let shown = first(open(SEED).unwrap());

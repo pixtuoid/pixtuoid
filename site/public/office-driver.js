@@ -65,7 +65,7 @@ const WASM_INIT_BACKOFF_MS = 400;
 // loaded clears the memo, so a later consumer starts a fresh one (#671). Resolves to
 // `{ offThread, open(seed, canvas, opts) }`; `open` resolves to the office's handle, whose `frame`, `call` and
 // `warmAudio` are office-host.js's ops of those names, and whose `journey` (`{ lines, jumpMs }`) a journey office
-// carries. `opts` holds the `journey` or `words` of office-host.js's `open`.
+// carries. `opts` holds the `journey` or `overlay` of office-host.js's `open`.
 export function officeHost() {
   if (!window.__pixOfficeHost) {
     const host = startHost(HOST_URL, WASM_JS_URL);
@@ -213,13 +213,12 @@ export function quietInstant(t) {
 // walks play only forward, so a clock set back would stop them until it caught up.
 export function nextHour(hour, reached) {
   const from = new Date(reached);
-  // Built for its own day, since a clock change can move the hour on one of the two.
-  const on = (date) =>
-    quietInstant(
-      +new Date(from.getFullYear(), from.getMonth(), date, hour, Math.round((hour % 1) * 60))
-    );
-  const today = on(from.getDate());
-  return today < reached ? on(from.getDate() + 1) : today;
+  const minutes = Math.round((hour % 24) * 60);
+  // Each day's own, since a clock change can move the hour on one of them or skip it.
+  const on = (days) =>
+    quietInstant(+new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 0, minutes));
+  const reads = (t) => new Date(t).getHours() * 60 + new Date(t).getMinutes() === minutes;
+  return [0, 1, 2].map(on).find((t) => t >= reached && reads(t));
 }
 
 // "Compute reduction gain to be compressor gain multiplied by the return value of computing the makeup gain",

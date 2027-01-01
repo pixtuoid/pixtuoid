@@ -1257,6 +1257,52 @@ test('every ♩ lane and one-shot reaches the speakers only through the limiter 
   expect(errors()).toEqual([]);
 });
 
+/** Has the page take its tab for a hidden one: `document.hidden` is read-only, so it is shadowed. */
+const hideTab = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
+    Object.defineProperty(document, 'visibilityState', {
+      get: () => 'hidden',
+      configurable: true,
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+test('muting the ♩ drops the keys a hidden tick had queued ahead', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __leftQueued?: number };
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    const ahead = new Set<AudioBufferSourceNode>();
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      Reflect.apply(start, this, [when, ...rest]);
+      if (when - this.context.currentTime < 0.1) return;
+      ahead.add(this);
+      // Once the tick has queued all of its own.
+      setTimeout(() => {
+        if (w.__leftQueued !== undefined) return;
+        document.getElementById('office-audio')!.click();
+        w.__leftQueued = ahead.size;
+      });
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      ahead.delete(this);
+      Reflect.apply(stop, this, args);
+    };
+  });
+  await gotoLive(page);
+  await page.locator('#office-audio').click();
+  await hideTab(page);
+  const leftQueued = await page.waitForFunction(
+    () => {
+      const { __leftQueued } = window as unknown as { __leftQueued?: number };
+      return __leftQueued === undefined ? null : { count: __leftQueued };
+    },
+    undefined,
+    { timeout: 60_000 }
+  );
+  expect(await leftQueued.jsonValue()).toEqual({ count: 0 });
+});
+
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({
   page,
 }) => {
@@ -1282,15 +1328,7 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
   const liveFires = () =>
     page.evaluate(() => (window as unknown as { __onairLive: number }).__onairLive);
   const baseline = await liveFires();
-  // simulate a hidden tab (document.hidden is read-only — shadow it)
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', {
-      get: () => 'hidden',
-      configurable: true,
-    });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  await hideTab(page);
   await expect
     .poll(
       () =>
@@ -2446,18 +2484,21 @@ test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, t
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
 });
 
-test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
-  browser,
-}) => {
-  const context = await browser.newContext(SYNC_MOTION);
-  const page = await context.newPage();
-  await page.addInitScript(() => {
+const blockSiteData = (page: Page) =>
+  page.addInitScript(() => {
     const blocked = () => {
       throw new DOMException('persistence blocked', 'SecurityError');
     };
     Storage.prototype.getItem = blocked;
     Storage.prototype.setItem = blocked;
   });
+
+test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await blockSiteData(page);
   await page.goto('./');
   await page.locator('[data-floor-toggle]').click();
   await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
@@ -2744,26 +2785,38 @@ test('Escape undoes the typed egg alone: an override and the after-hours note st
   await expect(note).toBeVisible();
 });
 
+// Playwright turns the back/forward cache off, so the restore is its event alone
+// (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L72).
+const restore = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+
 test('a page the back/forward cache restores takes the theme saved since it was left', async ({
   page,
 }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./how-it-works/');
-  // Playwright turns the cache off, so the restore is its event alone
-  // (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L72).
-  const restoreWith = (theme: string) =>
-    page.evaluate((saved) => {
-      localStorage.setItem('pix-theme', saved);
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-    }, theme);
   for (const [theme, label] of [
     ['night', 'Switch to day'],
     ['day', 'Switch to night'],
   ]) {
-    await restoreWith(theme);
+    await page.evaluate((saved) => localStorage.setItem('pix-theme', saved), theme);
+    await restore(page);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect(page.locator('#theme-toggle')).toHaveAttribute('aria-label', label);
   }
+});
+
+test('with site data blocked, a page the back/forward cache restores keeps the theme picked on it', async ({
+  page,
+}) => {
+  await blockSiteData(page);
+  await page.goto('./how-it-works/');
+  await page.locator('#theme-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+  await restore(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
 test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
@@ -2869,14 +2922,15 @@ test('a tab stop of a doc page shows its focus ring between the bars fixed over 
       if (!el.closest('main')) return null;
       const box = el.getBoundingClientRect();
       const ring = parseFloat(getComputedStyle(el).getPropertyValue('--focus-ring-room'));
-      // Less the bar's hairline, which takes a pixel of the ring's four.
+      // Less the bar's hairline, which takes a pixel of the ring's room.
       const top = document.querySelector('.nav')!.clientHeight;
       const bottom = document.querySelector('.statusline')!.getBoundingClientRect().top;
       // A table taller than the room between the bars can't show both its ends.
       if (box.height + 2 * ring > bottom - top) return '';
       const clear = Math.min(box.top - ring - top, bottom - box.bottom - ring);
-      // A scroll rounds to a whole pixel.
-      return clear <= -1 ? el.textContent!.trim() : '';
+      // Chromium rounds a scroll to a whole pixel, so an edge lands up to half of one short
+      // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/scroll/scrollable_area.cc#620).
+      return clear < -0.5 ? el.textContent!.trim() : '';
     });
   for (const [key, from] of [
     ['Tab', 'first'],
@@ -3101,7 +3155,7 @@ for (const still of [
   'a page paused before the demo boots',
   'a page paused while the demo boots',
 ] as const) {
-  test(`VIBING on ${still}: each control draws one still of its office`, async ({ page }) => {
+  test(`VIBING on ${still}: a control draws one still of its office`, async ({ page }) => {
     const errors = watchErrors(page);
     const frames = await recordVibingFrames(page);
     const stage = page.locator('[data-stage="vibing"]');
@@ -3133,13 +3187,16 @@ for (const still of [
     };
     await stage.locator('.osd__chip[data-weather="snow"]').click();
     await drawsOneStill('a weather chip');
-    const [opened, drawn] = await frames();
-    const poster = media.find((job) => job.id === 'vibing-poster')!;
-    expect(drawn.now - opened.now, 'an empty room').toBeGreaterThanOrEqual(poster.advance_ms!);
-    await stage.locator('.osd__chip[data-theme="cyberpunk"]').click();
-    await drawsOneStill('a theme chip');
-    await stage.locator('[data-vibing-time]').press('End');
-    await drawsOneStill('the clock');
+    // The rest is the same code whatever stopped the loop.
+    if (still === 'reduced motion') {
+      const [opened, drawn] = await frames();
+      const poster = media.find((job) => job.id === 'vibing-poster')!;
+      expect(drawn.now - opened.now, 'an empty room').toBeGreaterThanOrEqual(poster.advance_ms!);
+      await stage.locator('.osd__chip[data-theme="cyberpunk"]').click();
+      await drawsOneStill('a theme chip');
+      await stage.locator('[data-vibing-time]').press('End');
+      await drawsOneStill('the clock');
+    }
     expect(errors()).toEqual([]);
   });
 }
