@@ -103,8 +103,11 @@ pub(crate) const HOOK_BIN: &str = "pixtuoid-hook";
 /// [`super::resolve_hook_binary`] absolutizes it first, since a relative value embedded
 /// into a CLI's config would silently never fire from another cwd.
 pub(crate) fn default_hook_binary() -> Result<PathBuf> {
-    let on_path = which::which_all(HOOK_BIN).into_iter().flatten();
-    default_hook_binary_from(on_path, &running_exe_dir()?)
+    default_hook_binary_from(shims_on_path(), &running_exe_dir()?)
+}
+
+fn shims_on_path() -> impl Iterator<Item = PathBuf> {
+    which::which_all(hook_sibling_name()).into_iter().flatten()
 }
 
 /// This install's shim, else the first on PATH. That one can be another install's, of
@@ -141,8 +144,8 @@ fn running_exe_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("exe has no parent"))
 }
 
-/// The hook binary's filename next to the running exe: a spawn without a shell needs
-/// the real PE name; PATHEXT is a shell behavior we must not rely on.
+/// The shim's file name, beside the running exe and on PATH. On Windows a start with no
+/// shell takes only an `.exe`, and PATHEXT finds a script for the bare name too.
 pub(crate) fn hook_sibling_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
 }
@@ -817,6 +820,19 @@ mod tests {
         std::fs::write(&sibling, "").unwrap();
         assert_eq!(find(Some(other)).unwrap(), sibling);
         assert_eq!(find(None).unwrap(), sibling);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_script_on_path_is_no_shim() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join(format!("{HOOK_BIN}.cmd")), "").unwrap();
+        temp_env::with_var("PATH", Some(dir.path()), || {
+            assert_eq!(shims_on_path().next(), None);
+            let exe = dir.path().join(hook_sibling_name());
+            std::fs::write(&exe, "").unwrap();
+            assert_eq!(shims_on_path().next(), Some(exe));
+        });
     }
 
     #[cfg(unix)]
