@@ -255,9 +255,9 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
                     tool_use_id,
                     tool_name,
                     turn,
-                    // A patch codex takes out of a shell command: no `PostToolUse`
-                    // reports it failed, and the rollout holds the command alone
-                    // (`codex-rs/hooks/src/schema.rs:300-302` at rust-v0.180.0).
+                    // A patch codex takes out of a shell command runs under an id of
+                    // its own (`codex-rs/core/src/tools/handlers/apply_patch.rs:533`
+                    // at rust-v0.180.0), which its success alone ends.
                     parent_tool_use_id: non_empty(obj, "parent_tool_use_id").map(str::to_owned),
                 });
                 evs.extend(wait);
