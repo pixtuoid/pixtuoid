@@ -439,8 +439,9 @@ pub(super) async fn walk_jsonl(
     let claim = || first_claim(path, decoders, source);
     let mut first = (cursor_now == 0).then(claim);
     if let Some(past) = past {
-        // Sidecar lines alone too: the read after them showed the session at work.
-        let past = Lines {
+        // Sidecar lines alone too, which Claude Code 2.1.358 writes apart from a new
+        // session's first line of work: this read holds that line.
+        let past = SpanRead {
             shows_activity: true,
             ..past
         };
@@ -466,7 +467,7 @@ async fn read_span(
     span: Range<u64>,
     source: &Arc<str>,
     decoders: SourceDecoders,
-) -> Option<Lines> {
+) -> Option<SpanRead> {
     let read = {
         let (path, source) = (path.to_path_buf(), source.clone());
         move || read_lines(&path, span, &source, decoders)
@@ -486,14 +487,14 @@ async fn read_span(
 /// else on `first`.
 async fn send_read(
     path: &Path,
-    read: Lines,
+    read: SpanRead,
     mut first: Option<Registration>,
     replays: bool,
     decoders: SourceDecoders,
     ctx: &WatchCtx<'_>,
 ) {
     let WatchCtx { seen, tx, .. } = ctx;
-    let Lines {
+    let SpanRead {
         decoded,
         mut folder_fields,
         shows_activity,
@@ -562,9 +563,9 @@ async fn send_read(
     }
 }
 
-/// The whole lines of one read.
+/// What one read decoded of its whole lines, and where it ended.
 #[derive(Default)]
-pub(super) struct Lines {
+pub(super) struct SpanRead {
     decoded: Vec<AgentEvent>,
     folder_fields: Option<FolderFields>,
     /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
@@ -581,7 +582,7 @@ pub(super) fn read_lines(
     span: Range<u64>,
     source: &str,
     decoders: SourceDecoders,
-) -> std::io::Result<Lines> {
+) -> std::io::Result<SpanRead> {
     use std::io::{BufReader, Read, Seek};
 
     let mut file = std::fs::File::open(path)?;
@@ -590,7 +591,7 @@ pub(super) fn read_lines(
     // Normalized like `id_derive`, or on Windows the hook key and the per-line
     // key disagree and every JSONL event lands on a phantom id.
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
-    let mut read = Lines::default();
+    let mut read = SpanRead::default();
     let taken = crate::source::admit::read_whole(file, |line| {
         let Ok(line) = line else {
             warn!(path = ?path, "non-utf8 line skipped");
