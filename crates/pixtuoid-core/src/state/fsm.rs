@@ -58,7 +58,8 @@ pub(crate) struct SettleCtx {
     /// The item of the slot's newest call that started and has not ended, a
     /// Task it dispatched included.
     pub(crate) in_flight: Option<ToolUse>,
-    /// The slot's open turn shows it working (`SourceCaps::brackets_turns`).
+    /// The slot's open turn, or a child's whole run, shows it working
+    /// (`SourceCaps::brackets_turns`).
     pub(crate) turn_shown: bool,
 }
 

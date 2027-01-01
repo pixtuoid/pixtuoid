@@ -163,7 +163,7 @@ agents:
       floor: 0
       index: 1
     tool_call_count: 1
-    running_ms: 0
+    running_ms: 1000
     unknown_cwd: false
     parent_id: 4793496948666765799
 floor_capacities:
