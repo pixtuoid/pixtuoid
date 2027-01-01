@@ -551,6 +551,20 @@ pub(super) async fn walk_jsonl(
             replaying,
         })
     };
+    // `Sight::registers` shows no replayed life that is over; neither is a child's,
+    // which would walk in only to leave.
+    let over = |child: &AgentId| {
+        let said = decoded.iter().filter(|ev| ev.agent_id() == *child);
+        *child != own && last_life(said, *child) == Some(Life::Ended)
+    };
+    let over: BTreeSet<AgentId> = match replays {
+        true => agents.iter().copied().filter(over).collect(),
+        false => BTreeSet::new(),
+    };
+    let walks_in = |ev: &AgentEvent| match ev {
+        AgentEvent::SessionStart { agent_id, .. } => !over.contains(agent_id),
+        _ => true,
+    };
     for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
         let verdict = last_life(&life, own);
         let registers = Sight::registers(
@@ -579,7 +593,7 @@ pub(super) async fn walk_jsonl(
         // sight.
         for ev in backlog(replays)
             .filter(|_| !replays || nth == 0)
-            .chain(life)
+            .chain(life.into_iter().filter(walks_in))
         {
             if tx.send((Transport::Jsonl, ev)).await.is_err() {
                 return;

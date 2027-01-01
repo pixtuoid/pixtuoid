@@ -5,6 +5,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::Drive;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -542,4 +543,46 @@ async fn a_resumed_session_is_live_at_first_sight() {
         .expect("first sight declares it");
     let exiting = fold.scene.agents.get(&id).map(|s| s.exiting_at);
     assert_eq!(exiting, Some(None), "{events:?}");
+}
+
+/// A copilot transcript holds its children's lives too. Attached to with one
+/// child over and one at work, only the one at work walks in.
+#[tokio::test]
+async fn a_replay_starts_no_child_that_it_also_ends() {
+    use pixtuoid_core::Reducer;
+
+    let (transcript, dir) = recorded("copilot", "background-subagent-hermetic");
+    let child_end = |e: &AgentEvent| match e {
+        AgentEvent::SessionEnd {
+            agent_id,
+            as_child: true,
+        } => Some(*agent_id),
+        _ => None,
+    };
+    let (head, tail) = split_before_last("copilot", &transcript, |e| child_end(e).is_some());
+    let drive = Drive::transcript_at("copilot", &transcript).expect("a transcript source");
+    let ended_in = |lines| -> Vec<_> {
+        let events = drive.lines(lines).events;
+        events.iter().filter_map(child_end).collect()
+    };
+    let (over, at_work) = (ended_in(&head), ended_in(&tail));
+    assert_eq!(
+        (over.len(), at_work.len()),
+        (1, 1),
+        "the recording's children"
+    );
+
+    let (root, _) = stage(&transcript, &dir, &text(&head));
+    let (tx, rx) = mpsc::channel(64);
+    let handle = spawn_copilot(root.path().to_path_buf(), tx);
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    let first_sight = a_first_sight_ends("copilot", &transcript, &head);
+    let events = fold.until("copilot", first_sight).await;
+    handle.abort();
+
+    let children: Vec<_> = (fold.scene.agents.values())
+        .filter(|slot| slot.parent_id.is_some())
+        .map(|slot| slot.agent_id)
+        .collect();
+    assert_eq!(children, at_work, "{events:?}");
 }
