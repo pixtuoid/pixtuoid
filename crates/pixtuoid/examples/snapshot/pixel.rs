@@ -448,6 +448,15 @@ mod tests {
         assert!(pixels(&classic) != pixels(&cutaway));
     }
 
+    /// The viewport a scene is staged on, [`crate::encode::drawn_layout`]'s.
+    #[test]
+    fn the_pixel_office_has_the_half_blocks_viewport() {
+        let pack = Arc::new(pixtuoid_scene::pack::load_bundled_pack().unwrap());
+        let office = PixelOffice::of_draw_frame(&pack, (COLS, ROWS), LookKind::Cutaway).unwrap();
+        let size = office.fit.logical();
+        assert_eq!((size.w, size.h), scene_buf_size(COLS, ROWS));
+    }
+
     /// `frame_px` puts a point of the layout where `paint` puts its pixel.
     #[test]
     fn frame_px_lands_where_paint_puts_the_point() {

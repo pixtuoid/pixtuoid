@@ -103,7 +103,6 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         const h = new Date().getHours();
         return h >= 19 || h < 7;
       };
-      window.__pixTheme = { KEY: themeKey, BG: themeBG };
       // Runs `swap` under a view transition, unless motion is reduced or the browser has none. A second one
       // skips the first, whose `ready` rejects if it had not begun to animate
       // (https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition); an error `swap` throws
@@ -259,39 +258,58 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           } catch (e) {}
         },
       };
+      // The page's theme, which changes only through here.
       (function () {
         const root = document.documentElement;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        let forced = new URLSearchParams(location.search).get('theme'); // until the visitor picks here
+        let picked = null; // the pick, for when storage throws, as `keysOn` is
         function ok(v) {
           return validThemes.indexOf(v) !== -1;
         }
-        function resolveTheme() {
+        function saved() {
           try {
-            const forced = new URLSearchParams(location.search).get('theme');
-            const pick = ok(forced) ? forced : localStorage.getItem(themeKey);
-            // Until the visitor chooses a theme the site follows their local time,
-            // like the office lighting — but the clock only ever turns night ON, so
-            // a dark-preference user still keeps night at noon.
-            const afterHours = window.__pixNight();
-            const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            root.dataset.theme = ok(pick) ? pick : afterHours || sysDark ? 'night' : 'day';
-            // clock-forced (not chosen, not system) → the footer explains itself
-            if (!ok(pick) && afterHours && !sysDark) root.dataset.clockNight = '1';
-            else delete root.dataset.clockNight;
+            return localStorage.getItem(themeKey);
           } catch (e) {
-            /* site data is blocked: the page keeps the theme it has, the markup's or the visitor's pick */
+            return picked;
           }
-          document
-            .querySelector('meta[name="theme-color"]')
-            .setAttribute('content', themeBG[root.dataset.theme]);
         }
-        resolveTheme();
+        function show(theme) {
+          root.dataset.theme = theme;
+          meta.setAttribute('content', themeBG[theme]);
+          document.dispatchEvent(new CustomEvent('pix:theme'));
+        }
+        function resolve() {
+          const pick = ok(forced) ? forced : saved();
+          // Until the visitor chooses a theme the site follows their local time,
+          // like the office lighting — but the clock only ever turns night ON, so
+          // a dark-preference user still keeps night at noon.
+          const afterHours = window.__pixNight();
+          const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          // clock-forced (not chosen, not system) → the footer explains itself
+          if (!ok(pick) && afterHours && !sysDark) root.dataset.clockNight = '1';
+          else delete root.dataset.clockNight;
+          show(ok(pick) ? pick : afterHours || sysDark ? 'night' : 'day');
+        }
+        window.__pixTheme = {
+          show: show,
+          resolve: resolve,
+          pick: function (theme) {
+            forced = null;
+            picked = theme;
+            try {
+              localStorage.setItem(themeKey, theme);
+            } catch (e) {}
+            delete root.dataset.clockNight; // the visitor chose, not the clock
+            show(theme);
+          },
+        };
+        resolve();
         // No script runs again on a page the back/forward cache restores
         // (https://web.dev/articles/bfcache#observe-page-restored), and another page may
         // have saved a theme since it was left.
         window.addEventListener('pageshow', function (e) {
-          if (!e.persisted) return;
-          resolveTheme();
-          document.dispatchEvent(new CustomEvent('pix:theme'));
+          if (e.persisted) resolve();
         });
       })();
     </script>
@@ -364,7 +382,6 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
         const reduce = reduceMQ.matches;
 
-        const themeMeta = document.querySelector('meta[name="theme-color"]');
         // The favicon and the on-page nav/footer marks are one asset pair; each
         // path is derived from the current href so the Pages base-path holds.
         const fav = document.getElementById('favicon');
@@ -381,11 +398,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           });
         }
         syncBrand();
-        document.addEventListener('pix:theme', function () {
-          const t = document.documentElement.dataset.theme;
-          themeMeta.setAttribute('content', window.__pixTheme.BG[t]);
-          syncBrand();
-        });
+        document.addEventListener('pix:theme', syncBrand);
 
         // defer until after boot so the CRT doesn't power on hidden behind the
         // boot overlay (#119)
@@ -418,30 +431,23 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           s.removeProperty('--amber');
         }
         let buf = '';
-        let beforeEgg = null; // the theme the typed egg covers, for Escape to put back
-        // notify the Nav toggle too, or Escape / the dracula egg leave its
-        // icon and aria-label inverted
-        const setTheme = function (t) {
-          document.documentElement.dataset.theme = t;
-          document.dispatchEvent(new CustomEvent('pix:theme'));
-        };
+        let egg = false; // the typed egg covers the page's own theme
         document.addEventListener('keydown', function (e) {
-          const theme = document.documentElement.dataset.theme;
           if (e.key === 'Escape') {
             if (!window.__pixKeys.claimable(e)) return;
             clearRetint();
-            if (theme === 'dracula' && beforeEgg) setTheme(beforeEgg);
-            beforeEgg = null;
+            if (egg) window.__pixTheme.resolve();
+            egg = false;
             return;
           }
           // WCAG 2.1.4 covers a typed sequence too
           // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts#intent)
           if (!window.__pixKeys.charShortcut(e)) return;
           buf = (buf + e.key.toLowerCase()).slice(-7);
-          if (buf.indexOf('dracula') !== -1 && theme !== 'dracula') {
+          if (buf.indexOf('dracula') !== -1) {
             clearRetint();
-            beforeEgg = theme;
-            setTheme('dracula');
+            egg = true;
+            window.__pixTheme.show('dracula');
           }
         });
       })();

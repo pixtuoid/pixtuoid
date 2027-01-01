@@ -430,9 +430,10 @@ pub(crate) fn draw_frame(
     Ok(None)
 }
 
-/// The layout [`draw_frame`] draws its half-block floor on at `cols`×`rows`,
-/// for a scene staged before the first frame: on any other, what is staged by
-/// index lands on the wrong desk or waypoint.
+/// The layout [`draw_frame`] draws its floor on at `cols`×`rows`, in either
+/// look (`the_pixel_office_has_the_half_blocks_viewport`), for a scene staged
+/// before the first frame: on any other, what is staged by index lands on the
+/// wrong desk or waypoint.
 pub(crate) fn drawn_layout(cols: u16, rows: u16) -> Option<SceneLayout> {
     let (w, h) = pixtuoid::dev::scene_buf_size(cols, rows);
     SceneLayout::compute(Viewport::full(w, h), None, floor_seed(0))

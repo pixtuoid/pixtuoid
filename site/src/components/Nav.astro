@@ -80,13 +80,7 @@ const { floating = false } = Astro.props;
         root.style.removeProperty('--amber');
         // any dark theme (night OR dracula) → day, matching the "Switch to day"
         // label so dracula has a one-click path back
-        const next = root.dataset.theme === 'day' ? 'night' : 'day';
-        root.dataset.theme = next;
-        delete root.dataset.clockNight; // the visitor chose, not the clock
-        try {
-          localStorage.setItem(window.__pixTheme.KEY, next);
-        } catch (e) {}
-        document.dispatchEvent(new CustomEvent('pix:theme'));
+        window.__pixTheme.pick(root.dataset.theme === 'day' ? 'night' : 'day');
       });
 
     // `focusFirst` moves focus into the revealed panel so a menu that renders

@@ -213,7 +213,7 @@ export function quietInstant(t) {
 // walks play only forward, so a clock set back would stop them until it caught up.
 export function nextHour(hour, reached) {
   const from = new Date(reached);
-  const minutes = Math.round((hour % 24) * 60);
+  const minutes = (hour % 24) * 60;
   // Each day's own, since a clock change can move the hour on one of them or skip it.
   const on = (days) =>
     quietInstant(+new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 0, minutes));

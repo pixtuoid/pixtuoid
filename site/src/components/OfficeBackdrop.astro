@@ -781,8 +781,9 @@ const officeDriverUrl = asset('office-driver.js');
         audioDisable();
       }
     }
-    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one plays every node queued
-    // against it on resume, so nothing is scheduled while it is, and what a tick queued ahead is dropped.
+    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one's clock stands still
+    // (https://www.w3.org/TR/webaudio-1.1/#dom-audiocontext-suspend), so what is queued against it plays on resume:
+    // nothing is scheduled while it is, and what a tick queued ahead is dropped.
     function audible() {
       return audioPlaying && !paused && live;
     }

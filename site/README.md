@@ -98,7 +98,7 @@ judge the rest. `.github/workflows/pages.yml` deploys.
     in (capped), then `pix:hired` flashes the statusline's receipt.
   - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme`,
     `__pixScrollspy()`, `__pixTransition()`, `__pixPlay()`, `__pixTabs()` and
-    `__pixKeys`. Never derive the night window, the theme's background map, the
+    `__pixKeys`. Never derive the night window, the page's theme, the
     section being read, a view transition's guard, a refused clip's controls, a
     tab list's keys and mark or a key shortcut's guard again inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor

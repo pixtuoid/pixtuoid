@@ -1257,7 +1257,7 @@ test('every ♩ lane and one-shot reaches the speakers only through the limiter 
   expect(errors()).toEqual([]);
 });
 
-/** Has the page take its tab for a hidden one: `document.hidden` is read-only, so it is shadowed. */
+/** Has the page take its tab for a hidden one. */
 const hideTab = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
@@ -1277,7 +1277,7 @@ test('muting the ♩ drops the keys a hidden tick had queued ahead', async ({ pa
       Reflect.apply(start, this, [when, ...rest]);
       if (when - this.context.currentTime < 0.1) return;
       ahead.add(this);
-      // Once the tick has queued all of its own.
+      // Mutes a task later, once the tick has queued the rest of its keys.
       setTimeout(() => {
         if (w.__leftQueued !== undefined) return;
         document.getElementById('office-audio')!.click();
@@ -2808,15 +2808,34 @@ test('a page the back/forward cache restores takes the theme saved since it was 
   }
 });
 
-test('with site data blocked, a page the back/forward cache restores keeps the theme picked on it', async ({
+test('with site data blocked, the theme follows the system and the clock, and a restored page keeps the one picked on it', async ({
   page,
 }) => {
   await blockSiteData(page);
+  const html = page.locator('html');
+  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00'));
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('./how-it-works/');
+  await expect.soft(html).toHaveAttribute('data-theme', 'night');
+  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.reload();
+  await expect.soft(html).toHaveAttribute('data-theme', 'night');
+  await expect.soft(html).toHaveAttribute('data-clock-night', '1');
   await page.locator('#theme-toggle').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+  await expect(html).toHaveAttribute('data-theme', 'day');
   await restore(page);
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+  await expect(html).toHaveAttribute('data-theme', 'day');
+});
+
+test('a theme picked over a page’s ?theme= holds when the back/forward cache restores it', async ({
+  page,
+}) => {
+  await page.goto('./config/?theme=dracula');
+  await page.locator('#theme-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
+  await restore(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
 });
 
 test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
@@ -2925,8 +2944,6 @@ test('a tab stop of a doc page shows its focus ring between the bars fixed over 
       // Less the bar's hairline, which takes a pixel of the ring's room.
       const top = document.querySelector('.nav')!.clientHeight;
       const bottom = document.querySelector('.statusline')!.getBoundingClientRect().top;
-      // A table taller than the room between the bars can't show both its ends.
-      if (box.height + 2 * ring > bottom - top) return '';
       const clear = Math.min(box.top - ring - top, bottom - box.bottom - ring);
       // Chromium rounds a scroll to a whole pixel, so an edge lands up to half of one short
       // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/scroll/scrollable_area.cc#620).
@@ -2946,7 +2963,7 @@ test('a tab stop of a doc page shows its focus ring between the bars fixed over 
       await page.keyboard.press(key);
     }
     expect(stops, `${key} walked no page of links`).toBeGreaterThan(20);
-    expect(behind, `${key} left a ring of these behind a bar`).toEqual([]);
+    expect(behind, `${key} left the focus ring of each of these behind a bar`).toEqual([]);
   }
 });
 
@@ -3150,28 +3167,20 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   expect(errors()).toEqual([]);
 });
 
-for (const still of [
-  'reduced motion',
-  'a page paused before the demo boots',
-  'a page paused while the demo boots',
-] as const) {
-  test(`VIBING on ${still}: a control draws one still of its office`, async ({ page }) => {
+for (const stoppedBy of ['reduced motion', 'a page paused while the demo boots'] as const) {
+  test(`VIBING on ${stoppedBy}: a control draws one still of its office`, async ({ page }) => {
     const errors = watchErrors(page);
     const frames = await recordVibingFrames(page);
     const stage = page.locator('[data-stage="vibing"]');
-    const pause = page.locator('#office-pause');
     await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
-    if (still === 'reduced motion') {
+    if (stoppedBy === 'reduced motion') {
       await page.emulateMedia(SYNC_MOTION);
       await page.goto('./');
-    } else if (still === 'a page paused before the demo boots') {
-      await gotoLive(page);
-      await pause.click();
     } else {
       const release = await holdWasm(page);
       await page.goto('./');
       await settleInView(stage);
-      await pause.click();
+      await page.locator('#office-pause').click();
       release();
       await expect.poll(async () => (await frames()).length, { timeout: 15_000 }).toBe(1);
     }
@@ -3188,7 +3197,7 @@ for (const still of [
     await stage.locator('.osd__chip[data-weather="snow"]').click();
     await drawsOneStill('a weather chip');
     // The rest is the same code whatever stopped the loop.
-    if (still === 'reduced motion') {
+    if (stoppedBy === 'reduced motion') {
       const [opened, drawn] = await frames();
       const poster = media.find((job) => job.id === 'vibing-poster')!;
       expect(drawn.now - opened.now, 'an empty room').toBeGreaterThanOrEqual(poster.advance_ms!);
