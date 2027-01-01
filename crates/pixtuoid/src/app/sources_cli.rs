@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn outcome_envelope_is_the_id_outcome_raycast_contract() {
-        let kept = Made::new("codewhale", true, WireOutcome::NoOp, false, None, None);
+        let kept = Made::new("codewhale", true, WireOutcome::NoOp, None, None);
         let rows = vec![
             OutcomeRow::new("codewhale", &Ok(kept)),
             OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
@@ -164,17 +164,15 @@ mod tests {
     }
 
     /// What a change still asks or warns of rides under its row: a connect
-    /// isn't always the last step, and a hook off PATH or a plugin left
-    /// registered never fires.
+    /// isn't always the last step, and a plugin left registered never fires.
     #[test]
     fn a_changes_notes_ride_under_its_row() {
         let step = "restart it";
-        let dsh = Made::new("dsh", true, WireOutcome::Connected, true, Some(step), None);
+        let dsh = Made::new("dsh", true, WireOutcome::Connected, Some(step), None);
         let codex = Made::new(
             "codex",
             false,
             WireOutcome::Disconnected,
-            false,
             None,
             Some("codex"),
         );
@@ -186,7 +184,6 @@ mod tests {
             ]),
             [
                 "dsh: connected",
-                "  \u{21b3} \u{26a0} pixtuoid-hook under no absolute PATH entry",
                 "  \u{21b3} restart it",
                 &format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "codex: disconnected",
@@ -201,7 +198,7 @@ mod tests {
     /// sessions the user already restarted.
     #[test]
     fn a_change_that_changed_nothing_is_its_row_alone() {
-        let kept = Made::new("dsh", true, WireOutcome::NoOp, false, None, None);
+        let kept = Made::new("dsh", true, WireOutcome::NoOp, None, None);
         assert_eq!(
             text_lines(&[OutcomeRow::new("dsh", &Ok(kept))]),
             ["dsh: no_op"]

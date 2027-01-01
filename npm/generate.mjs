@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 // The launcher's own naming, so each package lands where it looks.
-import { packageName } from "./pixtuoid/bin/resolve.js";
+import { packageName } from "./pixtuoid/bin/names.js";
 import { tableField, workspacePackageField } from "../site/config/workspace-package.mjs";
 
 // Must stay equal to release.yml's build matrix; npm/generate.test.mjs pins that,

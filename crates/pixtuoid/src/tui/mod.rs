@@ -1654,7 +1654,7 @@ mod apply_key_action_tests {
 
         h.open_gate(false);
         h.settle();
-        let gone = Changed::new("codex", false, Outcome::Disconnected, false, None, None);
+        let gone = Changed::new("codex", false, Outcome::Disconnected, None, None);
         assert_eq!(h.ui.connection.last_result, Some(gone.line(name("codex"))));
         let codex = h.ui.connection.rows.iter().find(|r| r.source_id == "codex");
         assert!(codex.is_some_and(|r| r.state == crate::sources::ConnState::Disconnected));

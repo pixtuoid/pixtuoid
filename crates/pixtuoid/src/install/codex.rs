@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::install::host_plugin::{self, NAME};
 use crate::install::target::{CliConfig, HostRegistration, PluginCopy, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::SchemaParse;
 use crate::install::{io, merge};
 use pixtuoid_core::source::codex::{CodexHomeUnresolved, HOME_ENV};
 
@@ -99,20 +99,6 @@ pub(crate) fn detect_installed() -> bool {
     config_toml().is_ok_and(|p| crate::install::target::config_present(&p))
 }
 
-/// The Codex hook `command`, which Codex runs on Windows too unless the entry sets a
-/// `commandWindows`
-/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739>).
-/// The forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s.
-pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
-    // `_explicit` is Claude's bare-name-vs-absolute switch — Codex always
-    // embeds the absolute path, so the flag changes nothing here.
-    let p = merge::hook_path_str(resolved)?;
-    Ok(crate::install::hook_cmd::shell_hook_command(
-        p,
-        pixtuoid_core::source::codex::SOURCE_NAME,
-    ))
-}
-
 /// SECONDS, one value for every event: Codex lowers a `SessionEnd` that asks for more,
 /// and warns
 /// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1082-L1094>).
@@ -134,10 +120,6 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, CODEX_EVENTS)
-}
-
-pub(crate) fn installed_shim(content: &str) -> ShimRef {
-    verify_schema(content).shim
 }
 
 fn marketplace_manifest(root: &Path) -> PathBuf {
@@ -389,7 +371,7 @@ _pixtuoid = true
     }
 
     #[test]
-    fn every_event_runs_the_shim_with_no_matcher_and_reads_it_back() {
+    fn every_event_runs_the_shim_with_no_matcher() {
         let cmd = "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'";
         let doc: serde_json::Value = serde_json::from_str(&render_hooks(cmd).unwrap()).unwrap();
         let hooks = doc["hooks"].as_object().unwrap();
@@ -408,13 +390,6 @@ _pixtuoid = true
             doc.as_object().unwrap().keys().collect::<Vec<_>>(),
             ["hooks"],
             "Codex's `HooksFile` is `deny_unknown_fields` (`codex-rs/config/src/hook_config.rs` @ rust-v0.162.1)"
-        );
-        let v = verify_schema(&render_hooks(cmd).unwrap());
-        assert!(v.issues.is_empty(), "{:?}", v.issues);
-        #[cfg(unix)]
-        assert_eq!(
-            v.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
         );
     }
 
@@ -489,42 +464,6 @@ command = "/hand/written/pixtuoid-hook"
             parse(&cleaned.content).get("hooks").is_none(),
             "{}",
             cleaned.content
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
-        let cmd = hook_command(std::path::Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
-        assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codex");
-    }
-
-    #[test]
-    #[cfg(unix)]
-    fn hook_command_errors_on_non_utf8_path() {
-        use std::os::unix::ffi::OsStrExt;
-        let bad = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
-        assert!(hook_command(bad, false).is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_prefixes_source_for_valid_path() {
-        let cmd = hook_command(std::path::Path::new("/opt/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(cmd, "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn hook_command_quotes_path_with_spaces() {
-        let cmd = hook_command(
-            std::path::Path::new("/Users/Jane Doe/bin/pixtuoid-hook"),
-            false,
-        )
-        .unwrap();
-        assert_eq!(
-            cmd,
-            "PIXTUOID_SOURCE=codex '/Users/Jane Doe/bin/pixtuoid-hook'"
         );
     }
 

@@ -35,15 +35,14 @@ const TARGETS = [
 
 const POSIX = process.platform !== "win32";
 
-// A packaged binary's stand-in is a copy of Node, the one executable every host
-// has, handed this script as its first argument: it records its parent's pid and
-// name, its other arguments and its stdin where $RECORD names, and fails, which
-// the hook shim must not pass on. Windows has no `ps`.
+// The packaged binary's stand-in is a copy of Node, the one executable every host
+// has, handed this script as its first argument: it records its parent's pid, its
+// other arguments and its stdin where $RECORD names, and exits with a status that
+// the launcher must pass on.
 const FAKE_STATUS = 3;
 const RECORDER = `
-const parent = ${POSIX} ? require("child_process").execFileSync("ps", ["-o", "comm=", "-p", String(process.ppid)], { encoding: "utf8" }).trim() : "";
 const stdin = require("fs").readFileSync(0, "utf8");
-require("fs").writeFileSync(process.env.RECORD, JSON.stringify({ pid: process.ppid, parent, args: process.argv.slice(2), stdin }));
+require("fs").writeFileSync(process.env.RECORD, JSON.stringify({ parent: process.ppid, args: process.argv.slice(2), stdin }));
 process.exit(${FAKE_STATUS});
 `;
 
@@ -205,13 +204,11 @@ test("release.yml build matrix targets == npm TARGETS (npm ships every built pla
   );
 });
 
-test("the launcher runs the binaries generate.mjs packages for a shipped target", (t) => {
+test("the launcher runs the binary generate.mjs packages for a shipped target", (t) => {
   const shipped = TARGETS.find((tg) => tg.win === !POSIX);
   assert.ok(shipped, "the release ships no target of this host's kind");
   const { dir, npmDir, artifacts } = scaffold(t);
-  for (const shim of ["pixtuoid", "pixtuoid-hook"]) {
-    copyFileSync(process.execPath, join(artifacts, shipped.rust, shim + (shipped.win ? ".exe" : "")));
-  }
+  copyFileSync(process.execPath, join(artifacts, shipped.rust, shipped.win ? "pixtuoid.exe" : "pixtuoid"));
   assert.equal(run(npmDir, artifacts, "1.2.3").status, 0);
   // What `npm i -g pixtuoid` leaves on that target's host: the launcher
   // beside the one package whose os/cpu match.
@@ -231,37 +228,25 @@ test("the launcher runs the binaries generate.mjs packages for a shipped target"
     `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
     `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
 
-  // With execve the hook launcher leaves a shell, which the native shim's
-  // `cli_pid` looks past. Windows has no execve
-  // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
-  for (const [shim, execve, status, parent] of /** @type {const} */ ([
-    ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
-    ["pixtuoid-hook", true, 0, "a shell"],
-    ["pixtuoid", false, FAKE_STATUS, "the launcher"],
-    ["pixtuoid-hook", false, 0, "the launcher"],
-  ])) {
+  for (const execve of [true, false]) {
     writeFileSync(host, target + (execve ? "" : "process.execve = undefined;\n"));
-    const record = join(dir, `${shim}.record`);
+    const record = join(dir, "record");
     const r = spawnSync(
       process.execPath,
-      ["--require", host, join(modules, "pixtuoid", "bin", `${shim}.js`), recorder, "--source", "x"],
+      ["--require", host, join(modules, "pixtuoid", "bin", "pixtuoid.js"), recorder, "--source", "x"],
       {
         input: "payload",
         env: { PATH: process.env.PATH, HOME: dir, RECORD: record },
         encoding: "utf8",
       },
     );
-    const which = `${shim} ${execve ? "with" : "without"} execve`;
-    assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
-    assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
-    const { pid, parent: name, args, stdin } = JSON.parse(readFileSync(record, "utf8"));
-    // A shell in the launcher's place has its pid; one it started doesn't.
-    const found =
-      pid === process.pid ? "whoever ran the launcher"
-      : pid !== r.pid ? "a child of the launcher"
-      : /sh$/.test(name) ? "a shell"
-      : "the launcher";
-    assert.equal(found, POSIX ? parent : "the launcher", `${which}: the binary's parent, ${name}`);
-    assert.deepEqual({ args, stdin }, { args: ["--source", "x"], stdin: "payload" }, `${which} forwards argv and stdin`);
+    const which = execve ? "with execve" : "without execve";
+    assert.equal(r.status, FAKE_STATUS, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
+    assert.equal(r.stderr, "", `${which}: the launcher writes nothing of its own to stderr`);
+    const { parent, args, stdin } = JSON.parse(readFileSync(record, "utf8"));
+    // Windows has no execve
+    // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
+    assert.equal(parent, execve && POSIX ? process.pid : r.pid, `${which}: the binary's parent`);
+    assert.deepEqual({ args, stdin }, { args: ["--source", "x"], stdin: "payload" }, `${which}: argv and stdin`);
   }
 });

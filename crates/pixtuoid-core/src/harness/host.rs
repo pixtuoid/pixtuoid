@@ -123,7 +123,7 @@ impl SandboxEnv {
     pub fn new<'a>(
         dir: &Path,
         home_vars: impl IntoIterator<Item = &'a str>,
-        path_first: &[&Path],
+        path_first: Option<&Path>,
     ) -> std::io::Result<Self> {
         let at = |rel: &str| -> std::io::Result<OsString> {
             let d = dir.join(rel);
@@ -137,8 +137,8 @@ impl SandboxEnv {
         let host_path = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(
             path_first
-                .iter()
-                .map(|p| p.to_path_buf())
+                .map(Path::to_path_buf)
+                .into_iter()
                 .chain(std::env::split_paths(&host_path)),
         )
         .map_err(std::io::Error::other)?;
@@ -202,30 +202,18 @@ pub fn built(name: &str) -> std::io::Result<PathBuf> {
     }
 }
 
-/// `dir` made afresh, holding `shim`: Unix links it, and Windows, where a
-/// symlink needs privilege, copies it. The shim runs once there, at no
-/// endpoint, so no run's first hook is a cold exec of a new file: a CLI lost
-/// its first payload behind one.
+/// Runs `shim` once, at no endpoint, so no run's first hook is a cold exec of a new
+/// file: a CLI lost its first payload behind one.
 ///
 /// # Errors
 ///
-/// If `dir` cannot be made, or the shim placed or run.
+/// If `shim` cannot be run.
 #[cfg(feature = "native")]
-pub fn warmed_shim_dir(dir: &Path, shim: &Path) -> std::io::Result<()> {
-    remove_dir_if_present(dir)?;
-    std::fs::create_dir_all(dir)?;
-    let name = shim
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("the shim has no file name"))?;
-    let placed = dir.join(name);
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(shim, &placed)?;
-    #[cfg(windows)]
-    std::fs::copy(shim, &placed)?;
-    let mut warm = Command::new(&placed)
+pub fn warm_shim(shim: &Path) -> std::io::Result<()> {
+    let mut warm = Command::new(shim)
         .env_clear()
         .envs(inherited().filter_map(|k| std::env::var_os(k).map(|v| (k, v))))
-        .env(Endpoint::ENV, dir.join("nothing-listens"))
+        .env(Endpoint::ENV, shim.with_file_name("nothing-listens"))
         .stdin(Stdio::piped())
         .spawn()?;
     if let Some(mut stdin) = warm.stdin.take() {
@@ -905,7 +893,7 @@ mod tests {
                 ("ANTHROPIC_API_KEY", Some("sk-host")),
             ],
             || {
-                let env = SandboxEnv::new(d.path(), ["CODEX_HOME"], &[&first]).expect("env");
+                let env = SandboxEnv::new(d.path(), ["CODEX_HOME"], Some(&first)).expect("env");
                 for var in SANDBOX_HOMES
                     .iter()
                     .map(|(var, _)| *var)
@@ -934,16 +922,14 @@ mod tests {
     fn a_sandboxs_day_turns_at_utc_midnight_whatever_the_hosts_zone() {
         let d = tempfile::tempdir().expect("tempdir");
         temp_env::with_var("TZ", Some("America/Los_Angeles"), || {
-            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
+            let env = SandboxEnv::new(d.path(), [], None).expect("env");
             assert_eq!(env.var_os("TZ").and_then(|tz| tz.to_str()), Some("UTC"));
         });
     }
 
-    /// The built shim itself, run once before any CLI: a fresh copy, or a
-    /// first exec, is cold.
     #[cfg(all(unix, feature = "native"))]
     #[test]
-    fn a_shim_dir_links_the_built_shim_and_runs_it_once() {
+    fn warming_a_shim_runs_it_to_its_end() {
         use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().expect("tempdir");
         let shim = d.path().join("pixtuoid-hook");
@@ -951,15 +937,8 @@ mod tests {
         std::fs::write(&shim, format!("#!/bin/sh\ncat > '{}'\n", ran.display())).expect("a shim");
         std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
             .expect("executable");
-        let dir = d.path().join("bin");
-        warmed_shim_dir(&dir, &shim).expect("placed");
-        let placed = dir.join("pixtuoid-hook");
-        assert_eq!(std::fs::read_link(&placed).ok(), Some(shim), "not a copy");
-        assert_eq!(
-            std::fs::read_to_string(&ran).ok().as_deref(),
-            Some("{}"),
-            "it ran"
-        );
+        warm_shim(&shim).expect("it ran");
+        assert_eq!(std::fs::read_to_string(&ran).ok().as_deref(), Some("{}"));
     }
 
     #[test]

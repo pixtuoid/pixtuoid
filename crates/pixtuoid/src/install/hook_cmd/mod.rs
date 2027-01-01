@@ -1,6 +1,8 @@
 //! Hook-`command` quoting: `sh` on Unix, cmd or PowerShell on Windows, and the POSIX
 //! splitting Jcode's runner does on both; and telling the shim in a hook a config holds.
 
+use std::path::PathBuf;
+
 use serde_json::Value;
 
 mod windows;
@@ -54,14 +56,25 @@ pub(crate) fn shell_hook_command(path: &str, source: &str) -> String {
 /// with the stamp. Each form a release wrote is read in its own shape; none wrote
 /// `X=<shim path> other`, which reads as the shim's, its `=` taken for part of a path.
 pub(crate) fn invokes_shim(command: &str) -> bool {
-    windows_form_runs_shim(command) || shell_form_runs_shim(command)
+    windows_form_runs_shim(command) || unix_form_shim(command).is_some()
+}
+
+/// The path of the shim in the shell `command` of an entry known to be pixtuoid's. A
+/// Windows form is told by its path, always absolute, since nothing else in it marks a
+/// renamed shim.
+pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
+    let program = windows_program(command);
+    if windows::is_absolute(&program) {
+        return Some(program.into());
+    }
+    unix_form_shim(command).map(PathBuf::from)
 }
 
 /// The Windows forms, [`windows_program`]'s two. Releases through v0.24.0 wrote a path
 /// cmd couldn't take unquoted as its 8.3 alias, which `--source` and a registered name,
 /// the shim's own argument contract, tell from any other program's.
 fn windows_form_runs_shim(command: &str) -> bool {
-    let program = windows_program(command.trim_ascii_start());
+    let program = windows_program(command);
     is_shim(&program)
         || (is_short_alias(last_segment(&program))
             && command
@@ -73,8 +86,8 @@ fn windows_form_runs_shim(command: &str) -> bool {
                 }))
 }
 
-/// The Unix forms ([`shell_hook_command`], Claude Code's bare name, Hermes's
-/// `'<path>' --source hermes`) split as `/bin/sh` splits them
+/// The shim a Unix form runs ([`shell_hook_command`]'s, Hermes's `'<path>' --source hermes`),
+/// split as `/bin/sh` splits it
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02>,
 /// which `shell_words::split` implements,
 /// <https://github.com/tmiasko/shell-words/blob/v1.1.1/src/lib.rs#L66-L72>; a command
@@ -83,21 +96,15 @@ fn windows_form_runs_shim(command: &str) -> bool {
 /// which also finds a shim renamed through
 /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
 /// the stamp.
-fn shell_form_runs_shim(command: &str) -> bool {
-    let Ok(words) = shell_words::split(command) else {
-        return false;
-    };
-    for word in words {
+fn unix_form_shim(command: &str) -> Option<String> {
+    let mut stamped = false;
+    for word in shell_words::split(command).ok()? {
         match word.split_once('=') {
-            Some((name, _)) if is_env_name(name) => {
-                if name == SOURCE_ENV {
-                    return true;
-                }
-            }
-            _ => return is_shim(&word),
+            Some((name, _)) if is_env_name(name) => stamped |= name == SOURCE_ENV,
+            _ => return (stamped || is_shim(&word)).then_some(word),
         }
     }
-    false
+    None
 }
 
 /// Whether `path`'s last segment is the shim's binary in any case, as Windows names
@@ -151,24 +158,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_shape_a_release_wrote_invokes_the_shim_and_a_lookalike_does_not() {
-        for ours in [
-            "PIXTUOID_SOURCE=claude-code 'pixtuoid-hook'",
-            "pixtuoid-hook",
-            "PIXTUOID_SOURCE=reasonix '/Users/Jane Doe/bin/pixtuoid-hook'",
-            "'/opt/bin/pixtuoid-hook' --source hermes",
-            "PIXTUOID_SOURCE=antigravity '/opt/pixtuoid-hook' --hook-event Stop",
-            r"C:\tools\pixtuoid-hook.exe --source claude-code",
-            r#""C:\Program Files\pixtuoid\pixtuoid-hook.exe""#,
-            r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",
-            "PIXTUOID_SOURCE=codex '/opt/shims/pxhook'",
-            r"C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
-            r" C:\Users\O'Brien\.cargo\bin\pixtuoid-hook.exe --source codex",
-            r"C:\TOOLS\PIXTUOID-HOOK.EXE --source codex",
-            r#"C":\Users\Jane Doe\bin\pixtuoid-hook.exe" --source codex"#,
+    fn a_command_that_runs_the_shim_is_told_from_a_lookalike() {
+        for (ours, shim) in [
+            ("pixtuoid-hook", "pixtuoid-hook"),
+            // No release wrote the next two: a user's own assignment beside the stamp or the flag.
+            (
+                "PIXTUOID_SOURCE=kimi PIXTUOID_SOCKET=/run/px.sock '/opt/pixtuoid-hook'",
+                "/opt/pixtuoid-hook",
+            ),
+            (
+                "PIXTUOID_SOCKET=/run/px.sock '/opt/pixtuoid-hook' --source kimi",
+                "/opt/pixtuoid-hook",
+            ),
+            (
+                r"c:\progra~1\pixtuo~1\pixtuo~12.exe --source codex",
+                r"c:\progra~1\pixtuo~1\pixtuo~12.exe",
+            ),
+            (
+                "C:\\Jo\u{3000}Do\\pixtuoid-hook.exe --source codex",
+                "C:\\Jo\u{3000}Do\\pixtuoid-hook.exe",
+            ),
         ] {
             assert!(invokes_shim(ours), "{ours}");
+            assert_eq!(shell_shim(ours), Some(shim.into()), "{ours}");
         }
+        assert!(invokes_shim(r"C:\TOOLS\PIXTUOID-HOOK.EXE --source codex"));
         for theirs in [
             "notify-send done",
             "/opt/pixtuoid-hook-wrapper",
@@ -199,26 +213,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn quotes_path_with_spaces() {
-        assert_eq!(
-            shell_single_quote("/Users/Jane Doe/bin/pixtuoid-hook"),
-            "'/Users/Jane Doe/bin/pixtuoid-hook'"
-        );
-    }
-
-    #[test]
-    fn escapes_embedded_single_quote() {
-        // '\'' is close, escaped literal, reopen — the string stays ONE token.
-        assert_eq!(shell_single_quote("a'b"), r#"'a'\''b'"#);
-    }
-
-    // `verify::shell_shim_ref` must recover this byte-for-byte, or the on-disk shim
+    // `shell_shim` must recover this byte-for-byte, or the on-disk shim
     // path can't be recovered → a false "shim binary missing" in `doctor` / the
     // Sources panel.
+    #[cfg(unix)]
     #[test]
-    fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::{ShimRef, shell_shim_ref};
+    fn a_written_command_gives_back_its_path() {
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -226,26 +226,13 @@ mod tests {
             "/a'b'c/pixtuoid-hook",
             "/weird; path,&(x)/pixtuoid-hook",
             r"/opt/a\b/pixtuoid-hook",
+            "/opt/my --source dir/pixtuoid-hook",
         ] {
-            assert_eq!(
-                shell_shim_ref(&shell_single_quote(p)),
-                ShimRef::Absolute(p.into()),
-                "shell_single_quote → shell_shim_ref drifted for {p:?}"
-            );
+            let command = shell_hook_command(p, "codewhale");
+            for command in [format!("{command} --event session_start"), command] {
+                assert_eq!(shell_shim(&command), Some(p.into()), "{command}");
+            }
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn valid_source_keeps_the_env_prefix_form_byte_for_byte() {
-        assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "codex"),
-            "PIXTUOID_SOURCE=codex '/opt/bin/pixtuoid-hook'"
-        );
-        assert_eq!(
-            shell_hook_command("/opt/bin/pixtuoid-hook", "claude-code"),
-            "PIXTUOID_SOURCE=claude-code '/opt/bin/pixtuoid-hook'"
-        );
     }
 }
 
