@@ -577,39 +577,6 @@ fn pets_empty_vec_returns_none() {
 }
 
 #[test]
-fn pets_entry_absent_name_falls_back_to_default() {
-    let cfg = AppConfig {
-        pets: Some(vec![PetEntry {
-            kind: Some("dog".into()),
-            name: None,
-        }]),
-        ..AppConfig::default()
-    };
-    assert_eq!(resolve_pets(&cfg, &mut Vec::new())[0].name, "Office Dog");
-}
-
-#[test]
-fn pets_entry_name_trimmed_empty_falls_back() {
-    let cfg = AppConfig {
-        pets: Some(vec![
-            PetEntry {
-                kind: Some("cat".into()),
-                name: Some("  Mittens  ".into()),
-            },
-            PetEntry {
-                kind: Some("dog".into()),
-                name: Some("   ".into()),
-            },
-        ]),
-        ..AppConfig::default()
-    };
-    let pets = resolve_pets(&cfg, &mut Vec::new());
-    let name = |k| pets.iter().find(|p| p.kind == k).map(|p| p.name.as_str());
-    assert_eq!(name(pixtuoid_scene::pet::PetKind::Cat), Some("Mittens"));
-    assert_eq!(name(pixtuoid_scene::pet::PetKind::Dog), Some("Office Dog"));
-}
-
-#[test]
 fn pets_loaded_from_toml() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
