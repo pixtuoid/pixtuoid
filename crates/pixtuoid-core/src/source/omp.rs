@@ -1259,7 +1259,7 @@ mod tests {
             "no stamp, no copy id"
         );
     }
-    use crate::source::decoder::test_decode;
+    use crate::source::decoder::{behind_reply, test_decode};
     use serde_json::json;
 
     const ROOT: &str = "/home/u/.omp/agent/sessions/-dev-proj/2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001.jsonl";
@@ -1367,12 +1367,7 @@ mod tests {
     /// An assistant entry's events behind the reply it names first.
     fn replied(line: &str) -> Vec<AgentEvent> {
         let entry: Value = serde_json::from_str(line).unwrap();
-        let mut events = decode(line);
-        assert!(
-            matches!(&events[0], AgentEvent::Reply { reply_id, .. } if entry["id"] == **reply_id),
-            "{events:?}"
-        );
-        events.split_off(1)
+        behind_reply(decode(line), entry["id"].as_str().unwrap())
     }
 
     /// Tool results persist verbatim in the transcript, so `session_exit` quoted

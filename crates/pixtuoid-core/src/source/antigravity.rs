@@ -73,7 +73,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             exits_can_go_unseen: true,
             // No `AG_EVENTS` hook fires at a prompt, `Stop` carries no `Identity`,
             // and a `USER_INPUT` step or a tool-less `PLANNER_RESPONSE` decodes to
-            // nothing: only a tool call brings a swept session back.
+            // no life: only a tool call brings a swept session back.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // No step or hook decodes to a dispatch.
@@ -319,7 +319,7 @@ fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::test_decode;
+    use crate::source::decoder::{behind_reply, test_decode};
 
     #[cfg(feature = "native")]
     #[test]
@@ -346,12 +346,7 @@ mod tests {
     /// A planner step's events behind the reply it names first.
     fn planned(step: Value) -> Vec<AgentEvent> {
         let index = step["step_index"].to_string();
-        let mut events = decode_ag_line("/x/t.jsonl", SOURCE_NAME, step);
-        assert!(
-            matches!(&events[0], AgentEvent::Reply { reply_id, .. } if *reply_id == index),
-            "{events:?}"
-        );
-        events.split_off(1)
+        behind_reply(decode_ag_line("/x/t.jsonl", SOURCE_NAME, step), &index)
     }
 
     #[test]

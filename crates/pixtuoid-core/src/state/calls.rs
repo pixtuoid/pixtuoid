@@ -474,33 +474,19 @@ impl CallLedger {
         observed
     }
 
-    /// `agent`'s `call` ended by what no record met: a later call that proves it
-    /// over. A call the ledger never met stays unrecorded.
-    pub(crate) fn end(&mut self, agent: &AgentId, call: &str) {
-        if let Some(calls) = self.calls.get_mut(agent) {
-            calls.end(call);
-        }
-    }
-
-    /// `agent` wrote a line of `reply`, read on `on`: the calls of earlier
-    /// replies that no end has come for, which are over. A call that `on` has not
-    /// started is no earlier reply's: another transport can name this reply's own
-    /// calls ahead of it.
+    /// `agent` wrote a line of `reply`, read on `on`: the open calls of earlier
+    /// replies, for the caller to end. A call not seen on `on` is left out: it can
+    /// be this reply's own, which another transport named first.
     pub(crate) fn reply(&mut self, agent: AgentId, reply: &str, on: Transport) -> Vec<Arc<str>> {
-        let Calls {
-            by_id,
-            pending,
-            reply: last,
-            ..
-        } = self.calls.entry(agent).or_default();
+        let last = &mut self.calls.entry(agent).or_default().reply;
         if last.as_deref() == Some(reply) {
             return Vec::new();
         }
         *last = Some(Arc::from(reply));
-        let started = |call: &Arc<str>| {
-            (by_id.get(call)).is_some_and(|c| c.registration.started_on.contains(&on))
-        };
-        pending.iter().filter(|c| started(c)).cloned().collect()
+        (self.pending(&agent))
+            .filter(|p| p.seen_on(on))
+            .map(|p| Arc::clone(p.call))
+            .collect()
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending

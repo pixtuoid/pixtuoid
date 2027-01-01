@@ -411,7 +411,7 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
                 ..
-            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now),
+            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
@@ -422,13 +422,8 @@ impl Reducer {
                 if !scene.agents.contains_key(&agent_id) {
                     return;
                 }
-                for call in self.corr.calls.reply(agent_id, &reply_id, from) {
-                    let end = AgentEvent::ToolUseEnd {
-                        agent_id,
-                        tool_use_id: Some(call.to_string()),
-                    };
-                    self.fold(scene, end, now, from);
-                }
+                let over = self.corr.calls.reply(agent_id, &reply_id, from);
+                self.end_calls(scene, agent_id, over, now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -744,8 +739,27 @@ impl Reducer {
         today.as_mut()
     }
 
+    /// Ends each of `calls`, which a later event proved over, as its own end
+    /// would.
+    fn end_calls(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        calls: Vec<Arc<str>>,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        for call in calls {
+            let end = AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: Some(call.to_string()),
+            };
+            self.fold(scene, end, now, from);
+        }
+    }
+
     /// The pre-use of pending `call` ends each other asking call, which it
-    /// proves over, as its own end would
+    /// proves over
     /// ([`SourceCaps::asking_calls_run_alone`]): one from another turn too,
     /// since a codex cell can outlive its own
     /// (`codex-rs/core/src/tools/code_mode/mod.rs:377` at rust-v0.180.0).
@@ -755,6 +769,7 @@ impl Reducer {
         agent_id: AgentId,
         call: &str,
         now: SystemTime,
+        from: Transport,
     ) {
         let Some(source) = (scene.agents.get(&agent_id))
             .and_then(|slot| crate::source::registry::descriptor_for(&slot.source))
@@ -762,14 +777,11 @@ impl Reducer {
         else {
             return;
         };
-        let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
+        let over = (self.corr.calls.pending(&agent_id))
             .filter(|p| **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();
-        for asked in over {
-            self.corr.calls.end(&agent_id, &asked);
-            self.apply_tool_use_end(scene, agent_id, Some(&asked), false, now);
-        }
+        self.end_calls(scene, agent_id, over, now, from);
     }
 
     /// The `ToolUseEnd` arm. It settles the slot when it answers the last of its

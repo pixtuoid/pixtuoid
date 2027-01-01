@@ -764,7 +764,7 @@ pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::{test_decode, test_hook};
+    use crate::source::decoder::{behind_reply, test_decode, test_hook};
     use serde_json::json;
 
     /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
@@ -1193,20 +1193,11 @@ mod tests {
         assert_eq!(reading_id(json!({"content": [], "usage": usage})), None);
     }
 
-    /// A reply's line ahead of what it holds, its text alone too.
     #[test]
-    fn a_replys_line_names_its_reply_first() {
-        for block in [
-            json!({"type": "text", "text": "done"}),
-            json!({"type": "tool_use", "id": "toolu_1", "name": "Read"}),
-        ] {
-            let v = json!({"type": "assistant", "message": {"id": "msg_1", "content": [block]}});
-            let events = decode_cc_line("/p/ses-1.jsonl", "claude-code", v);
-            assert!(
-                matches!(&events[0], AgentEvent::Reply { reply_id, .. } if reply_id == "msg_1"),
-                "{events:?}"
-            );
-        }
+    fn a_line_with_no_usage_names_its_reply_too() {
+        let v = json!({"type": "assistant", "message": {"id": "msg_1", "content": []}});
+        let events = decode_cc_line("/p/ses-1.jsonl", "claude-code", v);
+        assert!(behind_reply(events, "msg_1").is_empty());
     }
 
     /// Only a random-shaped id is unique across sessions, so only it is a copy

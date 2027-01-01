@@ -555,6 +555,9 @@ enum Unkeyed {
     /// A start supersedes the open turn whatever its key, so starts are
     /// ordered across turns.
     TurnStart,
+    /// A line of another reply ends the open calls whatever its id, so replies
+    /// are ordered.
+    Reply,
     TurnEnd,
     /// A wait naming no call, since a tool's name binds every call pending under
     /// it, or an answer naming no wait.
@@ -580,6 +583,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         AgentEvent::Cwd { .. } => vec![Unkeyed::Cwd],
         AgentEvent::Rename { .. } => vec![Unkeyed::Label],
         AgentEvent::TurnStart { .. } => vec![Unkeyed::TurnStart],
+        AgentEvent::Reply { .. } => vec![Unkeyed::Reply],
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],
         AgentEvent::UserActionRequest {
             tool_use_id: None, ..
@@ -597,10 +601,8 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         AgentEvent::Usage {
             reading_id: None, ..
         } => vec![Unkeyed::Usage],
-        // Keyed: a call, a reply, a turn or a reading names the record both merge
-        // on.
+        // Keyed: a call, a turn or a reading names the record both merge on.
         AgentEvent::ToolUseStart { .. }
-        | AgentEvent::Reply { .. }
         | AgentEvent::ToolUseEnd { .. }
         | AgentEvent::ToolUsePending { .. }
         | AgentEvent::TurnEnd { .. }
