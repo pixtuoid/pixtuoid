@@ -83,37 +83,40 @@ fn windows_form_runs_shim(command: &str) -> bool {
 /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
 /// the stamp.
 fn shell_form_runs_shim(command: &str) -> bool {
-    ShellCommand::read(command).is_some_and(|c| {
-        c.sets.iter().any(|name| name == SOURCE_ENV) || c.program.is_some_and(|p| is_shim(&p))
-    })
+    ShellCommand::read(command).is_some_and(|c| c.stamped || c.program.is_some_and(|p| is_shim(&p)))
 }
 
-/// A command as `/bin/sh` reads it: the names its leading `NAME=value` assignments set,
-/// then the program.
+/// A command as `/bin/sh` reads it: its leading `NAME=value` assignments, then the
+/// program.
 pub(crate) struct ShellCommand {
-    pub(crate) sets: Vec<String>,
+    /// Whether there is any assignment.
+    pub(crate) assigned: bool,
+    /// Whether one of them is the [`SOURCE_ENV`] stamp.
+    pub(crate) stamped: bool,
     pub(crate) program: Option<String>,
 }
 
 impl ShellCommand {
     /// `None` for one the shell can't split.
     pub(crate) fn read(command: &str) -> Option<Self> {
-        let mut sets = Vec::new();
+        let mut read = Self {
+            assigned: false,
+            stamped: false,
+            program: None,
+        };
         for word in shell_words::split(command).ok()? {
             match word.split_once('=') {
-                Some((name, _)) if is_env_name(name) => sets.push(name.to_owned()),
+                Some((name, _)) if is_env_name(name) => {
+                    read.assigned = true;
+                    read.stamped |= name == SOURCE_ENV;
+                }
                 _ => {
-                    return Some(Self {
-                        sets,
-                        program: Some(word),
-                    });
+                    read.program = Some(word);
+                    break;
                 }
             }
         }
-        Some(Self {
-            sets,
-            program: None,
-        })
+        Some(read)
     }
 }
 

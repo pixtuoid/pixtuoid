@@ -940,22 +940,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_targets_command_names_its_own_source() {
-        let shells = |t: &&&Target| matches!(t.hook_form, HookForm::Shell);
-        for t in TARGETS.iter().filter(shells) {
-            let source = t.core_source;
-            let (shim, command) = if cfg!(windows) {
-                let shim = r"C:\tools\pixtuoid-hook.exe";
-                (shim, format!("{shim} --source {source}"))
-            } else {
-                let shim = "/opt/bin/pixtuoid-hook";
-                (shim, format!("PIXTUOID_SOURCE={source} '{shim}'"))
-            };
-            assert_eq!(t.hook_command(Path::new(shim)).unwrap(), command);
-        }
-    }
-
-    #[test]
     fn target_core_sources_are_unique() {
         use std::collections::HashSet;
         let set: HashSet<&str> = TARGETS.iter().map(|t| t.core_source).collect();

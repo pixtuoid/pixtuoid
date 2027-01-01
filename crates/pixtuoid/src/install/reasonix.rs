@@ -214,7 +214,7 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// A shell [`HookForm::Shell`](crate::install::target::HookForm::Shell) writes for: `auto` is `sh` on Unix
+/// A shell [`shell_hook_command`](crate::install::hook_cmd::shell_hook_command) writes for: `auto` is `sh` on Unix
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
 /// but on Windows Git Bash, which it doesn't, or PowerShell
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).

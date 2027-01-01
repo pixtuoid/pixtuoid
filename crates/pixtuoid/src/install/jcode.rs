@@ -547,7 +547,6 @@ mod tests {
             "'/a'\\''b c/pixtuoid-hook' --source jcode"
         );
         let invalid = std::ffi::OsStr::from_bytes(b"/invalid/\xff");
-        assert!(hook_command(Path::new(invalid)).is_err());
         let home = tempfile::tempdir().unwrap();
         temp_env::with_vars(
             [

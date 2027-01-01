@@ -183,16 +183,16 @@ pub(crate) fn assemble_toml<'a>(
     assemble(&missing, shim, vec![])
 }
 
-/// The shim a shell-form managed command names, in a form
-/// `hook_cmd::shell_hook_command` writes, each followed by the shim's own arguments, if
-/// any (CodeWhale's ` --event <name>`): Unix `PIXTUOID_SOURCE=<source> '<path>'`, beside
+/// The shim a shell-form managed command names, in the forms
+/// `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`, beside
 /// any assignment the user adds (`PIXTUOID_SOCKET=<path>`), and Windows
-/// [`windows_program`]'s two.
+/// [`windows_program`]'s two, each followed by the shim's own arguments, if any
+/// (CodeWhale's ` --event <name>`).
 pub(crate) fn shell_shim(command: &str) -> Option<PathBuf> {
-    if let Some(ShellCommand { sets, program }) = ShellCommand::read(command)
-        && !sets.is_empty()
+    if let Some(read) = ShellCommand::read(command)
+        && read.assigned
     {
-        return program.map(PathBuf::from);
+        return read.program.map(PathBuf::from);
     }
     command
         .contains(SOURCE_FLAG)
@@ -235,10 +235,11 @@ mod tests {
     }
 
     #[test]
-    fn a_users_assignment_beside_the_stamp_leaves_the_shim_found() {
+    fn a_users_assignment_leaves_the_shim_found() {
         for command in [
             "PIXTUOID_SOURCE=kimi PIXTUOID_SOCKET=/run/px.sock '/opt/bin/pixtuoid-hook'",
             "PIXTUOID_SOCKET=/run/px.sock PIXTUOID_SOURCE=kimi '/opt/bin/pixtuoid-hook'",
+            "PIXTUOID_SOCKET=/run/px.sock '/opt/bin/pixtuoid-hook' --source kimi",
         ] {
             assert!(crate::install::hook_cmd::invokes_shim(command), "{command}");
             assert_eq!(
