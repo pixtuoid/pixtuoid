@@ -97,7 +97,11 @@ const SETTLE: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub(super) struct SavedWindow {
     /// At first the window as it opened, not as the config has it: opening sends
-    /// moves and sizes too, which are not the user's to save.
+    /// moves and sizes too, which are not the user's to save. One the system sized
+    /// as it opened, as [a Windows launcher can ask][show], starts from the size
+    /// and place it was asked for.
+    ///
+    /// [show]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
     sent: FloatingSave,
     /// Whether the last write failed. Only the save thread reads it, since the
     /// loop can hear of a failure after the quit's save.
@@ -106,9 +110,14 @@ pub(super) struct SavedWindow {
 }
 
 impl SavedWindow {
-    pub(super) fn new(opened: FloatingSave) -> Self {
+    /// A window that was `asked` for and came as `opened`.
+    pub(super) fn new(
+        opened: FloatingSave,
+        sized_by: SizedBy,
+        asked: config::FloatingGeometry,
+    ) -> Self {
         Self {
-            sent: opened,
+            sent: sized_by.or_kept(opened, asked),
             failed: Arc::default(),
             due: None,
         }
@@ -127,13 +136,7 @@ impl SavedWindow {
     /// Queue a save of `window` on `saves`, which writes nothing if it is as last
     /// sent and that write didn't fail.
     pub(super) fn save(&mut self, window: FloatingSave, sized_by: SizedBy, saves: &Saves) {
-        let window = match sized_by {
-            SizedBy::User => window,
-            SizedBy::System => FloatingSave {
-                geometry: self.sent.geometry,
-                ..window
-            },
-        };
+        let window = sized_by.or_kept(window, self.sent.geometry);
         let unchanged = window == self.sent;
         self.sent = window;
         let failed = Arc::clone(&self.failed);
@@ -175,6 +178,17 @@ impl SizedBy {
             Self::System
         } else {
             Self::User
+        }
+    }
+
+    /// `window`, at the size and place `kept` where its own are the system's.
+    fn or_kept(self, window: FloatingSave, kept: config::FloatingGeometry) -> FloatingSave {
+        match self {
+            Self::User => window,
+            Self::System => FloatingSave {
+                geometry: kept,
+                ..window
+            },
         }
     }
 }
@@ -408,7 +422,8 @@ mod tests {
         moved
     }
 
-    /// A window that opened as [`opened`], over a config of its own.
+    /// A window asked for where [`moved`] is that came as [`opened`], over a
+    /// config of its own.
     struct Saving {
         saved: SavedWindow,
         saves: Saves,
@@ -418,12 +433,12 @@ mod tests {
     }
 
     impl Saving {
-        fn new() -> Self {
+        fn new(sized_by: SizedBy) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("config.toml");
             let (landing, landed) = tokio::sync::mpsc::unbounded_channel();
             Self {
-                saved: SavedWindow::new(opened()),
+                saved: SavedWindow::new(opened(), sized_by, moved().geometry),
                 saves: Saves::spawn(path.clone(), landing).expect("a save thread"),
                 landed,
                 path,
@@ -464,7 +479,7 @@ mod tests {
     #[test]
     fn the_window_rests_once_a_settle_after_its_last_change() {
         let t0 = Instant::now();
-        let mut saved = SavedWindow::new(opened());
+        let mut saved = SavedWindow::new(opened(), SizedBy::User, opened().geometry);
         saved.changed(t0);
         let dragged = t0 + SETTLE / 2;
         saved.changed(dragged);
@@ -476,7 +491,7 @@ mod tests {
     /// Opening a window moves and sizes it too.
     #[test]
     fn a_window_as_it_opened_is_not_written() {
-        let mut saving = Saving::new();
+        let mut saving = Saving::new(SizedBy::User);
         saving.save(opened(), SizedBy::User);
         assert!(saving.written().is_empty());
     }
@@ -484,7 +499,7 @@ mod tests {
     /// Even before the loop hears of the failure, as at a quit.
     #[test]
     fn a_window_whose_save_failed_is_saved_again() {
-        let mut saving = Saving::new();
+        let mut saving = Saving::new(SizedBy::User);
         std::fs::write(&saving.path, "not = [valid").unwrap();
         saving.save(moved(), SizedBy::User);
         saving.saves.save(|path| {
@@ -509,11 +524,20 @@ mod tests {
             },
             zoom,
         };
-        let mut saving = Saving::new();
+        let mut saving = Saving::new(SizedBy::User);
         saving.save(moved(), SizedBy::User);
         saving.save(parked, SizedBy::System);
         saving.save(parked, SizedBy::System);
         assert_eq!(saving.written(), [true, true], "the last changes nothing");
+        assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
+    }
+
+    #[test]
+    fn a_window_that_opened_maximized_keeps_the_size_and_place_it_was_asked_for() {
+        let zoom = Zoom::new(2);
+        let mut saving = Saving::new(SizedBy::System);
+        saving.save(FloatingSave { zoom, ..opened() }, SizedBy::System);
+        assert_eq!(saving.written(), [true]);
         assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
     }
 

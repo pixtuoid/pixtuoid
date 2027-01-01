@@ -558,10 +558,14 @@ impl FloatingApp {
         };
         saved.save(
             floating_save(window, self.zoom),
-            SizedBy::of(window.is_minimized(), || window.is_maximized()),
+            sized_by(window),
             &self.saves,
         );
     }
+}
+
+fn sized_by(window: &Window) -> SizedBy {
+    SizedBy::of(window.is_minimized(), || window.is_maximized())
 }
 
 /// `window` as the config keeps it, the office at `zoom`.
@@ -742,7 +746,15 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 .map(|h| h.as_raw()),
         );
         window.request_redraw();
-        self.saved_window = Some(SavedWindow::new(floating_save(&window, self.zoom)));
+        self.saved_window = Some(SavedWindow::new(
+            floating_save(&window, self.zoom),
+            sized_by(&window),
+            config::FloatingGeometry {
+                width: self.cfg.width,
+                height: self.cfg.height,
+                position: self.cfg.position,
+            },
+        ));
         self.window = Some(window);
         self.gpu = Some(gpu);
     }
