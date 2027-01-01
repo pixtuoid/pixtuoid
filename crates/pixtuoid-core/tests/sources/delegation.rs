@@ -122,8 +122,8 @@ fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet
 
 #[test]
 fn the_task_detail_lands_on_the_dispatch_call() {
-    // It has to BIND: counting one Task and one ordinary tool passes just as
-    // well when the decoder tags the bash call and leaves the dispatch bare.
+    // Compare ids, not a count: one Task start also results when the decoder
+    // tags an ordinary call and leaves the dispatch bare.
     for (cli, evs, raw, name) in [
         (
             "copilot",

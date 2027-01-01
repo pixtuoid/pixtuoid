@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn the_subagent_dispatch_mints_task_and_ordinary_tools_stay_generic() {
+    fn subagent_fork_mints_task() {
         let evs = decode(json!({
             "type": "tool_call", "sessionId": SID,
             "callId": "c3", "toolName": "subagent_fork",
@@ -446,23 +446,6 @@ mod tests {
                     _,
                     AgentEvent::ToolUseStart {
                         detail: Some(ToolDetail::Task),
-                        ..
-                    }
-                ]
-            ),
-            "{evs:?}"
-        );
-        let evs = decode(json!({
-            "type": "tool_call", "sessionId": SID,
-            "callId": "c2", "toolName": "bash",
-        }));
-        assert!(
-            matches!(
-                &evs[..],
-                [
-                    _,
-                    AgentEvent::ToolUseStart {
-                        detail: Some(ToolDetail::Generic { .. }),
                         ..
                     }
                 ]
