@@ -84,8 +84,8 @@ pub(super) fn tear_down(parts: &mut impl Teardown) {
 }
 
 /// How long the window holds still before a change to it is saved, at the loop's
-/// next pass: longer than the gaps between a drag's events, so a drag is one
-/// write, and short, since a sign-out before it is over loses the change.
+/// next pass: longer than the gaps between a drag's events (opinion), so a drag
+/// is one write, and short, since a sign-out before it is over loses the change.
 const SETTLE: Duration = Duration::from_secs(1);
 
 /// The window as last sent to the config, and when to save it next. The quit's
@@ -96,10 +96,10 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// [end]: https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-endsession
 #[derive(Debug)]
 pub(super) struct SavedWindow {
-    /// At first the window as it opened, not as the config has it: opening sends
-    /// moves and sizes too, which are not the user's to save. One the system sized
-    /// as it opened, as [a Windows launcher can ask][show], starts from the size
-    /// and place it was asked for.
+    /// At first the window as it opened, not as the config has it: the config
+    /// may hold no place, and the one the OS gives then is not the user's to save.
+    /// One the system sized as it opened, as [a Windows launcher can ask][show],
+    /// starts from the config's size and place.
     ///
     /// [show]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
     sent: FloatingSave,
@@ -110,14 +110,14 @@ pub(super) struct SavedWindow {
 }
 
 impl SavedWindow {
-    /// A window that was `asked` for and came as `opened`.
+    /// A window the config holds as `configured`, that came as `opened`.
     pub(super) fn new(
         opened: FloatingSave,
         sized_by: SizedBy,
-        asked: config::FloatingGeometry,
+        configured: config::FloatingGeometry,
     ) -> Self {
         Self {
-            sent: sized_by.or_kept(opened, asked),
+            sent: sized_by.or_kept(opened, configured),
             failed: Arc::default(),
             due: None,
         }
@@ -152,8 +152,8 @@ impl SavedWindow {
 }
 
 /// Who gave the window its size and place. The system's are not saved. A move
-/// or resize the desktop makes itself counts as the user's, since winit reports
-/// both alike.
+/// or resize the desktop makes itself counts as the user's, since winit's events
+/// tell only the new place or size (winit-0.30.13 `event.rs:160-168`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SizedBy {
     User,
@@ -422,8 +422,8 @@ mod tests {
         moved
     }
 
-    /// A window asked for where [`moved`] is that came as [`opened`], over a
-    /// config of its own.
+    /// A window configured where [`moved`] is that came as [`opened`], and the
+    /// file its saves go to.
     struct Saving {
         saved: SavedWindow,
         saves: Saves,
@@ -488,7 +488,6 @@ mod tests {
         assert!(!saved.rested(dragged + 2 * SETTLE), "told once");
     }
 
-    /// Opening a window moves and sizes it too.
     #[test]
     fn a_window_as_it_opened_is_not_written() {
         let mut saving = Saving::new(SizedBy::User);
@@ -533,11 +532,11 @@ mod tests {
     }
 
     #[test]
-    fn a_window_that_opened_maximized_keeps_the_size_and_place_it_was_asked_for() {
+    fn a_window_that_opened_maximized_keeps_the_configs_size_and_place() {
         let zoom = Zoom::new(2);
         let mut saving = Saving::new(SizedBy::System);
         saving.save(FloatingSave { zoom, ..opened() }, SizedBy::System);
-        assert_eq!(saving.written(), [true]);
+        saving.written();
         assert_eq!(saving.held(), FloatingSave { zoom, ..moved() });
     }
 

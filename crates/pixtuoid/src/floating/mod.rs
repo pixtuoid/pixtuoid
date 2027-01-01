@@ -69,9 +69,9 @@ pub(crate) fn run(
         #[cfg(target_os = "macos")]
         if !floating_cfg.title_bar {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-            // An ambient companion: no Dock icon or menu bar
-            // (<https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/accessory>).
-            // A window with a title bar is an ordinary app's, which has both.
+            // An ambient companion has no Dock icon or menu bar. A window with a title
+            // bar is an ordinary app's, which the Dock shows
+            // (<https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum>).
             builder.with_activation_policy(ActivationPolicy::Accessory);
             // Its Cmd+H (winit-0.30.13 `macos/menu.rs:34-41`) would hide an app
             // that has nothing left to click.
