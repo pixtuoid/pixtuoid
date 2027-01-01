@@ -267,13 +267,8 @@ fn desktop_link(entry: &serde_json::Value) -> Option<SessionLink> {
     ) {
         return None;
     }
-    // `/epitaxy/` holds other pages too (`path:"epitaxy/mobile"` in that app's
-    // `ion-dist.asar`, `assets/v1/index-DwAdpUST.js:5`).
-    let id = entry.get("hostSessionId")?.as_str();
-    SessionLink::new(
-        "claude://claude.ai/epitaxy/",
-        id.filter(|id| id.starts_with("local_"))?,
-    )
+    let id = entry.get("hostSessionId")?.as_str()?;
+    SessionLink::new("claude://claude.ai/epitaxy/", id)
 }
 
 /// `key`'s value in `v` as `read` takes it, else the shape drift naming `key`:
@@ -824,7 +819,6 @@ mod liveness_tests {
             serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": 1, "hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
-            desktop("mobile"),
             desktop("local_a/b"),
             desktop("local_a%2F"),
             desktop("local_é"),
