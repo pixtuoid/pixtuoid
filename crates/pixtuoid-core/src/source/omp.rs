@@ -717,9 +717,8 @@ const SESSION_MOVE: &str = "session-move";
 const THINKING_LEVEL_CHANGE: &str = "thinking_level_change";
 const TITLE: &str = "title";
 const TITLE_CHANGE: &str = "title_change";
-/// The title payload key read by both first-sight and live carriers. It happens
-/// to match the `title` entry type today; keep the authorities separate so one
-/// upstream rename cannot silently rewrite both surfaces.
+/// The title's payload key. It happens to match the `title` entry type today; kept
+/// apart, since upstream can rename either alone.
 const TITLE_FIELD: &str = "title";
 
 /// A read of renames alone doesn't show its session running: omp writes one as it
@@ -799,8 +798,7 @@ fn omp_label(source: &str, text: &str) -> String {
 /// (`omp/fixtures/subagent-hermetic`): `prefix·<cwd-basename>` renders a whole
 /// delegation fan-out as N identical labels, separated only by the
 /// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
-/// session title, which the decoder reads off the lines and [`omp_head_title`] off
-/// the head when a read starts past it.
+/// session title, which the decoder reads off the lines.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     omp_parent_key_from_path(path)?;
@@ -808,24 +806,6 @@ pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     Some(omp_label(SOURCE_NAME, stem))
 }
 
-/// The session title off ONE head line, for a read that starts past it. omp keeps
-/// the title in a [fixed-width line-1 slot](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-entries.ts#L48),
-/// readable without the transcript, which makes it the right carrier here: a
-/// revival reads only what was appended, so the decoder's `title` arm never runs,
-/// and the label would fall back to the cwd basename every concurrent session in a
-/// repo shares.
-///
-/// EMPTY is not a title: omp writes the slot at birth and fills it later, and
-/// [titles no subagent's session itself](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/sdk.ts#L6453)
-/// — `None` keeps the stem's or the folder's name.
-// Same gate as `omp_path_label`: the only non-test caller is the `native`
-// watcher wiring.
-#[cfg(any(feature = "native", test))]
-pub(crate) fn omp_head_title(v: &Value) -> Option<String> {
-    let obj = v.as_object()?;
-    matches!(obj.get("type").and_then(|t| t.as_str()), Some(TITLE)).then_some(())?;
-    non_empty(obj, TITLE_FIELD).map(|title| omp_label(SOURCE_NAME, title))
-}
 /// The entry's id and timestamp, then `tail`: unique across omp's
 /// transcripts, which an entry id alone is not (8 hex chars, checked against
 /// its own session: `session-migrations.ts:4-11` at v18.16.0), and kept by a
@@ -979,9 +959,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
         )
         .into_iter()
         .collect(),
-        // The only human-readable name a ROOT transcript has. An unguarded Rename
-        // would blank it and wipe every subagent's dispatch-name label — the empty
-        // slot's WHY is on `omp_head_title`.
+        // The only human-readable name a ROOT transcript has. EMPTY is not a title:
+        // omp writes the slot at birth and fills it later, and titles no subagent's
+        // session itself
+        // (https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/sdk.ts#L6453),
+        // whose dispatch-name label an unguarded Rename would wipe.
         TITLE | TITLE_CHANGE => match non_empty(obj, TITLE_FIELD) {
             Some(title) => vec![AgentEvent::Rename {
                 agent_id: acting,
@@ -1536,64 +1518,6 @@ mod tests {
             }
             other => panic!("expected one Rename, got {other:?}"),
         }
-    }
-
-    /// The same title's carrier for a read that doesn't start the file.
-    #[test]
-    fn head_title_names_a_root_but_never_on_an_empty_slot() {
-        let head = |s: &str| omp_head_title(&serde_json::from_str(s).unwrap());
-        assert_eq!(
-            head(r#"{"type":"title","v":1,"title":"Raise PR for working branch","pad":"   "}"#),
-            Some("om·Raise PR for working branch".to_string())
-        );
-        // Empty/missing slot, and the OTHER entry types that carry a `title`
-        // key: only the line-1 slot is the head carrier, and either would
-        // clobber a better label.
-        for none in [
-            r#"{"type":"title","v":1,"title":"","pad":"   "}"#,
-            r#"{"type":"title","v":1,"pad":"   "}"#,
-            r#"{"type":"title_change","id":"x","title":"Implement auto-refresh"}"#,
-            r#"{"type":"session","version":3,"cwd":"/home/u/proj"}"#,
-            r#"["not an object"]"#,
-        ] {
-            assert_eq!(head(none), None, "expected no head title for {none}");
-        }
-        // Model-authored, so it rides the same cap as every decoded field.
-        let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 3);
-        let capped = head(&format!(r#"{{"type":"title","v":1,"title":"{long}"}}"#)).unwrap();
-        assert_eq!(
-            capped.chars().count(),
-            "om·".chars().count() + MAX_DECODED_FIELD_CHARS + 1
-        );
-        assert!(capped.ends_with('…'));
-    }
-
-    #[test]
-    fn both_title_readers_use_the_title_field() {
-        fn title_entry(kind: &str, field: &str) -> Value {
-            let mut obj = serde_json::Map::new();
-            obj.insert("type".to_string(), Value::String(kind.to_string()));
-            obj.insert(
-                field.to_string(),
-                Value::String("Name this session".to_string()),
-            );
-            Value::Object(obj)
-        }
-
-        let field = TITLE_FIELD;
-        assert_eq!(
-            omp_head_title(&title_entry(TITLE, field)).as_deref(),
-            Some("om·Name this session")
-        );
-        assert!(matches!(
-            decode_omp_line(ROOT, SOURCE_NAME, title_entry(TITLE_CHANGE, field))
-                .as_slice(),
-            [AgentEvent::Rename { label, .. }] if label == "om·Name this session"
-        ));
-
-        let renamed = "renamedTitle";
-        assert!(omp_head_title(&title_entry(TITLE, renamed)).is_none());
-        assert!(decode_omp_line(ROOT, SOURCE_NAME, title_entry(TITLE_CHANGE, renamed)).is_empty());
     }
 
     #[test]

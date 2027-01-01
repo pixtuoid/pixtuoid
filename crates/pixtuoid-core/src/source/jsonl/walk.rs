@@ -1,5 +1,4 @@
-use std::collections::BTreeSet;
-use std::future::Future;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,8 +9,8 @@ use tracing::{debug, warn};
 use crate::AgentId;
 use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, past_registration, transcript_session,
+    HeadFields, Life, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    last_lives, past_registration, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Transport};
@@ -398,31 +397,17 @@ pub(super) async fn walk_jsonl(
         read_meta_file(path, decoders, ctx).await;
         return;
     }
-    let read = {
-        let (path, source) = (path.to_path_buf(), source.clone());
-        move || read_lines(&path, cursor_now, &source, decoders)
+    let Some(read) = read_span(path, cursor_now..u64::MAX, source, decoders).await else {
+        return;
     };
-    let read = tokio::task::spawn_blocking(read).await;
-    let Lines {
-        decoded,
-        head,
-        shows_activity,
-        end,
-    } = match read.map_err(std::io::Error::other).flatten() {
-        Ok(read) => read,
-        Err(e) => {
-            warn!(path = ?path, error = %e, "transcript read failed");
-            return;
-        }
-    };
-    if end == cursor_now {
+    if read.end == cursor_now {
         return;
     }
-    cursors.lock().await.insert(path.to_path_buf(), end);
 
     // A file of records holds no life of its own to register or judge.
     if records {
-        for ev in decoded {
+        cursors.lock().await.insert(path.to_path_buf(), read.end);
+        for ev in read.decoded {
             if tx.send((Transport::Jsonl, ev)).await.is_err() {
                 return;
             }
@@ -431,65 +416,135 @@ pub(super) async fn walk_jsonl(
     }
 
     let own = own_agent(path, source, decoders);
+    // A session gated at first sight, or un-claimed by an exit, and now at work
+    // again: what comes before this read says its folder, its name and its counts,
+    // as a re-vouch's replay of the same file does.
+    let revives = cursor_now > 0 && {
+        let seen = seen.lock().await;
+        let sight = seen.get(path);
+        sight.cloned().and_then(Sight::claim).is_none()
+            && read.shows_activity
+            && Sight::registers(
+                sight,
+                holds_life(&read.decoded),
+                last_life(&read.decoded, own),
+                false,
+            )
+    };
+    let past = match revives {
+        true => match read_span(path, 0..cursor_now, source, decoders).await {
+            Some(past) => Some(past),
+            None => return,
+        },
+        false => None,
+    };
+    cursors.lock().await.insert(path.to_path_buf(), read.end);
+    let mut first = first_claim(path, &read, decoders, source);
+    if let Some(past) = past {
+        let claim = first_claim(path, &past, decoders, source);
+        send_read(path, past, claim, true, decoders, ctx).await;
+        // Its past's end is no news, and a resume's first lines may show no life
+        // (omp's text-only turn), which registers a path unseen but not one ended.
+        let mut seen = seen.lock().await;
+        if let Some(Sight::Ended(claim)) = seen.get(path) {
+            first.clone_from(claim);
+            seen.remove(path);
+        }
+    }
     // A known file's read from the top follows a truncation or a re-vouch.
     let replays = if known { cursor_now == 0 } else { replaying };
+    send_read(path, read, first, replays, decoders, ctx).await;
+    read_meta_file(path, decoders, ctx).await;
+}
+
+/// [`read_lines`] off the runtime's own threads; `None` when `path` can't be
+/// read.
+async fn read_span(
+    path: &Path,
+    span: Range<u64>,
+    source: &Arc<str>,
+    decoders: SourceDecoders,
+) -> Option<Lines> {
+    let read = {
+        let (path, source) = (path.to_path_buf(), source.clone());
+        move || read_lines(&path, span, &source, decoders)
+    };
+    let read = tokio::task::spawn_blocking(read).await;
+    match read.map_err(std::io::Error::other).flatten() {
+        Ok(read) => Some(read),
+        Err(e) => {
+            warn!(path = ?path, error = %e, "transcript read failed");
+            None
+        }
+    }
+}
+
+/// Send one `read` of `path`'s session: each life it holds, led by the
+/// registration it makes, if it makes one, on the claim of an earlier read or
+/// else on `first`.
+async fn send_read(
+    path: &Path,
+    read: Lines,
+    mut first: Option<Registration>,
+    replays: bool,
+    decoders: SourceDecoders,
+    ctx: &WatchCtx<'_>,
+) {
+    let WatchCtx { seen, tx, .. } = ctx;
+    let Lines {
+        decoded,
+        shows_activity,
+        ..
+    } = read;
+    let own = own_agent(path, ctx.source, decoders);
     // Declared per read, and per agent a read names: a transcript carries its
     // children's events, and the reducer drops a declaration once no slot holds
     // it, after ends this watcher never hears of (a hook's, a sweep's).
-    let agents: BTreeSet<AgentId> = decoded.iter().map(AgentEvent::agent_id).collect();
+    let agents = last_lives(&decoded);
     let backlog = |replaying| {
-        (agents.iter()).map(move |&agent_id| AgentEvent::Backlog {
+        (agents.keys()).map(move |&agent_id| AgentEvent::Backlog {
             agent_id,
             replaying,
         })
     };
     // A replay starts no child it also ends, which would walk in only to leave:
     // `Sight::registers` holds the path's own session to the same rule.
-    let over = |agent: &AgentId| {
-        let said = decoded.iter().filter(|ev| ev.agent_id() == *agent);
-        replays && last_life(said, *agent) == Some(Life::Ended)
-    };
-    let over: BTreeSet<AgentId> = agents.iter().copied().filter(over).collect();
     let walks_in = |ev: &AgentEvent| match ev {
-        AgentEvent::SessionStart { agent_id, .. } => !over.contains(agent_id),
+        AgentEvent::SessionStart { agent_id, .. } => {
+            !replays || agents.get(agent_id) != Some(&Some(Life::Ended))
+        }
         _ => true,
     };
     for (nth, life) in each_life(decoded, own).into_iter().enumerate() {
         let verdict = last_life(&life, own);
-        let registers = Sight::registers(
-            seen.lock().await.get(path),
-            holds_life(&life),
-            verdict,
-            replays,
-        );
-        let sends = registers && shows_activity;
-        let head = sends.then_some(async {
-            let extract = cwd_extractor_for(source);
-            let parent = parent_extractor_for(source);
-            let read = extract_head_fields(&head, extract, None, parent);
-            if read.lack_the_head(parent)
-                && let Some(head) = head_before(path, cursor_now, source, decoders).await
-            {
-                return head;
-            }
-            read
-        });
-        emit_registration(path, decoders, ctx, head, &life).await;
-        let life = past_registration(life, own, sends);
-        let ended = verdict == Some(Life::Ended);
+        let (claimed, registers, registration) = {
+            let mut seen = seen.lock().await;
+            let mut sight = seen.remove(path);
+            let claimed = matches!(sight, Some(Sight::Claimed(_)));
+            let registers = shows_activity
+                && Sight::registers(sight.as_ref(), holds_life(&life), verdict, replays);
+            let registration = Sight::take_in(&mut sight, &life, own, registers, || first.take());
+            seen.extend(sight.map(|sight| (path.to_path_buf(), sight)));
+            (claimed, registers, registration)
+        };
+        let registered = registration
+            .into_iter()
+            .flat_map(|registration| registration_events(path, registration, claimed, decoders));
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
         // sight.
-        for ev in backlog(replays)
-            .filter(|_| !replays || nth == 0)
-            .chain(life.into_iter().filter(walks_in))
+        let declared = backlog(replays).filter(|_| !replays || nth == 0);
+        // A replayed life that is over, on a path that seats no one, would end the
+        // desk a hook has given the life after it.
+        let over = replays && !claimed && verdict == Some(Life::Ended);
+        let life = past_registration(life, own, registers).into_iter();
+        for ev in registered
+            .chain(declared)
+            .chain(life.filter(|ev| !over && walks_in(ev)))
         {
             if tx.send((Transport::Jsonl, ev)).await.is_err() {
                 return;
             }
-        }
-        if ended {
-            seen.lock().await.insert(path.to_path_buf(), Sight::Ended);
         }
     }
     for ev in backlog(false).filter(|_| replays) {
@@ -497,16 +552,14 @@ pub(super) async fn walk_jsonl(
             return;
         }
     }
-    read_meta_file(path, decoders, ctx).await;
 }
 
 /// The whole lines of one read.
 #[derive(Default)]
 pub(super) struct Lines {
     pub(super) decoded: Vec<AgentEvent>,
-    /// The first ones, as many as [`extract_head_fields`] reads: the transcript's
-    /// head when the read starts there.
-    head: Vec<u8>,
+    /// What the file's opening lines say, when the read starts there.
+    head: Option<HeadFields>,
     /// Whether any that parses is more than [`TailActivity::SidecarOnly`].
     shows_activity: bool,
     /// Where in the file the next read starts.
@@ -517,25 +570,27 @@ pub(super) struct Lines {
 /// one takes. The pieces of a longer line are no JSON, and so skipped.
 pub(super) const MAX_LINE_BYTES: u64 = 32 << 20;
 
-/// Decodes `path`'s whole lines past `from`, holding one at a time: a live
+/// Decodes `path`'s whole lines in `span`, holding one at a time: a live
 /// session's transcript can hold hundreds of megabytes, its events a fraction of
 /// that.
 pub(super) fn read_lines(
     path: &Path,
-    from: u64,
+    span: Range<u64>,
     source: &str,
     decoders: SourceDecoders,
 ) -> std::io::Result<Lines> {
     use std::io::{BufRead, BufReader, Read, Seek};
 
     let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(from))?;
-    let mut file = BufReader::new(file);
+    file.seek(SeekFrom::Start(span.start))?;
+    let mut file = BufReader::new(file.take(span.end - span.start));
+    let (cwd, parent) = (cwd_extractor_for(source), parent_extractor_for(source));
     // Normalized like `id_derive`, or on Windows the hook key and the per-line
     // key disagree and every JSONL event lands on a phantom id.
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     let mut read = Lines {
-        end: from,
+        head: (span.start == 0).then(HeadFields::default),
+        end: span.start,
         ..Lines::default()
     };
     let mut bytes = Vec::new();
@@ -549,9 +604,6 @@ pub(super) fn read_lines(
             return Ok(read);
         }
         read.end += len;
-        if read.head.len() < HEAD_BYTES {
-            read.head.extend_from_slice(&bytes);
-        }
         for line in crate::source::admit::lines(&bytes) {
             let Ok(s) = line else {
                 warn!(path = ?path, "non-utf8 line skipped");
@@ -564,6 +616,9 @@ pub(super) fn read_lines(
                     continue;
                 }
             };
+            if let Some(head) = &mut read.head {
+                head.take_in(&v, cwd, parent);
+            }
             (read.decoded).extend((decoders.decode_line)(&transcript, source, v));
             read.shows_activity = read.shows_activity
                 || (decoders.activity_recency)(&bytes) != TailActivity::SidecarOnly;
@@ -614,58 +669,36 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// Send `path`'s registration when `head` is `Some`: the one its first sight
-/// claimed, else one resolved from `head`, awaited only then. A read of sidecar
-/// lines alone passes `None` even where it registers. Either way the claim takes
-/// in what the read `said`.
-async fn emit_registration(
+/// The claim a `read` from `path`'s top makes, in the folder its head names;
+/// `None` for a read that starts past it.
+fn first_claim(
     path: &Path,
+    read: &Lines,
     decoders: SourceDecoders,
-    ctx: &WatchCtx<'_>,
-    head: Option<impl Future<Output = HeadFields>>,
-    said: &[AgentEvent],
-) {
-    let WatchCtx {
-        source, seen, tx, ..
-    } = ctx;
-    let sends = head.is_some();
-    let (claimed, ended) = match seen.lock().await.get(path) {
-        Some(Sight::Claimed(_)) => (true, false),
-        Some(Sight::Ended) => (false, true),
-        _ => (false, false),
-    };
-    if let Some(head) = head
-        && !claimed
-    {
-        let head = head.await;
-        // Content-derived cwd wins; the PATH deriver covers sources carrying
-        // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
-        let cwd = head
-            .cwd
-            .or_else(|| (decoders.cwd_derive)(path))
-            .unwrap_or_default();
-        let registration = Registration {
-            start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            folder_unconfirmed: head.precedes_read || ended,
-            label: head.label,
-            meta_read: false,
-        };
-        seen.lock()
-            .await
-            .insert(path.to_path_buf(), Sight::Claimed(registration));
-    }
-    // Before it is sent, so a desk goes straight to the folder and the name the
-    // read ends on, not through its head's.
-    let registration = match seen.lock().await.get_mut(path) {
-        Some(Sight::Claimed(registration)) => {
-            registration.take_in(said);
-            registration.clone()
-        }
-        _ => return,
-    };
-    if !sends {
-        return;
-    }
+    source: &str,
+) -> Option<Registration> {
+    let head = read.head.clone()?;
+    // Content-derived cwd wins; the PATH deriver covers sources carrying
+    // none, an empty cwd being what puts a slot on the unknown-cwd short reap.
+    let cwd = (head.cwd)
+        .or_else(|| (decoders.cwd_derive)(path))
+        .unwrap_or_default();
+    Some(Registration {
+        start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
+        folder_unconfirmed: false,
+        label: None,
+        meta_read: false,
+    })
+}
+
+/// What a read sends of `registration`, of a path `claimed` before it or not,
+/// with the name its desk wears.
+fn registration_events(
+    path: &Path,
+    registration: Registration,
+    claimed: bool,
+    decoders: SourceDecoders,
+) -> impl Iterator<Item = AgentEvent> {
     let agent_id = registration.start.agent_id;
     // The session's own name beats its folder's, which every concurrent session
     // in a repo shares.
@@ -677,53 +710,7 @@ async fn emit_registration(
         // A first sight renames even a slot a hook created first.
         false => AgentEvent::Rename { agent_id, label },
     });
-    for ev in registration.into_events().chain(named) {
-        let _ = tx.send((Transport::Jsonl, ev)).await;
-    }
-}
-
-/// Read a file's first [`HEAD_BYTES`]. Returned raw because first sight pulls
-/// each of [`HeadFields`]' fields out of the same bytes — one read, not one per
-/// field.
-async fn read_head(path: &Path) -> Option<Vec<u8>> {
-    read_prefix(path, HEAD_BYTES).await
-}
-
-/// The [`HeadFields`] of `path` for a read that starts at `from`; `None` when
-/// its head can't be read.
-async fn head_before(
-    path: &Path,
-    from: u64,
-    source: &Arc<str>,
-    decoders: SourceDecoders,
-) -> Option<HeadFields> {
-    let bytes = read_head(path).await?;
-    let head = extract_head_fields(
-        &bytes,
-        cwd_extractor_for(source),
-        decoders.head_label,
-        parent_extractor_for(source),
-    );
-    let own = own_agent(path, source, decoders);
-    let moved_in = |bytes: &[u8]| last_folder(&decode_window(bytes, path, source, decoders), own);
-    // The session can have moved: take the last folder the `LOOK_BACK_BYTES`
-    // before `from` name, else the last the head names. The read's own folder
-    // still wins: `emit_registration` takes it in after.
-    let look_back = read_before(path, from, LOOK_BACK_BYTES).await;
-    let moved = moved_in(&look_back.unwrap_or_default()).or_else(|| moved_in(&bytes));
-    Some(HeadFields {
-        precedes_read: from > 0,
-        cwd: moved.or(head.cwd),
-        ..head
-    })
-}
-
-/// The last folder `said` names for `own`.
-fn last_folder(said: &[AgentEvent], own: AgentId) -> Option<PathBuf> {
-    said.iter().rev().find_map(|ev| match ev {
-        AgentEvent::Cwd { agent_id, cwd } if *agent_id == own => Some(cwd.clone()),
-        _ => None,
-    })
+    registration.into_events().chain(named)
 }
 
 async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
@@ -746,7 +733,7 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
         return HeadVerdict::Undecided;
     };
     match filter(&first) {
-        HeadVerdict::Undecided if first.len() == HEAD_FIRST_READ => read_head(path)
+        HeadVerdict::Undecided if first.len() == HEAD_FIRST_READ => read_prefix(path, HEAD_BYTES)
             .await
             .map_or(HeadVerdict::Undecided, |head| filter(&head)),
         verdict => verdict,
@@ -757,21 +744,15 @@ async fn judge_head(path: &Path, filter: HeadFilter) -> HeadVerdict {
 /// its last line possibly unterminated, so every reader of a tail judges the
 /// same lines. `None` on any I/O error — callers treat that as "nothing to scan".
 async fn read_tail(path: &Path) -> Option<Vec<u8>> {
-    let file_len = tokio::fs::metadata(path).await.ok()?.len();
-    read_before(path, file_len, TAIL_BYTES).await
-}
-
-/// What [`read_tail`] reads, but the last `bytes` before `end`.
-async fn read_before(path: &Path, end: u64, bytes: u64) -> Option<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await.ok()?;
-    let start = end.saturating_sub(bytes);
+    let file_len = file.metadata().await.ok()?.len();
+    let start = file_len.saturating_sub(TAIL_BYTES);
     file.seek(SeekFrom::Start(start)).await.ok()?;
-    let mut buf = Vec::with_capacity((end - start) as usize);
-    file.take(end - start).read_to_end(&mut buf).await.ok()?;
+    let mut buf = Vec::with_capacity((file_len - start) as usize);
+    file.take(file_len - start)
+        .read_to_end(&mut buf)
+        .await
+        .ok()?;
     buf.drain(..crate::source::admit::first_whole_line(&buf, start == 0));
     Some(buf)
 }
-
-/// How far back from its cursor a walk looks for the last folder of a session
-/// no claim holds.
-pub(super) const LOOK_BACK_BYTES: u64 = 256 * 1024;

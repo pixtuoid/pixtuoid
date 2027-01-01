@@ -4,8 +4,8 @@ use std::time::Instant;
 use super::health::FailureLatch;
 use super::liveness::{ProbeLadder, ProbeSnapshot, emit_session_exit, revouch_gated_files};
 use super::walk::{
-    LOOK_BACK_BYTES, MAX_LINE_BYTES, decode_window, park_if_truncated_below_cursor, read_lines,
-    scan_root, walk_jsonl,
+    MAX_LINE_BYTES, decode_window, park_if_truncated_below_cursor, read_lines, scan_root,
+    walk_jsonl,
 };
 use super::*;
 use crate::AgentId;
@@ -13,7 +13,7 @@ use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
 use crate::source::decoder::{
     HEAD_BYTES, HeadVerdict, PathKind, default_id_from_path, every_path_a_session,
 };
-use crate::source::first_sight::{Registration, first_sight_start};
+use crate::source::first_sight::{Registration, first_sight_start, holds_life};
 use crate::source::{AgentEvent, Transport};
 
 fn snap(pairs: &[(&str, i32)]) -> ProbeSnapshot {
@@ -916,7 +916,7 @@ async fn a_codex_child_rollouts_first_sight_names_its_parent() {
     );
 }
 
-/// A revived gated rollout reads its parent off the head too: the append
+/// A revived gated rollout names the parent its first line does: the append
 /// carries none, though its `turn_context` carries a cwd.
 #[tokio::test]
 async fn a_revived_codex_child_rollout_names_its_parent() {
@@ -973,7 +973,7 @@ async fn session_end_ends_its_claim_so_later_activity_re_registers() {
         "the structural end must decode to SessionEnd, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "SessionEnd must END `seen` (not remove it) so a revival can \
          re-register while the re-vouch sweep still skips the path"
     );
@@ -1035,7 +1035,10 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
         .unwrap();
     let ended_at = tokio::fs::metadata(&path).await.unwrap().len();
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), ended_at)])));
-    let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
+    let seen = Arc::new(Mutex::new(HashMap::from([(
+        path.clone(),
+        Sight::Ended(None),
+    )])));
 
     let mut f = std::fs::OpenOptions::new()
         .append(true)
@@ -1053,13 +1056,15 @@ async fn a_live_read_that_works_and_ends_walks_in_and_out() {
         (true, Some(1)),
         "{events:?}"
     );
-    assert!(matches!(seen.lock().await.get(&path), Some(Sight::Ended)));
+    assert!(matches!(
+        seen.lock().await.get(&path),
+        Some(Sight::Ended(_))
+    ));
 }
 
 /// A resume a decoder bears, a child it spawns, its call and its shutdown in one
 /// read: read live, the session walks in and out with its call counted; replayed,
-/// the read registers nothing, the resume's own start included, and still sends
-/// the child's.
+/// the read seats no one, the child included.
 #[tokio::test]
 async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
     const SHUTDOWN: &str = r#"{"type":"session.shutdown","data":{"shutdownType":"routine"},"id":"s1","timestamp":"t"}"#;
@@ -1081,7 +1086,10 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
         // A cursor past the end reads the file again from its top: a replay.
         let cursor = if replayed { u64::MAX } else { ended_at };
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), cursor)])));
-        let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
+        let seen = Arc::new(Mutex::new(HashMap::from([(
+            path.clone(),
+            Sight::Ended(None),
+        )])));
 
         let mut f = std::fs::OpenOptions::new()
             .append(true)
@@ -1102,7 +1110,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
                 .count()
         };
         if replayed {
-            assert_eq!((starts(false), starts(true)), (0, 1), "{events:?}");
+            assert_eq!((starts(false), starts(true)), (0, 0), "{events:?}");
         } else {
             assert_eq!(
                 walked_in_and_out(&office_after(&events)),
@@ -1111,7 +1119,7 @@ async fn a_resume_that_ends_in_one_read_walks_in_live_and_nowhere_replayed() {
             );
         }
         assert!(
-            matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
+            matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
             "replayed {replayed}"
         );
     }
@@ -1139,7 +1147,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
     append(b"{\"type\":\"system\",\"subtype\":\"session_end\"}\n");
     walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "fixture: ended"
     );
 
@@ -1154,7 +1162,7 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
         "a trailer that proves no life must not resurrect the ended session, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "the claim stays ended, so a real revival still re-registers"
     );
 
@@ -1316,7 +1324,6 @@ fn t_decoders() -> SourceDecoders {
         head_filter: None,
         meta_file: None,
         cwd_derive: no_cwd_from_path,
-        head_label: None,
     }
 }
 
@@ -1365,7 +1372,7 @@ async fn a_decoded_terminators_ended_claim_is_not_revouched_into_a_full_replay()
         "the decoded terminator must be forwarded, got {events:?}"
     );
     assert!(
-        matches!(seen.lock().await.get(&path), Some(Sight::Ended)),
+        matches!(seen.lock().await.get(&path), Some(Sight::Ended(_))),
         "the claim must be ENDED (`Sight::Ended`), not removed — removal is exactly \
          what exposes the path to the re-vouch replay below"
     );
@@ -1445,74 +1452,113 @@ async fn walk_jsonl_gates_a_first_sight_stale_file() {
     assert_eq!(cursor, Some(len), "stale file must be seeded at EOF");
 }
 
-#[tokio::test]
-async fn gated_revive_falls_back_to_head_cwd_when_tail_has_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rollout-gated.jsonl");
-    let head = "{\"type\":\"meta\",\"cwd\":\"/repo/head\",\"id\":\"u\"}\n";
-    let (cursors, seen) = gated_fixture(&path, head).await;
-
-    let mut full = String::from(head);
-    full.push_str("{\"type\":\"assistant\"}\n");
-    tokio::fs::write(&path, &full).await.unwrap();
-
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let cwds: Vec<PathBuf> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => Some(cwd.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        cwds,
-        vec![PathBuf::from("/repo/head")],
-        "the revive SessionStart must carry the head cwd, got {events:?}"
-    );
+/// What each desk still taken says of its session.
+fn desks(events: &[(Transport, AgentEvent)]) -> Vec<String> {
+    let office = office_after(events);
+    let desk = |slot: &crate::AgentSlot| {
+        format!(
+            "{} in {:?}, {} calls, {} tokens, {:?}, a child: {}",
+            slot.label.text(),
+            slot.cwd,
+            slot.tool_call_count,
+            slot.tokens_used,
+            slot.model,
+            slot.parent_id.is_some()
+        )
+    };
+    let seated = office.agents.values().filter(|s| s.exiting_at.is_none());
+    let mut desks: Vec<String> = seated.map(desk).collect();
+    desks.sort();
+    desks
 }
 
+/// A session idle past the window when pixtuoid starts, whose next line brings it
+/// back, gets the desk that a boot reading the same lines gives it: every recorded
+/// transcript, cut at the last line that shows its session at work.
 #[tokio::test]
-async fn gated_file_revives_on_small_append_with_tail_cwd() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gated-small.jsonl");
-    let head = "{\"type\":\"assistant\",\"cwd\":\"/repo/head\"}\n";
-    let (cursors, seen) = gated_fixture(&path, head).await;
+async fn an_idle_session_comes_back_to_the_desk_its_whole_transcript_gives() {
+    use crate::harness::{Drive, WireLine, fixtures_dir, sources_root, transcripts_in};
 
-    let mut f = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    tokio::io::AsyncWriteExt::write_all(
-        &mut f,
-        b"{\"type\":\"assistant\",\"cwd\":\"/repo/tail\"}\n",
-    )
-    .await
-    .unwrap();
-    tokio::io::AsyncWriteExt::flush(&mut f).await.unwrap();
-    drop(f);
+    /// The desks after its last line brings it back, and after one read of all.
+    async fn both_ways(
+        source: &str,
+        scenario: &Path,
+        transcript: &Path,
+    ) -> Option<[Vec<String>; 2]> {
+        let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
+        let lines = WireLine::read_recorded(transcript).expect("recorded");
+        let cut = (lines.iter())
+            .rposition(|line| holds_life(&drive.lines([line]).events))
+            .filter(|cut| *cut > 0)?;
+        let text = |lines: &[WireLine]| -> String {
+            lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
+        };
+        let (before, last) = (text(&lines[..cut]), text(&lines[cut..=cut]));
+        let root = tempfile::tempdir().unwrap();
+        let path = (root.path()).join(transcript.strip_prefix(scenario).unwrap());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let watcher = JsonlWatcher::new(root.path().to_owned(), source.to_owned());
+        let decoders = SourceDecoders {
+            // A recording blanks the line types that only this reader reads.
+            activity_recency: super::no_activity_recency,
+            ..watcher.expect("it has transcripts").decoders
+        };
+        // A scan of one watcher's, which a fresh `memory` makes its boot.
+        let scan = async |memory: &mut (Arc<_>, Arc<_>, RootRead), window| {
+            let (cursors, seen, read) = memory;
+            collected(async |tx: &TaggedSender| {
+                let ctx = WatchCtx {
+                    source: &Arc::from(source),
+                    cursors,
+                    seen,
+                    tx,
+                    window,
+                    live: &Arc::default(),
+                    follower: None,
+                };
+                scan_root(root.path(), decoders, &ctx, read).await;
+            })
+            .await
+        };
+        std::fs::write(&path, format!("{before}{last}")).unwrap();
+        let whole = scan(&mut Default::default(), Duration::MAX).await;
 
-    let events = walk_once(&path, Duration::from_secs(60), &cursors, &seen).await;
-    let expected = AgentId::from_parts("test", &default_id_from_path(&path));
-    let starts: Vec<(AgentId, PathBuf)> = events
-        .iter()
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { agent_id, cwd, .. } => Some((*agent_id, cwd.clone())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        vec![(expected, PathBuf::from("/repo/tail"))],
-        "the small-append revive must register exactly once, carrying the APPEND's cwd, got {events:?}"
-    );
-    assert!(
-        events.iter().any(|(_, e)| matches!(
-            e,
-            AgentEvent::Rename { agent_id, .. } if *agent_id == expected
-        )),
-        "the revive must emit the Rename half of the registration pair, got {events:?}"
-    );
+        std::fs::write(&path, &before).unwrap();
+        backdate_one_hour(&path);
+        let (mut memory, window) = (Default::default(), Duration::from_secs(60));
+        let gated = scan(&mut memory, window).await;
+        assert!(gated.is_empty(), "premise, {transcript:?}: {gated:?}");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(last.as_bytes()).unwrap();
+        let back = scan(&mut memory, window).await;
+        Some([back, whole].map(|events| desks(&events)))
+    }
+
+    let mut silent = Vec::new();
+    for row in crate::source::registry::REGISTRY {
+        let source = row.name;
+        if crate::source::registry::transcript_for(source).is_none() {
+            continue;
+        }
+        let mut cut = 0;
+        for scenario in std::fs::read_dir(fixtures_dir(&sources_root(), source)).unwrap() {
+            let scenario = scenario.unwrap().path();
+            for transcript in transcripts_in(source, &scenario) {
+                if let Some([back, whole]) = both_ways(source, &scenario, &transcript).await {
+                    assert_eq!(back, whole, "{transcript:?}");
+                    cut += 1;
+                }
+            }
+        }
+        if cut == 0 {
+            silent.push(source);
+        }
+    }
+    // Its hooks carry every activity, so none of its lines decodes.
+    assert_eq!(silent, ["grok"]);
 }
 
 #[tokio::test]
@@ -1745,7 +1791,7 @@ fn a_first_sights_verdict_leaves_drift_to_the_read() {
         decode_window(lines.as_bytes(), &path, &source, decoders);
     });
     let read = breadcrumbs(&|| {
-        read_lines(&path, 0, &source, decoders).unwrap();
+        read_lines(&path, 0..u64::MAX, &source, decoders).unwrap();
     });
     assert_eq!((verdict, read), (0, lines.lines().count()));
 }
@@ -2022,8 +2068,8 @@ async fn a_new_life_in_a_read_moves_no_desk_to_the_reads_first_folder() {
 }
 
 /// A session gated at first sight, ended or idle past the window, comes back in
-/// the last folder its transcript names, not the one it opens with, however much
-/// its next read holds, unless it was named between the head and the look-back.
+/// the last folder its transcript names, not the one it opens with, however far
+/// back it named it.
 #[tokio::test]
 async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
     let decoders = SourceDecoders {
@@ -2036,49 +2082,37 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
         let head = (kind == "session.start").then_some("/work/a");
         serde_json::json!({"type": kind, "data": data, "cwd": head}).to_string() + "\n"
     };
-    let changed = |to: &str| line("session.context_changed", serde_json::json!({"cwd": to}));
     let start = line(
         "session.start",
         serde_json::json!({"sessionId": "sid", "context": {"cwd": "/work/a"}}),
     );
-    let moved = changed("/work/b");
-    let shutdown = line("session.shutdown", serde_json::json!({}));
+    let moved = line(
+        "session.context_changed",
+        serde_json::json!({"cwd": "/work/b"}),
+    );
     let call = line(
         "tool.execution_start",
         serde_json::json!({"toolCallId": "t", "toolName": "view"}),
     );
-    let padding = "\n".repeat(LOOK_BACK_BYTES as usize);
     let window = Duration::from_secs(60);
-    let [b, c] = ["/work/b", "/work/c"].map(Path::new);
-    let again = changed("/work/c");
-    // How much can follow a move for the look-back to still hold its line, and the
-    // line break ahead of it, without which the line reads as cut.
-    let reach = padding.len() - again.len() - "\n".len();
-    // `again` named past the head, `after` bytes from the end.
-    let past_the_head = |after| format!("{}{again}{}", "\n".repeat(HEAD_BYTES), "\n".repeat(after));
-    let idle = String::new();
-    for (case, then, next, want) in [
-        ("ended", &shutdown, call.clone(), vec![b]),
-        ("idle", &idle, call.clone(), vec![b]),
-        ("a long read", &idle, format!("{padding}{call}"), vec![b]),
+    for (case, then, idle) in [
         (
-            "a move the look-back just reaches",
-            &past_the_head(reach),
-            call.clone(),
-            vec![c],
+            "ended",
+            line("session.shutdown", serde_json::json!({})),
+            false,
         ),
-        (
-            "a move one byte past the look-back",
-            &past_the_head(reach + 1),
-            call.clone(),
-            vec![b],
-        ),
+        ("idle", String::new(), true),
+        ("a megabyte on", "\n".repeat(HEAD_BYTES), true),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sid").join("events.jsonl");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, format!("{start}{moved}{then}")).unwrap();
-        if *then != shutdown {
+        std::fs::write(
+            &path,
+            format!("{start}{}{moved}{then}", "\n".repeat(HEAD_BYTES)),
+        )
+        .unwrap();
+        if idle {
             backdate_one_hour(&path);
         }
         let (cursors, seen) = Default::default();
@@ -2088,9 +2122,14 @@ async fn a_gated_session_comes_back_in_the_last_folder_it_named() {
             .append(true)
             .open(&path)
             .unwrap();
-        file.write_all(next.as_bytes()).unwrap();
+        file.write_all(call.as_bytes()).unwrap();
         let events = walk_decoded(&path, window, decoders, &cursors, &seen).await;
-        assert_eq!(folders(&events), want, "{case}: {events:?}");
+        let office = office_after(&events);
+        let desks: Vec<_> = office.agents.values().map(|slot| &*slot.cwd).collect();
+        assert_eq!(desks, [Path::new("/work/b")], "{case}: {events:?}");
+        // A hook can have seated the resumed life before its first line is read.
+        let ends = |e: &AgentEvent| matches!(e, AgentEvent::SessionEnd { .. });
+        assert!(!events.iter().any(|(_, e)| ends(e)), "{case}: {events:?}");
     }
 }
 
@@ -2661,11 +2700,11 @@ fn a_line_past_the_longest_is_skipped() {
     let mut file = std::fs::File::create(&path).unwrap();
     file.write_all(&vec![b'x'; MAX_LINE_BYTES as usize + 1])
         .unwrap();
-    let unended = read_lines(&path, 0, "test", decoders).unwrap();
+    let unended = read_lines(&path, 0..u64::MAX, "test", decoders).unwrap();
     assert_eq!(unended.end, MAX_LINE_BYTES);
 
     file.write_all(b"\n{\"type\":\"tool_use\"}\n").unwrap();
-    let ended = read_lines(&path, unended.end, "test", decoders).unwrap();
+    let ended = read_lines(&path, unended.end..u64::MAX, "test", decoders).unwrap();
     assert_eq!(ended.decoded.len(), 1, "{:?}", ended.decoded);
 }
 
@@ -3851,7 +3890,10 @@ mod follow {
         let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
         let source: Arc<str> = Arc::from("test");
         let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 3)])));
-        let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), Sight::Ended)])));
+        let seen = Arc::new(Mutex::new(HashMap::from([(
+            path.clone(),
+            Sight::Ended(None),
+        )])));
         let live = Arc::new(Mutex::new(HashSet::new()));
         let ctx = WatchCtx {
             source: &source,
@@ -4222,10 +4264,16 @@ mod backlog {
             ),
             (
                 "a file gated as history declares nothing at its seed, which would fill the \
-                 set with every transcript on disk, and opens at its first later read",
+                 set with every transcript on disk, and replays ahead of its first later read",
                 &[
                     (History, Boot, &[]),
-                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
+                    (
+                        Append(TOOL),
+                        Walk,
+                        &[
+                            Start, Cwd, Rename, Closes, Usage, Opens, Start, Cwd, Hint, Opens, Tool,
+                        ],
+                    ),
                 ],
             ),
             (
@@ -4372,10 +4420,10 @@ async fn a_life_after_its_own_end_registers_again_within_one_read() {
     ));
 }
 
-/// A life after its own end on a claimed path takes its name from the
-/// transcript's head when its own lines carry none.
+/// A life after its own end on a claimed path keeps the name its claim held,
+/// though its own lines carry none.
 #[tokio::test]
-async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
+async fn a_claimed_paths_life_after_its_end_keeps_its_name() {
     const HEAD: &str =
         "{\"type\":\"title\",\"title\":\"Named\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
     const TOOL: &str = "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"tu-1\",\"name\":\"bash\",\"arguments\":{}}]}}\n";
@@ -4389,7 +4437,6 @@ async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
     let decoders = SourceDecoders {
         decode_line: crate::source::omp::decode_omp_line,
         id_derive: super::folded::FoldedDeriver::new(crate::source::omp::omp_id_from_path),
-        head_label: Some(crate::source::omp::omp_head_title),
         ..t_decoders()
     };
     let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
@@ -4416,7 +4463,7 @@ async fn a_claimed_paths_life_after_its_end_is_named_from_the_head() {
             _ => None,
         })
         .collect();
-    assert_eq!(names, ["om·Named"], "{live:?}");
+    assert_eq!(names, ["test·Named"], "{live:?}");
 }
 
 /// A claimed path's re-registration hints the last name a read gave its own

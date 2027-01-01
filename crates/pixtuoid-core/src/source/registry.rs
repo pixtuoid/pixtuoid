@@ -8,8 +8,6 @@ use crate::source::decoder::DecodeResult as Result;
 #[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
-use crate::source::first_sight::HeadLabel;
-#[cfg(feature = "native")]
 use crate::source::jsonl::{ActivityRecency, CwdDeriver, PathLabel};
 use serde_json::{Map, Value};
 
@@ -363,7 +361,6 @@ impl Native {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NativeTranscript {
     pub(crate) activity_recency: Option<ActivityRecency>,
-    pub(crate) head_label: Option<HeadLabel>,
     pub(crate) path_label: Option<PathLabel>,
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }

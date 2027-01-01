@@ -32,7 +32,7 @@ pub(crate) use root_watch::{Nudge, Reconciled, RootWatch, Wake, absolute_root};
 use walk::{RootRead, scan_root, walk_jsonl};
 
 use crate::source::decoder::LineDecoder;
-use crate::source::first_sight::{HeadLabel, Sight};
+use crate::source::first_sight::Sight;
 
 use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
@@ -74,7 +74,6 @@ struct SourceDecoders {
     head_filter: Option<HeadFilter>,
     meta_file: Option<MetaFile>,
     cwd_derive: CwdDeriver,
-    head_label: Option<HeadLabel>,
 }
 
 /// The `IdDeriver` behind its only legal caller.
@@ -267,7 +266,6 @@ impl JsonlWatcher {
                 head_filter: row.head_filter,
                 meta_file: row.meta_file,
                 cwd_derive: native.cwd_derive.unwrap_or(no_cwd_from_path),
-                head_label: native.head_label,
             },
             root: absolute_root(root),
             initial_window: DEFAULT_INITIAL_WINDOW,

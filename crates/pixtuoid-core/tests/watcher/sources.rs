@@ -14,8 +14,8 @@ use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
 use crate::{
-    TRAIL, append, backdate, collect_for, collect_until, fast_watch, first_of, start_id, text,
-    write_lines,
+    TRAIL, Watched, append, backdate, collect_for, collect_until, fast_watch, first_of, start_id,
+    text, write_lines,
 };
 
 #[tokio::test]
@@ -710,21 +710,19 @@ async fn omp_ended_transcript_is_gated_at_first_sight_and_a_live_one_registers()
     }
 }
 
-/// omp titles a root on its first line, which a read of what was appended since
-/// never decodes.
+/// omp titles a root on its first line, which goes before what brings the root's
+/// session back: an append to a file first met idle, or a resume in the file of a
+/// session that ended.
 #[tokio::test]
-async fn an_omp_root_an_append_revives_goes_by_its_title() {
+async fn an_omp_root_that_comes_back_goes_by_its_title() {
+    use std::time::SystemTime;
+
+    use pixtuoid_core::Reducer;
     use pixtuoid_core::source::omp::OmpSource;
 
     const ROOT_STEM: &str = "2026-07-09T08-00-00-000Z_0197f0aa-0000-7000-8000-000000000001";
 
     fast_watch();
-    let dir = TempDir::new().unwrap();
-    let sessions_root = dir.path().to_path_buf();
-    let cwd_dir = sessions_root.join("-dev-proj");
-    tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
-    let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
-
     let title = serde_json::json!({
         "type": "title", "v": 1, "title": "Ship the parser",
         "source": "auto", "updatedAt": "t", "pad": ""
@@ -733,18 +731,10 @@ async fn an_omp_root_an_append_revives_goes_by_its_title() {
         "type": "session", "version": 3, "id": "0197f0aa-0000-7000-8000-000000000001",
         "timestamp": "2026-07-09T08:00:00.000Z", "cwd": "/dev/proj"
     });
-    write_lines(&transcript, &[title, header]).await;
-    backdate(&transcript, 7 * 24 * 3600);
-
-    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let handle = tokio::spawn(async move {
-        Box::new(OmpSource::single_root(sessions_root))
-            .run(tx)
-            .await
+    let exit = serde_json::json!({
+        "type": "custom", "customType": "session_exit", "data": {}, "id": "x",
+        "parentId": null, "timestamp": "t"
     });
-    let gated = collect_for(&mut rx, TRAIL, "a stale root's first sight").await;
-    assert!(gated.is_empty(), "{gated:?}");
-
     let tool = serde_json::json!({
         "type": "message", "id": "m", "parentId": null, "timestamp": "t",
         "message": {
@@ -755,14 +745,41 @@ async fn an_omp_root_an_append_revives_goes_by_its_title() {
             }]
         }
     });
-    append(&transcript, &format!("{tool}\n"));
-    let label = first_of(&mut rx, "the revived root's Rename", |e| match e {
-        AgentEvent::Rename { label, .. } => Some(label.clone()),
-        _ => None,
-    })
-    .await;
-    handle.abort();
-    assert_eq!(label, "om·Ship the parser");
+    for resumed_before_boot in [false, true] {
+        let case = format!("resumed before boot: {resumed_before_boot}");
+        let dir = TempDir::new().unwrap();
+        let sessions_root = dir.path().to_path_buf();
+        let cwd_dir = sessions_root.join("-dev-proj");
+        tokio::fs::create_dir_all(&cwd_dir).await.unwrap();
+        let transcript = cwd_dir.join(format!("{ROOT_STEM}.jsonl"));
+        let [title, header] = [&title, &header].map(Clone::clone);
+        if resumed_before_boot {
+            let resumed = [title, header, exit.clone(), tool.clone()];
+            write_lines(&transcript, &resumed).await;
+        } else {
+            write_lines(&transcript, &[title, header]).await;
+            backdate(&transcript, 7 * 24 * 3600);
+        }
+
+        let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+        let handle = tokio::spawn(async move {
+            Box::new(OmpSource::single_root(sessions_root))
+                .run(tx)
+                .await
+        });
+        let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+        if !resumed_before_boot {
+            let gated = collect_for(&mut fold.rx, TRAIL, "a stale root's first sight").await;
+            assert!(gated.is_empty(), "{gated:?}");
+            append(&transcript, &format!("{tool}\n"));
+        }
+        let call = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { .. });
+        fold.until(&case, call).await;
+        handle.abort();
+        let slots = fold.scene.agents.values();
+        let labels: Vec<_> = slots.map(|slot| slot.label.text().to_string()).collect();
+        assert_eq!(labels, ["om·Ship the parser"], "{case}");
+    }
 }
 
 #[tokio::test]

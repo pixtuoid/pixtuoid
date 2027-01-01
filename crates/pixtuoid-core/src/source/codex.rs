@@ -398,12 +398,6 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     // The turns ride the rollout, which is complete and in order; their keys
     // are `sub_id` (`codex-rs/core/src/tasks/mod.rs:848-850` at rust-v0.164.0).
     let turn = || payload.and_then(|p| turn_of(p, inner));
-    let cwd_event = |of: &Map<String, Value>, line: &str| {
-        required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Cwd {
-            agent_id,
-            cwd: cwd.into(),
-        })
-    };
     match (outer, inner) {
         (EVENT_MSG, i) if EM_TURN_START.contains(&i) => turn()
             .map(|turn| AgentEvent::TurnStart { agent_id, turn })
@@ -482,7 +476,11 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
             required(SOURCE_NAME, i, "thread_settings", |k| {
                 payload?.get(k)?.as_object()
             })
-            .and_then(|settings| cwd_event(settings, i))
+            .and_then(|settings| required(SOURCE_NAME, i, "cwd", |k| non_empty(settings, k)))
+            .map(|cwd| AgentEvent::Cwd {
+                agent_id,
+                cwd: cwd.into(),
+            })
             .into_iter()
             .collect()
         }
@@ -491,10 +489,6 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
         // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            // A long rollout is met from its tail, which the last settings line can
-            // be ahead of: only the first turn is sure to save one beside this
-            // (`codex-rs/core/src/session/mod.rs:6433-6453` at rust-v0.180.0).
-            let cwd = payload.and_then(|p| cwd_event(p, TURN_CONTEXT));
             let field = |key| payload.and_then(|p| p.get(key));
             let model = field("model").and_then(Value::as_str);
             let effort = field("effort").and_then(Value::as_str);
@@ -510,8 +504,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
                 agent_id,
                 by: Resolution::Reviewer(turn),
             });
-            (cwd.into_iter())
-                .chain(AgentEvent::model_info(agent_id, model, effort))
+            (AgentEvent::model_info(agent_id, model, effort).into_iter())
                 .chain(decided)
                 .collect()
         }

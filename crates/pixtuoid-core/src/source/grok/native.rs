@@ -193,7 +193,6 @@ impl Source for GrokSource {
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: None,
-    head_label: None,
     path_label: None,
     cwd_derive: Some(grok_cwd_from_path),
 };

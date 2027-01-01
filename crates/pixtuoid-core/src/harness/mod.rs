@@ -13,7 +13,7 @@
 //! 1. **Registration comes from the WATCHER, not the decoder.** A JSONL event but a
 //!    start is a documented no-op for an unknown id, so a transcript that
 //!    decodes to no start makes no slot however well it decodes.
-//!    [`crate::harness::Drive::registering`] stands in for `emit_registration`,
+//!    [`crate::harness::Drive::registering`] stands in for `send_read`,
 //!    through `Sight::registers`, the head scan and `first_sight_start` from
 //!    the SAME registry row. The seed-at-EOF decision (`should_seed_at_eof`) and
 //!    a claim's `LabelHint` stay out, as does every reader in the
@@ -38,8 +38,8 @@ use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
-    last_life, past_registration, transcript_session,
+    HeadFields, Registration, Sight, each_life, first_sight_start, holds_life, last_life,
+    past_registration, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState};
@@ -739,7 +739,7 @@ impl Drive {
 
     /// Lead each life of the transcript that `Sight::registers` admits, a life
     /// after its own end within one read included, with the start and folder the
-    /// watcher's `emit_registration` would send for it, keyed by the source's
+    /// watcher's `send_read` would send for it, keyed by the source's
     /// registry row.
     ///
     /// Not a free choice: a transcript carrying no `SessionStart` of its own is
@@ -800,19 +800,18 @@ impl Drive {
         Some(transcript_session(source, path, registry::id_deriver_for(source)).1)
     }
 
-    /// The registration the watcher's first sight makes for this transcript:
-    /// its head read off `read` alone. Only a life after an end is first-sighted
-    /// on a later read. It would lose a parent only its head names, but no source
-    /// with a `parent_extractor` ends its own transcript.
+    /// The claim the watcher's first sight makes of this transcript, its head read
+    /// off `read` alone.
     fn first_sight(&self, read: &[u8]) -> Option<Registration> {
         let (source, path) = self.keyed_on()?;
+        let cwd = registry::cwd_extractor_for(source);
         let parent = registry::parent_extractor_for(source);
-        // `head_label` is in the native-only `NativeTranscript` column.
-        let fields = extract_head_fields(read, registry::cwd_extractor_for(source), None, parent);
+        let mut fields = HeadFields::default();
+        for line in crate::source::admit::parsed(read) {
+            fields.take_in(&line, cwd, parent);
+        }
         // The stand-in is no folder its head named, so it moves no desk that has
-        // one. A resume that names no folder gets it too, where the watcher's
-        // `head_before` takes the last folder named just before the read, else the
-        // last its head names.
+        // one.
         let stands_in = fields.cwd.is_none();
         Some(Registration {
             start: first_sight_start(
@@ -1032,8 +1031,7 @@ impl Fold {
     }
 
     /// What `drive` leads `life` with, one life of a read of `lines`, when
-    /// `drive` is registering and [`Sight::registers`] admits it, else `None`. A
-    /// registering `drive`'s claim then follows `life`'s verdict.
+    /// `drive` is registering and [`Sight::registers`] admits it, else `None`.
     fn registration<S: AsRef<str>>(
         &mut self,
         drive: &Drive,
@@ -1042,26 +1040,12 @@ impl Fold {
         life: &[AgentEvent],
     ) -> Option<Registration> {
         let id = own.filter(|_| drive.registering)?;
+        let mut sight = self.sights.remove(&id);
         let verdict = last_life(life, id);
-        let read = joined(lines.iter().flatten());
-        let sighted = self.sights.get(&id);
-        let registers = Sight::registers(sighted, holds_life(life), verdict, false);
-        let claim = match sighted {
-            Some(Sight::Claimed(claim)) => Some(claim.clone()),
-            _ if !registers => None,
-            _ => drive.first_sight(&read),
-        }
-        .map(|mut claim| {
-            claim.take_in(life);
-            claim
-        });
-        let sent = claim.clone().filter(|_| registers);
-        let sight = match (verdict, claim) {
-            (Some(Life::Ended), _) => Sight::Ended,
-            (_, Some(claim)) => Sight::Claimed(claim),
-            (_, None) => return None,
-        };
-        self.sights.insert(id, sight);
+        let registers = Sight::registers(sight.as_ref(), holds_life(life), verdict, false);
+        let first = || drive.first_sight(&joined(lines.iter().flatten()));
+        let sent = Sight::take_in(&mut sight, life, id, registers, first);
+        self.sights.extend(sight.map(|sight| (id, sight)));
         sent
     }
 
