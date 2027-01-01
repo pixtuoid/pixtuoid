@@ -108,13 +108,10 @@ export interface StillVariant {
   featured?: boolean; // default chip for its channel
 }
 
-// Weather chips preview only; theme chips also retint the page — hence
-// per-group `retint` rather than one channel-level flag.
 export interface VariantGroup {
   key: 'weather' | 'theme';
   label: string;
   variantsRef: 'themes' | 'weather';
-  retint?: boolean;
 }
 
 export interface ShowcaseChannel {
@@ -172,7 +169,6 @@ export function featureForChannel(id: string): Feature {
 export interface EnrichedVariantGroup {
   key: string;
   label: string;
-  retint: boolean;
   variants: LiveVariant[];
 }
 
@@ -196,7 +192,6 @@ export function showcaseGroups(c: ShowcaseChannel): EnrichedVariantGroup[] {
   return (c.variantGroups ?? []).map((g: VariantGroup) => ({
     key: g.key,
     label: g.label,
-    retint: g.retint ?? false,
     variants: LIVE_VARIANTS[g.variantsRef],
   }));
 }

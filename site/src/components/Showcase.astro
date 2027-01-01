@@ -360,9 +360,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           x.classList.toggle('is-active', on);
           x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
-        if (vibingTheme.dataset.retint && chip.dataset.accent) {
-          window.__pixTheme.retint(chip.dataset.accent, chip.dataset.accent2);
-        }
+        window.__pixTheme.retint(chip.dataset.accent, chip.dataset.accent2);
         redraw();
       });
     }

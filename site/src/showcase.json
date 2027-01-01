@@ -92,8 +92,7 @@
       {
         "key": "theme",
         "label": "vibe",
-        "variantsRef": "themes",
-        "retint": true
+        "variantsRef": "themes"
       }
     ],
     "caption": "live — you're driving this one",

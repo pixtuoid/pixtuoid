@@ -133,13 +133,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       {c.groups.map((g: EnrichedVariantGroup) => {
         const def = defaultVariant(g);
         const dataKey = `data-${g.key}`;
-        return <div
-          class="stage__osd"
-          data-group={g.key}
-          data-retint={g.retint ? 'true' : undefined}
-          role="group"
-          aria-label={g.label}
-        >
+        return <div class="stage__osd" data-group={g.key} role="group" aria-label={g.label}>
           {g.variants.map((v: LiveVariant) => <button
             class:list={['osd__chip', { 'is-active': v.id === def?.id }]}
             aria-pressed={v.id === def?.id ? 'true' : 'false'}
