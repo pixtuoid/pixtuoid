@@ -674,7 +674,7 @@ const officeDriverUrl = asset('office-driver.js');
     let restoreArmed = false;
     let loopGains = [];
     let oneShotBufs = {};
-    const oneShots = new Set(); // the sources not yet played out
+    const oneShots = new Map(); // the sources not yet played out, each with its start
 
     function audioBuffer(samples) {
       if (!samples.length) return null;
@@ -771,11 +771,12 @@ const officeDriverUrl = asset('office-driver.js');
           const s = audioCtx.createBufferSource();
           s.buffer = buf;
           s.connect(g);
-          oneShots.add(s);
+          const at = now + p[3];
+          oneShots.set(s, at);
           s.onended = function () {
             oneShots.delete(s);
           };
-          s.start(now + p[3]);
+          s.start(at);
         }
       } catch (e) {
         audioDisable();
@@ -793,10 +794,14 @@ const officeDriverUrl = asset('office-driver.js');
         audioCtx.resume();
         return;
       }
-      oneShots.forEach(function (s) {
-        s.stop();
-      });
+      dropQueued();
       audioCtx.suspend();
+    }
+    // What a hidden tick queued ahead; a sound under way plays on.
+    function dropQueued() {
+      oneShots.forEach(function (at, s) {
+        if (at > audioCtx.currentTime) s.stop();
+      });
     }
     // WebAudio can fail outright (headless CI, locked-down browser, no output device): hide the ♩ and stop
     // re-trying, so no "playing" button is left making no sound.
@@ -879,7 +884,8 @@ const officeDriverUrl = asset('office-driver.js');
       setAudioPlaying(!audioPlaying);
     });
     let audioBtnShown = false;
-    // `audioPref` is a remembered CHOICE restored on the visitor's FIRST gesture: autoplay policy forbids resuming without one, so this can never become an on-load restore.
+    // `audioPref` is a remembered CHOICE restored on the visitor's FIRST gesture: a browser may keep an AudioContext
+    // suspended until one (https://www.w3.org/TR/webaudio-1.1/#allowed-to-start), so this can never become an on-load restore.
     function showAudioBtn() {
       if (mq.matches || audioBtnShown) return;
       audioBtn.hidden = false;
@@ -1015,6 +1021,7 @@ const officeDriverUrl = asset('office-driver.js');
         }
       } else {
         stopBgTicks();
+        dropQueued(); // the live frames play their own
         start();
       }
       syncAudioCtx();

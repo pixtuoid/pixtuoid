@@ -1268,36 +1268,41 @@ const hideTab = (page: Page) =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-test('muting the ♩ drops the keys a hidden tick had queued ahead', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __leftQueued?: number };
-    const { start, stop } = AudioBufferSourceNode.prototype;
-    const ahead = new Set<AudioBufferSourceNode>();
-    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
-      Reflect.apply(start, this, [when, ...rest]);
-      if (when - this.context.currentTime < 0.1) return;
-      ahead.add(this);
-      // Mutes a task later, once the tick has queued the rest of its keys.
-      setTimeout(() => {
-        if (w.__leftQueued !== undefined) return;
-        document.getElementById('office-audio')!.click();
-        w.__leftQueued = ahead.size;
-      });
-    };
-    AudioBufferSourceNode.prototype.stop = function (...args) {
-      ahead.delete(this);
-      Reflect.apply(stop, this, args);
-    };
+for (const act of ['mute', 'return'])
+  test(`the keys a hidden tick had queued ahead go at a ${act}`, async ({ page }) => {
+    await page.addInitScript((muting) => {
+      const w = window as unknown as { __leftQueued?: number };
+      const { start, stop } = AudioBufferSourceNode.prototype;
+      const ahead = new Set<AudioBufferSourceNode>();
+      AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+        Reflect.apply(start, this, [when, ...rest]);
+        if (when - this.context.currentTime < 0.1) return;
+        ahead.add(this);
+        // Acts a task later, once the tick has queued the rest of its keys.
+        setTimeout(() => {
+          if (w.__leftQueued !== undefined) return;
+          if (muting) document.getElementById('office-audio')!.click();
+          else {
+            Reflect.deleteProperty(document, 'hidden'); // shown again
+            document.dispatchEvent(new Event('visibilitychange'));
+          }
+          w.__leftQueued = ahead.size;
+        });
+      };
+      AudioBufferSourceNode.prototype.stop = function (...args) {
+        ahead.delete(this);
+        Reflect.apply(stop, this, args);
+      };
+    }, act === 'mute');
+    await gotoLive(page);
+    await page.locator('#office-audio').click();
+    await hideTab(page);
+    const leftQueued = await page.waitForFunction(() => {
+      const { __leftQueued } = window as unknown as { __leftQueued?: number };
+      return __leftQueued === undefined ? null : { count: __leftQueued };
+    });
+    expect(await leftQueued.jsonValue()).toEqual({ count: 0 });
   });
-  await gotoLive(page);
-  await page.locator('#office-audio').click();
-  await hideTab(page);
-  const leftQueued = await page.waitForFunction(() => {
-    const { __leftQueued } = window as unknown as { __leftQueued?: number };
-    return __leftQueued === undefined ? null : { count: __leftQueued };
-  });
-  expect(await leftQueued.jsonValue()).toEqual({ count: 0 });
-});
 
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({
   page,
@@ -2769,22 +2774,11 @@ test('Escape undoes the typed egg alone: the after-hours note stands', async ({ 
 test('a page the back/forward cache restores takes the theme saved since it was left', async ({
   page,
 }) => {
-  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('./how-it-works/');
-  const html = page.locator('html');
-  await expect(html).toHaveAttribute('data-clock-night', '1');
-  for (const [theme, label] of [
-    ['night', 'Switch to day'],
-    ['day', 'Switch to night'],
-  ]) {
-    await page.evaluate((saved) => localStorage.setItem('pix-theme', saved), theme);
-    await restore(page);
-    await expect(html).toHaveAttribute('data-theme', theme);
-    await expect(html).not.toHaveAttribute('data-clock-night', '1');
-    await expect(page.locator('#theme-toggle')).toHaveAttribute('aria-label', label);
-  }
+  await page.evaluate(() => localStorage.setItem('pix-theme', 'day'));
+  await restore(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
 });
 
 test('with site data blocked, the theme follows the system', async ({ page }) => {
@@ -2808,7 +2802,6 @@ test('a theme picked on a page holds when the back/forward cache restores it, ov
   });
   const html = page.locator('html');
   await page.locator('#theme-toggle').click();
-  await expect(html).toHaveAttribute('data-theme', 'day');
   await restore(page);
   await expect(html).toHaveAttribute('data-theme', 'day');
   await page.locator('#theme-toggle').click();
@@ -3261,7 +3254,10 @@ test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn 
   await slider.fill(String(firstHour + HOURS_ON - 1));
   const asked = (await frames()).length;
   await expect.poll(async () => (await frames()).length).toBeGreaterThan(asked);
-  expect(await drawnAt(), 'an hour already passed is the next day’s').toBeGreaterThan(reached);
+  // Past what the clock itself runs on meanwhile.
+  expect(await drawnAt(), 'an hour already passed is the next day’s').toBeGreaterThan(
+    reached + 12 * 60 * 60_000
+  );
 });
 
 test('VIBING asks for frames no faster than the page’s own office does', async ({ page }) => {

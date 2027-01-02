@@ -96,8 +96,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         themeBG: THEME_BG,
       }}
     >
-      // THE site clock boundary (7/19) — one source of truth for this init and
-      // the statusline clock, approximating the engine's own dawn/dusk ramp
+      // THE site clock boundary (7/19) — one source of truth for the page's theme
+      // and the statusline clock, approximating the engine's own dawn/dusk ramp
       // (pixtuoid-scene's `sky` model).
       window.__pixNight = function () {
         const h = new Date().getHours();
@@ -323,7 +323,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             eggShown = true;
           },
           // Takes off a retint and the egg, and leaves a page with neither as it is.
-          uncover: function () {
+          revert: function () {
             clearRetint();
             if (eggShown) resolve();
           },
@@ -452,7 +452,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') {
             if (!window.__pixKeys.claimable(e)) return;
-            window.__pixTheme.uncover();
+            window.__pixTheme.revert();
             return;
           }
           // WCAG 2.1.4 covers a typed sequence too
