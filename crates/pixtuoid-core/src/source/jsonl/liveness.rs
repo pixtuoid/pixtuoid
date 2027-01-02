@@ -23,6 +23,8 @@ pub struct ProbeSnapshot {
     /// when the last of them dies. Many ids may share one pid — one codex
     /// process holds every rollout it has open.
     pids_of: HashMap<String, BTreeSet<i32>>,
+    /// The ids whose CLI says that no turn of them runs.
+    pub(crate) idle: HashSet<String>,
 }
 
 impl ProbeSnapshot {
@@ -46,7 +48,7 @@ impl ProbeSnapshot {
         self.pids_of.contains_key(id)
     }
     /// Did the probe see nothing alive? Distinct from a FAILED probe, which is `None`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.pids_of.is_empty()
     }
@@ -188,21 +190,23 @@ pub(super) async fn probe_admits(
 /// and the exemption ages out.
 pub(super) async fn emit_proof_of_life(
     live: &Arc<Mutex<HashSet<String>>>,
+    idle: &HashSet<String>,
     source: &Arc<str>,
     tx: &TaggedSender,
 ) {
     // Snapshot before sending: holding the lock across `tx.send` would block
     // probe refreshes on a slow consumer for no reason.
-    let ids: Vec<AgentId> = live
+    let vouches: Vec<AgentEvent> = live
         .lock()
         .await
         .iter()
-        .map(|sid| AgentId::from_parts(source, sid))
+        .map(|sid| AgentEvent::ProofOfLife {
+            agent_id: AgentId::from_parts(source, sid),
+            idle: idle.contains(sid),
+        })
         .collect();
-    for agent_id in ids {
-        let _ = tx
-            .send((Transport::Jsonl, AgentEvent::ProofOfLife { agent_id }))
-            .await;
+    for vouch in vouches {
+        let _ = tx.send((Transport::Jsonl, vouch)).await;
     }
 }
 
@@ -393,8 +397,8 @@ pub(super) async fn emit_session_exit(id: &str, decoders: SourceDecoders, ctx: &
     ctx.live.lock().await.remove(id);
 }
 
-/// The imperative SHELL over [`ProbeLadder::fold`]: returns whether a healthy snapshot
-/// landed, so the caller re-emits `ProofOfLife` only then. On a probe FAILURE (`None`) or no probe wired:
+/// The imperative SHELL over [`ProbeLadder::fold`]: returns a healthy snapshot's idle
+/// ids, so the caller re-emits `ProofOfLife` only when one landed. On a probe FAILURE (`None`) or no probe wired:
 /// change NOTHING — `ctx.live` keeps the previous ids, the miss windows neither
 /// advance nor confirm, no bindings move (the reducer's TTL absorbs the gap).
 pub(super) async fn refresh_probe_snapshot(
@@ -403,10 +407,8 @@ pub(super) async fn refresh_probe_snapshot(
     exit_watch: Option<&ExitWatch>,
     decoders: SourceDecoders,
     ctx: &WatchCtx<'_>,
-) -> bool {
-    let Some(probe) = probe else {
-        return false;
-    };
+) -> Option<HashSet<String>> {
+    let probe = probe?;
     // `spawn_blocking`, not `block_in_place`: the probe is blocking std::fs and
     // libproc, and `block_in_place` panics on a current-thread runtime.
     let probe = Arc::clone(probe);
@@ -416,11 +418,11 @@ pub(super) async fn refresh_probe_snapshot(
             debug!(
                 "liveness probe failed; keeping the previous snapshot (failure changes nothing)"
             );
-            return false;
+            return None;
         }
         Err(join_err) => {
             tracing::warn!(error = %join_err, "liveness probe task panicked; keeping the previous snapshot");
-            return false;
+            return None;
         }
     };
     *ctx.live.lock().await = snap.pids_of.keys().cloned().collect();
@@ -435,7 +437,7 @@ pub(super) async fn refresh_probe_snapshot(
             watch.watch(pid);
         }
     }
-    true
+    Some(snap.idle)
 }
 
 /// Re-ask the probe, on each SCAN pass, about every known-but-never-registered

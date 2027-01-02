@@ -8,7 +8,6 @@ mod sealed;
 mod sources;
 mod tailing;
 mod today;
-mod turns;
 mod wait;
 
 use std::path::{Path, PathBuf};
@@ -59,15 +58,15 @@ fn cc_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "claude-code".to_string()).expect("a transcript source")
 }
 
-/// `lines` as a transcript holds them, each ended by a newline.
-fn text(lines: &[serde_json::Value]) -> String {
-    lines.iter().map(|line| format!("{line}\n")).collect()
-}
-
-/// Write a complete transcript in one shot, so the watcher's first sight always
-/// reads the full fixture content.
+/// Write a complete transcript (each line + trailing newline) in one shot, so
+/// the watcher's first sight always reads the full fixture content.
 async fn write_lines(path: &std::path::Path, lines: &[serde_json::Value]) {
-    tokio::fs::write(path, text(lines)).await.unwrap();
+    let mut content = String::new();
+    for l in lines {
+        content.push_str(&l.to_string());
+        content.push('\n');
+    }
+    tokio::fs::write(path, content).await.unwrap();
 }
 
 fn backdate(path: &std::path::Path, secs: u64) {

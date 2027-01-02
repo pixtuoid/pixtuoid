@@ -95,7 +95,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A hook that blocks a subagent's stop starts it a further turn, which
             // can follow its dispatch's end (`kimi/fixtures/subagent-stop-hook-hermetic`).
             child_end_inference: ChildEndInference::None,
-            brackets_turns: None,
+            brackets_turns: false,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

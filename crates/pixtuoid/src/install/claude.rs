@@ -26,6 +26,7 @@ pub(crate) const EVENTS: &[&str] = &[
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
+    PROMPT,
     // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
     // the calls the turn left open. A `Stop` another hook blocks is taken back by
@@ -35,6 +36,9 @@ pub(crate) const EVENTS: &[&str] = &[
     "Interrupt",
     "SessionEnd",
 ];
+
+/// A turn's start.
+const PROMPT: &str = "UserPromptSubmit";
 
 /// The settings key a user-scope install is recorded under.
 const ENABLED_PLUGINS: &str = "enabledPlugins";
@@ -214,7 +218,11 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
-    host_plugin::render_hooks(EVENTS, &managed_entry(hook_cmd))
+    let mut hooks = host_plugin::hooks_map(EVENTS, &managed_entry(hook_cmd));
+    // Claude Code holds a prompt until its hooks return, but for one that runs in
+    // the background (<https://code.claude.com/docs/en/hooks#how-async-hooks-execute>).
+    hooks[PROMPT][0]["hooks"][0]["async"] = json!(true);
+    Ok(serde_json::to_string_pretty(&json!({ "hooks": hooks }))?)
 }
 
 /// The one place Claude's nested per-event shape lives. `args` makes the hook exec form:
@@ -336,6 +344,8 @@ mod tests {
                 hooks[*ev][0].get(crate::install::SENTINEL_KEY).is_none(),
                 "Claude Code rejects unknown keys in a plugin's hooks.json"
             );
+            let held = hooks[*ev][0]["hooks"][0]["async"] != json!(true);
+            assert_eq!(held, *ev != PROMPT, "{ev}");
         }
     }
 
@@ -385,10 +395,6 @@ mod tests {
             .flat_map(|t| (t.registers)())
             .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
             .collect();
-        // It can't start a turn: it fires for a prompt that another hook then
-        // blocks (<https://code.claude.com/docs/en/hooks#userpromptsubmit>), which
-        // no hook ends, and names a queued prompt by the turn already running
-        // (seen in a run; the page doesn't say).
-        assert_eq!(unregistered, ["UserPromptSubmit"].into());
+        assert!(unregistered.is_empty(), "{unregistered:?}");
     }
 }

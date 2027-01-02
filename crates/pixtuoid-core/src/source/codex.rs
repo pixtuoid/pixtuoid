@@ -18,8 +18,8 @@ use crate::source::decoder::{
     hook_identity, hook_tool_id_key, hook_tool_name, non_empty, required,
 };
 use crate::source::registry::{
-    Brackets, ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor,
-    SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
+    ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, Resolution};
 use crate::state::TurnKey;
@@ -100,7 +100,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
             // its root or the short idle reap; all at rust-v0.172.0.
             child_end_inference: ChildEndInference::OwnTurnEnd,
-            brackets_turns: Some(Brackets::OneStream),
+            brackets_turns: true,
             // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
             // the lock its model response's direct calls share
             // (`codex-rs/core/src/session/turn.rs:2107-2111`) or the one for calls
@@ -404,11 +404,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     let turn = || payload.and_then(|p| turn_of(p, inner));
     match (outer, inner) {
         (EVENT_MSG, i) if EM_TURN_START.contains(&i) => turn()
-            .map(|turn| AgentEvent::TurnStart {
-                agent_id,
-                turn,
-                at: None,
-            })
+            .map(|turn| AgentEvent::TurnStart { agent_id, turn })
             .into_iter()
             .collect(),
         // `custom_tool_call` is the SAME item under codex's custom-tool API and is

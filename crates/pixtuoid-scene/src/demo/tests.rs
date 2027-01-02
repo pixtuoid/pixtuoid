@@ -537,7 +537,6 @@ fn a_lap_names_every_merge_key_apart() {
             AgentEvent::TurnStart {
                 agent_id,
                 turn: turn_id(),
-                at: None,
             },
             TurnKey::Id("t#3".into()),
         ),
@@ -568,7 +567,6 @@ fn a_lap_names_every_merge_key_apart() {
             AgentEvent::TurnStart {
                 agent_id,
                 turn: TurnKey::Seq(2),
-                at: None,
             },
             TurnKey::Seq(2 + 10 * 3),
         ),
@@ -608,7 +606,6 @@ fn a_replayed_turn_opens_again_every_lap() {
                 AgentEvent::TurnStart {
                     agent_id: turner.id(),
                     turn: turn.clone(),
-                    at: None,
                 },
             ));
             cues.push(bracket(

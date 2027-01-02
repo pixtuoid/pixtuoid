@@ -62,9 +62,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             delegations_are_hook_silent: false,
             child_end_inference: ChildEndInference::None,
             // Its hooks name no turn (`crates/jcode-app-core/src/agent/turn_execution.rs:410-413`,
-            // `:432-436`), and no stream orders them: each observer is a detached
-            // process (`crates/jcode-base/src/hooks.rs:520-554`).
-            brackets_turns: None,
+            // `:432-436`), and each observer is a detached process
+            // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.
+            brackets_turns: false,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,

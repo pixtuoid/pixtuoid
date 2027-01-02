@@ -36,7 +36,7 @@ use crate::source::decoder::{
     required,
 };
 use crate::source::registry::{
-    Brackets, ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, CopyId, RequestKeys};
@@ -87,7 +87,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/core/src/tool/plugin/subagent.ts:216-217` at v2.4.1),
             // and a session ends only by `session.deleted`.
             child_end_inference: ChildEndInference::Durable,
-            brackets_turns: Some(Brackets::OneStream),
+            brackets_turns: true,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
@@ -201,7 +201,6 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 out.push(AgentEvent::TurnStart {
                     agent_id: session(hook)?.0,
                     turn,
-                    at: None,
                 });
             }
             out

@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +19,6 @@ pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from
 /// - a session's lifecycle: what may create, end or revive it
 ///   (`Reducer::authorizes`), and only a hook's `Identity` registers one;
 /// - whether an event counts as live work or as a replay;
-/// - whether an agent's hooks are heard, which alone can end some sources' turns;
 /// - which pending call a request binds by deduction: one seen on the
 ///   transport that raised it;
 /// - which start answers a request that names nothing and holds on no call: one
@@ -205,21 +203,21 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// The turn.
         turn: TurnKey,
-        /// When the line that says so was written; `None` where it names no time,
-        /// or from a source whose turns need none. One whose turns end on another
-        /// transport does: a turn written before that transport was first heard
-        /// from the agent, or with no time, doesn't open.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at: Option<SystemTime>,
+    },
+    /// The agent works in a turn, which runs on even where its end was heard:
+    /// another hook can block Claude Code's `Stop`.
+    TurnGoesOn {
+        /// The agent that works.
+        agent_id: AgentId,
+        /// The turn.
+        turn: TurnKey,
     },
     /// The agent's foreground work ended: its turn, or a wait outside one
     /// (codewhale `session_idle`). It names no call.
     TurnEnd {
         /// The agent whose work ended.
         agent_id: AgentId,
-        /// The turn; `None` from a source whose turn end names none, or from a
-        /// transcript's line that ends the turn last started above it, where that
-        /// source's hooks end the others.
+        /// The turn; `None` from a source whose turn end names none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
@@ -361,13 +359,18 @@ pub enum AgentEvent {
         as_child: bool,
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
-    /// id the probe currently vouches for. The reducer ONLY refreshes a
-    /// sweep-exemption timestamp for an existing, non-exiting slot — it must
-    /// never create a slot, never touch activity state, and never refresh
-    /// `last_event_at` (the label/back-fill logic stays driven by real events).
+    /// id the probe currently vouches for. The reducer refreshes a
+    /// sweep-exemption timestamp for an existing, non-exiting slot and ends the
+    /// turn `idle` says is over — it must never create a slot, never touch
+    /// activity state otherwise, nor then refresh `last_event_at` (the
+    /// label/back-fill logic stays driven by real events).
     ProofOfLife {
         /// The vouched-live agent whose sweep-exemption to refresh.
         agent_id: AgentId,
+        /// Whether its CLI says that no turn of it runs: it ends the one open at
+        /// this poll and the last, whose end no hook told.
+        #[serde(default)]
+        idle: bool,
     },
     /// Identity context a hook decoder attaches ahead of a hook event that may
     /// be its session's first sight (an activity event or a turn end), or after
@@ -452,8 +455,7 @@ pub enum AgentEvent {
     /// Whether a transcript reader is replaying what `agent_id`'s transcript
     /// already held. An event carries no time, and not every CLI stamps its
     /// lines, so no clock can tell a replay from live work: a JSONL event counts
-    /// toward [`Today`](crate::state::Today), or starts a turn whose end rides a
-    /// hook, only once this has said `false`.
+    /// toward [`Today`](crate::state::Today) only once this has said `false`.
     /// Never registers a session.
     Backlog {
         /// The agent whose events the reader is reading.
@@ -748,6 +750,7 @@ impl AgentEvent {
             AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
+            AgentEvent::TurnGoesOn { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
             AgentEvent::TurnNamed { agent_id, .. } => *agent_id,
             AgentEvent::UserActionRequest { agent_id, .. } => *agent_id,
@@ -778,6 +781,7 @@ impl AgentEvent {
             | AgentEvent::ToolUseEnd { .. }
             | AgentEvent::ToolUsePending { .. }
             | AgentEvent::TurnStart { .. }
+            | AgentEvent::TurnGoesOn { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
@@ -850,11 +854,8 @@ impl AgentEvent {
                     (None, None)
                 }
             },
-            AgentEvent::TurnStart {
-                agent_id: _,
-                turn,
-                at: _,
-            }
+            AgentEvent::TurnStart { agent_id: _, turn }
+            | AgentEvent::TurnGoesOn { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
             AgentEvent::TurnEnd { agent_id: _, turn } => (None, turn.as_mut()),
             AgentEvent::Usage {

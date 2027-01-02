@@ -291,7 +291,6 @@ fn a_gone_slots_turn_position_goes_with_it() {
         let start = AgentEvent::TurnStart {
             agent_id: id,
             turn: TurnKey::Seq(seq),
-            at: None,
         };
         r.apply(scene, start, at, Transport::Hook);
     };

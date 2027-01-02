@@ -24,6 +24,7 @@ mod literals;
 pub mod night;
 pub mod pin;
 mod profiles;
+pub mod rest;
 pub mod tui;
 pub mod verify;
 
@@ -202,6 +203,9 @@ pub(crate) enum Shape {
     /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
+    /// A [`Shape::ToolRun`] whose prompt another hook refuses first, which opens a
+    /// turn that no event ends: the CLI hands the line back, and it is entered again.
+    RefusedPrompt,
     /// A turn whose tool call waits on an approval or an answer: the slot waits
     /// on it, then the gated call ends, or its turn where no event carries a
     /// call id or, in the CLI's own transcript, the turn ended before the answer
@@ -251,6 +255,7 @@ impl Shape {
             ProcessExit::Exited(_) => match self {
                 Self::ModelError => true,
                 Self::ToolRun
+                | Self::RefusedPrompt
                 | Self::Permission
                 | Self::ChildPermission
                 | Self::Subagent
@@ -271,6 +276,7 @@ impl Shape {
     pub(crate) const fn asks_the_model(self) -> bool {
         match self {
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Permission
             | Self::ChildPermission
             | Self::Subagent
@@ -289,6 +295,7 @@ impl Shape {
         match self {
             // An item, not a bare open turn: the live pipeline delivered its start.
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Subagent
             | Self::NestedSubagent
             | Self::Fleet
@@ -317,6 +324,7 @@ impl Shape {
                 shown: Some("running(Delegating)"),
             },
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Subagent
             | Self::NestedSubagent
             | Self::Fleet
@@ -1899,7 +1907,7 @@ mod tests {
                 .brackets_turns;
             let exits = profile(source).and_then(|p| p.turn_exits);
             assert_eq!(
-                brackets.is_some(),
+                brackets,
                 exits.is_some(),
                 "{source}: it brackets its turns only with every exit recorded"
             );
@@ -1935,13 +1943,21 @@ mod tests {
 
     /// Every capture ends each turn it opens by that turn's key, the one its
     /// requests and calls are scoped by: grok's prompt hook starts a turn under
-    /// the prompt id its turn-end report names.
+    /// the prompt id its turn-end report names. Only a refused prompt's has no end.
     #[test]
     fn every_capture_ends_each_turn_it_opens_by_its_key() {
         for capture in crate::harness::captures(&crate::harness::sources_root()) {
             let open = verify::unclosed_turns(&captured_events(&capture.source, &capture.dir));
-            assert!(
-                open.is_empty(),
+            let refused = profile(&capture.source).is_some_and(|p| {
+                let mut refused = p
+                    .scenarios
+                    .iter()
+                    .filter(|s| s.shape == Shape::RefusedPrompt);
+                refused.any(|s| capture.dir.ends_with(s.fixture(&capture.source)))
+            });
+            assert_eq!(
+                open.len(),
+                usize::from(refused),
                 "{}: {} leaves {open:?} open",
                 capture.source,
                 capture.dir.display()

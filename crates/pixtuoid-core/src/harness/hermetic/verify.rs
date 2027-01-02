@@ -7,7 +7,7 @@
 //! a decoder reads.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::dropped;
 use super::{
     LIFECYCLE_RECORD, MANIFEST, Manifest, Profile, SCENE_LOG, STEPS, Scenario, Shape, StepRecord,
-    Surface, TURN_BUDGET, TurnExits, literals, profile, tui,
+    Surface, TURN_BUDGET, TurnExits, literals, profile, rest, tui,
 };
 use crate::harness::captures::{json_units, jsonl_files_under};
 use crate::harness::provenance::Dropped;
@@ -716,6 +716,7 @@ fn judge(
     }
 
     let mut events: Vec<AgentEvent> = Vec::new();
+    let mut reaches: Vec<(AgentId, Reach)> = Vec::new();
     // The most one transport's drive raised: a wait both carry counts once.
     let mut waits = 0;
     let mut absorb = |what: &str, d: Driven, findings: &mut Vec<(Label, String)>| {
@@ -728,6 +729,7 @@ fn judge(
                 format!("{what}: {} line(s) not JSON", d.unparseable),
             ));
         }
+        reaches.extend(d.reaches.iter().copied());
         waits = waits.max(d.waits);
         events.extend(d.into_wire());
     };
@@ -751,8 +753,8 @@ fn judge(
         cut_off.extend(calls_cut_off(&driven.events));
         absorb(&t.display().to_string(), driven, findings);
     }
-    let run = crate::harness::merge::fold_run(p.source, &files)?;
-    for call in run.calls_after {
+    let ends = crate::harness::merge::child_ends(p.source, &files)?;
+    for call in ends.calls_after {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
     }
 
@@ -769,6 +771,7 @@ fn judge(
     }
     let sessions = match scenario.shape {
         Shape::ToolRun
+        | Shape::RefusedPrompt
         | Shape::Permission
         | Shape::ModelError
         | Shape::Cancel
@@ -788,9 +791,11 @@ fn judge(
         p.children_inherit_cwd,
         findings,
     );
-    let reached: Vec<Reach> = run.reaches.iter().map(|&(_, class)| class).collect();
+    let reached: Vec<Reach> = reaches.iter().map(|&(_, class)| class).collect();
     match scenario.shape {
-        Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
+        Shape::ToolRun | Shape::RefusedPrompt => {
+            tool_run(scenario.name, &events, &reached, findings);
+        }
         Shape::Permission => permission(
             &events,
             &cut_off,
@@ -808,48 +813,42 @@ fn judge(
                 manifest.capture.note_survived,
                 findings,
             );
-            subagent(
-                &events,
-                &run.reaches,
-                &run.ended,
-                ChildStart::Called,
-                findings,
-            );
-            child_waited(&events, &run.reaches, waits, scenario.waits(), findings);
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
+            child_waited(&events, &reaches, waits, scenario.waits(), findings);
         }
-        Shape::Subagent => subagent(
-            &events,
-            &run.reaches,
-            &run.ended,
-            ChildStart::Called,
-            findings,
-        ),
+        Shape::Subagent => subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings),
         Shape::NestedSubagent => {
-            subagent(
-                &events,
-                &run.reaches,
-                &run.ended,
-                ChildStart::Called,
-                findings,
-            );
+            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
             nested(&events, findings);
         }
         Shape::Fleet => subagent(
             &events,
-            &run.reaches,
-            &run.ended,
+            &reaches,
+            &ends.ended,
             ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
         Shape::ChildError | Shape::ChildCancel => {
-            child_ended_early(&events, &run.reaches, &run.ended, findings)
+            child_ended_early(&events, &reaches, &ends.ended, findings)
         }
         Shape::Succession => succession(&events, findings),
         Shape::ModelSwitch => switched(&events, findings),
     }
-    if p.descriptor().caps().brackets_turns.is_some() {
+    if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
+    }
+    // A `-p` session ends without a rest.
+    if matches!(scenario.surface, Surface::Tui { .. })
+        && let Ok(log) = std::fs::read_to_string(dir.join(rest::REST_LOG))
+    {
+        let turns: BTreeSet<String> = (events.iter())
+            .filter_map(|e| match e {
+                AgentEvent::TurnStart { turn, .. } => Some(format!("{turn:?}")),
+                _ => None,
+            })
+            .collect();
+        rest::judge(&log, scenario.shape, turns.len(), findings);
     }
     let prefix = SlotLabel::join(p.descriptor().label_prefix, "");
     let (who, owed) = match scenario.shape {
@@ -1137,7 +1136,7 @@ fn bracketed(
         ));
     }
     let open = unclosed_turns(events);
-    if !open.is_empty() {
+    if open.len() != usize::from(scenario.shape == Shape::RefusedPrompt) {
         let by = p
             .turn_exits
             .into_iter()
@@ -1151,28 +1150,22 @@ fn bracketed(
     }
 }
 
-/// The turns `events` start that none of them ends, by agent and key. An end
-/// that names no turn is the last one's started before it.
+/// The turns `events` start that none of them ends, by agent and key.
 pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> Vec<String> {
-    let mut started = Vec::new();
-    let mut ended = BTreeSet::new();
-    let mut last = HashMap::new();
-    for e in events {
-        match e {
-            AgentEvent::TurnStart { agent_id, turn, .. } => {
-                let turn = format!("{agent_id:?} {turn:?}");
-                last.insert(agent_id, turn.clone());
-                started.push(turn);
-            }
-            AgentEvent::TurnEnd { agent_id, turn } => {
-                let named = turn.as_ref().map(|turn| format!("{agent_id:?} {turn:?}"));
-                ended.extend(named.or_else(|| last.get(agent_id).cloned()));
-            }
-            _ => {}
-        }
-    }
-    started.retain(|turn| !ended.contains(turn));
-    started
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::TurnStart { agent_id, turn } => Some((agent_id, turn)),
+            _ => None,
+        })
+        .filter(|(agent, key)| {
+            !events.iter().any(|e| {
+                matches!(e, AgentEvent::TurnEnd { agent_id, turn: Some(k) }
+                    if agent_id == *agent && k == *key)
+            })
+        })
+        .map(|(agent, key)| format!("{agent:?} {key:?}"))
+        .collect()
 }
 
 /// The turn ends, which its script leaves only one way to: a model error's
@@ -1238,7 +1231,7 @@ fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
 
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and has ended
-/// ([`FoldedRun::ended`](crate::harness::merge::FoldedRun::ended)), and the parent
+/// ([`ChildEnds::ended`](crate::harness::merge::ChildEnds::ended)), and the parent
 /// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],
@@ -1474,7 +1467,8 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::ToolRun => Some("idle"),
         // `TurnFailed` latches it (`crate::source::daemon`).
         Shape::ModelError => Some("degraded"),
-        Shape::Permission
+        Shape::RefusedPrompt
+        | Shape::Permission
         | Shape::ChildPermission
         | Shape::Subagent
         | Shape::NestedSubagent

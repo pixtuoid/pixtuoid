@@ -441,6 +441,7 @@ pub(crate) fn rfc3339_to_epoch_secs(s: &str) -> Option<u64> {
 }
 
 /// [`rfc3339_to_epoch_secs`] with the fraction kept, to the nanosecond.
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     let t: jiff::Timestamp = rfc3339_date_time(s)?.parse().ok()?;
     Some(std::time::Duration::new(
@@ -454,6 +455,7 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
+#[cfg(any(feature = "native", feature = "harness"))]
 fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
     /// `full-date`, the separator and `partial-time` up to its seconds: `9` is
     /// any digit, and §5.6's NOTE lets a space stand for the `T`.
@@ -1406,12 +1408,14 @@ mod tests {
     fn a_hook_s_model_is_a_hint_beside_a_transcript() {
         let long = "m".repeat(MAX_DECODED_FIELD_CHARS + 1);
         let capped = ellipsize(&long, MAX_DECODED_FIELD_CHARS);
-        for (event, key) in [
-            ("SessionStart", "model"),
-            ("PostModelSwitch", "to_model"),
-            ("UserPromptSubmit", "model"),
+        let sources = [("claude-code", true), ("codex", true), ("kimi", false)];
+        for (event, key, sources) in [
+            ("SessionStart", "model", &sources[..]),
+            ("PostModelSwitch", "to_model", &sources),
+            // Claude Code's names no model.
+            ("UserPromptSubmit", "model", &sources[1..]),
         ] {
-            for (source, hint) in [("claude-code", true), ("codex", true), ("kimi", false)] {
+            for &(source, hint) in sources {
                 let models = |model: Option<&str>| {
                     let mut v = serde_json::json!({
                         "_pixtuoid_source": source,

@@ -123,6 +123,7 @@ impl<'a> Fact<'a> {
             | AgentEvent::SessionStart { .. }
             | AgentEvent::Reply { .. }
             | AgentEvent::TurnStart { .. }
+            | AgentEvent::TurnGoesOn { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::TurnNamed { .. }
             | AgentEvent::Rename { .. }

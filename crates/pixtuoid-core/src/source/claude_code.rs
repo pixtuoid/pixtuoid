@@ -3,7 +3,6 @@
 //! name is that build's alone.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
@@ -15,13 +14,12 @@ use crate::AgentId;
 use crate::source::decoder::{
     Hook, MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, TargetKey, Tools, ellipsize,
     extract_top_level_cwd, generic_keyed_detail, hook_identity, non_empty, required,
-    rfc3339_to_epoch,
 };
 use crate::source::registry::{
-    Brackets, ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps,
-    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
+    SourceKind, ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, Asker, CopyId, RequestKeys, Resolution};
+use crate::source::{AgentEvent, Asker, CopyId, RequestKeys, Resolution, registry};
 use crate::state::TurnKey;
 
 #[cfg(feature = "native")]
@@ -79,8 +77,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             tool_id_key: ToolIdKey::ToolUse,
             // They swap the event's SUBJECT (child AgentId ≠ session AgentId),
             // mark a dispatch whose result runs on as background ahead of its end
-            // (`runs_on`), read a `Notification` by its type, and name the turn a
-            // main conversation's hook fired in ([`PROMPT_ID`]), which the shared
+            // (`runs_on`), and read a `Notification` by its type, which the shared
             // arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
@@ -89,10 +86,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
             // a `TranscriptProbe` source's hook pid is never watched.
             exits_can_go_unseen: true,
-            // A session that writes no transcript (`CLAUDE_CODE_SKIP_PROMPT_HISTORY`,
-            // https://code.claude.com/docs/en/env-vars) has its hooks alone, and
-            // none installed fires at a prompt: a turn without a tool call brings
-            // it back only at its `Stop`.
+            // In a session no hook reaches, a prompt's line, like a text reply's,
+            // decodes to no life (`decode_cc_line`): a turn without a tool call
+            // re-registers no swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -101,12 +97,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
-            // Two exits can fire no hook: an interrupt that sends a queued prompt
-            // (https://code.claude.com/docs/en/hooks#interrupt), whose turn takes
-            // the place of the one it ended, and an Agent SDK session's turn limit
-            // (https://code.claude.com/docs/en/agent-sdk/hooks), after which the
-            // desk shows at work until a later turn ends.
-            brackets_turns: Some(Brackets::Split),
+            brackets_turns: true,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
@@ -143,57 +134,77 @@ pub fn cc_id_from_path(path: &Path) -> String {
         .to_string()
 }
 
-/// CC's hook events: the shared arms', and what those can't express. What a
-/// subagent fires (`SubagentStart`, and any event naming it in `agent_id` beside
-/// the ROOT's `session_id`,
-/// <https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and
-/// `agent_type` "that identify the subagent") is the subagent's, a
-/// `Notification` reads by its type ([`notification`]), and a dispatch's child
-/// may run on past its `PostToolUse` ([`runs_on`]).
+/// CC's source-specific hook arms, which change the event's SUBJECT to a
+/// subagent's AgentId where the shared session-keyed arms cannot:
+/// `SubagentStart`, and any other event a subagent fires, which names it in
+/// `agent_id` beside the ROOT's `session_id`
+/// (<https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and `agent_type`
+/// "that identify the subagent"). A main-thread event falls through
+/// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
+/// past it, its `Notification` ([`notification`]) and what opens or ends its turn
+/// ([`in_its_turn`]).
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
-    let evs = match hook.event {
-        "SubagentStart" => Some(subagent_start(hook, subagent_session)?),
-        "Notification" => Some(notification(hook)?),
-        _ => match subagent_fired(hook, subagent_session)? {
-            Some(evs) => Some(evs),
-            None => shared_hook_arms(hook, crate::source::registry::descriptor_for(hook.source))?,
-        },
-    };
-    let Some(mut evs) = evs else {
-        return Ok(None);
-    };
-    // A subagent's hook names its root's turn, and a subagent has none of its own.
-    if non_empty(hook.obj, SUBAGENT_ID).is_none() {
-        let named = non_empty(hook.obj, PROMPT_ID).map(|id| TurnKey::Id(id.into()));
-        for ev in &mut evs {
-            if let AgentEvent::ToolUsePending { turn, .. }
-            | AgentEvent::UserActionRequest { turn, .. }
-            | AgentEvent::TurnEnd { turn, .. } = ev
-            {
-                turn.clone_from(&named);
-            }
+    match hook.event {
+        "SubagentStart" => subagent_start(hook, subagent_session).map(Some),
+        "Notification" => notification(hook).map(Some),
+        // Its call's end, the one this post states too, must not end a child
+        // its dispatch's result says runs on, whichever transport lands first.
+        "PostToolUse" => {
+            let evs = match subagent_fired(hook, subagent_session)? {
+                Some(evs) => Some(evs),
+                None => shared_hook_arms(hook, registry::descriptor_for(hook.source))?,
+            };
+            let response = hook.obj.get("tool_response").and_then(Value::as_object);
+            Ok(evs.map(|evs| {
+                let caller = evs.first().map(AgentEvent::agent_id);
+                let ran_on = caller
+                    .zip(response.and_then(|r| runs_on(hook.source, r)))
+                    .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
+                        agent_id,
+                        parent_id,
+                    });
+                ran_on.into_iter().chain(evs).collect()
+            }))
         }
+        _ => match subagent_fired(hook, subagent_session)? {
+            Some(evs) => Ok(Some(evs)),
+            None => in_its_turn(hook),
+        },
     }
-    // Its call's end, the one this post states too, must not end a child its
-    // dispatch's result says runs on, whichever transport lands first.
-    if hook.event == "PostToolUse" {
-        let response = hook.obj.get("tool_response").and_then(Value::as_object);
-        let ran_on = (evs.first().map(AgentEvent::agent_id))
-            .zip(response.and_then(|r| runs_on(hook.source, r)))
-            .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
-                agent_id,
-                parent_id,
-            });
-        evs.splice(0..0, ran_on);
-    }
-    Ok(Some(evs))
 }
 
-/// The turn a hook fired in, by the id its prompt's line gives it
-/// ([`TURN_PROMPT_ID`]), which a hook can outrun
-/// (<https://code.claude.com/docs/en/hooks#common-input-fields>).
-const PROMPT_ID: &str = "prompt_id";
+/// A main-thread `hook` that opens or ends the turn its `prompt_id` names
+/// (<https://code.claude.com/docs/en/hooks#common-input-fields>); any other falls
+/// through (`Ok(None)`).
+fn in_its_turn(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
+    use crate::source::decoder::{hook_identity, shared_hook_arms};
+    let session = hook.session()?;
+    let agent_id = AgentId::from_parts(hook.source, session);
+    let turn = non_empty(hook.obj, "prompt_id").map(|id| TurnKey::Id(id.into()));
+    let says = match hook.event {
+        // No `SessionStart`, as the shared arm has: this hook can be heard past its
+        // session's end, and would bring the session back.
+        "UserPromptSubmit" => turn.map(|turn| AgentEvent::TurnStart { agent_id, turn }),
+        // Whatever was heard of its turn: another hook can send one on past its
+        // `Stop`, and a queued prompt's has no start of its own.
+        "PreToolUse" => {
+            let mut evs = shared_hook_arms(hook, registry::descriptor_for(hook.source))?;
+            if let (Some(evs), Some(turn)) = (&mut evs, turn) {
+                // Between its identity and its call, which the turn scopes.
+                evs.insert(1, AgentEvent::TurnGoesOn { agent_id, turn });
+            }
+            return Ok(evs);
+        }
+        "Stop" | "StopFailure" | "Interrupt" => Some(match turn {
+            Some(turn) => AgentEvent::keyed_turn_end(agent_id, turn),
+            None => AgentEvent::turn_end(agent_id),
+        }),
+        _ => return Ok(None),
+    };
+    let identity = hook_identity(agent_id, hook.source, session, hook.obj);
+    Ok(Some([identity].into_iter().chain(says).collect()))
+}
 
 /// The `notification_type`s that ask nobody for anything.
 const IGNORED_NOTIFICATIONS: &[&str] = &[
@@ -326,21 +337,7 @@ const ATTACHMENT: &str = "attachment";
 /// another folder, which its `relocatedCwd` names
 /// (<https://code.claude.com/docs/en/worktrees#transcript-location>).
 const RELOCATED: &str = "relocated";
-/// What a prompt's line names its turn by, the id its hooks give in
-/// [`PROMPT_ID`]. A tool's result, a slash command's own line and a prompt taken
-/// mid-turn carry none. Claude Code documents no field of a line; its recordings
-/// hold the pair (`every_capture_ends_each_turn_it_opens_by_its_key`).
-const TURN_PROMPT_ID: &str = "turnPromptId";
-/// Set on the line that follows a prompt a hook's `continue: false` stopped
-/// Claude at (<https://code.claude.com/docs/en/hooks#json-output>), whose turn, by
-/// the same id, is its [`LINE_PROMPT_ID`]. No hook tells of that end.
-const PROMPT_HALTED: &str = "promptStopEndsTurn";
-const LINE_PROMPT_ID: &str = "promptId";
-/// The attachment a `continue: false` at a call leaves, which ends the turn
-/// unheard too and names none.
-const ATTACHMENT_HALTED: &str = "hook_stopped_continuation";
 const MESSAGE: &str = "message";
-const TIMESTAMP: &str = "timestamp";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
 /// TRANSCRIPT has no fetchable schema: the nightly's latest-release census and
@@ -355,7 +352,7 @@ const DECODED_TYPES: &[&str] = &[ASSISTANT, USER];
 /// mirroring CC's vocabulary (#935); `api-request-blob` stores a request's
 /// message untimestamped (#1694).
 fn is_turn_record(obj: &serde_json::Map<String, Value>) -> bool {
-    obj.contains_key(TIMESTAMP)
+    obj.contains_key("timestamp")
         && obj
             .get(MESSAGE)
             .and_then(Value::as_object)
@@ -379,8 +376,12 @@ fn attribution_label(obj: &serde_json::Map<String, Value>) -> Option<String> {
 /// reminder says nothing of its own: the raise it asks for is the turn's level
 /// (<https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning>),
 /// which [`turn_effort`] reads.
-fn attachment_ultracode(kind: &str) -> Option<bool> {
-    match kind {
+fn attachment_ultracode(obj: &serde_json::Map<String, Value>) -> Option<bool> {
+    match obj
+        .get("attachment")
+        .and_then(|a| a.get("type"))
+        .and_then(|t| t.as_str())?
+    {
         ATTACHMENT_ULTRA_ENTER => Some(true),
         ATTACHMENT_ULTRA_EXIT => Some(false),
         _ => None,
@@ -461,13 +462,9 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     }
 
     if ty == ATTACHMENT
-        && let Some(kind) = (obj.get(ATTACHMENT)).and_then(|a| a.get("type")?.as_str())
+        && let Some(on) = attachment_ultracode(obj)
     {
-        out.extend(attachment_ultracode(kind).map(|on| AgentEvent::Ultracode { agent_id, on }));
-        out.extend((kind == ATTACHMENT_HALTED).then_some(AgentEvent::TurnEnd {
-            agent_id,
-            turn: None,
-        }));
+        out.push(AgentEvent::Ultracode { agent_id, on });
     }
 
     let Some(message) = message else {
@@ -498,22 +495,6 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                     .map(CopyId::new),
             });
         }
-    }
-    if let Some(prompt) = non_empty(obj, TURN_PROMPT_ID) {
-        let read = |k| rfc3339_to_epoch(non_empty(obj, k)?);
-        let written = required(source, ty, TIMESTAMP, read);
-        out.push(AgentEvent::TurnStart {
-            agent_id,
-            turn: TurnKey::Id(prompt.into()),
-            at: written.map(|since| SystemTime::UNIX_EPOCH + since),
-        });
-    }
-    if obj.get(PROMPT_HALTED).and_then(Value::as_bool) == Some(true) {
-        let turn = required(source, PROMPT_HALTED, LINE_PROMPT_ID, |k| non_empty(obj, k));
-        out.extend(turn.map(|id| AgentEvent::TurnEnd {
-            agent_id,
-            turn: Some(TurnKey::Id(id.into())),
-        }));
     }
     let content = message.get("content");
     match (ty, content) {
@@ -791,7 +772,7 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
         }
         saw_turn = true;
         if let Some(secs) = v
-            .get(TIMESTAMP)
+            .get("timestamp")
             .and_then(|t| t.as_str())
             .and_then(crate::source::decoder::rfc3339_to_epoch_secs)
         {
@@ -816,8 +797,13 @@ pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use super::*;
+    use crate::Reducer;
+    use crate::source::Transport;
     use crate::source::decoder::{behind_reply, test_decode};
+    use crate::state::{ActivityState, SceneState};
     use serde_json::json;
 
     /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
@@ -1458,6 +1444,169 @@ mod tests {
         AgentId::from_parts(SOURCE_NAME, &format!("agent-{id}"))
     }
 
+    /// One session's root, as its hooks and the registry's polls tell of it.
+    struct Session {
+        scene: SceneState,
+        reducer: Reducer,
+        now: SystemTime,
+    }
+
+    impl Session {
+        fn new() -> Self {
+            let mut session = Self {
+                scene: SceneState::uniform(4),
+                reducer: Reducer::new(),
+                now: SystemTime::UNIX_EPOCH,
+            };
+            session.hook("SessionStart", None);
+            session
+        }
+
+        fn id() -> AgentId {
+            AgentId::from_parts(SOURCE_NAME, "s")
+        }
+
+        fn apply(&mut self, event: AgentEvent, from: Transport) {
+            self.now += Duration::from_secs(1);
+            (self.reducer).apply(&mut self.scene, event, self.now, from);
+        }
+
+        fn fires(&mut self, event: &str, turn: Option<&str>, mut payload: Value) {
+            payload["hook_event_name"] = json!(event);
+            payload["session_id"] = json!("s");
+            payload["cwd"] = json!("/repo");
+            payload["prompt_id"] = json!(turn);
+            for event in test_decode(SOURCE_NAME, &payload).expect("decodes") {
+                self.apply(event, Transport::Hook);
+            }
+        }
+
+        fn hook(&mut self, event: &str, turn: Option<&str>) {
+            self.fires(event, turn, json!({}));
+        }
+
+        /// A whole call, in `turn`.
+        fn calls(&mut self, id: &str, turn: &str) {
+            for event in ["PreToolUse", "PostToolUse"] {
+                let call = json!({"tool_name": "Bash", "tool_use_id": id});
+                self.fires(event, Some(turn), call);
+            }
+        }
+
+        fn polls(&mut self, idle: bool) {
+            let agent_id = Self::id();
+            self.apply(AgentEvent::ProofOfLife { agent_id, idle }, Transport::Jsonl);
+        }
+
+        #[track_caller]
+        fn works(&self, when: &str) {
+            let state = &self.scene.agents[&Self::id()].state;
+            assert_eq!(*state, ActivityState::Running { item: None }, "{when}");
+        }
+
+        #[track_caller]
+        fn rests(&self, when: &str) {
+            let state = &self.scene.agents[&Self::id()].state;
+            assert_eq!(*state, ActivityState::Idle, "{when}");
+        }
+    }
+
+    #[test]
+    fn a_turn_shows_from_its_prompt_to_its_end_whichever_it_is() {
+        let mut session = Session::new();
+        session.rests("no prompt yet");
+        for (turn, end) in [("p1", "Stop"), ("p2", "StopFailure"), ("p3", "Interrupt")] {
+            session.hook("UserPromptSubmit", Some(turn));
+            session.works(turn);
+            session.calls(turn, turn);
+            session.works("between its calls");
+            session.hook(end, Some(turn));
+            session.rests(end);
+        }
+    }
+
+    /// The prompt's hook runs in the background, so a short turn's end can be heard
+    /// first, and so can its session's.
+    #[test]
+    fn a_prompts_hook_heard_past_its_turns_end_opens_nothing() {
+        let mut session = Session::new();
+        session.hook("Stop", Some("p1"));
+        session.hook("UserPromptSubmit", Some("p1"));
+        session.rests("its turn is over");
+        session.hook("SessionEnd", None);
+        session.hook("UserPromptSubmit", Some("p2"));
+        let slot = &session.scene.agents[&Session::id()];
+        assert!(slot.exiting_at.is_some(), "its session is over");
+    }
+
+    /// Another hook can block a `Stop`, and the turn's next call is the first sign of
+    /// it (`claude_code/fixtures/stop-hook-hermetic`).
+    #[test]
+    fn a_turn_whose_stop_a_hook_blocks_shows_again_from_its_own_next_call() {
+        let mut session = Session::new();
+        session.hook("UserPromptSubmit", Some("p1"));
+        for call in ["t1", "t2"] {
+            session.hook("Stop", Some("p1"));
+            let of_a_child = json!({"agent_id": "a1", "tool_name": "Bash", "tool_use_id": "c1"});
+            session.fires("PreToolUse", Some("p1"), of_a_child);
+            session.rests("its background child's call");
+            session.calls(call, "p1");
+            session.works("its own");
+        }
+        session.hook("Stop", Some("p1"));
+        session.rests("its last stop");
+    }
+
+    /// A prompt queued in a turn, whose hook names that turn, runs in one of its own
+    /// that no prompt's hook starts.
+    #[test]
+    fn an_end_closes_no_newer_turn_and_every_older_one() {
+        let mut session = Session::new();
+        session.hook("UserPromptSubmit", Some("p1"));
+        session.hook("UserPromptSubmit", Some("p2"));
+        session.hook("Stop", Some("p1"));
+        session.works("an older turn's end");
+        session.hook("Stop", Some("p3"));
+        session.rests("the end of a turn queued in this one, which Ctrl+Enter cut short");
+    }
+
+    /// A refused prompt, an Esc before its hooks are done and a hook's
+    /// `continue: false` end a turn with no hook to tell of it.
+    #[test]
+    fn an_idle_poll_closes_a_turn_the_last_poll_saw_open() {
+        let mut session = Session::new();
+        session.polls(true);
+        session.hook("UserPromptSubmit", Some("p1"));
+        session.polls(true);
+        session.works("opened since the last poll");
+        session.polls(false);
+        session.works("not idle");
+        session.polls(true);
+        session.rests("idle, and open at the last poll");
+
+        session.hook("UserPromptSubmit", Some("p2"));
+        session.polls(true);
+        session.works("the next turn");
+    }
+
+    /// Claude Code asks at rest too, as when a usage limit it stopped at has passed
+    /// (<https://code.claude.com/docs/en/hooks#notification>), and no hook tells of
+    /// the answer.
+    #[test]
+    fn a_wait_raised_between_turns_ends_as_the_next_one_starts() {
+        let mut session = Session::new();
+        session.hook("StopFailure", Some("p1"));
+        let stale = json!({"notification_type": "quota_auto_resume_stale"});
+        session.fires("Notification", Some("p1"), stale);
+        let state = &session.scene.agents[&Session::id()].state;
+        assert!(
+            matches!(state, ActivityState::RequiresAction { .. }),
+            "{state:?}"
+        );
+        session.hook("UserPromptSubmit", Some("p2"));
+        session.works("its next turn");
+    }
+
     fn child_ends(events: &[AgentEvent]) -> Vec<AgentId> {
         (events.iter())
             .filter_map(|e| match e {
@@ -1978,28 +2127,6 @@ mod tests {
                 ),
                 "{unnamed}: {logs}"
             );
-        }
-    }
-
-    /// A subagent's hook names its root's turn, not its own.
-    #[test]
-    fn a_hook_names_its_roots_turn_alone() {
-        for (child, named) in [(None, Some("p1")), (Some("a1"), None)] {
-            let events = test_decode(
-                SOURCE_NAME,
-                &json!({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "/repo",
-                    "agent_id": child, "tool_name": "Bash", "tool_use_id": "t1",
-                    "prompt_id": "p1"}),
-            )
-            .expect("decodes");
-            let turns: Vec<_> = (events.iter())
-                .filter_map(|ev| match ev {
-                    AgentEvent::ToolUsePending { turn, .. } => Some(turn.clone()),
-                    _ => None,
-                })
-                .collect();
-            let named = named.map(|id| TurnKey::Id(id.into()));
-            assert_eq!(turns, [named], "{child:?}: {events:?}");
         }
     }
 }

@@ -130,39 +130,27 @@ pub(crate) struct SourceCaps {
     /// sweep is the only reaper that session gets.
     pub(crate) exits_can_go_unseen: bool,
     /// On every surface pixtuoid hears the source on, does each turn the user
-    /// prompts bring a live-but-swept session back as it starts: through a hook
-    /// event the reducer registers on (`SessionStart`, `Identity`), or a
-    /// transcript line the watcher reads as life (`first_sight::Life::Lives`)?
-    /// A surface where only a tool call, or the turn's end, brings it back makes
-    /// it false.
+    /// prompts, a tool-less one included, re-register a live-but-swept session:
+    /// through a hook event the reducer registers on (`SessionStart`,
+    /// `Identity`), or a transcript line the watcher reads as life
+    /// (`first_sight::Life::Lives`)? A surface where only a tool call brings it
+    /// back makes it false.
     pub(crate) re_registers_each_turn: bool,
     /// Does a delegating PARENT's own stream go quiet, with no child's events
     /// counted on to keep it fresh (`scope::refresh_lineage`)?
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// How each turn's start and its end arrive, where its wire carries both,
-    /// the end on every in-process exit but those its row names: an open turn
-    /// then shows the agent running between its items. `None` on
-    /// any other source, where a start with no sure end would hold Running until
-    /// the stale sweep. The hermetic profile names the scenario recording each
-    /// exit.
-    pub(crate) brackets_turns: Option<Brackets>,
+    /// Does ONE ordered stream carry each turn's start and its end, the end
+    /// written on every in-process exit? Then an open turn shows the agent
+    /// running between its items; on any other source a start with no sure
+    /// end would hold Running until the stale sweep. The hermetic profile
+    /// names the scenario recording each exit.
+    pub(crate) brackets_turns: bool,
     /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its
     /// agent's next pre-use ends it, which in those cases can be too early.
     pub(crate) asking_calls_run_alone: bool,
-}
-
-/// How a source's turn brackets arrive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Brackets {
-    /// One ordered stream carries the starts and the ends.
-    OneStream,
-    /// The starts and the ends arrive in no order between them, as on two
-    /// transports: a start counts only by its [`AgentEvent::TurnStart`]'s `at`,
-    /// so the decoder gives one.
-    Split,
 }
 
 /// What a subagent dispatch's end says about its child. A child's own end is
@@ -199,7 +187,7 @@ impl SourceCaps {
         re_registers_each_turn: false,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        brackets_turns: None,
+        brackets_turns: false,
         asking_calls_run_alone: false,
     };
 

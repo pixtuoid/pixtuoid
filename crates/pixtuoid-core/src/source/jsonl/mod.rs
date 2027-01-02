@@ -333,7 +333,7 @@ impl JsonlWatcher {
         exit_watch: Option<&ExitWatch>,
         decoders: SourceDecoders,
     ) {
-        let healthy = refresh_probe_snapshot(
+        let idle = refresh_probe_snapshot(
             self.liveness_probe.as_ref(),
             &mut scan_state.ladder,
             exit_watch,
@@ -342,7 +342,7 @@ impl JsonlWatcher {
         )
         .await;
         scan_root(&self.root, decoders, ctx, &mut scan_state.root_read).await;
-        if healthy {
+        if let Some(idle) = idle {
             if let Some(follower) = ctx.follower {
                 let started = follower.reconcile(
                     ctx.seen.lock().await.keys(),
@@ -353,7 +353,7 @@ impl JsonlWatcher {
                     walk_jsonl(&path, decoders, ctx, false).await;
                 }
             }
-            emit_proof_of_life(ctx.live, ctx.source, ctx.tx).await;
+            emit_proof_of_life(ctx.live, &idle, ctx.source, ctx.tx).await;
         }
     }
 

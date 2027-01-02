@@ -32,11 +32,13 @@ mod run {
     use std::net::{TcpListener, TcpStream};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
+    use pixtuoid_core::harness::hermetic::rest::{REST_LOG, log_rests};
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
@@ -2125,12 +2127,30 @@ mod run {
             scenario,
         )?
         .write_to(dir)?;
-        let recorder = sandbox
-            .command(&built.recorder)
+        let mut recorder = sandbox.command(&built.recorder);
+        recorder
             .args(Invocation::plan_args(&plan_file))
             .stdout(log(dir, RECORDER_LOG)?)
-            .stderr(log(dir, RECORDER_LOG)?)
-            .status()?;
+            .stderr(log(dir, RECORDER_LOG)?);
+        // The registry pixtuoid reads, on unix alone.
+        let registry = (cfg!(unix) && p.source == "claude-code")
+            .then(|| sandbox.var("CLAUDE_CONFIG_DIR"))
+            .flatten();
+        let recorder = match registry {
+            None => recorder.status()?,
+            Some(home) => {
+                let (sessions, mut rests) = (home.join("sessions"), log(dir, REST_LOG)?);
+                let done = AtomicBool::new(false);
+                std::thread::scope(|s| {
+                    let logs = s.spawn(|| log_rests(&sessions, &done, &mut rests));
+                    let exit = recorder.status();
+                    done.store(true, Ordering::Relaxed);
+                    logs.join()
+                        .expect("the log's thread never panics")
+                        .and(exit)
+                })?
+            }
+        };
         std::thread::sleep(SCENE_SETTLE);
         drop(scene);
 

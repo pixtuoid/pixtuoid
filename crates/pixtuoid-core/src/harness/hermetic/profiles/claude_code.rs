@@ -47,6 +47,7 @@ const TUI_APPROVE: tui::Tui = tui::Tui {
 /// What a run whose tool call succeeds fires of the hooks pixtuoid registers.
 const TOOL_RUN_HOOKS: &[&str] = &[
     "SessionStart",
+    "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
     "Stop",
@@ -230,19 +231,26 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
-        // The seed's hook answers `continue: false` at the first turn's call and at
-        // the second's prompt, and no hook tells of either end
-        // (<https://code.claude.com/docs/en/hooks#json-output>).
+        // The seed's hook refuses the prompt once, and the registry alone says the
+        // session rests until it is entered again (`source/cc_probe.rs`).
         Scenario {
-            name: "hook-halts",
-            shape: Shape::ToolRun,
+            name: "refused-prompt",
+            shape: Shape::RefusedPrompt,
             surface: Surface::Tui { row: &TUI },
-            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            expects: TOOL_RUN_HOOKS,
             turn: Turn {
-                second: Some(Second::Prompt("HERMETIC-HALT")),
-                seed: Some("hook-halts"),
+                seed: Some("refused-prompt"),
                 ..Turn::PROFILE
             },
+        },
+        // The model takes 20 s over its answer, through which the registry must not
+        // say the session rests.
+        Scenario {
+            name: "long-think",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: TOOL_RUN_HOOKS,
+            turn: Turn::PROFILE,
         },
         Scenario {
             name: "subagent",

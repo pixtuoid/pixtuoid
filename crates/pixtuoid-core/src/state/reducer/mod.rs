@@ -3,13 +3,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::registry::{Brackets, ChildEndInference, SourceCaps};
+use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
-use crate::state::turns::{End, Start};
+use crate::state::turns::{Brackets, End, Start};
 use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
@@ -51,9 +51,9 @@ fn caps_of(slot: &AgentSlot) -> Option<SourceCaps> {
     crate::source::registry::descriptor_for(&slot.source).map(|d| d.caps())
 }
 
-/// How `slot`'s source brackets its turns ([`SourceCaps::brackets_turns`]).
-fn brackets_turns(slot: &AgentSlot) -> Option<Brackets> {
-    caps_of(slot).and_then(|c| c.brackets_turns)
+/// Whether `slot`'s source brackets its turns ([`SourceCaps::brackets_turns`]).
+fn brackets_turns(slot: &AgentSlot) -> bool {
+    caps_of(slot).is_some_and(|c| c.brackets_turns)
 }
 
 /// Whether `slot`'s source ends a child by `inference`.
@@ -72,7 +72,7 @@ fn ends_with_own_turn(slot: &AgentSlot) -> bool {
 /// as its run ends, and has no turns of its own to say so.
 fn is_one_run(slot: &AgentSlot) -> bool {
     slot.parent_id.is_some()
-        && brackets_turns(slot).is_some()
+        && brackets_turns(slot)
         && infers_child_ends(slot, ChildEndInference::None)
 }
 
@@ -309,13 +309,14 @@ impl Reducer {
         {
             scene.today = None;
         }
-        // What no slot holds: a backlog marker, a hook heard, a gone slot's
-        // turns, which `remove_agent_correlation` keeps through a revive, and a
-        // linked or dispatched child whose slot and parent's are both gone: their
-        // one release.
+        // What no slot holds: a backlog marker, a gone slot's turns, which
+        // `remove_agent_correlation` keeps through a revive, and a linked or
+        // dispatched child whose slot and parent's are both gone: their one
+        // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
-        (self.corr.caught_up).retain(|id| scene.agents.contains_key(id));
-        (self.corr.hooks_heard).retain(|id, _| scene.agents.contains_key(id));
+        self.corr
+            .caught_up
+            .retain(|id| scene.agents.contains_key(id));
         self.corr.parent_links.retain(|child, parent| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
@@ -430,11 +431,12 @@ impl Reducer {
                 tool_use_id,
                 ..
             } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
-            AgentEvent::TurnStart { agent_id, turn, at } => {
-                self.corr.turns.write(agent_id, turn.clone());
-                if self.end_to_come(scene, agent_id, at) {
-                    self.apply_turn_start(scene, agent_id, turn, from, now);
-                }
+            AgentEvent::TurnStart { agent_id, turn } => {
+                self.apply_turn_start(scene, agent_id, turn, from, now);
+            }
+            AgentEvent::TurnGoesOn { agent_id, turn } => {
+                self.corr.turns.reopen(agent_id, &turn);
+                self.apply_turn_start(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
@@ -515,8 +517,8 @@ impl Reducer {
             AgentEvent::SessionEnd { agent_id, as_child } => {
                 self.apply_session_end(scene, agent_id, as_child, from, now);
             }
-            AgentEvent::ProofOfLife { agent_id } => {
-                self.apply_proof_of_life(scene, agent_id, now);
+            AgentEvent::ProofOfLife { agent_id, idle } => {
+                self.apply_proof_of_life(scene, agent_id, idle, now);
             }
             AgentEvent::Identity {
                 agent_id,
@@ -636,9 +638,6 @@ impl Reducer {
     ) -> Preprocessed {
         self.corr.note_time(now);
         self.sweep_exited(scene, now);
-        if from == Transport::Hook {
-            self.corr.hooks_heard.entry(id).or_insert(now);
-        }
 
         // `refresh_lineage` stamps the ACTOR too, yet the per-arm `last_event_at`
         // writes are NOT droppable: Rename and SessionStart never reach here.
@@ -656,13 +655,6 @@ impl Reducer {
                     AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
                     _ => None,
                 };
-                // Its hooks say a call and an end in order. On one stream a codex
-                // cell's call names the turn that started the cell, over or not.
-                if let Some(turn) = wire
-                    && scene.agents.get(&id).and_then(brackets_turns) == Some(Brackets::Split)
-                {
-                    self.corr.turns.go_on(id, turn);
-                }
                 let turns = self.corr.turns.place(&id, wire);
                 let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
@@ -756,7 +748,8 @@ impl Reducer {
 
     /// The count an event of `agent_id`'s arriving on `from` adds to, which a
     /// first event after midnight zeroes; `None` when none is kept or the event
-    /// may be a replay.
+    /// may be a replay. A hook is live; anything else waits on
+    /// [`AgentEvent::Backlog`].
     fn today_of<'s>(
         &self,
         today: &'s mut Option<Today>,
@@ -852,16 +845,6 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// Whether the end of a turn can still be heard, where a hook brings it apart
-    /// from the line, written `at`, that starts the turn ([`Brackets::Split`]): one
-    /// from before the session's first hook was heard may have ended unheard, and a
-    /// session no hook was heard from may have none to send.
-    fn end_to_come(&self, scene: &SceneState, agent_id: AgentId, at: Option<SystemTime>) -> bool {
-        let brackets = scene.agents.get(&agent_id).and_then(brackets_turns);
-        let heard = self.corr.hooks_heard.get(&agent_id);
-        brackets != Some(Brackets::Split) || at.zip(heard).is_some_and(|(at, heard)| at >= *heard)
-    }
-
     /// The `TurnStart` arm: the turn scopes the agent's later requests and
     /// calls, and on a source that brackets its turns an Idle agent works. A
     /// thread runs one turn at a time, so a start of another turn ends the open
@@ -877,7 +860,7 @@ impl Reducer {
         let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
-        let shows_turns = brackets_turns(slot).is_some();
+        let brackets = brackets_turns(slot);
         // On a walking-out child its own turn end ends, a turn opens only in
         // the next life its start brings back here: the hook's start may come
         // later, or, in a replay at first sight, never, and its revive would
@@ -901,9 +884,9 @@ impl Reducer {
         let ends_item = superseded.is_some();
         let resolved = superseded
             .is_some_and(|open| self.close_turn(agent_id, Some(&open), End::Applied))
-            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart(&turn));
+            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart);
         self.end_item(scene, agent_id, resolved, ends_item, now);
-        if shows_turns && let Some(slot) = scene.agents.get_mut(&agent_id) {
+        if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
             fsm::enter_work(slot, now);
         }
     }
@@ -918,16 +901,15 @@ impl Reducer {
         turn: Option<TurnKey>,
         now: SystemTime,
     ) {
-        let Some(slot) = scene.agents.get(&agent_id) else {
+        let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
+            if brackets_turns(slot) {
+                Brackets::OneStream
+            } else {
+                Brackets::Split
+            }
+        }) else {
             return;
         };
-        let brackets = brackets_turns(slot);
-        let turn = turn.or_else(|| {
-            (brackets == Some(Brackets::Split))
-                .then(|| self.corr.turns.written(&agent_id).cloned())
-                .flatten()
-        });
-        let brackets = brackets.unwrap_or(Brackets::Split);
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
         let resolved = self.close_turn(agent_id, turn.as_ref(), end);
         let applies = end != End::Stale;
@@ -987,8 +969,7 @@ impl Reducer {
         let id = &slot.agent_id;
         SettleCtx {
             in_flight: self.corr.calls.newest_in_flight(id),
-            at_work: is_one_run(slot)
-                || brackets_turns(slot).is_some() && self.corr.turns.open(id).is_some(),
+            at_work: is_one_run(slot) || brackets_turns(slot) && self.corr.turns.open(id).is_some(),
         }
     }
 
@@ -1120,17 +1101,28 @@ impl Reducer {
         scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, now);
     }
 
-    /// The `ProofOfLife` arm — #220: refresh the sweep exemption, and NOTHING
-    /// else. No registration (this only vouches for already-visible slots),
-    /// no state change, no `last_event_at` refresh. An exiting slot is left
-    /// alone so the vouch can't tug against SessionEnd/cascade_exit.
-    fn apply_proof_of_life(&mut self, scene: &SceneState, agent_id: AgentId, now: SystemTime) {
+    /// The `ProofOfLife` arm — #220: refresh the sweep exemption, end a turn
+    /// whose CLI rests, and NOTHING else. No registration (this only vouches for
+    /// already-visible slots), no other state change or `last_event_at` refresh.
+    /// An exiting slot is left alone so the vouch can't tug against
+    /// SessionEnd/cascade_exit.
+    fn apply_proof_of_life(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        idle: bool,
+        now: SystemTime,
+    ) {
         if scene
             .agents
             .get(&agent_id)
             .is_some_and(|s| s.exiting_at.is_none())
         {
             self.corr.recent_proof_of_life.insert(agent_id, now);
+            let over = self.corr.turns.poll(agent_id).filter(|_| idle);
+            if let Some(turn) = over {
+                self.apply_turn_end(scene, agent_id, Some(turn), now);
+            }
         }
     }
 

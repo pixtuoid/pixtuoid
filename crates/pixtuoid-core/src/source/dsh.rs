@@ -100,9 +100,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`.agents/notes/implemented/architecture/2026-09-15-client-session-references.md:41`
             // at `dsh-v0.2.2-rc.5`), and the pid the exit watch holds is the server's.
             exits_can_go_unseen: true,
-            // Every turn opens with a `turn/start`, before the loop reads its prompt
-            // (`packages/core/session/src/types.ts:284-290` at `dsh-v0.4.0-rc.2`),
-            // which the plugin forwards to an `Identity`.
+            // Every turn's exit appends `turn/end`, a cancelled or failed one's
+            // included (`packages/core/agent-loop/src/agent.ts:408-428`, same tag),
+            // which the plugin forwards to an `Identity`; a turn cut by shutdown
+            // ends its session instead (`install/dsh_plugin.mjs`'s disposer sweep).
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
             // The dispatch returns at launch (`packages/subagent/tool-subagent/src/index.ts:210`
@@ -113,7 +114,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // agent is torn down, when `agentLoop` or the plugin that created the
             // agent unloads (`packages/core/agent-loop/src/index.ts:204`, `:321-344`
             // at `dsh-v0.4.0-rc.2`). Nothing keeps our plugin loaded until then.
-            brackets_turns: None,
+            brackets_turns: false,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
@@ -230,11 +231,7 @@ pub(crate) fn decode_dsh_payload(
             as_child: parent_id.is_some(),
         }],
         TURN_START => std::iter::once(identity())
-            .chain(turn().map(|turn| AgentEvent::TurnStart {
-                agent_id,
-                turn,
-                at: None,
-            }))
+            .chain(turn().map(|turn| AgentEvent::TurnStart { agent_id, turn }))
             .collect(),
         TURN_END => vec![
             identity(),

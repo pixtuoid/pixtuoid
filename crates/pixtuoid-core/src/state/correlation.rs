@@ -277,10 +277,6 @@ pub(super) struct Correlation {
     /// a replay. A marker is its read's: no end of a life clears it, and
     /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
     pub(super) caught_up: HashSet<AgentId>,
-    /// When each agent's first hook was heard: one not here may have none
-    /// installed. [`Reducer::tick`](super::reducer::Reducer::tick) drops one no
-    /// slot holds.
-    pub(super) hooks_heard: HashMap<AgentId, SystemTime>,
     /// Slots whose model an [`AgentEvent::ModelInfo`](crate::AgentEvent::ModelInfo)
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
     /// replaces.
@@ -308,7 +304,7 @@ pub(super) struct Correlation {
 impl Correlation {
     /// Each map's name and size, read off an exhaustive destructure: a map
     /// added to the struct fails to compile here until it is measured.
-    pub(super) fn sizes(&self) -> [(&'static str, usize); 14] {
+    pub(super) fn sizes(&self) -> [(&'static str, usize); 13] {
         let Self {
             lifecycles,
             recent_proof_of_life,
@@ -320,7 +316,6 @@ impl Correlation {
             call_holders,
             reading_holders,
             caught_up,
-            hooks_heard,
             model_set_by_info,
             parent_links,
             dispatched,
@@ -338,7 +333,6 @@ impl Correlation {
             ("call_holders", call_holders.len()),
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
-            ("hooks_heard", hooks_heard.len()),
             ("model_set_by_info", model_set_by_info.len()),
             ("parent_links", parent_links.len()),
             ("dispatched", dispatched.len()),

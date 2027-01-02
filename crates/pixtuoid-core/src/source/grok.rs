@@ -110,12 +110,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`grok/fixtures/background-subagent-hermetic`), and every child
             // ends on its own `session_end` (`10-hooks.md:112`).
             child_end_inference: ChildEndInference::None,
-            // Its hooks would be `Brackets::Split`: each rides its own connection,
-            // served concurrently (`hook/unix.rs`'s accept loop), and a cancelled
-            // turn's report can arrive after the next turn's start
-            // (`10-hooks.md:702`). Its starts name no time, which `Split` needs, and
-            // its profile no recording of its exits.
-            brackets_turns: None,
+            // Each hook rides its own connection, served concurrently
+            // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
+            // arrive after the next turn's start (`10-hooks.md:702`).
+            brackets_turns: false,
             asking_calls_run_alone: false,
         },
         tools: &TOOLS,
@@ -204,7 +202,6 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 evs.push(AgentEvent::TurnStart {
                     agent_id,
                     turn: TurnKey::Id(prompt.into()),
-                    at: None,
                 });
             }
             evs
@@ -731,7 +728,7 @@ mod tests {
         assert!(
             matches!(evs.as_slice(), [
                 AgentEvent::SessionStart { .. },
-                AgentEvent::TurnStart { agent_id, turn: TurnKey::Id(k), .. },
+                AgentEvent::TurnStart { agent_id, turn: TurnKey::Id(k) },
             ] if *agent_id == AgentId::from_parts(SOURCE_NAME, "0197fa30-sess") && &**k == "prompt-1"),
             "{evs:?}"
         );

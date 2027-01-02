@@ -5,9 +5,8 @@
 //! `DEFAULT_POLL_INTERVAL` after it or a line above it was, behind every such
 //! line, since the watcher reads a file in order. A line's write stamp dates
 //! its write, or for a line with none, the stamped lines around it do. By the
-//! same stamps, [`fold_run`] folds a recorded run's every file to say what
-//! each agent came to show, which children ended and which made calls after the
-//! reducer ended them.
+//! same stamps, [`child_ends`] folds a recorded run's every file to say which
+//! children ended and which made calls after the reducer ended them.
 
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -16,7 +15,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{Decode, Delivered, Drive, Driven, FileKind, Fold, Reach, WireBody, WireLine};
+use super::{Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody, WireLine};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::source::registry::{ChildEndInference, descriptor_for};
@@ -361,14 +360,9 @@ fn arrive(
     }
 }
 
-/// What one fold of a recorded run shows: its children's ends, and what each
-/// agent came to show.
+/// What one fold of a recorded run shows of its children's ends.
 #[derive(Debug)]
-pub struct FoldedRun {
-    /// Each state an agent reached. A source whose turn starts on one wire and
-    /// ends on another ([`Brackets::Split`](crate::source::registry::Brackets::Split))
-    /// reaches them only here, where both are folded.
-    pub(crate) reaches: Vec<(AgentId, Reach)>,
+pub struct ChildEnds {
     /// Each call a child makes once the reducer has ended it, by the file and
     /// unit ([`wire_units`](super::wire_units)) that names it.
     pub calls_after: Vec<String>,
@@ -379,17 +373,17 @@ pub struct FoldedRun {
     pub(crate) ended: BTreeSet<AgentId>,
 }
 
-/// A recorded run as the reducer takes it in, and how its children end. Its
-/// `files` (`capture_files_under`), each with its bytes, fold through one
-/// [`Fold`] unit by unit in the order their stamps (`Stamp`) say they were
-/// written, one with none at its file's nearest stamp before it, or at its
-/// first where none comes before. A call counts from the reducer's end alone,
-/// so a decoder's end at a stop whose hook kept the turn going, and an end its
-/// source's `child_end_inference` draws for a child that runs on, are each
-/// found by the calls the child goes on to make, until a unit shows it again
-/// with none of its ended life's work. Two files' units that share a stamp, or
-/// of which one has none, are no evidence of their order: a call counts only
-/// after an end its own file brought, or one stamped before it.
+/// How a recorded run's children end. The run's `files` (`capture_files_under`),
+/// each with its bytes, fold through one [`Fold`] unit by unit in the order their
+/// stamps (`Stamp`) say they were written, one with none at its file's nearest
+/// stamp before it, or at its first where none comes before. A call counts from
+/// the reducer's end alone, so a decoder's end at a stop whose hook kept
+/// the turn going, and an end its source's `child_end_inference` draws for a
+/// child that runs on, are each found by the calls the child goes on to make,
+/// until a unit shows it again with none of its ended life's work. Two files'
+/// units that share a stamp, or of which one has none, are no evidence of their
+/// order: a call counts only after an end its own file brought, or one stamped
+/// before it.
 ///
 /// # Errors
 ///
@@ -398,10 +392,10 @@ pub struct FoldedRun {
 /// # Panics
 ///
 /// As [`Fold::feed`].
-pub fn fold_run(
+pub fn child_ends(
     source: &str,
     files: &[(std::path::PathBuf, WireBody)],
-) -> std::io::Result<FoldedRun> {
+) -> std::io::Result<ChildEnds> {
     let durable = descriptor_for(source)
         .is_some_and(|d| d.caps().child_end_inference == ChildEndInference::Durable);
     let mut units: Vec<(Option<Duration>, usize, usize, WireLine)> = Vec::new();
@@ -538,8 +532,7 @@ pub fn fold_run(
     }
     // A hook that announces a call before it starts states both of one call.
     found.dedup();
-    Ok(FoldedRun {
-        reaches: fold.driven().reaches.clone(),
+    Ok(ChildEnds {
         calls_after: found,
         ended,
     })
@@ -933,7 +926,7 @@ mod tests {
         cc_hook("SubagentStart", ms, true, json!({}))
     }
 
-    /// The calls [`fold_run`] finds after a child's end, over a claude-code
+    /// The calls [`child_ends`] finds after a child's end, over a claude-code
     /// run whose child starts before anything else: the root's transcript
     /// `s1.jsonl` then the hooks, each its units one per line.
     fn cc_found(transcript: Vec<Value>, hooks: Vec<Value>) -> Vec<String> {
@@ -943,13 +936,13 @@ mod tests {
         calls_over("claude-code", &files)
     }
 
-    /// The calls [`fold_run`] finds after a child's end, over a `source` run
+    /// The calls [`child_ends`] finds after a child's end, over a `source` run
     /// of `files`, each `(path, text)`.
     fn calls_over(source: &str, files: &[(&str, String)]) -> Vec<String> {
         let files: Vec<_> = (files.iter())
             .map(|(name, text)| (name.into(), WireBody::unchecked(text.clone().into_bytes())))
             .collect();
-        (fold_run(source, &files).expect("UTF-8")).calls_after
+        (child_ends(source, &files).expect("UTF-8")).calls_after
     }
 
     /// The child `a1`'s notice on its root's transcript, written at `ms`.

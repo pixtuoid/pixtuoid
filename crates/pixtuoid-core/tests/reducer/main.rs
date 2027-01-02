@@ -185,7 +185,6 @@ fn turn_start_event(id: AgentId, k: &str) -> AgentEvent {
     AgentEvent::TurnStart {
         agent_id: id,
         turn: pixtuoid_core::state::TurnKey::Id(k.into()),
-        at: None,
     }
 }
 
@@ -239,7 +238,15 @@ fn proof_of_life(
     at: SystemTime,
     tp: Transport,
 ) {
-    r.apply(scene, AgentEvent::ProofOfLife { agent_id: id }, at, tp);
+    r.apply(
+        scene,
+        AgentEvent::ProofOfLife {
+            agent_id: id,
+            idle: false,
+        },
+        at,
+        tp,
+    );
 }
 
 fn sess_end(

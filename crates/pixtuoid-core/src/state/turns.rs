@@ -12,8 +12,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::AgentId;
-use crate::source::registry::Brackets;
 use crate::state::TurnKey;
+
+/// How an agent's turn brackets reach the ledger (`SourceCaps::brackets_turns`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Brackets {
+    /// One ordered stream carries its starts and its ends.
+    OneStream,
+    /// Its starts and ends reach the ledger in no order between them: on two
+    /// transports, or on hooks the listener serves concurrently (grok's).
+    Split,
+}
 
 /// What a [`TurnLedger::start`] did.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,7 +68,7 @@ impl Closing<'_> {
         match turns {
             None => self.turnless,
             Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
-            Some(CallTurns { own, runs: None }) => Some(own) == self.turn || over(own),
+            Some(CallTurns { own, runs: None }) => over(own),
         }
     }
 }
@@ -101,9 +110,8 @@ pub(crate) struct TurnLedger {
     ///
     /// [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
     named: HashMap<AgentId, TurnKey>,
-    /// The turn each agent's transcript last started, opened or not, which a
-    /// later line of it that names none is about.
-    written: HashMap<AgentId, TurnKey>,
+    /// The turn each agent had open when its liveness probe last answered.
+    polled: HashMap<AgentId, TurnKey>,
     /// The turns whose approvals each agent's CLI decides itself
     /// ([`Resolution::Reviewer`]): several, since a codex cell can ask under
     /// the turn that started it after that turn is over
@@ -122,7 +130,7 @@ impl TurnLedger {
             closed,
             newest,
             named,
-            written,
+            polled,
             reviewed,
         } = self;
         let sets = closed.values().chain(reviewed.values());
@@ -130,7 +138,7 @@ impl TurnLedger {
             + sets.map(HashSet::len).sum::<usize>()
             + newest.len()
             + named.len()
-            + written.len()
+            + polled.len()
     }
 
     /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
@@ -156,28 +164,22 @@ impl TurnLedger {
         Start::Opened { superseded }
     }
 
-    /// `id` makes a call in its turn `key`: one that is over, with none open
-    /// since, goes on past an end that another hook blocked
-    /// (<https://code.claude.com/docs/en/hooks#stop-decision-control>).
-    pub(crate) fn go_on(&mut self, id: AgentId, key: &TurnKey) {
-        if !self.open.contains_key(&id)
-            && self
-                .closed
-                .get_mut(&id)
-                .is_some_and(|keys| keys.remove(key))
-        {
-            self.open.insert(id, key.clone());
+    /// `id`'s turn `key` runs again, if it was over.
+    pub(crate) fn reopen(&mut self, id: AgentId, key: &TurnKey) {
+        if let Some(closed) = self.closed.get_mut(&id) {
+            closed.remove(key);
         }
     }
 
-    /// A line of `id`'s transcript started its turn `key`.
-    pub(crate) fn write(&mut self, id: AgentId, key: TurnKey) {
-        self.written.insert(id, key);
-    }
-
-    /// The turn `id`'s transcript last started.
-    pub(crate) fn written(&self, id: &AgentId) -> Option<&TurnKey> {
-        self.written.get(id)
+    /// `id`'s probe answered: its open turn, where that one was open at the last
+    /// answer too. A newer one can have started since the probe read its CLI.
+    pub(crate) fn poll(&mut self, id: AgentId) -> Option<TurnKey> {
+        let open = self.open.get(&id).cloned();
+        let last = match open.clone() {
+            Some(open) => self.polled.insert(id, open),
+            None => self.polled.remove(&id),
+        };
+        open.filter(|open| last.as_ref() == Some(open))
     }
 
     /// `id`'s turn `key` ended, its brackets arriving as `brackets`; `None` is
@@ -312,7 +314,6 @@ impl TurnLedger {
         self.closed.retain(|id, _| keep(id));
         self.newest.retain(|id, _| keep(id));
         self.named.retain(|id, _| keep(id));
-        self.written.retain(|id, _| keep(id));
         self.reviewed.retain(|id, _| keep(id));
     }
 

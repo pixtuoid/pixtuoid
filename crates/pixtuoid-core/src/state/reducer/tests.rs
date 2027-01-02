@@ -45,7 +45,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::None,
-        brackets_turns: None,
+        brackets_turns: false,
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
@@ -117,7 +117,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         re_registers_each_turn: true,
         delegations_are_hook_silent: true,
         child_end_inference: crate::source::registry::ChildEndInference::None,
-        brackets_turns: None,
+        brackets_turns: false,
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
@@ -812,7 +812,10 @@ fn a_resurrect_drops_its_requests_but_keeps_proof_of_life() {
     );
     r.apply(
         &mut scene,
-        AgentEvent::ProofOfLife { agent_id: id },
+        AgentEvent::ProofOfLife {
+            agent_id: id,
+            idle: false,
+        },
         t0 + Duration::from_secs(3),
         Transport::Hook,
     );
@@ -1028,7 +1031,10 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
         );
         r.apply(
             &mut scene,
-            AgentEvent::ProofOfLife { agent_id: a },
+            AgentEvent::ProofOfLife {
+                agent_id: a,
+                idle: false,
+            },
             now,
             Transport::Hook,
         );
@@ -1091,7 +1097,6 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 AgentEvent::TurnStart {
                     agent_id: c,
                     turn: turn.clone(),
-                    at: None,
                 },
                 Transport::Jsonl,
             ),
@@ -1414,7 +1419,10 @@ fn a_sweep_seats_only_when_a_slot_leaves() {
     for _ in 0..APPLIES {
         r.apply(
             &mut scene,
-            AgentEvent::ProofOfLife { agent_id: unseated },
+            AgentEvent::ProofOfLife {
+                agent_id: unseated,
+                idle: false,
+            },
             t0,
             Transport::Hook,
         );
@@ -1429,7 +1437,10 @@ fn a_sweep_seats_only_when_a_slot_leaves() {
     let walked_out = t0 + EXIT_GRACE_WINDOW + Duration::from_secs(1);
     r.apply(
         &mut scene,
-        AgentEvent::ProofOfLife { agent_id: unseated },
+        AgentEvent::ProofOfLife {
+            agent_id: unseated,
+            idle: false,
+        },
         walked_out,
         Transport::Hook,
     );
@@ -1453,7 +1464,7 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         re_registers_each_turn: true,
         delegations_are_hook_silent: false,
         child_end_inference: ChildEndInference::None,
-        brackets_turns: Some(crate::source::registry::Brackets::OneStream),
+        brackets_turns: true,
         asking_calls_run_alone: false,
     };
     let mut scene = SceneState::uniform(4);
@@ -1476,7 +1487,6 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
         AgentEvent::TurnStart {
             agent_id: id,
             turn: TurnKey::Seq(1),
-            at: None,
         },
         SystemTime::UNIX_EPOCH,
         Transport::Hook,
@@ -1532,7 +1542,6 @@ mod turn_property {
                 Ev::Start(k) => AgentEvent::TurnStart {
                     agent_id: id(),
                     turn: TurnKey::Seq(*k),
-                    at: None,
                 },
                 Ev::End(k) => AgentEvent::TurnEnd {
                     agent_id: id(),
