@@ -7,7 +7,7 @@
 //! a decoder reads.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -1151,22 +1151,28 @@ fn bracketed(
     }
 }
 
-/// The turns `events` start that none of them ends, by agent and key.
+/// The turns `events` start that none of them ends, by agent and key. An end
+/// that names no turn is the last one's started before it.
 pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::TurnStart { agent_id, turn, .. } => Some((agent_id, turn)),
-            _ => None,
-        })
-        .filter(|(agent, key)| {
-            !events.iter().any(|e| {
-                matches!(e, AgentEvent::TurnEnd { agent_id, turn: Some(k) }
-                    if agent_id == *agent && k == *key)
-            })
-        })
-        .map(|(agent, key)| format!("{agent:?} {key:?}"))
-        .collect()
+    let mut started = Vec::new();
+    let mut ended = BTreeSet::new();
+    let mut last = HashMap::new();
+    for e in events {
+        match e {
+            AgentEvent::TurnStart { agent_id, turn, .. } => {
+                let turn = format!("{agent_id:?} {turn:?}");
+                last.insert(agent_id, turn.clone());
+                started.push(turn);
+            }
+            AgentEvent::TurnEnd { agent_id, turn } => {
+                let named = turn.as_ref().map(|turn| format!("{agent_id:?} {turn:?}"));
+                ended.extend(named.or_else(|| last.get(agent_id).cloned()));
+            }
+            _ => {}
+        }
+    }
+    started.retain(|turn| !ended.contains(turn));
+    started
 }
 
 /// The turn ends, which its script leaves only one way to: a model error's

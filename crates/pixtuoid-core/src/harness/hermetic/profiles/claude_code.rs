@@ -230,6 +230,20 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
+        // The seed's hook answers `continue: false` at the first turn's call and at
+        // the second's prompt, and no hook tells of either end
+        // (<https://code.claude.com/docs/en/hooks#json-output>).
+        Scenario {
+            name: "hook-halts",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            turn: Turn {
+                second: Some(Second::Prompt("HERMETIC-HALT")),
+                seed: Some("hook-halts"),
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,
