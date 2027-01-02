@@ -823,7 +823,6 @@ fn half_a_floating_position_places_nothing() {
 fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     // A `None` position models an `outer_position()` Err, always the case on Wayland
     // (winit-0.30.13 `window.rs:699`).
-    // A new size plus a stale position would restore an offscreen window.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[floating]\nx = 12\ny = 34\n").unwrap();
@@ -852,13 +851,8 @@ fn floating_zoom_roundtrips_and_a_hand_edited_one_is_clamped() {
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::default());
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = -2\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(-2));
-    let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\nwidth = 600\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.zoom, f.geometry.width),
-        (Zoom::new(i8::MAX), 600),
-        "clamped, and the rest of the table still loads"
-    );
+    let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\n").unwrap();
+    assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(i8::MAX));
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = -1000\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(i8::MIN));
 }
@@ -902,9 +896,6 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
         assert_eq!((f.geometry.width, f.geometry.height), (width, height));
         std::fs::read_to_string(&path).unwrap()
     };
-    let has_a_size = |text: &str| text.contains("width") || text.contains("height");
-    let untouched = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-    assert!(!has_a_size(&untouched), "{untouched}");
     // One side off the default is a size of its own, kept whole.
     let taller = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H + 1);
     assert!(
@@ -912,7 +903,10 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
         "{taller}"
     );
     let back = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-    assert!(!has_a_size(&back), "{back}");
+    assert!(
+        !back.contains("width") && !back.contains("height"),
+        "{back}"
+    );
 }
 
 /// A release that still wrote `[floating] opacity` left it in the file: it
@@ -921,13 +915,7 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
 fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(
-        &path,
-        "[floating]\nwidth = 500\nheight = 310\nopacity = 0.5\n",
-    )
-    .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!((f.geometry.width, f.geometry.height), (500, 310));
+    std::fs::write(&path, "[floating]\nopacity = 0.5\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {

@@ -121,9 +121,9 @@ still for a moment, or as it closes. `title-bar` stays as you set it.
 - `x` and `y` are dropped when the OS can't report the window's position; the
   next launch lets the OS place it.
 - A window closed while minimized opens again at the size and place it had
-  before. So does one closed while maximized on Windows and Linux, though a
-  change made just before you maximized it, or on Windows minimized it, may be
-  lost. On macOS a window enlarged with its green button opens at that size.
+  before. So does one closed while maximized, except on macOS, where a window
+  enlarged with its green button opens at that size. A change made just before
+  you maximize the window, or on Windows minimize it, may be lost.
 - `zoom` is how many density steps the office is zoomed from its automatic
   scale: Cmd/Ctrl `+` and `-` change it, and Cmd/Ctrl `0` resets it. At zero
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the

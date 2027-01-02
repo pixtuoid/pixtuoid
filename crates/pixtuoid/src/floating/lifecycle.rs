@@ -86,8 +86,8 @@ pub(super) fn tear_down(parts: &mut impl Teardown) {
 /// is one write, and short, since a sign-out before it is over loses the change.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// The window as last saved, and when to save it next. The quit's save is not
-/// enough: winit's window procedure (winit-0.30.13
+/// The window as last given to [`Self::save`], written or not, and when to save
+/// it next. The quit's save is not enough: winit's window procedure (winit-0.30.13
 /// `windows/event_loop.rs:1116-2473`) has no arm for the `WM_ENDSESSION` a Windows
 /// sign-out sends, after which [the session can end any time][end].
 ///
@@ -132,7 +132,7 @@ impl SavedWindow {
         self.due.take_if(|due| now >= *due).is_some()
     }
 
-    /// Queue a save of `window` on `saves`, unless it is still as it opened.
+    /// Queue a save of `window` on `saves`, unless it never changed since it opened.
     pub(super) fn save(&mut self, window: FloatingSave, sized_by: SizedBy, saves: &Saves) {
         let window = sized_by.or_kept(window, self.last.geometry);
         self.touched |= window != self.last;
@@ -159,7 +159,7 @@ pub(super) enum SizedBy {
 
 impl SizedBy {
     /// The system, for a window minimized on Windows, which [parks it off every
-    /// screen][parked], and for one maximized on Windows or Linux, whose size
+    /// screen][parked], and for one maximized anywhere but macOS, whose size
     /// [Windows][maximized], the [Wayland compositor][set_maximized] or the X11
     /// window manager (opinion) sets. X11 only [unmaps a minimized one][iconic],
     /// and macOS keeps its frame (opinion, seen on macOS 27.4).
@@ -562,7 +562,10 @@ mod tests {
             (None, false, SizedBy::User),
         ] {
             let asked = || {
-                assert!(asks, "macOS swaps the window's style mask to answer");
+                assert!(
+                    asks,
+                    "on macOS winit swaps the window's style mask to answer"
+                );
                 maximized
             };
             assert_eq!(
