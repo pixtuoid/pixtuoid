@@ -39,7 +39,7 @@ use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys};
+use crate::source::{AgentEvent, CopyId, RequestKeys};
 use crate::state::TurnKey;
 
 /// The opencode CLI source's registry name (its `SourceDescriptor.name`).
@@ -153,6 +153,7 @@ pub const DECODED_DATA_FIELDS: &[&str] = &[
     "location.directory",
     "model.id",
     "id",
+    "assistantMessageID",
     "name",
     "action",
     "source.id",
@@ -315,13 +316,25 @@ fn tool_started(
 ) -> Result<Vec<AgentEvent>> {
     let (agent_id, session_id) = session(hook)?;
     let name = required(SOURCE_NAME, TOOL_STARTED, "name", |k| field(data, k)).unwrap_or_default();
+    let id = field(data, "id");
+    let message = required(SOURCE_NAME, TOOL_STARTED, "assistantMessageID", |k| {
+        field(data, k)
+    });
     Ok(vec![
         identity(agent_id, session_id, at),
         AgentEvent::ToolUseStart {
             agent_id,
-            tool_use_id: field(data, "id").map(str::to_owned),
+            tool_use_id: id.map(str::to_owned),
             detail: Some(generic_tool_detail(SOURCE_NAME, name, None)),
-            copy_id: None,
+            // A call's id is unique in its assistant message alone
+            // (`packages/core/src/session/runner/publish-stream-event.ts:126` at
+            // v2.7.0), and a model can repeat one in a later message
+            // (<https://github.com/anomalyco/opencode/issues/54588>). A message's
+            // calls end before the next message starts
+            // (`packages/core/src/session/runner/step.ts:382-390`; a server's
+            // handoff leaves them to `llm.ts:117`), so no end of the first
+            // reaches the second.
+            copy_id: (message.zip(id)).map(|(message, id)| CopyId::new(format!("{message}/{id}"))),
         },
     ])
 }
@@ -409,8 +422,8 @@ mod tests {
     #[test]
     fn every_decoded_data_field_is_read() {
         let full = json!({"sessionID": "ses_x", "parentID": "p", "location": {"directory": "/r"},
-            "model": {"id": "m"}, "id": "c", "name": "bash", "action": "shell",
-            "source": {"id": "c"}, "metadata": {"kind": "question"},
+            "model": {"id": "m"}, "id": "c", "assistantMessageID": "msg_1", "name": "bash",
+            "action": "shell", "source": {"id": "c"}, "metadata": {"kind": "question"},
             "requestID": "per_1"});
         let decoded = |ev: &str, data: &Value| {
             format!(
@@ -582,6 +595,35 @@ mod tests {
                 SOURCE_NAME,
                 crate::source::drift::DriftKind::MissingField,
                 &[("field", TURN)]
+            ),
+            "{logs}"
+        );
+    }
+
+    /// The plugin copies the message's id into every start, so one without it is
+    /// drift, and its call is told apart by its own id alone.
+    #[test]
+    fn a_tool_start_naming_no_message_has_no_copy_id_and_breadcrumbs() {
+        let logs = crate::test_capture::capture_logs(|| {
+            let got = decode_all(json!({"type": TOOL_STARTED,
+                "data": {"sessionID": "ses_c", "id": "read:0", "name": "read"}}));
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [
+                        AgentEvent::Identity { .. },
+                        AgentEvent::ToolUseStart { copy_id: None, .. }
+                    ]
+                ),
+                "{got:?}"
+            );
+        });
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &[("field", "assistantMessageID")]
             ),
             "{logs}"
         );

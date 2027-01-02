@@ -1,0 +1,71 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- SessionStart:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: /private/tmp/pixtuoid-capture/proj
+    parent_id: ~
+- ModelInfo:
+    agent_id: 5827172040303336258
+    model: gpt-5.2
+    effort: ~
+- TurnStart:
+    agent_id: 5827172040303336258
+    turn:
+      Seq: 2
+- Identity:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseStart:
+    agent_id: 5827172040303336258
+    tool_use_id: "read:0"
+    detail:
+      Generic:
+        tool: read
+        target: ~
+        kind: Read
+    copy_id: "msg_2d53079b5001xv5xnBQWIdvSn1/read:0"
+- Identity:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseEnd:
+    agent_id: 5827172040303336258
+    tool_use_id: "read:0"
+- Identity:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseStart:
+    agent_id: 5827172040303336258
+    tool_use_id: "read:0"
+    detail:
+      Generic:
+        tool: read
+        target: ~
+        kind: Read
+    copy_id: "msg_2d53079e3001sgvOFHKUojwucG/read:0"
+- Identity:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseEnd:
+    agent_id: 5827172040303336258
+    tool_use_id: "read:0"
+- Identity:
+    agent_id: 5827172040303336258
+    source: opencode
+    session_id: ses_d2acf8665ffeCs6wY2Quo7l5AA
+    cwd: ~
+- TurnEnd:
+    agent_id: 5827172040303336258
+    turn:
+      Seq: 2

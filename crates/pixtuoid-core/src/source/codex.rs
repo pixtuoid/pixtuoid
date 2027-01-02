@@ -255,6 +255,10 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
                     tool_use_id,
                     tool_name,
                     turn,
+                    // A patch codex takes out of a shell command runs under an id of
+                    // its own (`codex-rs/core/src/tools/handlers/apply_patch.rs:533`
+                    // at rust-v0.180.0), which its success alone ends.
+                    parent_tool_use_id: non_empty(obj, "parent_tool_use_id").map(str::to_owned),
                 });
                 evs.extend(wait);
             }
@@ -1178,6 +1182,23 @@ mod tests {
             office.requests_approval(false, "t1");
             assert_eq!(office.asks(ROOT), asks, "{policy} decided by {reviewer}");
         }
+    }
+
+    #[test]
+    fn another_commands_end_leaves_a_patch_taken_out_of_a_command_asking() {
+        let mut office = Office::new();
+        office.starts_turn(ROOT, "t1");
+        office.pre_uses("call_1", "t1");
+        let patch = json!({TURN_ID: "t1", "tool_name": "apply_patch",
+                           "tool_use_id": "inner", "parent_tool_use_id": "call_1",
+                           "tool_input": {"command": "*** Begin Patch"}});
+        office.hook("PreToolUse", false, patch);
+        let asks = json!({TURN_ID: "t1", "tool_name": "apply_patch",
+                          "tool_input": {"command": "*** Begin Patch"}});
+        office.hook("PermissionRequest", false, asks);
+        office.pre_uses("call_2", "t1");
+        office.post_uses("call_2", "t1");
+        assert!(office.asks(ROOT));
     }
 
     /// The hook lands anywhere among its turn's lines, which keep their order.

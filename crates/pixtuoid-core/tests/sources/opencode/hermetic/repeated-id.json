@@ -1,0 +1,20 @@
+{
+  "fixtures": [
+    {
+      "match": { "systemMessage": "You name conversations" },
+      "response": { "content": "Hermetic" }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "id": "read:0", "name": "read", "arguments": { "path": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "toolResultContains": "{note}", "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "id": "read:0", "name": "read", "arguments": { "path": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong" }
+    }
+  ]
+}

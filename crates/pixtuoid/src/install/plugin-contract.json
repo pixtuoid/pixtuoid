@@ -105,6 +105,7 @@
         "location.directory",
         "model.id",
         "id",
+        "assistantMessageID",
         "name",
         "action",
         "source.id",

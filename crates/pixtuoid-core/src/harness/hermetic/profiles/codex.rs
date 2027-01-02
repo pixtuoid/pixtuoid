@@ -243,6 +243,22 @@ trust_level = "trusted"
             ],
             turn: Turn::PROFILE,
         },
+        // `custom-tool`'s patch inside a shell command: codex runs the patch as a
+        // separate call, and if that call is refused, only the command's output ends it.
+        Scenario {
+            name: "patch-in-command",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PermissionRequest",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,

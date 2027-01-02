@@ -419,8 +419,8 @@ fn ids_without_a_copy_id_are_each_agents_own() {
     assert_eq!(counted(&scene), (200, 2));
 }
 
-/// A hook names no `copy_id`, so the call it counted claims one when its
-/// transcript line arrives, though that line counts nothing.
+/// A call a hook counted without a `copy_id` claims its transcript line's,
+/// though that line counts nothing.
 #[test]
 fn a_hook_first_call_claims_its_copy_id_from_the_transcript() {
     let (mut r, mut scene) = counting();
