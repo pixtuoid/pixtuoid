@@ -3,79 +3,94 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - Reply:
-    agent_id: 12080193181547522742
-    reply_id: msg_zobqTpOaaUK3sRUM
+    agent_id: 13294037015549449479
+    reply_id: msg_B1VJMc0IeN9Pb3PH
 - ModelInfo:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     fresh_tokens: 19
-    reading_id: msg_zobqTpOaaUK3sRUM
-    copy_id: msg_zobqTpOaaUK3sRUM
+    reading_id: msg_B1VJMc0IeN9Pb3PH
+    copy_id: msg_B1VJMc0IeN9Pb3PH
 - ToolUseStart:
-    agent_id: 12080193181547522742
-    tool_use_id: toolu_McFFotxBsRTJ8glN
+    agent_id: 13294037015549449479
+    tool_use_id: toolu_BiJH4w-UiT2r8GPz
     detail:
       Generic:
         tool: Bash
         target: cat MISSING.txt
         kind: Shell
-    copy_id: toolu_McFFotxBsRTJ8glN
+    copy_id: toolu_BiJH4w-UiT2r8GPz
 - ToolUseEnd:
-    agent_id: 12080193181547522742
-    tool_use_id: toolu_McFFotxBsRTJ8glN
+    agent_id: 13294037015549449479
+    tool_use_id: toolu_BiJH4w-UiT2r8GPz
 - Reply:
-    agent_id: 12080193181547522742
-    reply_id: msg_IwbUDhoTkVggr-wr
+    agent_id: 13294037015549449479
+    reply_id: msg_XoxpQ8cBFXAknQ_7
 - ModelInfo:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     fresh_tokens: 19
-    reading_id: msg_IwbUDhoTkVggr-wr
-    copy_id: msg_IwbUDhoTkVggr-wr
+    reading_id: msg_XoxpQ8cBFXAknQ_7
+    copy_id: msg_XoxpQ8cBFXAknQ_7
 - SessionStart:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     source: claude-code
-    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: a2dd43e5-107e-4988-b4cb-b6251e2b1f68
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     source: claude-code
-    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: a2dd43e5-107e-4988-b4cb-b6251e2b1f68
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnStart:
+    agent_id: 13294037015549449479
+    turn:
+      Id: 24dd1ddf-9264-4631-a789-ecb712414ae7
+- Identity:
+    agent_id: 13294037015549449479
+    source: claude-code
+    session_id: a2dd43e5-107e-4988-b4cb-b6251e2b1f68
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnGoesOn:
+    agent_id: 13294037015549449479
+    turn:
+      Id: 24dd1ddf-9264-4631-a789-ecb712414ae7
 - ToolUsePending:
-    agent_id: 12080193181547522742
-    tool_use_id: toolu_McFFotxBsRTJ8glN
+    agent_id: 13294037015549449479
+    tool_use_id: toolu_BiJH4w-UiT2r8GPz
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 12080193181547522742
-    tool_use_id: toolu_McFFotxBsRTJ8glN
+    agent_id: 13294037015549449479
+    tool_use_id: toolu_BiJH4w-UiT2r8GPz
     detail:
       Generic:
         tool: Bash
         target: cat MISSING.txt
         kind: Shell
 - Identity:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     source: claude-code
-    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: a2dd43e5-107e-4988-b4cb-b6251e2b1f68
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 12080193181547522742
-    tool_use_id: toolu_McFFotxBsRTJ8glN
+    agent_id: 13294037015549449479
+    tool_use_id: toolu_BiJH4w-UiT2r8GPz
 - Identity:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     source: claude-code
-    session_id: 830dc3dd-d48d-4577-9279-b6829f6a9d4d
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: a2dd43e5-107e-4988-b4cb-b6251e2b1f68
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
+    turn:
+      Id: 24dd1ddf-9264-4631-a789-ecb712414ae7
 - SessionEnd:
-    agent_id: 12080193181547522742
+    agent_id: 13294037015549449479
     as_child: false

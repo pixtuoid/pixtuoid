@@ -5,12 +5,29 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 13
+    "blanked": 211
   },
-  "seed": "tests/sources/claude_code/hermetic/model-switch",
   "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/model-error.json",
   "dropped": {
-    "at": {}
+    "at": {
+      "/type": [
+        "api-request",
+        "api-request-blob",
+        "api-request-route",
+        "api-request-shape",
+        "atis-latch",
+        "cost-state",
+        "file-history-snapshot",
+        "last-prompt",
+        "mode",
+        "permission-mode"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "9936cacc-21c5-4c54-bea1-b5387bb9adbd.jsonl": [
+      "14:/message/model"
+    ]
   }
 }

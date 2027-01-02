@@ -5,7 +5,7 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 264
+    "blanked": 262
   },
   "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/tool-run.json",
@@ -21,18 +21,14 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "cost-state",
         "last-prompt",
-        "queue-operation",
-        "system",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "c9020f08-8a1f-4c13-a772-9e11eb00dcfd.jsonl": [
+    "dae2ca76-11be-4f1e-9d96-25f149d1bf69.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "13:/message/usage/cache_creation_input_tokens"
     ]

@@ -3,87 +3,98 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
     cwd: ~
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnStart:
+    agent_id: 18092580861582942910
+    turn:
+      Seq: 1
+- Identity:
+    agent_id: 18092580861582942910
+    source: dsh
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     model: deepseek-flash
     effort: high
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     fresh_tokens: 19
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 15280167061252399492
-    tool_use_id: toolu_UUTXQuoWibwhr4Xi
+    agent_id: 18092580861582942910
+    tool_use_id: toolu__Gi0-8dJwVmtUoLu
     detail:
       Generic:
         tool: bash
         target: ~
         kind: Shell
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     reason: "bash: escalate sandbox to danger-full-access: The note needs wider access."
-    tool_use_id: 6a8cfac7-26dd-49c2-83c6-a3c612379191
-    parent_tool_use_id: toolu_UUTXQuoWibwhr4Xi
+    tool_use_id: d34125b2-4164-44a8-839f-9305ea397068
+    parent_tool_use_id: toolu__Gi0-8dJwVmtUoLu
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15280167061252399492
-    tool_use_id: 6a8cfac7-26dd-49c2-83c6-a3c612379191
+    agent_id: 18092580861582942910
+    tool_use_id: d34125b2-4164-44a8-839f-9305ea397068
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15280167061252399492
-    tool_use_id: toolu_UUTXQuoWibwhr4Xi
+    agent_id: 18092580861582942910
+    tool_use_id: toolu__Gi0-8dJwVmtUoLu
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     fresh_tokens: 19
 - Identity:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     source: dsh
-    session_id: session-2fe81aad-14f9-4d55-8484-315d3398582e
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-53989d90-dd4d-426e-b36d-6523447efd2a
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
+    turn:
+      Seq: 1
 - SessionEnd:
-    agent_id: 15280167061252399492
+    agent_id: 18092580861582942910
     as_child: false

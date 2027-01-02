@@ -3,79 +3,94 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - Reply:
-    agent_id: 1038644906171287256
-    reply_id: msg__9YO52Fxtk63RNlo
+    agent_id: 18210615430574452861
+    reply_id: msg_gmQFtj8gGa436vky
 - ModelInfo:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     fresh_tokens: 19
-    reading_id: msg__9YO52Fxtk63RNlo
-    copy_id: msg__9YO52Fxtk63RNlo
+    reading_id: msg_gmQFtj8gGa436vky
+    copy_id: msg_gmQFtj8gGa436vky
 - ToolUseStart:
-    agent_id: 1038644906171287256
-    tool_use_id: toolu__LYYVzuOtQpCM0Zz
+    agent_id: 18210615430574452861
+    tool_use_id: toolu_5XY8VYhqQazczWy6
     detail:
       Generic:
         tool: Bash
         target: git push origin main
         kind: Shell
-    copy_id: toolu__LYYVzuOtQpCM0Zz
+    copy_id: toolu_5XY8VYhqQazczWy6
 - ToolUseEnd:
-    agent_id: 1038644906171287256
-    tool_use_id: toolu__LYYVzuOtQpCM0Zz
+    agent_id: 18210615430574452861
+    tool_use_id: toolu_5XY8VYhqQazczWy6
 - Reply:
-    agent_id: 1038644906171287256
-    reply_id: msg_DncSYHD1zjJcv4W0
+    agent_id: 18210615430574452861
+    reply_id: msg_Mz_qKomUwzEHMnaj
 - ModelInfo:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     model: claude-opus-5-6
     effort: medium
 - Usage:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     fresh_tokens: 19
-    reading_id: msg_DncSYHD1zjJcv4W0
-    copy_id: msg_DncSYHD1zjJcv4W0
+    reading_id: msg_Mz_qKomUwzEHMnaj
+    copy_id: msg_Mz_qKomUwzEHMnaj
 - SessionStart:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     source: claude-code
-    session_id: a68592ab-8b11-4ad2-9eb5-076b1b046332
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 4e720129-cdbe-47dd-9f33-7f0a1470db49
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     source: claude-code
-    session_id: a68592ab-8b11-4ad2-9eb5-076b1b046332
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 4e720129-cdbe-47dd-9f33-7f0a1470db49
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnStart:
+    agent_id: 18210615430574452861
+    turn:
+      Id: 7ffc4527-73b8-407b-9735-41b3640f1ac2
+- Identity:
+    agent_id: 18210615430574452861
+    source: claude-code
+    session_id: 4e720129-cdbe-47dd-9f33-7f0a1470db49
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnGoesOn:
+    agent_id: 18210615430574452861
+    turn:
+      Id: 7ffc4527-73b8-407b-9735-41b3640f1ac2
 - ToolUsePending:
-    agent_id: 1038644906171287256
-    tool_use_id: toolu__LYYVzuOtQpCM0Zz
+    agent_id: 18210615430574452861
+    tool_use_id: toolu_5XY8VYhqQazczWy6
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 1038644906171287256
-    tool_use_id: toolu__LYYVzuOtQpCM0Zz
+    agent_id: 18210615430574452861
+    tool_use_id: toolu_5XY8VYhqQazczWy6
     detail:
       Generic:
         tool: Bash
         target: git push origin main
         kind: Shell
 - Identity:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     source: claude-code
-    session_id: a68592ab-8b11-4ad2-9eb5-076b1b046332
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 4e720129-cdbe-47dd-9f33-7f0a1470db49
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1038644906171287256
-    tool_use_id: toolu__LYYVzuOtQpCM0Zz
+    agent_id: 18210615430574452861
+    tool_use_id: toolu_5XY8VYhqQazczWy6
 - Identity:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     source: claude-code
-    session_id: a68592ab-8b11-4ad2-9eb5-076b1b046332
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 4e720129-cdbe-47dd-9f33-7f0a1470db49
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
+    turn:
+      Id: 7ffc4527-73b8-407b-9735-41b3640f1ac2
 - SessionEnd:
-    agent_id: 1038644906171287256
+    agent_id: 18210615430574452861
     as_child: false

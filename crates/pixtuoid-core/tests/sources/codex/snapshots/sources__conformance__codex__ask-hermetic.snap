@@ -3,91 +3,91 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - TurnStart:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     turn:
-      Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+      Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - ModelInfo:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     model: gpt-5.5
     effort: high
 - Cwd:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 15026867436125887608
-    tool_use_id: call_-SFOx544e4tLsNqX
+    agent_id: 2438964545466616371
+    tool_use_id: call_PS7anC3eah0X0nUJ
     detail:
       Generic:
         tool: exec
         target: message_user__request_user_input
         kind: Shell
 - ToolUseEnd:
-    agent_id: 15026867436125887608
-    tool_use_id: call_-SFOx544e4tLsNqX
+    agent_id: 2438964545466616371
+    tool_use_id: call_PS7anC3eah0X0nUJ
 - Usage:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     fresh_tokens: 19
     reading_id: "19"
 - Usage:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     fresh_tokens: 19
     reading_id: "38"
 - TurnEnd:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     turn:
-      Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+      Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - SessionStart:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     source: codex
-    session_id: 01a2bd7d-245f-7a23-8276-c037ca034f3d
+    session_id: 01a2d463-2709-73c1-9a24-da6650f83bdb
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     model: gpt-5.5
 - SessionStart:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     source: codex
-    session_id: 01a2bd7d-245f-7a23-8276-c037ca034f3d
+    session_id: 01a2d463-2709-73c1-9a24-da6650f83bdb
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     model: gpt-5.5
 - TurnNamed:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     turn:
-      Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+      Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - Identity:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     source: codex
-    session_id: 01a2bd7d-245f-7a23-8276-c037ca034f3d
+    session_id: 01a2d463-2709-73c1-9a24-da6650f83bdb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 15026867436125887608
-    tool_use_id: exec-3c1acc02-5ede-4e56-ae75-cae99b607fd9
+    agent_id: 2438964545466616371
+    tool_use_id: exec-f7ee1ccc-53bd-441b-b235-0148128e982c
     tool_name: request_user_input
     turn:
-      Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+      Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - UserActionRequest:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     reason: request_user_input
-    tool_use_id: exec-3c1acc02-5ede-4e56-ae75-cae99b607fd9
+    tool_use_id: exec-f7ee1ccc-53bd-441b-b235-0148128e982c
     turn:
-      Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+      Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - Identity:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     source: codex
-    session_id: 01a2bd7d-245f-7a23-8276-c037ca034f3d
+    session_id: 01a2d463-2709-73c1-9a24-da6650f83bdb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15026867436125887608
-    tool_use_id: exec-3c1acc02-5ede-4e56-ae75-cae99b607fd9
+    agent_id: 2438964545466616371
+    tool_use_id: exec-f7ee1ccc-53bd-441b-b235-0148128e982c
 - UserActionResolved:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     by:
       Turn:
-        Id: 01a2bd7d-24de-7320-8504-5ec17e1d717f
+        Id: 01a2d463-277a-7492-b21a-ea8ce8c99153
 - SessionEnd:
-    agent_id: 15026867436125887608
+    agent_id: 2438964545466616371
     as_child: false

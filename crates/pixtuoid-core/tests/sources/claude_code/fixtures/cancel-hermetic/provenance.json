@@ -1,0 +1,33 @@
+{
+  "origin": "recorded",
+  "cli": "claude",
+  "version": "2.1.358 (Claude Code)",
+  "command": "just hermetic --record claude-code",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 182
+  },
+  "aimock": "1.62.0",
+  "script": "tests/sources/claude_code/hermetic/cancel.json",
+  "dropped": {
+    "at": {
+      "/type": [
+        "api-request",
+        "api-request-blob",
+        "api-request-route",
+        "api-request-shape",
+        "atis-latch",
+        "cost-state",
+        "file-history-snapshot",
+        "last-prompt",
+        "mode",
+        "permission-mode"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "201ece68-bf9e-4314-8004-2928b21fa43d.jsonl": [
+      "12:/message/usage/cache_creation_input_tokens"
+    ]
+  }
+}

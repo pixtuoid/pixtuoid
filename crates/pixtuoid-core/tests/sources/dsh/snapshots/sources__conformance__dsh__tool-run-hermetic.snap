@@ -3,69 +3,80 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
     cwd: ~
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnStart:
+    agent_id: 3673826316524709261
+    turn:
+      Seq: 1
+- Identity:
+    agent_id: 3673826316524709261
+    source: dsh
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     model: deepseek-flash
     effort: high
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     fresh_tokens: 19
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 17026811652946298584
-    tool_use_id: toolu_aEWHO0jg__w79fuX
+    agent_id: 3673826316524709261
+    tool_use_id: toolu_jJ9pyUFSPrv0AEwZ
     detail:
       Generic:
         tool: read
         target: ~
         kind: Read
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 17026811652946298584
-    tool_use_id: toolu_aEWHO0jg__w79fuX
+    agent_id: 3673826316524709261
+    tool_use_id: toolu_jJ9pyUFSPrv0AEwZ
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     fresh_tokens: 241
 - Identity:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     source: dsh
-    session_id: session-03c723ef-5f1b-4a6c-b053-6f1dec422edc
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-e1ebb12b-ec23-4133-bc4f-fecbf04482c5
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
+    turn:
+      Seq: 1
 - SessionEnd:
-    agent_id: 17026811652946298584
+    agent_id: 3673826316524709261
     as_child: false

@@ -1345,7 +1345,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 45] = [
+        let recorded: [(&str, &str, &str, &[&str]); 48] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1357,6 +1357,18 @@ mod tests {
                 "move",
                 BOOT,
                 &[DONE, screen!("claude_code", "move")],
+            ),
+            (
+                "claude-code",
+                "refused-prompt",
+                BOOT,
+                &[screen!("claude_code", "refused-prompt")],
+            ),
+            (
+                "claude-code",
+                "long-think",
+                BOOT,
+                &[screen!("claude_code", "long-think")],
             ),
             (
                 "claude-code",
@@ -1376,6 +1388,12 @@ mod tests {
                 "model-error",
                 BOOT,
                 &[screen!("claude_code", "model-error")],
+            ),
+            (
+                "claude-code",
+                "cancel",
+                BOOT,
+                &[screen!("claude_code", "cancel")],
             ),
             ("codex", "permission", CODEX_BOOT, &[CODEX_GATE]),
             ("codex", "cancel", CODEX_BOOT, &[CODEX_CANCEL]),

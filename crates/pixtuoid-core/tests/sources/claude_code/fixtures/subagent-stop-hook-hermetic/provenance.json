@@ -25,23 +25,19 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "cost-state",
         "last-prompt",
-        "queue-operation",
-        "system",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "d5976830-6cb4-4e64-a26d-e695d5bbd6fb.jsonl": [
+    "b0b166b8-d1ff-40e1-a9f1-1dcc82b06bb7.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens"
     ],
-    "d5976830-6cb4-4e64-a26d-e695d5bbd6fb/subagents/agent-aa334bf97883b6032.jsonl": [
+    "b0b166b8-d1ff-40e1-a9f1-1dcc82b06bb7/subagents/agent-af9f24e982ff84187.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "14:/message/usage/cache_creation_input_tokens",
       "16:/message/usage/cache_creation_input_tokens",

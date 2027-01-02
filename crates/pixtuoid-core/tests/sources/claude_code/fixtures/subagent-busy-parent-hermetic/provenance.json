@@ -5,7 +5,7 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 588
+    "blanked": 591
   },
   "seed": "tests/sources/claude_code/hermetic/subagent-busy-parent",
   "aimock": "1.62.0",
@@ -20,7 +20,6 @@
         "date",
         "deferred_tools_delta",
         "environment",
-        "model",
         "prompt_snapshot",
         "remote_session_change",
         "session_context",
@@ -37,23 +36,19 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "cost-state",
         "last-prompt",
-        "queue-operation",
-        "system",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "b967e1e0-c132-4591-9e10-91e8a330fc46.jsonl": [
+    "95724d41-9d48-4534-a41e-2fd056961477.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "13:/message/usage/cache_creation_input_tokens",
       "18:/message/usage/cache_creation_input_tokens"
     ],
-    "b967e1e0-c132-4591-9e10-91e8a330fc46/subagents/agent-a9ff13a89491f43a9.jsonl": [
+    "95724d41-9d48-4534-a41e-2fd056961477/subagents/agent-a489faea728678dbb.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "14:/message/usage/cache_creation_input_tokens"
     ]

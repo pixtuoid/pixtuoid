@@ -1,0 +1,38 @@
+{
+  "origin": "recorded",
+  "cli": "claude",
+  "version": "2.1.358 (Claude Code)",
+  "command": "just hermetic --record claude-code",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 260
+  },
+  "aimock": "1.62.0",
+  "script": "tests/sources/claude_code/hermetic/long-think.json",
+  "dropped": {
+    "at": {
+      "/message/content/*/type": [
+        "text"
+      ],
+      "/type": [
+        "api-request",
+        "api-request-blob",
+        "api-request-route",
+        "api-request-shape",
+        "atis-latch",
+        "cost-state",
+        "file-history-snapshot",
+        "last-prompt",
+        "mode",
+        "permission-mode",
+        "tools-used"
+      ]
+    }
+  },
+  "sentinel_reads": {
+    "2b2bc1a5-576f-45c7-a3a2-f675c9c02b2a.jsonl": [
+      "12:/message/usage/cache_creation_input_tokens",
+      "15:/message/usage/cache_creation_input_tokens"
+    ]
+  }
+}
