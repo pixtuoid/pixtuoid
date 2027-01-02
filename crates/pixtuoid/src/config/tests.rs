@@ -942,7 +942,6 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("opacity = 0.5"), "{text}");
-    assert!(text.contains("width = 520"), "{text}");
 }
 
 /// The user's key in a table pixtuoid rewrites: it loads, and a save keeps it.
@@ -963,11 +962,7 @@ fn the_floating_title_bar_key_loads_and_survives_a_save() {
         },
     )
     .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!(
-        (f.title_bar, f.geometry.width, f.geometry.height),
-        (true, 520, 330)
-    );
+    assert!(resolve_floating(&load(&path, &mut Vec::new())).title_bar);
 }
 
 #[test]

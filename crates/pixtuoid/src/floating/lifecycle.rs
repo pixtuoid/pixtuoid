@@ -146,9 +146,11 @@ impl SavedWindow {
     }
 }
 
-/// Who gave the window its size and place. The system's are not saved. A move
-/// or resize the desktop makes itself counts as the user's, since winit's events
-/// tell only the new place or size (winit-0.30.13 `event.rs:160-168`).
+/// Who gave the window its size and place. The system's, while it holds the
+/// window minimized or maximized as [`SizedBy::of`] says, are not saved. Any
+/// other move or resize counts as the user's, a tiling window manager's included,
+/// since winit's events tell only the new place or size (winit-0.30.13
+/// `event.rs:160-168`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SizedBy {
     User,
