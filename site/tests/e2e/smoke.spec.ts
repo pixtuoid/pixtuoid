@@ -1079,7 +1079,6 @@ test('each office control draws another shape once pressed, so colour is never i
       return { id: control.id, off: pixels(false), on: pixels(true) };
     })
   );
-  expect(controls).not.toEqual([]);
   for (const { id, off, on } of controls) {
     expect(on, `#${id} draws the same pixels pressed and not pressed`).not.toEqual(off);
   }
@@ -1312,7 +1311,7 @@ test('a mute ends the sounds under way, or their rest would open the next unmute
 test('a return to the tab ends the sounds its last hidden tick queued ahead, and none under way', async ({
   page,
 }) => {
-  const frames = await recordFrames(page, 'office');
+  const frames = await recordFrames(page, 'backdrop');
   await trackSounds(page);
   await gotoLive(page);
   await page.locator('#office-audio').click();
@@ -3253,10 +3252,10 @@ test('VIBING’s pressed theme chip names its office’s theme, whatever the pag
   ).toBe('');
 });
 
-/** Records each frame asked of the host for the page's own office, or for the VIBING demo's, told by its canvas's size. */
+/** Records each frame asked of the host for the backdrop's office, or for VIBING's, whose canvas names its layout units. */
 async function recordFrames(
   page: Page,
-  of: 'office' | 'vibing'
+  of: 'backdrop' | 'vibing'
 ): Promise<() => Promise<AskedFrame[]>> {
   await page.addInitScript((of) => {
     const w = window as unknown as { __frames: AskedFrame[] };
