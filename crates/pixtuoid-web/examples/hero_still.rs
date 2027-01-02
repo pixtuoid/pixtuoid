@@ -48,8 +48,8 @@ fn positional_out(args: &[String]) -> Option<&str> {
 // A 16:9 office at the height the live canvas's `Office::fit` aims for; the PNG is `Office::scale` times it.
 const DEFAULT_HEIGHT: u32 = pixtuoid_web::FRAMING_UNITS_H;
 const DEFAULT_WIDTH: u32 = DEFAULT_HEIGHT * 16 / 9;
-// Arbitrary but FIXED — never "today": only the hour-of-day drives the sky, and
-// pinning the date keeps an `--hour` render byte-identical across machines.
+// Arbitrary but FIXED, never "today": the sky follows the date as well as the
+// hour, so a pinned one keeps an `--hour` render byte-identical across machines.
 const T0_REFERENCE_DAY: jiff::civil::Date = jiff::civil::date(2024, 6, 1);
 
 fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
