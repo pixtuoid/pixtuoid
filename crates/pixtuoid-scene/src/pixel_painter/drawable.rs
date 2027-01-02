@@ -1035,8 +1035,11 @@ mod tests {
         let pos = Point { x: 30, y: 40 };
         let mut render = |anim_name: Piece| {
             let mut buf = RgbBuffer::filled(60, 60, Rgb { r: 0, g: 0, b: 0 });
+            let art = pack.piece(anim_name).first();
+            let z_foot = anchored_top_left(Pivot::Center, pos, art.width(), art.height());
+            let beat = Motion::Full.beat(now);
             let effects =
-                crate::sim::pet_effects(PetKind::Cat, pos, anim_name, None, Motion::Full.beat(now));
+                crate::sim::pet_effects(PetKind::Cat, (pos, z_foot), anim_name, None, beat);
             let d = Drawable {
                 sort_row: pos.y,
                 layer: Layer::Creature,

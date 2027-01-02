@@ -56,7 +56,7 @@ pub enum SceneHit<'a> {
 /// What a click does: what the painter carries out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HitAction {
-    /// Focus the agent: a desktop painter raises its terminal.
+    /// Focus the agent: a desktop painter brings its session forward.
     Focus(AgentId),
     /// Pet the floor's pet.
     Pet(PetKind),

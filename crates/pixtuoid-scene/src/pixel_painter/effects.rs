@@ -142,49 +142,39 @@ mod tests {
         }
     }
 
-    fn render(head: Point, phase_ms: u64) -> RgbBuffer {
+    fn render(foot: Point, phase_ms: u64) -> RgbBuffer {
         let mut buf = RgbBuffer::filled(64, 64, Rgb { r: 0, g: 0, b: 0 });
         let now = SystemTime::UNIX_EPOCH + Duration::from_millis(phase_ms);
         paint_effects(
             &mut buf,
-            &crate::effects::sleep_z(head, 0, crate::anim::Motion::Full.beat(now)),
+            &crate::effects::sleep_z(foot, 0, crate::anim::Motion::Full.beat(now)),
             theme(),
         );
         buf
     }
 
-    fn top_lit(buf: &RgbBuffer, head: Point, bg: Rgb) -> Option<(u16, Rgb)> {
-        let zx = head.x + 5;
-        (0..head.y).find_map(|y| {
-            let p = buf.get(zx, y);
+    fn top_lit(buf: &RgbBuffer, foot: Point, bg: Rgb) -> Option<(u16, Rgb)> {
+        (0..foot.y).find_map(|y| {
+            let p = buf.get(foot.x, y);
             (p != bg).then_some((y, p))
         })
     }
 
     #[test]
-    fn sleep_z_dims_as_it_rises_then_rests() {
-        let head = Point { x: 20, y: 30 };
+    fn a_sleep_z_dims_as_it_rises() {
+        let foot = Point { x: 20, y: 30 };
         let bg = Rgb { r: 0, g: 0, b: 0 };
-        let zx = head.x + 5;
 
-        let low = render(head, 200);
-        let low_px = low.get(zx, head.y - 3);
+        let low = render(foot, 200);
+        let low_px = low.get(foot.x, foot.y - 3);
         assert!(low_px.lightness() > 0.0, "z near the head is visible");
 
-        let high = render(head, 1600);
-        let (top_y, top_px) = top_lit(&high, head, bg).expect("risen z still visible");
-        assert!(top_y < head.y - 3, "z rose above its spawn row");
+        let high = render(foot, 1600);
+        let (top_y, top_px) = top_lit(&high, foot, bg).expect("risen z still visible");
+        assert!(top_y < foot.y - 3, "z rose above its spawn row");
         assert!(
             top_px.lightness() < low_px.lightness(),
             "a higher z must be dimmer than one at the head"
         );
-
-        // 2300 ms lands in the rest gap (phase >= RISE_MS).
-        let resting = render(head, 2300);
-        for y in 0..resting.height() {
-            for x in 0..resting.width() {
-                assert_eq!(resting.get(x, y), bg, "no z during the rest gap");
-            }
-        }
     }
 }

@@ -249,10 +249,10 @@ const HAIR_PRESETS: &[Rgb] = &[
         b: 0x10,
     }, // dark brown
     Rgb {
-        r: 0x8a,
-        g: 0x5a,
-        b: 0x36,
-    }, // light brown
+        r: 0x62,
+        g: 0x4e,
+        b: 0x3a,
+    }, // ash brown
     Rgb {
         r: 0xc7,
         g: 0xa3,
@@ -405,6 +405,15 @@ mod tests {
             .flat_map(|&ink| HAIR_PRESETS.iter().map(move |&hair| ink.delta_e(hair)))
             .fold(f32::INFINITY, f32::min);
         assert!(nearest >= CAP_HAIR_MIN, "a cap ink {nearest} from a hair");
+    }
+
+    /// Hair in the skin's own colour reads as a bald head: the classic draws
+    /// nothing else between them.
+    #[test]
+    fn no_hair_is_a_skin() {
+        for hair in HAIR_PRESETS {
+            assert!(!SKIN_PRESETS.contains(hair), "{hair:?} is both");
+        }
     }
 
     /// A cap is a graphic ringed in the pack's `[characters] outline` at every

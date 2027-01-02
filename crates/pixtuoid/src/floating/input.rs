@@ -619,6 +619,10 @@ mod tests {
             assert!(!k.press(code));
         }
         k.land_saves();
+        k.ui.note_save(crate::config::SaveOutcome {
+            setting: crate::config::Setting::Window,
+            written: false,
+        });
         let frames =
             k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let at = super::super::geometry::window_geometry(
@@ -632,7 +636,10 @@ mod tests {
             .renderer
             .footer(&k.snapshot, budget, true, None, &frames)
             .text();
-        assert!(footer.contains("appearance, mute not saved"), "{footer}");
+        assert!(
+            footer.contains("appearance, mute, window not saved"),
+            "{footer}"
+        );
         assert!(footer.contains("[q]"), "{footer}");
     }
 

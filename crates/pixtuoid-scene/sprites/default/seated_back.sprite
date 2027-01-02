@@ -15,7 +15,7 @@
 # that ever needs breaking up, the lever is SHADING (an `n` band low on the
 # skull) — shape, which reads at half-block — not another feature.
 #
-# The hands ARE kept: `.SBBBBS.` is row 9 of `seated.sprite` verbatim, so the two
+# The hands ARE kept, in the columns `seated.sprite` has them in, so the two
 # views read as the same person, and they carry the only skin a back view can
 # honestly show. That matters because per-agent identity is hair + skin
 # (`agent_id`-seeded) while the outfit is cwd-seeded and SHARED across a repo's

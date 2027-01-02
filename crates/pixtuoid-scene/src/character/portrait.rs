@@ -5,7 +5,8 @@ use pixtuoid_core::AgentSlot;
 
 use super::hair::max_rise;
 use super::{SpritePose, character_key, keyed_character_frame};
-use crate::display::effects::{Head, cap_look};
+use crate::display::effects::{Brow, cap_look};
+use crate::display::pen::Pen;
 use crate::frame_cache::FrameCache;
 use crate::layout::Point;
 use crate::pack::{OfficeArt, Piece, densest_frame};
@@ -77,8 +78,9 @@ impl OfficeArt {
         let cap = base
             .head
             .and_then(|head| team_cap(agent, self, head.view, STANDING.flip_x));
-        let head = Head::of(&key, &base, Point { x: 0, y: 0 });
-        if let (Some(cap), Some(Head::Dressed { brow, .. })) = (cap, head) {
+        let brow = Pen::new(scale, key.frame.density)
+            .and_then(|pen| Brow::of(&key, pen, &base, Point { x: 0, y: 0 }));
+        if let (Some(cap), Some(brow)) = (cap, brow) {
             cap_look(cap, brow, &mut |at, _, c, _| {
                 // `at` is on the body's grid, `headroom` rows down the canvas.
                 let y = at.y + i32::from(headroom);

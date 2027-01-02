@@ -10,15 +10,13 @@ use crate::floating::geometry::{DesktopSpot, Zoom};
 /// `resolve_pets` rather than failing the whole `toml::from_str` and tripping
 /// `load`'s all-or-nothing malformed arm, which would silently revert EVERY user
 /// setting to defaults.
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct PetEntry {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
-#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub(crate) struct AppConfig {
     pub theme: Option<String>,
     /// Per-floor desk cap; excess agents overflow to additional floors. Absent ⇒
@@ -27,36 +25,19 @@ pub(crate) struct AppConfig {
     pub max_desks: Option<usize>,
     /// A [`LookMode`](crate::graphics::LookMode) name, raw so a typo warns in
     /// `resolve_look` instead of failing the whole load.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
     /// A [`MotionMode`] name, raw so a typo warns in `resolve_motion`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<String>,
-    #[serde(
-        rename = "last-seen-version",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "last-seen-version")]
     pub last_seen_version: Option<String>,
     /// The connection flags `sources::is_on` reads (registry source id →
-    /// connected). Keep BEFORE `pets` (see `pets`).
-    #[serde(
-        rename = "sources",
-        default,
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
+    /// connected).
+    #[serde(default)]
     pub sources: BTreeMap<String, bool>,
-    /// Keep BEFORE `pets` (see `pets`).
-    #[serde(rename = "floating", default, skip_serializing_if = "Option::is_none")]
     pub floating: Option<FloatingConfigRaw>,
     /// Ambient office sound. Absent ⇒ MUTED — the office starts silent and
-    /// [`keys::MUTE`](crate::panels::keys::MUTE) is the whole opt-in. Keep
-    /// BEFORE `pets` (see `pets`).
-    #[serde(rename = "audio", default, skip_serializing_if = "Option::is_none")]
+    /// [`keys::MUTE`](crate::panels::keys::MUTE) is the whole opt-in.
     pub audio: Option<AudioConfigRaw>,
-    /// Keep `pets` LAST in the struct: it is an array-of-tables, and any `[table]`
-    /// serialized after it would re-parent under it.
-    #[serde(rename = "pets", default, skip_serializing_if = "Option::is_none")]
     pub pets: Option<Vec<PetEntry>>,
 }
 
@@ -65,45 +46,40 @@ pub(crate) struct AppConfig {
 pub const FLOATING_DEFAULT_W: u32 = 720;
 pub const FLOATING_DEFAULT_H: u32 = 500;
 
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct FloatingConfigRaw {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<i32>,
     /// Wider than the zoom it holds: a hand-edited value past it clamps
     /// instead of failing the whole file's parse.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<i64>,
     /// The table's one key the user sets: a launcher starts `floating` with
     /// fixed args, so a flag would not reach its users.
-    #[serde(rename = "title-bar", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "title-bar")]
     pub title_bar: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FloatingConfig {
-    pub width: u32,
-    pub height: u32,
-    /// `None` lets the OS place the window.
-    pub position: Option<DesktopSpot>,
+    pub geometry: FloatingGeometry,
     pub zoom: Zoom,
     /// Whether the desktop draws the window's title bar and controls.
     pub title_bar: bool,
 }
 
 impl FloatingConfig {
-    /// This geometry with its size raised to at least `min_w`×`min_h`, the
+    /// This config with its size raised to at least `min_w`×`min_h`, the
     /// one size the window opens at and is placed by.
     #[must_use]
     pub(crate) fn at_least(self, min_w: u32, min_h: u32) -> Self {
         Self {
-            width: self.width.max(min_w),
-            height: self.height.max(min_h),
+            geometry: FloatingGeometry {
+                width: self.geometry.width.max(min_w),
+                height: self.geometry.height.max(min_h),
+                ..self.geometry
+            },
             ..self
         }
     }
@@ -112,9 +88,11 @@ impl FloatingConfig {
 pub(crate) fn resolve_floating(config: &AppConfig) -> FloatingConfig {
     let raw = config.floating.clone().unwrap_or_default();
     FloatingConfig {
-        width: raw.width.unwrap_or(FLOATING_DEFAULT_W),
-        height: raw.height.unwrap_or(FLOATING_DEFAULT_H),
-        position: raw.x.zip(raw.y).map(|(x, y)| DesktopSpot { x, y }),
+        geometry: FloatingGeometry {
+            width: raw.width.unwrap_or(FLOATING_DEFAULT_W),
+            height: raw.height.unwrap_or(FLOATING_DEFAULT_H),
+            position: raw.x.zip(raw.y).map(|(x, y)| DesktopSpot { x, y }),
+        },
         zoom: Zoom::new(
             raw.zoom
                 .map_or(0, |z| z.clamp(i64::from(i8::MIN), i64::from(i8::MAX)) as i8),
@@ -123,11 +101,9 @@ pub(crate) fn resolve_floating(config: &AppConfig) -> FloatingConfig {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Deserialize)]
 pub(crate) struct AudioConfigRaw {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<f32>,
 }
 
@@ -148,12 +124,14 @@ pub(crate) fn resolve_audio(config: &AppConfig) -> AudioConfig {
 }
 
 /// A setting a painter saves when the user changes it (volume once its readout
-/// fades).
+/// fades, the floating window once it rests).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, enum_map::Enum)]
 pub(crate) enum Setting {
     Appearance,
     Mute,
     Volume,
+    /// The floating window's size, place and zoom.
+    Window,
 }
 
 impl Setting {
@@ -163,12 +141,12 @@ impl Setting {
             Setting::Appearance => "appearance",
             Setting::Mute => "mute",
             Setting::Volume => "volume",
+            Setting::Window => "window",
         }
     }
 }
 
-/// A save of `setting`, and whether it was `written`: one that wasn't leaves the
-/// run's choice to revert at the next launch.
+/// A save of `setting`, and whether it was `written`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SaveOutcome {
     pub(crate) setting: Setting,
@@ -186,6 +164,7 @@ impl SaveOutcome {
                 }
                 Setting::Mute => tracing::warn!(error = ?e, "failed to persist audio mute"),
                 Setting::Volume => tracing::warn!(error = ?e, "failed to persist audio volume"),
+                Setting::Window => tracing::warn!(error = ?e, "failed to persist the window"),
             }
         }
         Self {
@@ -460,8 +439,7 @@ pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FloatingSave {
-    /// `None` preserves the last saved size and position on a minimized quit.
-    pub(crate) geometry: Option<FloatingGeometry>,
+    pub(crate) geometry: FloatingGeometry,
     pub(crate) zoom: Zoom,
 }
 
@@ -471,11 +449,20 @@ pub(crate) struct FloatingSave {
 pub(crate) struct FloatingGeometry {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// `None` lets the OS place the window.
     pub(crate) position: Option<DesktopSpot>,
 }
 
 pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
-    let &FloatingSave { geometry, zoom } = save;
+    let &FloatingSave {
+        geometry:
+            FloatingGeometry {
+                width,
+                height,
+                position,
+            },
+        zoom,
+    } = save;
     update_config(path, |doc| {
         let mut write_key = |key: &str, val: Option<i64>| {
             match val {
@@ -496,20 +483,13 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
             "zoom",
             (zoom != Zoom::default()).then(|| i64::from(zoom.steps())),
         );
-        if let Some(FloatingGeometry {
-            width,
-            height,
-            position,
-        }) = geometry
-        {
-            let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-            write_key("width", resized.then(|| i64::from(width)));
-            write_key("height", resized.then(|| i64::from(height)));
-            // If the OS could not report a position, drop stale coordinates
-            // so the OS places the window on the next launch.
-            write_key("x", position.map(|p| i64::from(p.x)));
-            write_key("y", position.map(|p| i64::from(p.y)));
-        }
+        let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+        write_key("width", resized.then(|| i64::from(width)));
+        write_key("height", resized.then(|| i64::from(height)));
+        // If the OS could not report a position, drop stale coordinates
+        // so the OS places the window on the next launch.
+        write_key("x", position.map(|p| i64::from(p.x)));
+        write_key("y", position.map(|p| i64::from(p.y)));
     })
 }
 
@@ -651,8 +631,7 @@ pub(crate) fn resolve_motion(config: &AppConfig, warnings: &mut Vec<String>) -> 
 }
 
 /// Resolve config into the office's `Pet`s. An unknown `kind` is warn-skipped —
-/// the remaining stanzas survive. Resolving HERE (once, at startup) means the
-/// render path reads `pet.name` directly, with no per-frame lookup.
+/// the remaining stanzas survive.
 pub(crate) fn resolve_pets(
     config: &AppConfig,
     warnings: &mut Vec<String>,
@@ -674,14 +653,7 @@ pub(crate) fn resolve_pets(
                     );
                     continue;
                 };
-                let name = entry
-                    .name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| kind.default_name().to_string());
-                out.push(Pet { kind, name });
+                out.push(Pet::named(kind, entry.name.as_deref().unwrap_or_default()));
             }
             if out.is_empty() && !entries.is_empty() {
                 warn_user(

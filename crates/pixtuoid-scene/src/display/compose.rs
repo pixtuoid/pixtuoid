@@ -424,7 +424,7 @@ fn push_creatures(frame: &SimFrame, office: Office<'_>, order: &mut Vec<(Span, P
         for &effect in effects {
             let riding = crate::display::effects::Riding {
                 effect,
-                head: None,
+                brow: None,
                 pen,
                 inks: crate::effects::look::Inks::of(theme),
             };
@@ -558,8 +558,8 @@ fn bulb_at(
 /// Where a piece meets the ground, as the shadow it casts there: on the row under
 /// its south edge, a standing figure's under its feet. A sitter is grounded by
 /// what they sit on, which casts its own: a desk chair a sitter carries, under
-/// the chair. Walls, windows, the elevator and what hangs on a wall meet
-/// no ground.
+/// the chair. Walls, windows, the elevator, what hangs on a wall and what stands
+/// on a desk meet no ground.
 pub(crate) fn ground_shadow(
     span: Span,
     kind: &PieceKind,
@@ -580,6 +580,7 @@ pub(crate) fn ground_shadow(
         | PieceKind::Door { .. }
         | PieceKind::Neon { .. }
         | PieceKind::Clock { .. }
+        | PieceKind::DeskProp(_)
         | PieceKind::Effect(_)
         | PieceKind::Text { .. } => None,
         PieceKind::Character {
@@ -601,7 +602,6 @@ pub(crate) fn ground_shadow(
             .then(|| under(span))
             .flatten(),
         PieceKind::Desk { .. }
-        | PieceKind::DeskProp(_)
         | PieceKind::Chair { .. }
         | PieceKind::Table { .. }
         | PieceKind::Prop { .. }
@@ -999,7 +999,7 @@ fn push_fixture(
                 PieceKind::Neon {
                     at: b,
                     tube: look.tube,
-                    hue: look.halo,
+                    edge: look.edge,
                     interior: look.interior,
                 },
             ));
@@ -1310,7 +1310,10 @@ fn push_characters(
     let pen = Pen::for_pack(scale, pack);
     let namesakes = crate::nameplate::Namesakes::of(&frame.agents);
     let mut carried = Vec::new();
-    for c in &frame.characters {
+    // Every badge lies over the room, so only their order puts a nearer figure's on top.
+    let mut far_to_near: Vec<_> = frame.characters.iter().collect();
+    far_to_near.sort_by_key(|c| c.sort_row);
+    for c in far_to_near {
         let agent = &frame.agents[c.agent_idx];
         let pose = crate::character::SpritePose::of(c, agent, theme);
         // The frame `paint_figure` draws: an animation's frames need not
@@ -1332,7 +1335,7 @@ fn push_characters(
         let hair = key
             .dress
             .as_ref()
-            .map_or(0, |d| d.rise().div_ceil(key.frame.density.get()))
+            .map_or(0, |d| d.rise.div_ceil(key.frame.density.get()))
             .min(at.y.saturating_sub(layout.inner.y));
         let top = crate::layout::Point {
             x: at.x,
@@ -1348,17 +1351,32 @@ fn push_characters(
             crate::layout::Size { w, h: h + hair },
             badge_ceiling,
         );
-        let mut riders = riders(
-            c,
-            &key,
-            crate::display::effects::Head::of(&key, &base, at),
-            scale,
-            crate::effects::look::Inks::of(theme),
-        );
-        // The sim hung it from the classic's badge; hair and breath move this one.
+        let figure_pen =
+            Pen::new(scale, key.frame.density).expect("`densest` picks a density dividing `scale`");
+        let brow = crate::display::effects::Brow::of(&key, figure_pen, &base, at);
+        let inks = crate::effects::look::Inks::of(theme);
+        let mut riders: Vec<_> = (c.effects.iter())
+            .map(|&effect| crate::display::effects::Riding {
+                effect,
+                brow,
+                pen: figure_pen,
+                inks,
+            })
+            .collect();
+        // The sim hung them from the classic's badge; hair and breath move this one.
         for r in &mut riders {
-            if matches!(r.effect.kind, EffectKind::RequiresActionMark { .. }) {
-                r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+            match r.effect.kind {
+                EffectKind::RequiresActionMark { .. } => {
+                    r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+                }
+                EffectKind::SleepZ => {
+                    r.effect.at = crate::sim::anchors::sleep_z_foot(anchor, layout);
+                }
+                EffectKind::WalkingDust
+                | EffectKind::PetHeart
+                | EffectKind::SteamPuff
+                | EffectKind::MascotBubble
+                | EffectKind::SubagentCap(_) => {}
             }
         }
         // Dust lies on the ground under its walker; the rest ride over them.
@@ -1389,27 +1407,6 @@ fn push_characters(
         ));
     }
     carried
-}
-
-/// `c`'s effects riding `head`, on the grid of the frame `key` draws at `scale`, in `inks`.
-fn riders(
-    c: &crate::sim::CharacterPlacement,
-    key: &crate::character::CharacterKey,
-    head: Option<crate::display::effects::Head>,
-    scale: RenderScale,
-    inks: crate::effects::look::Inks,
-) -> Vec<crate::display::effects::Riding> {
-    let pen =
-        Pen::new(scale, key.frame.density).expect("`densest` picks a density dividing `scale`");
-    c.effects
-        .iter()
-        .map(|&effect| crate::display::effects::Riding {
-            effect,
-            head,
-            pen,
-            inks,
-        })
-        .collect()
 }
 
 /// A figure's piece: its drawn bounds, sorted on `depth` — the sim's own sort row,

@@ -1910,6 +1910,7 @@ pub pixtuoid_scene::pet::Pet::kind: pixtuoid_scene::pet::PetKind
 pub pixtuoid_scene::pet::Pet::name: alloc::string::String
 impl pixtuoid_scene::pet::Pet
 pub fn pixtuoid_scene::pet::Pet::defaulted(pixtuoid_scene::pet::PetKind) -> Self
+pub fn pixtuoid_scene::pet::Pet::named(pixtuoid_scene::pet::PetKind, &str) -> Self
 impl core::clone::Clone for pixtuoid_scene::pet::Pet
 pub fn pixtuoid_scene::pet::Pet::clone(&self) -> Self
 impl core::cmp::Eq for pixtuoid_scene::pet::Pet

@@ -39,6 +39,7 @@ tracing       = { workspace = true }
 lru           = { workspace = true }
 unicode-width = { workspace = true }
 unicode-segmentation = { workspace = true }
+unicode-normalization = { workspace = true }
 # `TimeZone::system()`, the viewer's zone `localclock` reads local time in.
 jiff          = { workspace = true, features = ["tz-system"] }
 foldhash      = { workspace = true }

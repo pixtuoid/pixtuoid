@@ -45,7 +45,7 @@ pub enum DaemonPresenceUpdate {
     },
     /// `gateway_stop` — clean shutdown.
     GatewayDown,
-    /// `session_start` — a multiplexed session began (bumps the bubble count).
+    /// `session_start` — a multiplexed session began.
     SessionStarted,
     /// `session_end` — a session ended.
     SessionEnded,

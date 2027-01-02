@@ -1,17 +1,17 @@
-//! Focus-jump: click a sprite → the terminal app hosting that agent comes to the
-//! foreground. `resolve_pid` (per-source probe → slot's stamp) → `ancestor_walk`
-//! (pid → the first *focusable* ancestor, i.e. the terminal GUI app) → per-OS
-//! `activate`. App-level only by design — no tab/pane precision.
+//! Focus-jump: click a sprite → its session comes forward. `resolve_target`
+//! (per-source probe → slot's stamp) gives a link to the session, which opens, or
+//! a pid: `ancestor_walk` (pid → the first *focusable* ancestor, the GUI app that
+//! shows it) → per-OS `activate`, app-level only by design — no tab/pane precision.
 //!
-//! ONE failure rule (user-directed, no fallbacks): any failure — no pid, walk
-//! reaches pid 1, remote agent, activation denied, unsupported compositor — is a
-//! SILENT no-op with a `tracing::debug!` breadcrumb. A walk can also find another
-//! terminal ([`KNOWN_MISSES`]).
+//! ONE failure rule (user-directed, no fallbacks): any failure — no target, walk
+//! reaches pid 1, remote agent, activation denied, unsupported compositor, a link
+//! that fails to launch — is a SILENT no-op with a `tracing` breadcrumb. A walk can
+//! also find another terminal ([`KNOWN_MISSES`]), and an app can drop a link unseen.
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
 
-use pixtuoid_core::source::registry;
+use pixtuoid_core::source::registry::{self, FocusTarget};
 use pixtuoid_core::{AgentSlot, SceneState};
 
 #[cfg(target_os = "linux")]
@@ -112,8 +112,8 @@ impl FocusPaths {
     }
 }
 
-/// The pid a click walks up from: the process the source's point query
-/// ([`registry::FocusProbe`]) finds holding the session, else the one that
+/// What a click on `slot` goes to: what the source's point query
+/// ([`registry::FocusProbe`]) finds holding the session, else the process that
 /// stamped it last (hook-family sources). An EXITING slot refuses outright (its
 /// process is going or gone). A stamp's start marker must match the kernel's
 /// CURRENT marker for that pid. A mismatch means the pid is gone, or was recycled
@@ -121,11 +121,11 @@ impl FocusPaths {
 /// outlives the process while a handle is open,
 /// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
 /// A stamp WITHOUT a marker skips the check — an unguarded pid.
-pub(crate) fn resolve_pid(
+pub(crate) fn resolve_target(
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
-) -> Option<i32> {
+) -> Option<FocusTarget> {
     if slot.exiting_at.is_some() {
         tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: refused — agent is exiting");
         return None;
@@ -136,7 +136,7 @@ pub(crate) fn resolve_pid(
     let probe = registry::descriptor_for(&slot.source).and_then(|d| d.focus_probe());
     let holder = probe.and_then(|probe| {
         let mut paths = paths.of(&slot.source).iter();
-        paths.find_map(|path| (probe.pid_for_session)(path, &slot.session_id))
+        paths.find_map(|path| (probe.target_for_session)(path, &slot.session_id))
     });
     if holder.is_some() {
         return holder;
@@ -150,36 +150,43 @@ pub(crate) fn resolve_pid(
         );
         return None;
     }
-    Some(stamp.pid)
+    Some(FocusTarget::Process(stamp.pid))
 }
 
-/// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
-/// activates through this ONE entry with the real OS table.
+/// The painter-agnostic focus dispatch: ANY painter's trigger resolves, then opens
+/// or walks + activates, through this ONE entry with the real OS table.
 pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
     focus_agent(
         scene,
         slot,
         &FocusPaths::from_env(),
         &OsProcessTable,
+        crate::open_url,
         activate_os,
     );
 }
 
-/// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
-/// never touch the OS; production passes [`activate_os`].
+/// The ONE caller of the per-OS glue. `open` and `activate` are injected so
+/// dispatch tests never touch the OS; production passes [`crate::open_url`] and
+/// [`activate_os`].
 pub(crate) fn focus_agent(
     scene: &SceneState,
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
+    open: impl FnOnce(&str),
     activate: impl FnOnce(i32) -> bool,
 ) {
-    // A subagent with no pid of its own runs inside an ancestor's process. The
+    // A subagent with no target of its own runs inside an ancestor's process. The
     // reducer refuses a parent that would close a cycle.
     let mut lineage = std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?));
-    let Some(pid) = lineage.find_map(|s| resolve_pid(s, paths, table)) else {
-        tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: no pid resolved");
-        return;
+    let pid = match lineage.find_map(|s| resolve_target(s, paths, table)) {
+        Some(FocusTarget::Process(pid)) => pid,
+        Some(FocusTarget::Link(link)) => return open(link.as_str()),
+        None => {
+            tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, "focus: nothing to go to");
+            return;
+        }
     };
     let Some(app_pid) = ancestor_walk(table, pid) else {
         tracing::debug!(agent_id = ?slot.agent_id, label = ?&*slot.label, pid, "focus: no focusable ancestor");
@@ -359,10 +366,10 @@ mod tests {
     }
 
     /// The click's own join: a slot's source names its paths, and its probe
-    /// reads them. grok's binds on pid-alive alone (its `pid_for_session` test).
+    /// reads them. grok's binds on pid-alive alone (its `target_for_session` test).
     #[cfg(unix)]
     #[test]
-    fn a_probe_backed_slot_resolves_its_pid_through_its_sources_paths() {
+    fn a_probe_backed_slot_resolves_through_its_sources_paths() {
         let root = tempfile::tempdir().unwrap();
         let registry = root.path().join("active_sessions.json");
         let me = std::process::id();
@@ -373,23 +380,15 @@ mod tests {
         .unwrap();
         let paths = FocusPaths(vec![("grok", vec![registry])]);
         let table = empty_table();
-        assert_eq!(
-            resolve_pid(&slot("grok", "focus-grok", None), &paths, &table),
-            Some(me as i32)
-        );
-        assert_eq!(
-            resolve_pid(&slot("grok", "unknown", None), &paths, &table),
-            None
-        );
         let stamp = Some(pid_id(4242, None));
         assert_eq!(
-            resolve_pid(&slot("grok", "focus-grok", stamp), &paths, &table),
-            Some(me as i32),
+            resolve_target(&slot("grok", "focus-grok", stamp), &paths, &table),
+            Some(FocusTarget::Process(me as i32)),
             "the process that stamped it last need not hold it"
         );
         assert_eq!(
-            resolve_pid(&slot("grok", "unknown", stamp), &paths, &table),
-            Some(4242),
+            resolve_target(&slot("grok", "unknown", stamp), &paths, &table),
+            Some(FocusTarget::Process(4242)),
             "the stamp serves a session no process holds"
         );
     }
@@ -408,31 +407,38 @@ mod tests {
     }
 
     #[test]
-    fn resolve_pid_verifies_the_start_marker_when_stamped() {
+    fn resolve_target_verifies_the_start_marker_when_stamped() {
         let s = slot("dsh", "ses_a", Some(pid_id(4242, Some(1_000))));
         let mut t = empty_table();
         t.started.insert(4242, 1_000);
-        assert_eq!(resolve_pid(&s, &no_paths(), &t), Some(4242));
+        assert_eq!(
+            resolve_target(&s, &no_paths(), &t),
+            Some(FocusTarget::Process(4242))
+        );
     }
 
     #[test]
-    fn resolve_pid_refuses_a_recycled_or_dead_pid() {
+    fn resolve_target_refuses_a_recycled_or_dead_pid() {
         let s = slot("dsh", "ses_a", Some(pid_id(4242, Some(1_000))));
         let mut t = empty_table();
         t.started.insert(4242, 2_000);
-        assert_eq!(resolve_pid(&s, &no_paths(), &t), None, "recycled → refuse");
         assert_eq!(
-            resolve_pid(&s, &no_paths(), &empty_table()),
+            resolve_target(&s, &no_paths(), &t),
+            None,
+            "recycled → refuse"
+        );
+        assert_eq!(
+            resolve_target(&s, &no_paths(), &empty_table()),
             None,
             "dead → refuse"
         );
     }
 
     #[test]
-    fn resolve_pid_refuses_an_exiting_slot() {
+    fn resolve_target_refuses_an_exiting_slot() {
         let mut s = slot("dsh", "ses_a", Some(pid_id(4242, None)));
         s.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
-        assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), None);
+        assert_eq!(resolve_target(&s, &no_paths(), &empty_table()), None);
     }
 
     /// Two agents can wear one label, so each miss names its agent's id too.
@@ -451,13 +457,13 @@ mod tests {
         for (miss, slot, table) in [
             ("agent is exiting", &exiting, empty_table()),
             ("start marker mismatch", &recycled, empty_table()),
-            ("no pid resolved", &pidless, empty_table()),
+            ("nothing to go to", &pidless, empty_table()),
             ("no focusable ancestor", &live, empty_table()),
             ("activation declined", &live, walked),
         ] {
             scene.agents.insert(slot.agent_id, slot.clone());
             let logged = crate::test_capture::capture(|| {
-                focus_agent(&scene, slot, &no_paths(), &table, |_| false);
+                focus_agent(&scene, slot, &no_paths(), &table, no_link, |_| false);
             });
             let named = format!("agent_id={:?}", slot.agent_id);
             let line = logged.lines().find(|line| line.contains(miss));
@@ -466,13 +472,17 @@ mod tests {
     }
 
     #[test]
-    fn resolve_pid_misses_when_no_channel_exists() {
+    fn resolve_target_misses_when_no_channel_exists() {
         let s = slot("kimi", "ses_b", None);
-        assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), None);
+        assert_eq!(resolve_target(&s, &no_paths(), &empty_table()), None);
         let r = slot("some-remote", "ses_c", None);
-        assert_eq!(resolve_pid(&r, &no_paths(), &empty_table()), None);
+        assert_eq!(resolve_target(&r, &no_paths(), &empty_table()), None);
         let a = slot("copilot", "ses_d", None);
-        assert_eq!(resolve_pid(&a, &no_paths(), &empty_table()), None);
+        assert_eq!(resolve_target(&a, &no_paths(), &empty_table()), None);
+    }
+
+    fn no_link(url: &str) {
+        panic!("opened {url}");
     }
 
     #[test]
@@ -488,6 +498,7 @@ mod tests {
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
+            no_link,
             |p| {
                 activated = Some(p);
                 true
@@ -501,6 +512,7 @@ mod tests {
             &slot("kimi", "s", None),
             &no_paths(),
             &t,
+            no_link,
             |_| {
                 called = true;
                 true
@@ -522,6 +534,7 @@ mod tests {
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
+            no_link,
             |p| {
                 activated = Some(p);
                 true
@@ -554,12 +567,46 @@ mod tests {
             (&SceneState::uniform(1), &grandchild, None),
         ] {
             let mut activated = None;
-            focus_agent(scene, clicked, &no_paths(), &t, |app| {
+            focus_agent(scene, clicked, &no_paths(), &t, no_link, |app| {
                 activated = Some(app);
                 true
             });
             assert_eq!(activated, want);
         }
+    }
+
+    /// A click on a session with a link opens it: the app hosting it, which the
+    /// walk finds here, stays as it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_with_a_link_is_opened_and_its_app_is_not_activated() {
+        let sessions = tempfile::tempdir().expect("sessions dir");
+        let me = std::process::id() as i32;
+        // Every start is older than a claim from the far future, so none is a recycled pid's.
+        let entry = format!(
+            r#"{{"pid":{me},"sessionId":"s","startedAt":{},"hostSessionId":"local_a-1"}}"#,
+            u64::from(u32::MAX) * 1000
+        );
+        std::fs::write(sessions.path().join("s.json"), entry).expect("registry entry");
+        let paths = FocusPaths(vec![("claude-code", vec![sessions.path().to_owned()])]);
+        let table = MockTable {
+            parents: HashMap::from([(me, 100)]),
+            focusable: vec![100],
+            started: HashMap::new(),
+        };
+        let mut opened = None;
+        focus_agent(
+            &SceneState::uniform(1),
+            &slot("claude-code", "s", None),
+            &paths,
+            &table,
+            |url| opened = Some(url.to_owned()),
+            |app| panic!("activated {app}"),
+        );
+        assert_eq!(
+            opened.as_deref(),
+            Some("claude://claude.ai/epitaxy/local_a-1")
+        );
     }
 
     /// Each hop of the walk is the OS table's real answer: a child it is asked
