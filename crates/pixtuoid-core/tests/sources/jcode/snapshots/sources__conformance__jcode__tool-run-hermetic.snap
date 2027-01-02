@@ -3,28 +3,28 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     source: jcode
-    session_id: session_sloth_1798821730386_df00c6fae23c83af
+    session_id: session_mizaru_1798903603745_b9598b791b07284d
     cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 16493297346596574360
-    label: jc·sloth
+    agent_id: 8312649939258298033
+    label: jc·mizaru
 - ModelInfo:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     source: jcode
-    session_id: session_sloth_1798821730386_df00c6fae23c83af
+    session_id: session_mizaru_1798903603745_b9598b791b07284d
     cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 16493297346596574360
-    label: jc·sloth
+    agent_id: 8312649939258298033
+    label: jc·mizaru
 - ToolUseStart:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     tool_use_id: ~
     detail:
       Generic:
@@ -32,30 +32,30 @@ expression: events
         target: ~
         kind: Read
 - Identity:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     source: jcode
-    session_id: session_sloth_1798821730386_df00c6fae23c83af
+    session_id: session_mizaru_1798903603745_b9598b791b07284d
     cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 16493297346596574360
-    label: jc·sloth
+    agent_id: 8312649939258298033
+    label: jc·mizaru
 - ToolUseEnd:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     tool_use_id: ~
 - Identity:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     source: jcode
-    session_id: session_sloth_1798821730386_df00c6fae23c83af
+    session_id: session_mizaru_1798903603745_b9598b791b07284d
     cwd: /tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 16493297346596574360
-    label: jc·sloth
+    agent_id: 8312649939258298033
+    label: jc·mizaru
 - ModelInfo:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
 - SessionEnd:
-    agent_id: 16493297346596574360
+    agent_id: 8312649939258298033
     as_child: false
