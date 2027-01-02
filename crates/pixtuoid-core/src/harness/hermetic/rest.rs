@@ -3,40 +3,51 @@
 //! of what pixtuoid reads in it, and the verdict holds them to the run's turns. The
 //! live pixtuoid polls too seldom for a run to show it.
 
-use std::io::Write;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-
 use super::verify::Label;
 use super::{Scenario, Shape};
-use crate::source::claude_code::live_cc_session_ids;
+#[cfg(feature = "native")]
+pub use sampler::log_rests;
 
 /// The file of a run's log, a line for each change.
 pub const REST_LOG: &str = "rest.log";
 const RESTS: &str = "idle";
 const WORKS: &str = "at work";
 
-/// Well under a scripted turn.
-const SAMPLE: Duration = Duration::from_millis(20);
+#[cfg(feature = "native")]
+mod sampler {
+    use std::io::Write;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
-/// Logs to `log` what the one session in `sessions` does, until `done`.
-///
-/// # Errors
-///
-/// If `log` cannot be written.
-pub fn log_rests(sessions: &Path, done: &AtomicBool, log: &mut impl Write) -> std::io::Result<()> {
-    let mut last = None;
-    while !done.load(Ordering::Relaxed) {
-        if let Some(live) = live_cc_session_ids(sessions).filter(|live| !live.is_empty()) {
-            let now = if live.idle.is_empty() { WORKS } else { RESTS };
-            if last.replace(now) != Some(now) {
-                writeln!(log, "{now}")?;
+    use super::{RESTS, WORKS};
+    use crate::source::claude_code::live_cc_session_ids;
+
+    /// Well under a scripted turn.
+    pub(super) const SAMPLE: Duration = Duration::from_millis(20);
+
+    /// Logs to `log` what the one session in `sessions` does, until `done`.
+    ///
+    /// # Errors
+    ///
+    /// If `log` cannot be written.
+    pub fn log_rests(
+        sessions: &Path,
+        done: &AtomicBool,
+        log: &mut impl Write,
+    ) -> std::io::Result<()> {
+        let mut last = None;
+        while !done.load(Ordering::Relaxed) {
+            if let Some(live) = live_cc_session_ids(sessions).filter(|live| !live.is_empty()) {
+                let now = if live.idle.is_empty() { WORKS } else { RESTS };
+                if last.replace(now) != Some(now) {
+                    writeln!(log, "{now}")?;
+                }
             }
+            std::thread::sleep(SAMPLE);
         }
-        std::thread::sleep(SAMPLE);
+        Ok(())
     }
-    Ok(())
 }
 
 /// Holds a terminal run's `log` to the lines `scenario` enters: the session works
@@ -87,9 +98,12 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "native"))]
     #[test]
     fn each_change_of_the_registry_is_logged_once() {
+        use super::sampler::SAMPLE;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         let dir = tempfile::tempdir().expect("a tempdir");
         let started = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
