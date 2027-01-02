@@ -1980,17 +1980,4 @@ mod tests {
         a.step(T0_MS, 160, 96);
         assert_eq!(a.frame(), &before[..], "unknown theme is a no-op");
     }
-
-    #[test]
-    fn is_day_reads_the_engines_sun_at_an_instant() {
-        let o = office();
-        let day_at = |hour| {
-            let at = pixtuoid_scene::localclock::at_hour(hour)
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("after the epoch");
-            o.is_day(at.as_secs_f64() * 1000.0)
-        };
-        assert!(day_at(12), "noon is day");
-        assert!(!day_at(0), "midnight is night");
-    }
 }

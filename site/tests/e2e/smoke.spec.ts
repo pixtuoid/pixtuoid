@@ -115,7 +115,7 @@ async function pinOfficeMoment(page: Page, at: string, theme: string): Promise<v
   }, theme);
 }
 
-/** One test per theme x office moment. `timezoneId: 'UTC'` fixes the browser's local hour, which the office reads through the page's `Date` for the sun's height. */
+/** One test per theme x office moment. `timezoneId: 'UTC'` fixes the zone whose history the office reads through the page's `Date` for the sun's hours: UTC has none, so its sun is up from 6:00 to 18:00. */
 function atOfficeMoments(
   title: string,
   themes: readonly string[],
@@ -3348,9 +3348,9 @@ test.describe('the office moments still span the light range', () => {
 });
 
 test.describe('the office keeps the visitor’s zone', () => {
-  // UTC+07:00 all year, with no daylight saving on record: Bangkok reads the morning moment as day and the
-  // sun-highest one as night. Read with the offset's sign flipped, both are night; read in UTC, the second is the
-  // brighter.
+  // UTC+07:00 since 1920, with no daylight saving on record (tzdb `asia:4114-4116`, eggert/tz 8fbf8fe643d2): Bangkok
+  // reads the morning moment as day and the sun-highest one as night. Read with the offset's sign flipped, both are
+  // night; read in UTC, the second is the brighter.
   test.use({ timezoneId: 'Asia/Bangkok' });
   test('Bangkok reads the morning moment as day and the sun-highest one as night', async ({
     page,

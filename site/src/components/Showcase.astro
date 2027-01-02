@@ -219,12 +219,12 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     let vDriver = null; // office-driver.js
     let vRaf = 0;
     let vBooted = false;
-    let scrubHour = vibingTime ? parseFloat(vibingTime.value) : 18;
+    let scrubHour = vibingTime ? parseFloat(vibingTime.value) : 16;
     let vBase = anchorForHour(scrubHour);
     let vStart = Date.now();
 
     // Sets `aria-valuetext` as well as the label, so a screen reader announces
-    // "18:00" instead of the raw 0–24 range value.
+    // "16:00" instead of the raw 0–24 range value.
     function updateClock(h) {
       // Slider max is 24 — wrap so the top of the range reads 00:00, not 24:00.
       const hh = String(Math.floor(h) % 24).padStart(2, '0');

@@ -124,6 +124,8 @@ pub(crate) const GOLDEN_GAMMA_32: u32 = (GOLDEN_GAMMA >> 32) as u32;
 pub(crate) const MURMUR64A_M: u64 = 0xc6a4_a793_5bd1_e995;
 pub(crate) const MURMUR3_FMIX32_M1: u32 = 0x85eb_ca6b;
 
+pub(crate) const RADIANS_PER_DEGREE: f32 = std::f32::consts::PI / 180.0;
+
 /// Draw `n` of the splitmix64 stream seeded at `seed`, counting from 1: draw 0
 /// is the bare finalizer, which maps 0 to 0.
 pub(crate) fn splitmix_draw(seed: u64, n: u64) -> u64 {

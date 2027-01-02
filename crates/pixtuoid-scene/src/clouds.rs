@@ -1081,7 +1081,7 @@ impl Clouds {
         let mut was = Self::keyed(&moment.sky);
         for k in 1..=AHEAD_FRAMES {
             let timing = moment.timing.later(PAINT_FRAME * k);
-            let sky = Sky::at(timing, moment.sky.policy());
+            let sky = moment.sky.later(timing);
             let keyed = Self::keyed(&sky);
             if keyed == was {
                 continue;

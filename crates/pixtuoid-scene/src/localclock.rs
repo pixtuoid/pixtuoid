@@ -16,10 +16,12 @@ use jiff::tz::{Offset, TimeZone};
 /// [`read_viewer_offset_with`].
 static VIEWER_OFFSET: OnceLock<fn(Timestamp) -> Offset> = OnceLock::new();
 
-/// Reads the viewer's offset at each instant through `offset_at` in place of
-/// `TimeZone::system()`, for a host whose platform jiff finds no zone on
-/// without a bundled tz database: a browser, whose own clock knows its offset
-/// (jiff 1.0.2 `PLATFORM.md:363-397`). The first host's reading stands.
+/// Reads the viewer's offset through `offset_at` in place of
+/// `TimeZone::system()`, at any instant back to [`Timestamp::MIN`], since the
+/// sun's hours come from the zone's history: for a host whose platform jiff
+/// finds no zone on without a bundled tz database, such as a browser, whose own
+/// clock knows its offset (jiff 1.0.2 `PLATFORM.md:363-397`). The first host's
+/// reading stands.
 pub fn read_viewer_offset_with(offset_at: fn(Timestamp) -> Offset) {
     let _ = VIEWER_OFFSET.set(offset_at);
 }
@@ -54,9 +56,13 @@ fn system_zone() -> TimeZone {
     TimeZone::fixed(Offset::try_from(offset).expect("the offset is within a day of UTC"))
 }
 
+pub(crate) fn timestamp(now: SystemTime) -> Timestamp {
+    Timestamp::try_from(now).expect("a clock reading is inside jiff's calendar")
+}
+
 /// `now` in the viewer's local time.
 pub(crate) fn local_time(now: SystemTime) -> jiff::civil::DateTime {
-    let instant = Timestamp::try_from(now).expect("a clock reading is inside jiff's calendar");
+    let instant = timestamp(now);
     zone_at(instant).to_datetime(instant)
 }
 
@@ -209,7 +215,7 @@ mod tests {
                 "{h}:{m:02}"
             );
             assert!(
-                crate::holiday::fireworks_at(t, SolarTime::at(t)).is_none(),
+                crate::holiday::fireworks_at(SolarTime::at(t)).is_none(),
                 "{h}:{m:02}"
             );
             assert!(!crate::holiday::finale_at(t), "{h}:{m:02}");

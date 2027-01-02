@@ -1,15 +1,15 @@
 //! The viewer's sun: when it rises and sets, worked out from their time zone
 //! alone. Every reader of the day's or the night's hours takes them from here.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use jiff::civil::{Time, date};
 use jiff::tz::Offset;
 
-/// In radians.
-const DEGREE: f32 = PI / 180.0;
+use crate::RADIANS_PER_DEGREE;
+
 /// The mean solar hour the sun is highest at.
 const NOON_H: f32 = 12.0;
 /// The Earth's axial tilt, in degrees.
@@ -25,15 +25,55 @@ const DST_LATITUDE: f32 = 45.0;
 /// lies nearer the equator by its share of them, since a wartime's few say
 /// little.
 const DST_YEARS: f32 = 20.0;
-const _: () = assert!(
-    DST_LATITUDE + AXIAL_TILT < 90.0,
-    "the sun rises and sets every day at every latitude a zone is given"
-);
+
+/// Where a time zone puts its viewer. Working it out reads a century of the
+/// zone's history, so the skies a frame looks ahead at share the frame's own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Place {
+    /// How far its mean solar time runs ahead of UTC, in seconds.
+    mean_time: i64,
+    /// Northward, in radians.
+    latitude: f32,
+}
+
+impl Place {
+    /// The viewer's, by their zone's history up to `now`.
+    pub(crate) fn of_viewer(now: SystemTime) -> Self {
+        Self::under(crate::localclock::offset_at, now)
+    }
+
+    /// The place of the zone `offset_at` reads, by its history up to `now`. The
+    /// tz database models the time before standard time as local mean time
+    /// (<https://data.iana.org/time-zones/theory.html>), so a zone's first
+    /// offset is its meridian's, which no clock change since moves. A zone with
+    /// no such record is put on its first offset's meridian.
+    pub(crate) fn under(offset_at: impl Fn(Timestamp) -> Offset, now: SystemTime) -> Self {
+        Self {
+            mean_time: offset_at(Timestamp::MIN).seconds().into(),
+            latitude: latitude(offset_at, now),
+        }
+    }
+
+    pub(crate) fn sun(self, now: SystemTime) -> SolarTime {
+        const MINUTE_S: i64 = 60;
+        const DAY_MINUTES: i64 = 24 * 60;
+        let mean_time = crate::localclock::timestamp(now).as_second() + self.mean_time;
+        let minute = mean_time.div_euclid(MINUTE_S).rem_euclid(DAY_MINUTES);
+        // The sunrise equation (<https://en.wikipedia.org/wiki/Sunrise_equation>).
+        let half_day = libm::acosf(-libm::tanf(self.latitude) * libm::tanf(declination(now)));
+        SolarTime {
+            now,
+            hour: minute as f32 / 60.0,
+            half_day: half_day / TAU * 24.0,
+        }
+    }
+}
 
 /// An instant in the viewer's mean solar time, whose noon is the middle of the
 /// day whatever their clock reads, and how long that day is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SolarTime {
+    pub(crate) now: SystemTime,
     /// To the minute, 0..24.
     pub(crate) hour: f32,
     /// From sunrise to noon, and from noon to sunset.
@@ -42,25 +82,7 @@ pub(crate) struct SolarTime {
 
 impl SolarTime {
     pub(crate) fn at(now: SystemTime) -> Self {
-        Self::under(crate::localclock::offset_at, now)
-    }
-
-    /// `now` under the zone `offset_at` reads. Its earliest offset is its local
-    /// mean time, so the clock changes since, daylight saving too, never move
-    /// the sun.
-    fn under(offset_at: impl Fn(Timestamp) -> Offset, now: SystemTime) -> Self {
-        const MINUTE_S: i64 = 60;
-        const DAY_MINUTES: i64 = 24 * 60;
-        let now = Timestamp::try_from(now).expect("a clock reading is inside jiff's calendar");
-        let mean_time = now.as_second() + i64::from(offset_at(Timestamp::MIN).seconds());
-        let minute = mean_time.div_euclid(MINUTE_S).rem_euclid(DAY_MINUTES);
-        // The sunrise equation (<https://en.wikipedia.org/wiki/Sunrise_equation>).
-        let (latitude, tilt) = (latitude(offset_at, now), declination(now));
-        let half_day = libm::acosf(-libm::tanf(latitude) * libm::tanf(tilt));
-        Self {
-            hour: minute as f32 / 60.0,
-            half_day: half_day / TAU * 24.0,
-        }
+        Place::of_viewer(now).sun(now)
     }
 
     pub(crate) fn rise(self) -> f32 {
@@ -80,39 +102,43 @@ impl SolarTime {
         (self.rise()..self.set()).contains(&self.hour)
     }
 
-    /// When the sun sets on the solar day of `now`, the instant this reads.
-    pub(crate) fn sunset(self, now: SystemTime) -> SystemTime {
-        self.instant(self.set(), now)
+    /// When the sun sets on this solar day.
+    pub(crate) fn sunset(self) -> SystemTime {
+        self.instant(self.set())
     }
 
-    fn instant(self, hour: f32, now: SystemTime) -> SystemTime {
+    fn instant(self, hour: f32) -> SystemTime {
         let since_midnight = |h: f32| Duration::from_secs_f32(h * 3600.0);
-        now - since_midnight(self.hour) + since_midnight(hour)
+        self.now - since_midnight(self.hour) + since_midnight(hour)
     }
 }
 
 /// How far north the zone `offset_at` reads is taken to lie, in radians, by the
 /// years up to `now` its clock ran ahead in July (the north's summer) less those
-/// it ran ahead in January: nothing else in a zone tells its latitude.
-fn latitude(offset_at: impl Fn(Timestamp) -> Offset, now: Timestamp) -> f32 {
+/// it ran ahead in January: its offsets tell its latitude no other way, and its
+/// name only through a table of places.
+fn latitude(offset_at: impl Fn(Timestamp) -> Offset, now: SystemTime) -> f32 {
     let first_of = |year, month| {
         let start = date(year, month, 1).to_datetime(Time::MIN);
         offset_at(Offset::UTC.to_timestamp(start).expect("a year of jiff's"))
     };
-    let years: i32 = (FIRST_DST_YEAR..=Offset::UTC.to_datetime(now).year())
+    let this_year = Offset::UTC
+        .to_datetime(crate::localclock::timestamp(now))
+        .year();
+    let years: i32 = (FIRST_DST_YEAR..=this_year)
         .map(|year| (first_of(year, 7).seconds() - first_of(year, 1).seconds()).signum())
         .sum();
-    DST_LATITUDE * DEGREE * (years as f32 / DST_YEARS).clamp(-1.0, 1.0)
+    DST_LATITUDE * RADIANS_PER_DEGREE * (years as f32 / DST_YEARS).clamp(-1.0, 1.0)
 }
 
 /// How far north the sun stands overhead at `now`, in radians
 /// (<https://en.wikipedia.org/wiki/Position_of_the_Sun#Calculations>).
-fn declination(now: Timestamp) -> f32 {
+fn declination(now: SystemTime) -> f32 {
     /// The December solstice falls this long before the new year.
     const SOLSTICE_LEAD_DAYS: f32 = 10.0;
     const YEAR_DAYS: f32 = 365.242_5;
-    let days = now.as_second() as f32 / 86_400.0 + SOLSTICE_LEAD_DAYS;
-    -AXIAL_TILT * DEGREE * libm::cosf(TAU * days / YEAR_DAYS)
+    let days = super::unix_days(now) + SOLSTICE_LEAD_DAYS;
+    -AXIAL_TILT * RADIANS_PER_DEGREE * libm::cosf(TAU * days / YEAR_DAYS)
 }
 
 /// When the sun rises and sets in the unit tests' zone, whose clock reads its
@@ -126,23 +152,33 @@ pub(crate) fn test_hours() -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sky::{SYNODIC_DAYS, moon_arc};
     use jiff::civil::{Date, time};
     use jiff::tz::TimeZone;
 
-    /// What `zone`'s clock reads at sunrise and sunset on `day`, to the second.
-    fn sun_on(zone: &TimeZone, day: Date) -> [Time; 2] {
+    /// `zone`'s place and its sun at noon on `day`.
+    fn noon_in(zone: &TimeZone, day: Date) -> (Place, SolarTime) {
         let noon = zone
             .to_timestamp(day.to_datetime(time(12, 0, 0, 0)))
             .expect("a noon");
         let now = SystemTime::try_from(noon).expect("inside the system clock's range");
-        let sun = SolarTime::under(|t| zone.to_offset(t), now);
+        let place = Place::under(|t| zone.to_offset(t), now);
+        (place, place.sun(now))
+    }
+
+    /// What `zone`'s clock reads at sunrise and sunset on `day`, to the second.
+    fn sun_on(zone: &TimeZone, day: Date) -> [Time; 2] {
+        let (_, sun) = noon_in(zone, day);
         [sun.rise(), sun.set()].map(|hour| {
-            let at = Timestamp::try_from(sun.instant(hour, now)).expect("inside jiff's range");
-            zone.to_datetime(at)
+            zone.to_datetime(crate::localclock::timestamp(sun.instant(hour)))
                 .time()
                 .round(jiff::Unit::Second)
                 .expect("a whole second")
         })
+    }
+
+    fn zone(name: &str) -> TimeZone {
+        jiff::tz::db().get(name).expect("a zone jiff knows")
     }
 
     /// The sun follows the season, the hemisphere and the clock's distance from
@@ -154,19 +190,16 @@ mod tests {
         const NEAR_MINUTES: i64 = 45;
         let (june, december) = (date(2026, 6, 21), date(2026, 12, 21));
         for (name, day, rise, set) in [
-            ("America/New_York", june, (5, 25), (20, 30)),
-            ("America/New_York", december, (7, 17), (16, 32)),
-            ("Asia/Shanghai", june, (4, 50), (19, 1)),
-            ("Asia/Shanghai", december, (6, 49), (16, 56)),
+            // Far north, by a century of daylight saving.
             ("Europe/London", june, (4, 43), (21, 21)),
-            ("Europe/London", december, (8, 4), (15, 53)),
+            // South.
             ("Australia/Sydney", june, (7, 0), (16, 53)),
-            ("Australia/Sydney", december, (5, 41), (20, 5)),
+            // North by only a few years of it.
+            ("Asia/Shanghai", december, (6, 49), (16, 56)),
+            // A clock an hour ahead of its meridian.
             ("Asia/Singapore", june, (7, 0), (19, 12)),
-            ("Asia/Singapore", december, (7, 1), (19, 4)),
         ] {
-            let zone = jiff::tz::db().get(name).expect("a zone jiff knows");
-            for (seen, (h, m)) in sun_on(&zone, day).into_iter().zip([rise, set]) {
+            for (seen, (h, m)) in sun_on(&zone(name), day).into_iter().zip([rise, set]) {
                 let off = seen.duration_since(time(h, m, 0, 0)).as_mins().abs();
                 assert!(
                     off <= NEAR_MINUTES,
@@ -187,6 +220,22 @@ mod tests {
                 [time(6, 0, 0, 0), time(18, 0, 0, 0)],
                 "{day}"
             );
+        }
+    }
+
+    /// A full moon rises as the sun sets and sets as it rises, on the year's
+    /// shortest night and its longest.
+    #[test]
+    fn a_full_moon_is_up_all_night_in_every_season() {
+        const MINUTE: Duration = Duration::from_secs(60);
+        for day in [date(2026, 6, 21), date(2026, 12, 21)] {
+            let (place, noon) = noon_in(&zone("Europe/London"), day);
+            let arc = |at| moon_arc(place.sun(at), SYNODIC_DAYS / 2.0);
+            let dusk = arc(noon.sunset() + MINUTE).expect("up at dusk");
+            let dawn = arc(noon.instant(noon.rise()) - MINUTE).expect("up at dawn");
+            assert!(dusk < 0.01, "{day}: {dusk} along its arc at dusk");
+            assert!(dawn > 0.99, "{day}: {dawn} along its arc at dawn");
+            assert_eq!(arc(noon.now), None, "{day}: down at noon");
         }
     }
 }

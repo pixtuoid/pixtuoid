@@ -6,6 +6,7 @@ use palette::color_difference::EuclideanDistance;
 use palette::convert::FromColorUnclamped;
 use palette::{Clamp, FromColor, IsWithinBounds, LinSrgb, Mix, Oklab, Oklch, Srgb};
 
+use crate::RADIANS_PER_DEGREE;
 use crate::grid::Grid;
 
 /// Compositing a `Frame` onto an `RgbBuffer`, skipping transparent pixels.
@@ -44,8 +45,6 @@ const RAMP_WARM_HUE_DEG: f32 = 80.0;
 
 /// The OKLCH hue shadows pull toward: blue-violet, a cool ambient fill.
 const RAMP_COOL_HUE_DEG: f32 = 280.0;
-
-const RADIANS_PER_DEGREE: f32 = std::f32::consts::PI / 180.0;
 
 /// One just-noticeable ΔE-OK, the farthest a clipped color may land from its
 /// target: CSS Color 4's <https://www.w3.org/TR/css-color-4/#GMA-Binary-local-MINDE>.

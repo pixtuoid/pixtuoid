@@ -8,7 +8,7 @@
 use std::time::{Duration, SystemTime};
 
 use crate::anim::Motion;
-use sun::SolarTime;
+use sun::{Place, SolarTime};
 
 pub(crate) mod fireworks;
 pub(crate) mod sun;
@@ -494,7 +494,7 @@ pub(crate) fn octant_offset(turn: f32) -> (i32, i32) {
 /// dusk` starts its clock.
 #[doc(hidden)]
 pub fn nightfall_on(at: SystemTime) -> SystemTime {
-    SolarTime::at(at).sunset(at)
+    SolarTime::at(at).sunset()
 }
 
 /// How far into the night `sun` is, 0..=1: zero by day, rising over
@@ -544,14 +544,17 @@ fn body_at(sun: SolarTime, nightfall: f32, moon_phase: f32, moon_age: f32) -> Sk
     }
 }
 
+/// Days since the UNIX epoch at `now`, to a few minutes.
+fn unix_days(now: SystemTime) -> f32 {
+    now.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f32() / 86_400.0)
+        .unwrap_or(0.0)
+}
+
 /// Days into the mean lunation at `now`: 0 at new moon, half a synodic month at
 /// full.
 fn moon_age_at(now: SystemTime) -> f32 {
-    let unix_days = now
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f32() / 86_400.0)
-        .unwrap_or(0.0);
-    (unix_days - NEW_MOON_EPOCH_UNIX_DAYS).rem_euclid(SYNODIC_DAYS)
+    (unix_days(now) - NEW_MOON_EPOCH_UNIX_DAYS).rem_euclid(SYNODIC_DAYS)
 }
 
 /// Illuminated fraction of the moon (0 new .. 1 full), from the synodic month.
@@ -735,6 +738,7 @@ pub(crate) struct InteriorLight {
 /// The sky at one instant, sampled once per frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Sky {
+    place: Place,
     policy: WeatherPolicy,
     weather: WeatherMix,
     body: SkyBody,
@@ -747,22 +751,29 @@ pub(crate) struct Sky {
 
 impl Sky {
     pub(crate) fn at(timing: crate::anim::Timing, policy: WeatherPolicy) -> Self {
+        Self::over(Place::of_viewer(timing.now), timing, policy)
+    }
+
+    /// This sky at `timing`, over the same place and under the same policy.
+    pub(crate) fn later(&self, timing: crate::anim::Timing) -> Self {
+        Self::over(self.place, timing, self.policy)
+    }
+
+    fn over(place: Place, timing: crate::anim::Timing, policy: WeatherPolicy) -> Self {
         let now = timing.now;
         let (moon_phase, moon_age) = (moon_phase_at(now), moon_age_at(now));
-        let sun = SolarTime::at(now);
+        let sun = place.sun(now);
         let nightfall = nightfall(sun);
         let weather = policy.weather_at(now);
         let strike = strike_phase_at(timing.beat, policy);
-        let bursts =
-            crate::holiday::fireworks_at(now, sun).map_or([None; fireworks::LANES], |hues| {
-                fireworks::bursts_at(timing.beat, hues, |wall_ms| {
-                    crate::holiday::finale_at(
-                        SystemTime::UNIX_EPOCH + Duration::from_millis(wall_ms),
-                    )
-                })
-            });
+        let bursts = crate::holiday::fireworks_at(sun).map_or([None; fireworks::LANES], |hues| {
+            fireworks::bursts_at(timing.beat, hues, |wall_ms| {
+                crate::holiday::finale_at(SystemTime::UNIX_EPOCH + Duration::from_millis(wall_ms))
+            })
+        });
         tracing::trace!(weather = ?weather, strike = ?strike, nightfall, "sky.at");
         Self {
+            place,
             policy,
             weather,
             body: body_at(sun, nightfall, moon_phase, moon_age),
