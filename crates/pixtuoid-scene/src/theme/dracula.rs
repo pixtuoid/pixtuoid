@@ -127,8 +127,8 @@ pub(crate) static DRACULA: Theme = Theme {
         codex: CYAN,
         reasonix: PURPLE,
         antigravity: GREEN,
-        codewhale: Rgb::from_u32(0x33b8a8), // deep teal
+        codewhale: Rgb::from_u32(0x33b8a8),
         opencode: RED,
-        copilot: Rgb::from_u32(0xe0609c), // copilot rose
+        copilot: Rgb::from_u32(0xe0609c),
     },
 };

@@ -128,7 +128,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         codex: CYAN,
         reasonix: MAGENTA,
         antigravity: GREEN,
-        codewhale: Rgb::from_u32(0x2ac0b0), // deep teal
+        codewhale: Rgb::from_u32(0x2ac0b0),
         opencode: RED,
         copilot: Rgb::from_u32(0xd05cc8), // copilot rose-magenta (tokyo-night's opencode is pink-red)
     },
