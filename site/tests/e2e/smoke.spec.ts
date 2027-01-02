@@ -2969,10 +2969,12 @@ test('a tab stop of a doc page shows its focus ring between the bars fixed over 
       // Less the bar's hairline, which takes a pixel of the ring's room.
       const top = document.querySelector('.nav')!.clientHeight;
       const bottom = document.querySelector('.statusline')!.getBoundingClientRect().top;
-      const clear = Math.min(box.top - ring - top, bottom - box.bottom - ring);
+      const shown = Math.min(box.bottom + ring, bottom) - Math.max(box.top - ring, top);
+      // A table taller than the room between the bars can only fill it.
+      const most = Math.min(box.height + 2 * ring, bottom - top);
       // Chromium rounds a scroll to a whole pixel, so an edge lands up to half of one short
       // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/scroll/scrollable_area.cc#620).
-      return clear < -0.5 ? el.textContent!.trim() : '';
+      return shown < most - 0.5 ? el.textContent!.trim() : '';
     });
   for (const [key, from] of [
     ['Tab', 'first'],
