@@ -1,0 +1,10 @@
+# rust/cleartext-logging's `maybePrivate` name heuristic
+# (https://github.com/github/codeql/blob/codeql-cli/v2.27.7/shared/concepts/codeql/concepts/internal/SensitiveDataHeuristics.qll#L105)
+# reads a `latitude` as where the user is. This one is guessed from their time zone, and
+# `half_up` returns hours. The latitude itself, if ever logged, is still reported.
+extensions:
+  - addsTo:
+      pack: codeql/rust-all
+      extensible: barrierModel
+    data:
+      - ["pixtuoid_scene::sky::sun::half_up", "ReturnValue", "log-injection", "manual"]

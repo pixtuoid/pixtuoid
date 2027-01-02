@@ -245,7 +245,7 @@ mod tests {
             let arc = |h| moon_arc(place.sun(noon.instant(h)), turn * SYNODIC_DAYS);
             for (hour, end) in [(rise + 2.0 * MINUTE_H, 0.0), (set - 2.0 * MINUTE_H, 1.0)] {
                 let near = arc(hour).is_some_and(|t| (t - end).abs() < 0.01);
-                assert!(near, "{day}, {turn} round: not {end} of its way across");
+                assert!(near, "{day}, {turn} round: {:?} at {hour}", arc(hour));
             }
         };
         let december = date(2026, 12, 21);
