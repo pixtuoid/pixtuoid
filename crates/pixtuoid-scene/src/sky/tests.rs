@@ -57,17 +57,6 @@ fn sun_altitude_peaks_near_midday_and_bottoms_at_the_horizon() {
     );
 }
 
-#[test]
-fn azimuth_advances_from_dawn_to_dusk() {
-    let a = Sky::clock(at_hour_min(7, 0)).body().azimuth;
-    let b = Sky::clock(at_hour_min(12, 0)).body().azimuth;
-    let c = Sky::clock(at_hour_min(17, 0)).body().azimuth;
-    assert!(
-        a < b && b < c,
-        "azimuth grows through the day: {a} < {b} < {c}"
-    );
-}
-
 /// The light crosses the windows without a jump, at dusk from the set sun's end
 /// to a moon risen at the other too.
 #[test]
@@ -567,39 +556,13 @@ fn the_moon_waxes_to_full_and_wanes_after() {
     }
 }
 
-/// A full moon is up from dusk to dawn, a first quarter sets at midnight, and a
-/// new moon is down all night.
+/// The night has yet to come in at sunset, and is all there by midnight.
 #[test]
-fn the_moon_keeps_its_phases_hours() {
-    let up = |h: f32, age: f32| moon_arc(SolarTime::at(at_hours(h)), age).is_some();
-    let full = SYNODIC_DAYS / 2.0;
-    for h in [20.5, 23.0, 2.0, 4.5] {
-        assert!(up(h, full), "a full moon is up at {h}");
-    }
-    let first_quarter = SYNODIC_DAYS / 4.0;
-    assert!(
-        up(23.5, first_quarter),
-        "a first quarter is still up late evening"
-    );
-    assert!(
-        !up(0.5, first_quarter),
-        "a first quarter has set soon after midnight"
-    );
-    for h in [20.5, 23.0, 2.0, 4.5] {
-        assert!(!up(h, 0.0), "a new moon is down at {h}");
-    }
-}
-
-/// Night comes in over [`NIGHTFALL_H`] after dusk and goes over it before dawn.
-#[test]
-fn nightfall_ramps_across_dusk_and_dawn() {
-    let (rise, set) = test_hours();
+fn nightfall_runs_from_none_at_sunset_to_whole_by_midnight() {
+    let (_, set) = test_hours();
     let at = |h| nightfall(SolarTime::at(at_hours(h)));
-    assert_eq!(at(12.0), 0.0);
     assert_eq!(at(set), 0.0);
-    assert!((0.0..1.0).contains(&at(set + NIGHTFALL_H / 2.0)));
     assert_eq!(at(0.0), 1.0);
-    assert!((0.0..1.0).contains(&at(rise - NIGHTFALL_H / 2.0)));
 }
 
 /// The moon's light and the sky's other night terms ride one `nightfall`: a

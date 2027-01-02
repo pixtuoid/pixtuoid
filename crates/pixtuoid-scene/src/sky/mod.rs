@@ -510,13 +510,12 @@ fn nightfall(sun: SolarTime) -> f32 {
 
 /// The moon's progress along its arc at `sun`, 0 as it rises .. 1 as it sets,
 /// or `None` while it is down. Each day of its `age` puts it a synodic share of
-/// the day behind the sun, and its stay eases from the day's length to the
-/// night's as it fills: a new moon keeps the sun's hours, a full one the night's.
+/// the day behind the sun.
 fn moon_arc(sun: SolarTime, age: f32) -> Option<f32> {
-    let highest = sun::NOON_H + 24.0 * age / SYNODIC_DAYS;
-    let day = sun.set() - sun.rise();
-    let up = day + (sun.night() - day) * illuminated(age);
-    let t = (sun.hour - (highest - up / 2.0)).rem_euclid(24.0) / up;
+    let turn = age / SYNODIC_DAYS;
+    let half_up = sun.moon_half_up(turn);
+    let rise = sun::NOON_H + 24.0 * turn - half_up;
+    let t = (sun.hour - rise).rem_euclid(24.0) / (2.0 * half_up);
     (t <= 1.0).then_some(t)
 }
 
@@ -559,13 +558,9 @@ fn moon_age_at(now: SystemTime) -> f32 {
     (unix_days(now) - NEW_MOON_EPOCH_UNIX_DAYS).rem_euclid(SYNODIC_DAYS)
 }
 
-/// Illuminated fraction of the moon at `age` (0 new .. 1 full).
-fn illuminated(age: f32) -> f32 {
-    (1.0 - libm::cosf(std::f32::consts::TAU * age / SYNODIC_DAYS)) / 2.0
-}
-
+/// Illuminated fraction of the moon (0 new .. 1 full), from the synodic month.
 fn moon_phase_at(now: SystemTime) -> f32 {
-    illuminated(moon_age_at(now))
+    (1.0 - libm::cosf(std::f32::consts::TAU * moon_age_at(now) / SYNODIC_DAYS)) / 2.0
 }
 
 /// Lightning cadence: one strike per bucket this long, at a hashed offset

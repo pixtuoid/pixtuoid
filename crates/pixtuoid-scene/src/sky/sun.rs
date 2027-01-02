@@ -59,12 +59,11 @@ impl Place {
         const DAY_MINUTES: i64 = 24 * 60;
         let mean_time = crate::localclock::timestamp(now).as_second() + self.mean_time;
         let minute = mean_time.div_euclid(MINUTE_S).rem_euclid(DAY_MINUTES);
-        // The sunrise equation (<https://en.wikipedia.org/wiki/Sunrise_equation>).
-        let half_day = libm::acosf(-libm::tanf(self.latitude) * libm::tanf(declination(now)));
         SolarTime {
             now,
             hour: minute as f32 / 60.0,
-            half_day: half_day / TAU * 24.0,
+            latitude: self.latitude,
+            half_day: half_up(self.latitude, now, 0.0),
         }
     }
 }
@@ -76,6 +75,7 @@ pub(crate) struct SolarTime {
     pub(crate) now: SystemTime,
     /// To the minute, 0..24.
     pub(crate) hour: f32,
+    latitude: f32,
     /// From sunrise to noon, and from noon to sunset.
     half_day: f32,
 }
@@ -93,9 +93,10 @@ impl SolarTime {
         NOON_H + self.half_day
     }
 
-    /// The night's length, in hours.
-    pub(crate) fn night(self) -> f32 {
-        24.0 - 2.0 * self.half_day
+    /// From the moon's rise to its highest, and from there to its setting, when
+    /// it is `turn` of its month past new.
+    pub(crate) fn moon_half_up(self, turn: f32) -> f32 {
+        half_up(self.latitude, self.now, turn)
     }
 
     pub(crate) fn is_day(self) -> bool {
@@ -131,14 +132,24 @@ fn latitude(offset_at: impl Fn(Timestamp) -> Offset, now: SystemTime) -> f32 {
     DST_LATITUDE * RADIANS_PER_DEGREE * (years as f32 / DST_YEARS).clamp(-1.0, 1.0)
 }
 
-/// How far north the sun stands overhead at `now`, in radians
-/// (<https://en.wikipedia.org/wiki/Position_of_the_Sun#Calculations>).
-fn declination(now: SystemTime) -> f32 {
+/// Half the time a body is up at `latitude`, in hours
+/// (<https://en.wikipedia.org/wiki/Sunrise_equation>): see [`declination`] for
+/// which body.
+fn half_up(latitude: f32, now: SystemTime, turn: f32) -> f32 {
+    let half = libm::acosf(-libm::tanf(latitude) * libm::tanf(declination(now, turn)));
+    half / TAU * 24.0
+}
+
+/// How far north a body stands overhead at `now`, in radians: the sun at a
+/// `turn` of 0 (<https://en.wikipedia.org/wiki/Position_of_the_Sun#Calculations>),
+/// else the moon that far round its month. That is how far round the year it
+/// stands ahead of the sun (<https://en.wikipedia.org/wiki/Lunar_phase>).
+fn declination(now: SystemTime, turn: f32) -> f32 {
     /// The December solstice falls this long before the new year.
     const SOLSTICE_LEAD_DAYS: f32 = 10.0;
     const YEAR_DAYS: f32 = 365.242_5;
-    let days = super::unix_days(now) + SOLSTICE_LEAD_DAYS;
-    -AXIAL_TILT * RADIANS_PER_DEGREE * libm::cosf(TAU * days / YEAR_DAYS)
+    let years = (super::unix_days(now) + SOLSTICE_LEAD_DAYS) / YEAR_DAYS + turn;
+    -AXIAL_TILT * RADIANS_PER_DEGREE * libm::cosf(TAU * years)
 }
 
 /// When the sun rises and sets in the unit tests' zone, whose clock reads its
@@ -221,21 +232,32 @@ mod tests {
         );
     }
 
-    /// A full moon is up from sunset to sunrise and a new one from sunrise to
-    /// sunset, on the year's shortest night and its longest.
+    /// A new moon keeps the sun's hours and a full one the night's, on the
+    /// year's shortest night and its longest. A first quarter at the spring
+    /// equinox keeps the June sun's hours, a quarter of a day behind.
     #[test]
-    fn the_moon_keeps_its_phases_hours_in_every_season() {
-        const MINUTE: Duration = Duration::from_secs(60);
-        let near = |arc: Option<f32>, end: f32| arc.is_some_and(|t| (t - end).abs() < 0.01);
-        for day in [date(2026, 6, 21), date(2026, 12, 21)] {
-            let (place, noon) = noon_in(&zone("Europe/London"), day);
-            let (sunrise, sunset) = (noon.instant(noon.rise()), noon.sunset());
-            let full = |at| moon_arc(place.sun(at), SYNODIC_DAYS / 2.0);
-            let new = |at| moon_arc(place.sun(at), 0.0);
-            assert!(near(full(sunset + MINUTE), 0.0), "{day}: full at dusk");
-            assert!(near(full(sunrise - MINUTE), 1.0), "{day}: full at dawn");
-            assert!(near(new(sunrise + MINUTE), 0.0), "{day}: new at sunrise");
-            assert!(near(new(sunset - MINUTE), 1.0), "{day}: new at sunset");
+    fn the_moon_keeps_its_phases_hours() {
+        const MINUTE_H: f32 = 1.0 / 60.0;
+        let london = zone("Europe/London");
+        let holds = |day, turn: f32, (rise, set): (f32, f32)| {
+            let (place, noon) = noon_in(&london, day);
+            let arc = |h| moon_arc(place.sun(noon.instant(h)), turn * SYNODIC_DAYS);
+            for (hour, end) in [(rise + 2.0 * MINUTE_H, 0.0), (set - 2.0 * MINUTE_H, 1.0)] {
+                let near = arc(hour).is_some_and(|t| (t - end).abs() < 0.01);
+                assert!(near, "{day}, {turn} round: {:?} at {hour}", arc(hour));
+            }
+        };
+        let (june, december) = (date(2026, 6, 21), date(2026, 12, 21));
+        for day in [june, december] {
+            let (_, sun) = noon_in(&london, day);
+            holds(day, 0.0, (sun.rise(), sun.set()));
+            holds(day, 0.5, (sun.set(), sun.rise() + 24.0));
         }
+        let (_, high) = noon_in(&london, june);
+        holds(
+            date(2026, 3, 21),
+            0.25,
+            (high.rise() + 6.0, high.set() + 6.0),
+        );
     }
 }
