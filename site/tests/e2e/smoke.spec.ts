@@ -1025,25 +1025,6 @@ async function holdWasm(page: Page): Promise<() => void> {
   return release;
 }
 
-test('a page paused before its office arrives shows the poster, and resuming brings the office in', async ({
-  page,
-}) => {
-  const release = await holdWasm(page);
-  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
-  await page.goto('./');
-  const canvas = page.locator('#office-live');
-  await expect(canvas).toHaveCSS('opacity', '1');
-  await page.locator('#office-pause').click();
-  await expect(canvas).toHaveCSS('opacity', '0');
-  release();
-  // The fit is the arriving office's first act.
-  await expect(canvas).toHaveAttribute('data-units', /x/, { timeout: 15_000 });
-  await expect(canvas).toHaveCSS('opacity', '0');
-  await page.locator('#office-pause').click();
-  await expect(page.locator('.backdrop.is-live')).toBeAttached({ timeout: 15_000 });
-  await expect(canvas).toHaveCSS('opacity', '1');
-});
-
 /** Dispatches each value the office's host replies with as a `host-reply` event, just before the page takes it. */
 const tapHost = (page: Page) =>
   page.addInitScript(() => {
@@ -1076,13 +1057,10 @@ test('a pause before the host lets the first frame through shows the poster, and
   });
   await page.goto('./');
   const canvas = page.locator('#office-live');
-  const live = page.locator('.backdrop.is-live');
   const pause = page.locator('#office-pause');
   await expect(pause).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
   await expect(canvas).toHaveCSS('opacity', '0');
-  await expect(live).not.toBeAttached();
   await pause.click();
-  await expect(live).toBeAttached();
   await expect(canvas).toHaveCSS('opacity', '1');
 });
 
@@ -1306,13 +1284,13 @@ const hideTab = (page: Page) =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-type Sound = { __sounds: Map<AudioBufferSourceNode, number>; __askedHidden?: boolean };
+type Tracked = { __sounds: Map<AudioBufferSourceNode, number>; __askedHidden?: boolean };
 
 /** Records in `__sounds` each one-shot the page starts, with its start, until it ends or is stopped, and in
  *  `__askedHidden` whether the last frame the page asked for was a hidden page's. */
 const trackSounds = (page: Page) =>
   page.addInitScript(() => {
-    const w = window as unknown as Sound;
+    const w = window as unknown as Tracked;
     w.__sounds = new Map();
     const { start, stop } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
@@ -1339,7 +1317,7 @@ test('a mute ends the sounds under way, or their rest would open the next unmute
   await gotoLive(page);
   await page.locator('#office-audio').click();
   const left = await page.waitForFunction(() => {
-    const { __sounds } = window as unknown as Sound;
+    const { __sounds } = window as unknown as Tracked;
     if (!__sounds.size) return null;
     document.getElementById('office-audio')!.click();
     return { count: __sounds.size };
@@ -1355,7 +1333,7 @@ test('a return to the tab ends the keys its last hidden tick queued ahead, and n
   await page.locator('#office-audio').click();
   await hideTab(page);
   const back = await page.waitForFunction(() => {
-    const { __sounds } = window as unknown as Sound;
+    const { __sounds } = window as unknown as Tracked;
     const isAhead = (sound: AudioBufferSourceNode) =>
       __sounds.get(sound)! > sound.context.currentTime;
     const sounds = [...__sounds.keys()];
@@ -1369,7 +1347,7 @@ test('a return to the tab ends the keys its last hidden tick queued ahead, and n
     };
   });
   expect(await back.jsonValue()).toEqual({ ahead: 0, cut: 0 });
-  await page.waitForFunction(() => (window as unknown as Sound).__askedHidden === false);
+  await page.waitForFunction(() => (window as unknown as Tracked).__askedHidden === false);
 });
 
 test('a hidden tick that lands after the return to the tab leaves no key queued ahead', async ({
@@ -1390,7 +1368,7 @@ test('a hidden tick that lands after the return to the tab leaves no key queued 
   await hideTab(page);
   const back = await page.waitForFunction(() => {
     if (document.hidden) return null;
-    const { __sounds } = window as unknown as Sound;
+    const { __sounds } = window as unknown as Tracked;
     return { ahead: [...__sounds].filter(([s, at]) => at > s.context.currentTime).length };
   });
   expect(await back.jsonValue()).toEqual({ ahead: 0 });

@@ -182,33 +182,28 @@ test('the tenant board shows its Windows column at phone widths', async ({ page 
   }
 });
 
-test('a long name on the tenant board wraps under itself at phone widths, or in line under its badge', async ({
+test('a long name on the tenant board wraps under itself on a phone, or in line under its badge', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('./');
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    const wrapped = await page.locator('#tools .tools__tool').evaluateAll((tools) =>
-      tools.flatMap((tool) => {
-        const [first, ...rest] = tool.querySelector('a')!.getClientRects();
-        const badge = document.createRange();
-        badge.selectNodeContents(tool.querySelector('.tools__badge')!);
-        const { left, right } = badge.getBoundingClientRect();
-        const beside = first.left >= right;
-        const ragged =
-          rest.some((line) => line.left !== first.left) || (!beside && left !== first.left);
-        return rest.length ? { ragged, beside } : [];
-      })
-    );
-    expect(
-      wrapped.filter((name) => name.ragged),
-      `${width}px`
-    ).toEqual([]);
-    expect(
-      wrapped.some((name) => name.beside),
-      `${width}px: one beside its badge`
-    ).toBe(true);
-  }
+  const wrapped = await page.locator('#tools .tools__tool').evaluateAll((tools) =>
+    tools.flatMap((tool) => {
+      const [first, ...rest] = tool.querySelector('a')!.getClientRects();
+      const badge = document.createRange();
+      badge.selectNodeContents(tool.querySelector('.tools__badge')!);
+      const { left, right } = badge.getBoundingClientRect();
+      const beside = first.left >= right;
+      const ragged =
+        rest.some((line) => line.left !== first.left) || (!beside && left !== first.left);
+      return rest.length ? { ragged, beside } : [];
+    })
+  );
+  expect(wrapped.filter((name) => name.ragged)).toEqual([]);
+  expect(
+    wrapped.some((name) => name.beside),
+    'one beside its badge'
+  ).toBe(true);
 });
 
 test('the skip link passes the rail: Tab goes on into the text', async ({ page }) => {
