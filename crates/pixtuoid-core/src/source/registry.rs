@@ -141,11 +141,12 @@ pub(crate) struct SourceCaps {
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does ONE ordered stream carry each turn's start and its end, the end
-    /// written on every in-process exit? Then an open turn shows the agent
-    /// running between its items; on any other source a start with no sure
-    /// end would hold Running until the stale sweep. The hermetic profile
-    /// names the scenario recording each exit.
+    /// Is each turn's end heard before the next turn's start, and each in-process
+    /// exit told, by the wire or by the liveness probe (`ProbeSnapshot::idle`)?
+    /// A start heard past its own end opens nothing. Then an open turn shows the
+    /// agent running between its items; on any other source a start with no sure
+    /// end would hold Running until the stale sweep. The hermetic profile names
+    /// the scenario recording each exit the wire tells.
     pub(crate) brackets_turns: bool,
     /// Does no other call start while a call of its [`Tools::asking`] is open, bar
     /// the cases its row names, and can that call end unreported? Then its

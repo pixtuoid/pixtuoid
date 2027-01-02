@@ -30,7 +30,7 @@ pub(crate) fn enter_running(slot: &mut AgentSlot, item: ToolUse, now: SystemTime
 /// Enter `RequiresAction` (a permission gate). Stamps `last_event_at`. A slot
 /// already waiting is only reworded ([`reword_wait`]): Claude Code asks twice for
 /// one permission, a `PermissionRequest`, then its `Notification`
-/// (`claude_code/fixtures/permission-hermetic/hook-payloads.jsonl:3-4`).
+/// (`claude_code/fixtures/permission-hermetic`).
 pub(crate) fn enter_requires_action(
     slot: &mut AgentSlot,
     reason: Option<Arc<str>>,
@@ -58,13 +58,14 @@ pub(crate) struct SettleCtx {
     /// The item of the slot's newest call that started and has not ended, a
     /// Task it dispatched included.
     pub(crate) in_flight: Option<ToolUse>,
-    /// The slot's open turn shows it working (`SourceCaps::brackets_turns`).
-    pub(crate) turn_shown: bool,
+    /// The slot works between its items: in its open turn, or for a child's whole
+    /// run (`SourceCaps::brackets_turns`).
+    pub(crate) at_work: bool,
 }
 
-/// A turn opened on an Idle slot: it works, showing no item yet. The caller's
-/// lineage refresh stamps `last_event_at`.
-pub(crate) fn enter_turn(slot: &mut AgentSlot, now: SystemTime) {
+/// An Idle slot starts to work, as its turn opens or its run is linked, showing
+/// no item yet. The caller owns `last_event_at`.
+pub(crate) fn enter_work(slot: &mut AgentSlot, now: SystemTime) {
     if slot.state == ActivityState::Idle {
         slot.state = ActivityState::Running { item: None };
         slot.state_started_at = now;
@@ -72,14 +73,14 @@ pub(crate) fn enter_turn(slot: &mut AgentSlot, now: SystemTime) {
 }
 
 /// The slot's item or wait ended: land on its newest call still in flight,
-/// else on Running with no item while its open turn shows, else on Idle.
+/// else on Running with no item while it is at work, else on Idle.
 /// Landing on the state the slot is already in keeps its clock. The caller
 /// owns `last_event_at`.
 pub(crate) fn settle(slot: &mut AgentSlot, ctx: SettleCtx, now: SystemTime) {
     if let Some(item) = ctx.in_flight {
         return show(slot, item, now);
     }
-    let landed = if ctx.turn_shown {
+    let landed = if ctx.at_work {
         ActivityState::Running { item: None }
     } else {
         ActivityState::Idle
@@ -170,10 +171,10 @@ mod tests {
         }
     }
 
-    fn ctx(task_in_flight: Option<&str>, turn_shown: bool) -> SettleCtx {
+    fn ctx(task_in_flight: Option<&str>, at_work: bool) -> SettleCtx {
         SettleCtx {
             in_flight: task_in_flight.map(dispatch),
-            turn_shown,
+            at_work,
         }
     }
 
@@ -249,15 +250,15 @@ mod tests {
         let t0 = SystemTime::now();
         let now = t0 + Duration::from_secs(1);
         let mut s = slot_at(ActivityState::Idle, t0);
-        enter_turn(&mut s, now);
+        enter_work(&mut s, now);
         assert_eq!(s.state, ActivityState::Running { item: None });
         assert_eq!(s.state_started_at, now);
         let mut s = running(t0);
-        enter_turn(&mut s, now);
+        enter_work(&mut s, now);
         assert_eq!(s.state, running(t0).state, "the item it shows stays");
         let asking = ActivityState::RequiresAction { reason: None };
         let mut s = slot_at(asking.clone(), t0);
-        enter_turn(&mut s, now);
+        enter_work(&mut s, now);
         assert_eq!(s.state, asking);
     }
 

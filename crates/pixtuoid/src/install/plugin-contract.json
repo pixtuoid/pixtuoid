@@ -15,7 +15,8 @@
         "request/header",
         "tool/call",
         "tool/result",
-        "turn/end"
+        "turn/end",
+        "turn/start"
       ]
     },
     {

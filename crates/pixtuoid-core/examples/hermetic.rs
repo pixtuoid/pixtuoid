@@ -32,11 +32,13 @@ mod run {
     use std::net::{TcpListener, TcpStream};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::night::{self, Moved, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
+    use pixtuoid_core::harness::hermetic::rest::{REST_LOG, log_rests};
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
@@ -58,6 +60,7 @@ mod run {
         capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
         version_answer, wait_until,
     };
+    use pixtuoid_core::source::claude_code;
     use semver::Version;
 
     /// How long one read from aimock may hang.
@@ -1876,6 +1879,18 @@ mod run {
             self.var_os(key).map(PathBuf::from)
         }
 
+        /// Where `p`'s CLI registers its sessions, if pixtuoid reads that: Claude
+        /// Code's, on unix alone.
+        fn registry(&self, p: &Profile) -> std::io::Result<Option<PathBuf>> {
+            if !cfg!(unix) || p.source != claude_code::SOURCE_NAME {
+                return Ok(None);
+            }
+            let home = p.descriptor().home_env.and_then(|home| self.var(home));
+            home.and_then(|home| claude_code::registry_dir(&home.join("projects")))
+                .map(Some)
+                .ok_or_else(|| std::io::Error::other("Claude Code's registry is not sandboxed"))
+        }
+
         fn var_os(&self, key: &str) -> Option<&OsString> {
             self.env.var_os(key)
         }
@@ -2125,12 +2140,26 @@ mod run {
             scenario,
         )?
         .write_to(dir)?;
-        let recorder = sandbox
-            .command(&built.recorder)
+        let mut recorder = sandbox.command(&built.recorder);
+        recorder
             .args(Invocation::plan_args(&plan_file))
             .stdout(log(dir, RECORDER_LOG)?)
-            .stderr(log(dir, RECORDER_LOG)?)
-            .status()?;
+            .stderr(log(dir, RECORDER_LOG)?);
+        let recorder = match sandbox.registry(p)? {
+            None => recorder.status()?,
+            Some(sessions) => {
+                let mut rests = log(dir, REST_LOG)?;
+                let done = AtomicBool::new(false);
+                std::thread::scope(|s| {
+                    let logs = s.spawn(|| log_rests(&sessions, &done, &mut rests));
+                    let exit = recorder.status();
+                    done.store(true, Ordering::Relaxed);
+                    logs.join()
+                        .expect("the log's thread never panics")
+                        .and(exit)
+                })?
+            }
+        };
         std::thread::sleep(SCENE_SETTLE);
         drop(scene);
 

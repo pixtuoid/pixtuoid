@@ -102,6 +102,9 @@ export function apply(ctx) {
       const header = session.header
       const { type, data: d } = event
       switch (type) {
+        case "turn/start":
+          send({ type: "turn_start", ...base(header) })
+          break
         case "turn/end":
           send({ type: "turn_end", ...base(header) })
           break

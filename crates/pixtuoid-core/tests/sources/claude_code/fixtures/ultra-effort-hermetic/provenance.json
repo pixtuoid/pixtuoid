@@ -16,7 +16,6 @@
         "date",
         "deferred_tools_delta",
         "environment",
-        "model",
         "prompt_snapshot",
         "remote_session_change",
         "session_context",
@@ -32,19 +31,15 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "cost-state",
         "last-prompt",
         "mode",
-        "queue-operation",
-        "system",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "73d2b248-d278-449b-80a8-17cf8b64f14a.jsonl": [
+    "c2cb0f8a-ae96-4261-b038-57646b68fe9d.jsonl": [
       "16:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens",
       "23:/message/usage/cache_creation_input_tokens"

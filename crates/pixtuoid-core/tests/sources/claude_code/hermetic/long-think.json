@@ -1,0 +1,20 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "Write the title" },
+      "response": { "content": "Hermetic" }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Read", "arguments": { "file_path": "{workspace}/NOTE.txt" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    },
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong", "usage": { "input_tokens": 12, "output_tokens": 7 } },
+      "latency": 3500
+    }
+  ]
+}

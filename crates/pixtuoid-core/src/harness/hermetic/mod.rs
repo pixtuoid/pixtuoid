@@ -24,6 +24,7 @@ mod literals;
 pub mod night;
 pub mod pin;
 mod profiles;
+pub mod rest;
 pub mod tui;
 pub mod verify;
 
@@ -202,6 +203,9 @@ pub(crate) enum Shape {
     /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
+    /// A [`Shape::ToolRun`] whose prompt another hook refuses first, which opens a
+    /// turn that no event ends: the CLI hands the line back, and it is entered again.
+    RefusedPrompt,
     /// A turn whose tool call waits on an approval or an answer: the slot waits
     /// on it, then the gated call ends, or its turn where no event carries a
     /// call id or, in the CLI's own transcript, the turn ended before the answer
@@ -251,6 +255,7 @@ impl Shape {
             ProcessExit::Exited(_) => match self {
                 Self::ModelError => true,
                 Self::ToolRun
+                | Self::RefusedPrompt
                 | Self::Permission
                 | Self::ChildPermission
                 | Self::Subagent
@@ -271,6 +276,7 @@ impl Shape {
     pub(crate) const fn asks_the_model(self) -> bool {
         match self {
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Permission
             | Self::ChildPermission
             | Self::Subagent
@@ -289,6 +295,7 @@ impl Shape {
         match self {
             // An item, not a bare open turn: the live pipeline delivered its start.
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Subagent
             | Self::NestedSubagent
             | Self::Fleet
@@ -317,6 +324,7 @@ impl Shape {
                 shown: Some("running(Delegating)"),
             },
             Self::ToolRun
+            | Self::RefusedPrompt
             | Self::Subagent
             | Self::NestedSubagent
             | Self::Fleet
@@ -509,15 +517,38 @@ pub struct Profile {
     /// run after each scenario's: their sessions end inside the run, and no
     /// process outlives it.
     pub server_stop: Option<&'static [&'static str]>,
-    /// Every in-process exit a turn takes, for a source whose registry row
-    /// brackets its turns; empty for any other.
-    pub(crate) turn_exits: &'static [TurnExit],
+    /// The exits a turn takes, for a source whose registry row brackets its turns;
+    /// `None` for any other.
+    pub(crate) turn_exits: Option<TurnExits>,
+}
+
+/// The exits of a turn that its source's wire tells: one added here is one each
+/// source that brackets its turns owes a recording of.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TurnExits {
+    /// The model finished its answer.
+    pub(crate) finished: TurnExit,
+    /// The model answered with an error.
+    pub(crate) failed: TurnExit,
+    /// The user cancelled the turn.
+    pub(crate) cancelled: TurnExit,
+}
+
+impl TurnExits {
+    pub(crate) fn each(self) -> [TurnExit; 3] {
+        let Self {
+            finished,
+            failed,
+            cancelled,
+        } = self;
+        [finished, failed, cancelled]
+    }
 }
 
 /// An in-process exit of a turn, and the scenario recording it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TurnExit {
-    /// The `type` of the line that closes the turn.
+    /// What closes the turn: a line by its `type`, or a hook by its event.
     pub(crate) exit: &'static str,
     /// A field that line carries on this exit alone.
     pub(crate) with: Option<&'static str>,
@@ -1831,9 +1862,9 @@ mod tests {
         events
     }
 
-    /// The exit of `exits` capture `line` takes: its `type`, in a rollout's
-    /// `payload` or else the line's own, is the exit's, and a field it carries
-    /// picks the exit naming it over the bare type's.
+    /// The exit of `exits` capture `line` takes: its hook's event, or its
+    /// `type`, in a rollout's `payload` or else the line's own, is the exit's,
+    /// and a field it carries picks the exit naming it over the bare type's.
     fn exit_of<'a>(exits: &'a [TurnExit], line: &Value) -> Option<&'a TurnExit> {
         let typed = line
             .get("payload")
@@ -1841,7 +1872,14 @@ mod tests {
             .unwrap_or(line);
         exits
             .iter()
-            .filter(|e| typed.get("type").and_then(Value::as_str) == Some(e.exit))
+            .filter(|e| {
+                [
+                    line.get(crate::source::decoder::HOOK_EVENT_NAME),
+                    typed.get("type"),
+                ]
+                .iter()
+                .any(|name| name.and_then(Value::as_str) == Some(e.exit))
+            })
             .filter(|e| {
                 e.with
                     .is_none_or(|f| typed.get(f).is_some_and(|v| !v.is_null()))
@@ -1870,13 +1908,16 @@ mod tests {
                 .expect("registered")
                 .caps()
                 .brackets_turns;
-            let exits = profile(source).map_or(&[][..], |p| p.turn_exits);
+            let exits = profile(source).and_then(|p| p.turn_exits);
             assert_eq!(
                 brackets,
-                !exits.is_empty(),
+                exits.is_some(),
                 "{source}: it brackets its turns only with every exit recorded"
             );
-            for exit in exits {
+            let Some(exits) = exits.map(TurnExits::each) else {
+                continue;
+            };
+            for exit in &exits {
                 let scenario = profile(source)
                     .and_then(|p| p.scenario(exit.scenario))
                     .unwrap_or_else(|| panic!("{source}: no scenario {}", exit.scenario));
@@ -1891,7 +1932,7 @@ mod tests {
                 );
                 let taken: BTreeSet<&TurnExit> = captured_units(source, &dir)
                     .iter()
-                    .filter_map(|line| exit_of(exits, line))
+                    .filter_map(|line| exit_of(&exits, line))
                     .collect();
                 assert_eq!(
                     taken,
@@ -1905,13 +1946,21 @@ mod tests {
 
     /// Every capture ends each turn it opens by that turn's key, the one its
     /// requests and calls are scoped by: grok's prompt hook starts a turn under
-    /// the prompt id its turn-end report names.
+    /// the prompt id its turn-end report names. Only a refused prompt's has no end.
     #[test]
     fn every_capture_ends_each_turn_it_opens_by_its_key() {
         for capture in crate::harness::captures(&crate::harness::sources_root()) {
             let open = verify::unclosed_turns(&captured_events(&capture.source, &capture.dir));
-            assert!(
-                open.is_empty(),
+            let refused = profile(&capture.source).is_some_and(|p| {
+                let mut refused = p
+                    .scenarios
+                    .iter()
+                    .filter(|s| s.shape == Shape::RefusedPrompt);
+                refused.any(|s| capture.dir.ends_with(s.fixture(&capture.source)))
+            });
+            assert_eq!(
+                open.len(),
+                usize::from(refused),
                 "{}: {} leaves {open:?} open",
                 capture.source,
                 capture.dir.display()

@@ -42,6 +42,7 @@ const FULL = {
   "approval/decided": { id: "a1", outcome: "unavailable" },
   "assistant/message": { usage: { inputTokens: 1, outputTokens: 2 } },
   "request/header": { header: { config: { model: "m" } } },
+  "turn/start": { turn: 1 },
   "turn/end": { turn: 1 },
 };
 
@@ -88,6 +89,7 @@ test("forwards only the allowlist, never content", { skip: !POSIX }, async (t) =
   handlers.get("agent/created")?.({
     agent: { session: { header: { ...header, title: "SECRET_TITLE", prompt: "SECRET_PROMPT" } } },
   });
+  event("turn/start", { turn: 1, note: "SECRET_NOTE" });
   event("tool/call", { callId: "c1", name: "bash", input: { command: "SECRET_ARGUMENT" } });
   event("approval/asked", {
     id: "a1",
@@ -113,6 +115,7 @@ test("forwards only the allowlist, never content", { skip: !POSIX }, async (t) =
   const at = { sessionId: "s1", cwd: "/w", _pid: process.pid };
   assert.deepEqual(await recorded(outFile), [
     { type: "session_start", ...at },
+    { type: "turn_start", ...at },
     { type: "tool_call", ...at, callId: "c1", toolName: "bash" },
     { type: "approval_asked", ...at, id: "a1", callId: "c1", toolName: "bash", reason: "wider access" },
     { type: "approval_decided", ...at, id: "a1" },

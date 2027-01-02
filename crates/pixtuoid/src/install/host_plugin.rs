@@ -122,17 +122,17 @@ pub(crate) fn names_us(manifest: &str) -> bool {
     serde_json::from_str::<Value>(manifest).is_ok_and(|m| m["name"].as_str() == Some(NAME))
 }
 
-/// `{<event>: [entry]}` for each of `events`.
-pub(crate) fn hooks_map(events: &[&str], entry: &Value) -> Value {
+/// `{<event>: [entry(<event>)]}` for each of `events`.
+pub(crate) fn hooks_map(events: &[&str], entry: impl Fn(&str) -> Value) -> Value {
     events
         .iter()
-        .map(|ev| ((*ev).to_string(), json!([entry])))
+        .map(|ev| ((*ev).to_string(), json!([entry(ev)])))
         .collect::<serde_json::Map<_, _>>()
         .into()
 }
 
 /// A hooks file in [`CLAUDE_SHAPE`], one `group` per event.
-pub(crate) fn render_hooks(events: &[&str], group: &Value) -> Result<String> {
+pub(crate) fn render_hooks(events: &[&str], group: impl Fn(&str) -> Value) -> Result<String> {
     Ok(serde_json::to_string_pretty(
         &json!({ "hooks": hooks_map(events, group) }),
     )?)
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn only_a_hooks_file_with_hooks_holds_any() {
-        let installed = render_hooks(&["Stop"], &json!({ "hooks": [] })).unwrap();
+        let installed = render_hooks(&["Stop"], |_| json!({ "hooks": [] })).unwrap();
         assert!(holds_hooks(&installed, CLAUDE_SHAPE).unwrap());
         for t in [
             &crate::install::target::CLAUDE,

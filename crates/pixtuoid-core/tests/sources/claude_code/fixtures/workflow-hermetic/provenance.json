@@ -22,26 +22,22 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "call-started",
         "cost-state",
         "last-prompt",
         "launched",
-        "queue-operation",
         "started",
-        "system",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "666eac97-d129-4282-94f1-8c3724930c20.jsonl": [
+    "c75c95fe-712f-4561-a0a9-1280f9bf640c.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens"
     ],
-    "666eac97-d129-4282-94f1-8c3724930c20/subagents/workflows/wf_538a8b46-f43/agent-aa89fac42e7d948a3.jsonl": [
+    "c75c95fe-712f-4561-a0a9-1280f9bf640c/subagents/workflows/wf_809572a4-e3b/agent-a4e584b71b90c1a8c.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "13:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens",

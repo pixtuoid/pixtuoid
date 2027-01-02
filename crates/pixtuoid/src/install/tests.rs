@@ -3714,7 +3714,7 @@ fn a_bare_shim_name_is_missing_until_a_launch_bakes_the_located_one() {
         let hook = serde_json::json!({ "hooks": [{ "type": "command", "command": command }] });
         std::fs::write(
             &cfg,
-            host_plugin::render_hooks(claude::EVENTS, &hook).unwrap(),
+            host_plugin::render_hooks(claude::EVENTS, |_| hook.clone()).unwrap(),
         )
         .unwrap();
         let issues = verify_installed(&CLAUDE_FILE, &cfg).issues;

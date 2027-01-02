@@ -253,7 +253,8 @@ async fn poll_arm_refreshes_probe_snapshot_and_reemits_proof_of_life() {
         "the poll arm's re-vouched SessionStart and its ProofOfLife",
         |e| {
             got_start |= start_id(e) == Some(expected);
-            got_pol |= matches!(e, AgentEvent::ProofOfLife { agent_id } if *agent_id == expected);
+            got_pol |=
+                matches!(e, AgentEvent::ProofOfLife { agent_id, .. } if *agent_id == expected);
             got_start && got_pol
         },
     )
@@ -768,4 +769,40 @@ async fn a_session_two_live_pids_hold_ends_only_when_both_die() {
     )
     .await;
     handle.abort();
+}
+
+/// Claude Code's registry says which session runs no turn, and each poll passes it on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_poll_passes_on_that_a_claude_code_session_is_idle() {
+    use pixtuoid_core::source::claude_code::live_cc_session_ids;
+    let dir = TempDir::new().unwrap();
+    let uuid = "01000000-0000-7000-8000-0000000000ad";
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let entry = serde_json::json!({"pid": std::process::id(), "sessionId": uuid,
+        "startedAt": u64::try_from(started.as_millis()).unwrap(), "status": "idle"});
+    std::fs::write(dir.path().join("1.json"), entry.to_string()).unwrap();
+    let (registry, root) = (dir.path().to_path_buf(), TempDir::new().unwrap());
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
+    let watcher = crate::cc_watcher(root.path().to_path_buf())
+        .with_liveness_probe(Arc::new(move || live_cc_session_ids(&registry)));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+    let expected = AgentId::from_parts("claude-code", uuid);
+    let mut idle = None;
+    collect_until(&mut rx, "its first poll", |e| {
+        if let AgentEvent::ProofOfLife {
+            agent_id,
+            idle: says,
+        } = e
+            && *agent_id == expected
+        {
+            idle = Some(*says);
+        }
+        idle.is_some()
+    })
+    .await;
+    handle.abort();
+    assert_eq!(idle, Some(true));
 }

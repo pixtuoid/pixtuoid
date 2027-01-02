@@ -330,7 +330,7 @@ async fn run_until_vouched(source: impl Source, session_id: &str) {
     collect_until(
         &mut rx,
         "the run's own probe should vouch",
-        |e| matches!(e, AgentEvent::ProofOfLife { agent_id } if *agent_id == expected),
+        |e| matches!(e, AgentEvent::ProofOfLife { agent_id, .. } if *agent_id == expected),
     )
     .await;
     handle.abort();

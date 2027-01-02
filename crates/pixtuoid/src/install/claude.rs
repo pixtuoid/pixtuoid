@@ -26,15 +26,19 @@ pub(crate) const EVENTS: &[&str] = &[
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
+    PROMPT,
     // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
-    // the calls the turn left open. A `Stop` another hook blocks reads as an end
-    // too: the turn goes on, and its next call shows it working.
+    // the calls the turn left open. A `Stop` another hook blocks is taken back by
+    // the turn's next `PreToolUse`.
     "Stop",
     "StopFailure",
     "Interrupt",
     "SessionEnd",
 ];
+
+/// A turn's start.
+const PROMPT: &str = "UserPromptSubmit";
 
 /// The settings key a user-scope install is recorded under.
 const ENABLED_PLUGINS: &str = "enabledPlugins";
@@ -214,25 +218,28 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
-    host_plugin::render_hooks(EVENTS, &managed_entry(hook_cmd))
+    host_plugin::render_hooks(EVENTS, |event| managed_entry(hook_cmd, event))
 }
 
 /// The one place Claude's nested per-event shape lives. `args` makes the hook exec form:
 /// "`command` is resolved as an executable and spawned directly with `args` as the
 /// argument vector, with no shell involved"
 /// (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so no path needs quoting.
-fn managed_entry(shim: &str) -> Value {
-    json!({
-        "matcher": ".*",
-        "hooks": [{
-            "type": "command",
-            "command": shim,
-            "args": [
-                crate::install::hook_cmd::SOURCE_FLAG.trim(),
-                pixtuoid_core::source::claude_code::SOURCE_NAME,
-            ],
-        }]
-    })
+fn managed_entry(shim: &str, event: &str) -> Value {
+    let mut hook = json!({
+        "type": "command",
+        "command": shim,
+        "args": [
+            crate::install::hook_cmd::SOURCE_FLAG.trim(),
+            pixtuoid_core::source::claude_code::SOURCE_NAME,
+        ],
+    });
+    if event == PROMPT {
+        // Claude Code holds a prompt until its hooks return, but for one that runs in
+        // the background (<https://code.claude.com/docs/en/hooks#how-async-hooks-execute>).
+        hook["async"] = json!(true);
+    }
+    json!({ "matcher": ".*", "hooks": [hook] })
 }
 
 #[cfg(test)]
@@ -336,6 +343,8 @@ mod tests {
                 hooks[*ev][0].get(crate::install::SENTINEL_KEY).is_none(),
                 "Claude Code rejects unknown keys in a plugin's hooks.json"
             );
+            let held = hooks[*ev][0]["hooks"][0]["async"] != json!(true);
+            assert_eq!(held, *ev != PROMPT, "{ev}");
         }
     }
 
@@ -343,7 +352,7 @@ mod tests {
     fn each_hook_runs_the_shim_with_no_shell() {
         let shim = "/Users/Jane Doe/bin/pixtuoid-hook";
         assert_eq!(
-            managed_entry(shim)["hooks"],
+            managed_entry(shim, "Stop")["hooks"],
             json!([{ "type": "command", "command": shim, "args": ["--source", "claude-code"] }])
         );
     }
@@ -385,9 +394,6 @@ mod tests {
             .flat_map(|t| (t.registers)())
             .filter(|ev| decodes(ev) && !EVENTS.contains(ev))
             .collect();
-        // It would only register the session, as the turn's first call or its
-        // `Stop` does, and holds every prompt until the shim returns
-        // (<https://code.claude.com/docs/en/hooks#userpromptsubmit>).
-        assert_eq!(unregistered, ["UserPromptSubmit"].into());
+        assert!(unregistered.is_empty(), "{unregistered:?}");
     }
 }

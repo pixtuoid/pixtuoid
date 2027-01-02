@@ -3,32 +3,37 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     source: dsh
-    session_id: session-3a9e1bb9-0e62-4a7d-9714-fe350c45eaff
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-433068eb-fecb-4db8-b9ee-ad0bd05b9acc
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     source: dsh
-    session_id: session-3a9e1bb9-0e62-4a7d-9714-fe350c45eaff
+    session_id: session-433068eb-fecb-4db8-b9ee-ad0bd05b9acc
     cwd: ~
 - Identity:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     source: dsh
-    session_id: session-3a9e1bb9-0e62-4a7d-9714-fe350c45eaff
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-433068eb-fecb-4db8-b9ee-ad0bd05b9acc
+    cwd: /private/tmp/pixtuoid-capture/proj
+- Identity:
+    agent_id: 18194442017838375594
+    source: dsh
+    session_id: session-433068eb-fecb-4db8-b9ee-ad0bd05b9acc
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     model: deepseek-flash
     effort: high
 - Identity:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     source: dsh
-    session_id: session-3a9e1bb9-0e62-4a7d-9714-fe350c45eaff
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: session-433068eb-fecb-4db8-b9ee-ad0bd05b9acc
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
 - SessionEnd:
-    agent_id: 9083840390201318589
+    agent_id: 18194442017838375594
     as_child: false

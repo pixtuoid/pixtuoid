@@ -5,13 +5,14 @@
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 372
+    "blanked": 377
   },
   "seed": "tests/sources/claude_code/hermetic/subagent-interrupt",
   "aimock": "1.62.0",
   "script": "tests/sources/claude_code/hermetic/subagent-interrupt.json",
   "dropped": {
     "at": {
+      "/message/content/*/name": [],
       "/message/content/*/type": [
         "text"
       ],
@@ -22,19 +23,17 @@
         "api-request-route",
         "api-request-shape",
         "atis-latch",
-        "attachment",
         "cost-state",
         "file-history-snapshot",
         "last-prompt",
         "mode",
         "permission-mode",
-        "tools-used",
-        "user"
+        "tools-used"
       ]
     }
   },
   "sentinel_reads": {
-    "5570d4f3-948f-4c6f-ab85-df284bbf5cf5.jsonl": [
+    "02d7a59d-7dfe-4bdf-9faa-2a1ded2c6d8a.jsonl": [
       "12:/message/usage/cache_creation_input_tokens"
     ]
   }

@@ -431,6 +431,45 @@ fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
     );
 }
 
+/// A Claude Code subagent leaves when its run ends, so nothing in any order of
+/// its run shows it at rest.
+#[test]
+fn a_claude_code_subagent_shows_work_from_its_first_sight_on() {
+    let source = "claude-code";
+    let mut seen = 0;
+    for (capture, hooks) in two_stream_captures(source) {
+        for transcript in capture.transcripts() {
+            let linked = Drive::transcript_at(source, &transcript)
+                .expect("a transcript source")
+                .registering()
+                .lines(fixture_lines(&transcript))
+                .linked_child();
+            let Some((child, _)) = linked else { continue };
+            let run = Run::of_transcript(source, &hooks, transcript);
+            run.walk(
+                |held: &mut bool, s, order| {
+                    if s.event.agent_id() != child {
+                        return;
+                    }
+                    *held |= s.state.is_some();
+                    assert_ne!(
+                        s.state,
+                        Some(ActivityState::Idle),
+                        "{}: {:?} line {} ({:?}): {order:?}",
+                        run.name,
+                        s.transport,
+                        s.line,
+                        s.event
+                    );
+                },
+                |held, _, order| assert!(held, "{}: never registered: {order:?}", run.name),
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "no capture records a subagent");
+}
+
 /// What an order leaves of a slot that the order must not decide: whether it
 /// is exiting, its parent, its activity with its item's call id and tool kind,
 /// its tool-call count, its tokens, its model, its effort level and whether

@@ -1407,12 +1407,14 @@ mod tests {
     fn a_hook_s_model_is_a_hint_beside_a_transcript() {
         let long = "m".repeat(MAX_DECODED_FIELD_CHARS + 1);
         let capped = ellipsize(&long, MAX_DECODED_FIELD_CHARS);
-        for (event, key) in [
-            ("SessionStart", "model"),
-            ("PostModelSwitch", "to_model"),
-            ("UserPromptSubmit", "model"),
+        let sources = [("claude-code", true), ("codex", true), ("kimi", false)];
+        for (event, key, sources) in [
+            ("SessionStart", "model", &sources[..]),
+            ("PostModelSwitch", "to_model", &sources),
+            // Claude Code's names no model.
+            ("UserPromptSubmit", "model", &sources[1..]),
         ] {
-            for (source, hint) in [("claude-code", true), ("codex", true), ("kimi", false)] {
+            for &(source, hint) in sources {
                 let models = |model: Option<&str>| {
                     let mut v = serde_json::json!({
                         "_pixtuoid_source": source,

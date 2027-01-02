@@ -2,22 +2,36 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- Reply:
+    agent_id: 16126050079727481186
+    reply_id: 10e438ec-0213-473f-b0db-8897085cc7a1
 - SessionStart:
-    agent_id: 11250264994642122795
+    agent_id: 16126050079727481186
     source: claude-code
-    session_id: f97bd194-ce1e-46be-bd2c-722a72886ac8
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 9936cacc-21c5-4c54-bea1-b5387bb9adbd
+    cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 11250264994642122795
-    model: claude-sonnet-5-6
+    agent_id: 16126050079727481186
+    model: claude-opus-5-6
 - Identity:
-    agent_id: 11250264994642122795
+    agent_id: 16126050079727481186
     source: claude-code
-    session_id: f97bd194-ce1e-46be-bd2c-722a72886ac8
-    cwd: /tmp/pixtuoid-capture/proj
+    session_id: 9936cacc-21c5-4c54-bea1-b5387bb9adbd
+    cwd: /private/tmp/pixtuoid-capture/proj
+- TurnStart:
+    agent_id: 16126050079727481186
+    turn:
+      Id: d163372b-4006-4f2d-96d4-8680438bb9a4
+- Identity:
+    agent_id: 16126050079727481186
+    source: claude-code
+    session_id: 9936cacc-21c5-4c54-bea1-b5387bb9adbd
+    cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 11250264994642122795
+    agent_id: 16126050079727481186
+    turn:
+      Id: d163372b-4006-4f2d-96d4-8680438bb9a4
 - SessionEnd:
-    agent_id: 11250264994642122795
+    agent_id: 16126050079727481186
     as_child: false

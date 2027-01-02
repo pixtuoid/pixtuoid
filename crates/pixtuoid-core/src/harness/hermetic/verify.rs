@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::dropped;
 use super::{
     LIFECYCLE_RECORD, MANIFEST, Manifest, Profile, SCENE_LOG, STEPS, Scenario, Shape, StepRecord,
-    Surface, TURN_BUDGET, literals, profile, tui,
+    Surface, TURN_BUDGET, TurnExits, literals, profile, rest, tui,
 };
 use crate::harness::captures::{json_units, jsonl_files_under};
 use crate::harness::provenance::Dropped;
@@ -771,6 +771,7 @@ fn judge(
     }
     let sessions = match scenario.shape {
         Shape::ToolRun
+        | Shape::RefusedPrompt
         | Shape::Permission
         | Shape::ModelError
         | Shape::Cancel
@@ -792,7 +793,9 @@ fn judge(
     );
     let reached: Vec<Reach> = reaches.iter().map(|&(_, class)| class).collect();
     match scenario.shape {
-        Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
+        Shape::ToolRun | Shape::RefusedPrompt => {
+            tool_run(scenario.name, &events, &reached, findings);
+        }
         Shape::Permission => permission(
             &events,
             &cut_off,
@@ -834,6 +837,12 @@ fn judge(
     }
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
+    }
+    // A `-p` session ends without a rest.
+    if matches!(scenario.surface, Surface::Tui { .. })
+        && let Ok(log) = std::fs::read_to_string(dir.join(rest::REST_LOG))
+    {
+        rest::judge(&log, scenario, findings);
     }
     let prefix = SlotLabel::join(p.descriptor().label_prefix, "");
     let (who, owed) = match scenario.shape {
@@ -1121,10 +1130,11 @@ fn bracketed(
         ));
     }
     let open = unclosed_turns(events);
-    if !open.is_empty() {
+    if open.len() != usize::from(scenario.shape == Shape::RefusedPrompt) {
         let by = p
             .turn_exits
-            .iter()
+            .into_iter()
+            .flat_map(TurnExits::each)
             .find(|e| e.scenario == scenario.name)
             .map_or_else(String::new, |e| format!(" by its {e} exit"));
         findings.push((
@@ -1134,12 +1144,13 @@ fn bracketed(
     }
 }
 
-/// The turns `events` start that none of them ends, by agent and key.
-pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> Vec<String> {
+/// The turns `events` open that none of them ends, by agent and key.
+pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> BTreeSet<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            AgentEvent::TurnStart { agent_id, turn } => Some((agent_id, turn)),
+            AgentEvent::TurnStart { agent_id, turn }
+            | AgentEvent::TurnGoesOn { agent_id, turn } => Some((agent_id, turn)),
             _ => None,
         })
         .filter(|(agent, key)| {
@@ -1451,7 +1462,8 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::ToolRun => Some("idle"),
         // `TurnFailed` latches it (`crate::source::daemon`).
         Shape::ModelError => Some("degraded"),
-        Shape::Permission
+        Shape::RefusedPrompt
+        | Shape::Permission
         | Shape::ChildPermission
         | Shape::Subagent
         | Shape::NestedSubagent

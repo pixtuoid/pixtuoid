@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 1
   },
-  "aimock": "1.61.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/dsh/hermetic/model-error.json",
   "dropped": {
     "at": {}

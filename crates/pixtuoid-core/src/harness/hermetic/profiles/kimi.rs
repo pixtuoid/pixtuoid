@@ -226,5 +226,5 @@ command = '''node -e "const s='./.kimi-code/stop-once.js';require('fs').existsSy
     live: None,
     daemon: None,
     server_stop: None,
-    turn_exits: &[],
+    turn_exits: None,
 };

@@ -238,7 +238,15 @@ fn proof_of_life(
     at: SystemTime,
     tp: Transport,
 ) {
-    r.apply(scene, AgentEvent::ProofOfLife { agent_id: id }, at, tp);
+    r.apply(
+        scene,
+        AgentEvent::ProofOfLife {
+            agent_id: id,
+            idle: false,
+        },
+        at,
+        tp,
+    );
 }
 
 fn sess_end(

@@ -69,18 +69,21 @@ struct Registry(Vec<RegistryEntry>);
 impl Registry {
     /// Each session somebody works in, under the process that runs it.
     fn hosts(&self) -> ProbeSnapshot {
+        let hosting = || (self.0.iter()).filter(|e| e.parked_job_id.is_none() && !e.spare);
         let mut live = ProbeSnapshot::default();
-        for entry in &self.0 {
-            if entry.parked_job_id.is_none() && !entry.spare {
-                // Two live entries share a sessionId when one session is resumed
-                // in a second terminal without forking, both writing to one
-                // transcript
-                // (https://code.claude.com/docs/en/sessions#branch-a-session): each
-                // CC registers its own pid under it, and both bind, so neither
-                // pid's death alone ends it.
-                live.bind_pid(entry.session_id.clone(), entry.pid);
-            }
+        for entry in hosting() {
+            // Two live entries share a sessionId when one session is resumed
+            // in a second terminal without forking, both writing to one
+            // transcript
+            // (https://code.claude.com/docs/en/sessions#branch-a-session): each
+            // CC registers its own pid under it, and both bind, so neither
+            // pid's death alone ends it, nor its rest alone the other's turn.
+            live.bind_pid(entry.session_id.clone(), entry.pid);
         }
+        let rests = |id: &String| hosting().all(|e| e.session_id != *id || e.idle);
+        live.idle = (hosting().map(|e| e.session_id.clone()))
+            .filter(rests)
+            .collect();
         live
     }
 
@@ -192,6 +195,11 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
+    /// `status` is `idle`, which it isn't while a turn or a background task runs
+    /// (recorded from 2.1.358). The page of `claude agents --json` names the key
+    /// (<https://code.claude.com/docs/en/agent-view#list-sessions-as-json>), none
+    /// this file's.
+    idle: bool,
     /// The link that opens the session in the Claude desktop app, if the app hosts
     /// it: each local session is a child of the one app process, so a walk up from
     /// `pid` shows whichever is open. Its key, `hostSessionId`, is undocumented, and
@@ -246,6 +254,7 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             job_id: text("jobId"),
             parked_job_id: text("parkedJobId"),
             spare: v.get("spare").and_then(serde_json::Value::as_bool) == Some(true),
+            idle: v.get("status").and_then(serde_json::Value::as_str) == Some("idle"),
             desktop_link: text("hostSessionId")
                 .and_then(|id| SessionLink::new("claude://claude.ai/epitaxy/", &id)),
         })
@@ -921,6 +930,36 @@ mod liveness_tests {
             "a click takes the largest pid"
         );
         assert_eq!(live.focus_pid("dup"), Some(high), "by the snapshot's rule");
+    }
+
+    /// Claude Code's page lists no `shell`, which one with only a background command
+    /// still running reads (recorded from 2.1.358).
+    #[cfg(unix)]
+    #[test]
+    fn a_session_is_idle_only_where_every_entry_of_it_says_so() {
+        let mut other = crate::test_child::sleeper();
+        let pids = [i64::from(std::process::id()), i64::from(other.id())];
+        let of = |statuses: &[Option<&str>]| {
+            let dir = tempfile::tempdir().unwrap();
+            for (pid, status) in pids.iter().zip(statuses) {
+                let keys =
+                    status.map_or(serde_json::json!({}), |s| serde_json::json!({"status": s}));
+                write_entry_with(dir.path(), &format!("{pid}.json"), *pid, "s", &keys);
+            }
+            live_cc_session_ids(dir.path()).map(|live| live.idle.contains("s"))
+        };
+        let idle = Some("idle");
+        let read = [
+            of(&[idle]),
+            of(&[idle, idle]),
+            of(&[idle, Some("busy")]),
+            of(&[Some("waiting")]),
+            of(&[Some("shell")]),
+            of(&[None]),
+        ];
+        let _ = other.kill();
+        let _ = other.wait();
+        assert_eq!(read, [true, true, false, false, false, false].map(Some));
     }
 
     /// One entry answers the click whole: the other's link never stands in.

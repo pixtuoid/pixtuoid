@@ -67,6 +67,15 @@ fn ends_with_own_turn(slot: &AgentSlot) -> bool {
     slot.parent_id.is_some() && infers_child_ends(slot, ChildEndInference::OwnTurnEnd)
 }
 
+/// Whether `slot` is a child that works for as long as it stands, on a source
+/// that shows an agent's whole turn ([`SourceCaps::brackets_turns`]): it leaves
+/// as its run ends, and has no turns of its own to say so.
+fn is_one_run(slot: &AgentSlot) -> bool {
+    slot.parent_id.is_some()
+        && brackets_turns(slot)
+        && infers_child_ends(slot, ChildEndInference::None)
+}
+
 /// The Task `slot` shows.
 fn shown_task(slot: &AgentSlot) -> Option<&ToolUse> {
     match &slot.state {
@@ -137,10 +146,11 @@ struct IdentityCtx<'a> {
     cwd: &'a std::path::Path,
 }
 
-/// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
-/// returned, recording the link: the one write every arm that links a slot
-/// late applies.
-fn link_existing(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId) {
+/// Link `slot` under the `parent` [`Reducer::resolve_parent_link`] returned,
+/// recording the link, and show a child that is one run ([`is_one_run`]) at work.
+/// Every arm that links a slot goes through it; [`Reducer::register_slot`] has
+/// already written a new slot's `parent_id`.
+fn link_child(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId, now: SystemTime) {
     slot.parent_id = Some(parent);
     let life = if slot.exiting_at.is_some() {
         LinkedLife::Exiting
@@ -148,6 +158,9 @@ fn link_existing(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId) 
         LinkedLife::Live
     };
     corr.link_applied_parent(slot.agent_id, parent, life);
+    if life == LinkedLife::Live && is_one_run(slot) {
+        fsm::enter_work(slot, now);
+    }
 }
 
 /// What a creating or reviving event asks of an id, for [`Reducer::authorizes`].
@@ -415,6 +428,10 @@ impl Reducer {
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
+            AgentEvent::TurnGoesOn { agent_id, turn } => {
+                self.corr.turns.reopen(agent_id, &turn);
+                self.apply_turn_start(scene, agent_id, turn, from, now);
+            }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, now);
             }
@@ -489,13 +506,13 @@ impl Reducer {
                 parent_id,
             } => {
                 self.corr.parent_links.insert(agent_id, parent_id);
-                self.apply_parent_link(scene, agent_id, parent_id);
+                self.apply_parent_link(scene, agent_id, parent_id, now);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {
                 self.apply_session_end(scene, agent_id, as_child, from, now);
             }
-            AgentEvent::ProofOfLife { agent_id } => {
-                self.apply_proof_of_life(scene, agent_id, now);
+            AgentEvent::ProofOfLife { agent_id, idle } => {
+                self.apply_proof_of_life(scene, agent_id, idle, now);
             }
             AgentEvent::Identity {
                 agent_id,
@@ -822,10 +839,10 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// The `TurnStart` arm: the turn scopes the agent's later requests and
-    /// calls, and on a source that brackets its turns an Idle agent works. A
-    /// thread runs one turn at a time, so a start of another turn ends the open
-    /// one.
+    /// The `TurnStart` arm, and `TurnGoesOn`'s once its turn is reopened: the turn
+    /// scopes the agent's later requests and calls, it ends a request raised in no
+    /// turn, and on a source that brackets its turns an Idle agent works. A thread
+    /// runs one turn at a time, so a start of another turn ends the open one.
     fn apply_turn_start(
         &mut self,
         scene: &mut SceneState,
@@ -858,12 +875,13 @@ impl Reducer {
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
         };
-        if let Some(open) = superseded {
-            let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
-            self.end_item(scene, agent_id, resolved, true, now);
-        }
+        let ends_item = superseded.is_some();
+        let resolved = superseded
+            .is_some_and(|open| self.close_turn(agent_id, Some(&open), End::Applied))
+            | (self.corr.action_requests).answer(agent_id, Seen::TurnStart);
+        self.end_item(scene, agent_id, resolved, ends_item, now);
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
-            fsm::enter_turn(slot, now);
+            fsm::enter_work(slot, now);
         }
     }
 
@@ -879,7 +897,7 @@ impl Reducer {
     ) {
         let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
             if brackets_turns(slot) {
-                Brackets::OneStream
+                Brackets::InOrder
             } else {
                 Brackets::Split
             }
@@ -940,12 +958,12 @@ impl Reducer {
     }
 
     /// What `slot`'s settle lands on: its newest call still in flight, a Task
-    /// included, or its open turn where its source shows one.
+    /// included, or its run or open turn where its source shows one.
     fn settle_ctx(&self, slot: &AgentSlot) -> SettleCtx {
         let id = &slot.agent_id;
         SettleCtx {
             in_flight: self.corr.calls.newest_in_flight(id),
-            turn_shown: brackets_turns(slot) && self.corr.turns.open(id).is_some(),
+            at_work: is_one_run(slot) || brackets_turns(slot) && self.corr.turns.open(id).is_some(),
         }
     }
 
@@ -1077,22 +1095,39 @@ impl Reducer {
         scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, now);
     }
 
-    /// The `ProofOfLife` arm — #220: refresh the sweep exemption, and NOTHING
-    /// else. No registration (this only vouches for already-visible slots),
-    /// no state change, no `last_event_at` refresh. An exiting slot is left
-    /// alone so the vouch can't tug against SessionEnd/cascade_exit.
-    fn apply_proof_of_life(&mut self, scene: &SceneState, agent_id: AgentId, now: SystemTime) {
+    /// The `ProofOfLife` arm — #220: refresh the sweep exemption, end a turn
+    /// whose CLI rests, and NOTHING else. No registration (this only vouches for
+    /// already-visible slots), no other state change or `last_event_at` refresh.
+    /// An exiting slot is left alone so the vouch can't tug against
+    /// SessionEnd/cascade_exit.
+    fn apply_proof_of_life(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        idle: bool,
+        now: SystemTime,
+    ) {
         if scene
             .agents
             .get(&agent_id)
             .is_some_and(|s| s.exiting_at.is_none())
         {
             self.corr.recent_proof_of_life.insert(agent_id, now);
+            let over = self.corr.turns.poll(agent_id).filter(|_| idle);
+            if let Some(turn) = over {
+                self.apply_turn_end(scene, agent_id, Some(turn), now);
+            }
         }
     }
 
     /// The `ParentLink` arm.
-    fn apply_parent_link(&mut self, scene: &mut SceneState, agent_id: AgentId, parent: AgentId) {
+    fn apply_parent_link(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        parent: AgentId,
+        now: SystemTime,
+    ) {
         let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
@@ -1105,7 +1140,7 @@ impl Reducer {
             return;
         };
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            link_existing(&mut self.corr, slot, parent);
+            link_child(&mut self.corr, slot, parent, now);
         }
     }
 
@@ -1378,7 +1413,7 @@ impl Reducer {
             .get_mut(&agent_id)
             .expect("Verdict::Enrich is returned only for an existing slot");
         if let Some(p) = parent_id {
-            link_existing(&mut self.corr, slot, p);
+            link_child(&mut self.corr, slot, p, now);
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
@@ -1403,7 +1438,7 @@ impl Reducer {
         // `recent_proof_of_life` deliberately SURVIVES a resurrect.
         self.remove_agent_correlation(&agent_id);
         if let Some(p) = slot.parent_id {
-            self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
+            link_child(&mut self.corr, slot, p, now);
         }
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));
@@ -1436,10 +1471,11 @@ impl Reducer {
         parent: Option<AgentId>,
         now: SystemTime,
     ) -> &'s mut AgentSlot {
+        let slot = self.register_slot(scene, id, ctx, parent, now);
         if let Some(p) = parent {
-            self.corr.link_applied_parent(id, p, LinkedLife::Live);
+            link_child(&mut self.corr, slot, p, now);
         }
-        self.register_slot(scene, id, ctx, parent, now)
+        slot
     }
 
     /// The slot-creation half of the `SessionStart` and `Identity` arms, so both

@@ -812,7 +812,10 @@ fn a_resurrect_drops_its_requests_but_keeps_proof_of_life() {
     );
     r.apply(
         &mut scene,
-        AgentEvent::ProofOfLife { agent_id: id },
+        AgentEvent::ProofOfLife {
+            agent_id: id,
+            idle: false,
+        },
         t0 + Duration::from_secs(3),
         Transport::Hook,
     );
@@ -1028,7 +1031,10 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
         );
         r.apply(
             &mut scene,
-            AgentEvent::ProofOfLife { agent_id: a },
+            AgentEvent::ProofOfLife {
+                agent_id: a,
+                idle: false,
+            },
             now,
             Transport::Hook,
         );
@@ -1062,10 +1068,10 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             now,
             Transport::Hook,
         );
-        // A turn-bracketing session whose transcript is live work, so the turn
-        // and caught-up maps fill too. Its call and reading carry the one copy
-        // every session re-reads, as forks do: an id outlives its last reader
-        // by `COPY_RETENTION`, longer than this stream.
+        // A turn-bracketing session whose transcript is live work and whose probe
+        // answers in its turn, so the turn and caught-up maps fill too. Its call
+        // and reading carry the one copy every session re-reads, as forks do: an
+        // id outlives its last reader by `COPY_RETENTION`, longer than this stream.
         let c = AgentId::from_parts("codex", &format!("c{i}"));
         let copy = || Some(crate::source::CopyId::new("fork-copy"));
         let turn = crate::state::TurnKey::Id(format!("t{i}").into());
@@ -1091,6 +1097,13 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 AgentEvent::TurnStart {
                     agent_id: c,
                     turn: turn.clone(),
+                },
+                Transport::Jsonl,
+            ),
+            (
+                AgentEvent::ProofOfLife {
+                    agent_id: c,
+                    idle: false,
                 },
                 Transport::Jsonl,
             ),
@@ -1413,7 +1426,10 @@ fn a_sweep_seats_only_when_a_slot_leaves() {
     for _ in 0..APPLIES {
         r.apply(
             &mut scene,
-            AgentEvent::ProofOfLife { agent_id: unseated },
+            AgentEvent::ProofOfLife {
+                agent_id: unseated,
+                idle: false,
+            },
             t0,
             Transport::Hook,
         );
@@ -1428,7 +1444,10 @@ fn a_sweep_seats_only_when_a_slot_leaves() {
     let walked_out = t0 + EXIT_GRACE_WINDOW + Duration::from_secs(1);
     r.apply(
         &mut scene,
-        AgentEvent::ProofOfLife { agent_id: unseated },
+        AgentEvent::ProofOfLife {
+            agent_id: unseated,
+            idle: false,
+        },
         walked_out,
         Transport::Hook,
     );

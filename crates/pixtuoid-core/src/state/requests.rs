@@ -21,6 +21,7 @@ pub(crate) enum Seen<'a> {
     /// A call or a question ended: the id it names, or `None` where its wire
     /// names none (`source/reasonix.rs`'s).
     End(Option<&'a str>),
+    TurnStart,
     TurnEnd(Closing<'a>),
     /// A Task's end that drained it.
     Drained(&'a str),
@@ -144,6 +145,9 @@ impl ActionRequest {
             }
             // Reasonix: its prompt and its tool's end both name no call.
             Seen::End(None) => !self.has_id(),
+            // Raised at rest, as Claude Code's notice that a usage limit passed
+            // is (<https://code.claude.com/docs/en/hooks#notification>).
+            Seen::TurnStart => self.turns.is_none(),
             Seen::TurnEnd(closing) => closing.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
                 matches!(&self.binding, Binding::Id { id, .. } if **id == **c)
@@ -566,7 +570,7 @@ mod tests {
         for start in starts {
             turns.start(id(), TurnKey::clone(start));
         }
-        let end = turns.end(id(), turn, Brackets::OneStream);
+        let end = turns.end(id(), turn, Brackets::InOrder);
         let turn = turn.cloned();
         Ended { turns, turn, end }
     }
@@ -574,7 +578,7 @@ mod tests {
     impl Ended {
         /// `turn`'s end comes next, with no start ahead of it.
         fn then(mut self, turn: &TurnKey) -> Self {
-            self.end = self.turns.end(id(), Some(turn), Brackets::OneStream);
+            self.end = self.turns.end(id(), Some(turn), Brackets::InOrder);
             self.turn = Some(turn.clone());
             self
         }

@@ -1046,6 +1046,7 @@ pub pixtuoid_core::source::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::
 pub pixtuoid_core::source::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::ProofOfLife
 pub pixtuoid_core::source::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::ProofOfLife::idle: bool
 pub pixtuoid_core::source::AgentEvent::Rename
 pub pixtuoid_core::source::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Rename::label: alloc::string::String
@@ -1077,6 +1078,9 @@ pub pixtuoid_core::source::AgentEvent::ToolUseStart::tool_use_id: core::option::
 pub pixtuoid_core::source::AgentEvent::TurnEnd
 pub pixtuoid_core::source::AgentEvent::TurnEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnEnd::turn: core::option::Option<pixtuoid_core::state::TurnKey>
+pub pixtuoid_core::source::AgentEvent::TurnGoesOn
+pub pixtuoid_core::source::AgentEvent::TurnGoesOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::TurnGoesOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::TurnNamed
 pub pixtuoid_core::source::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
@@ -1914,6 +1918,7 @@ pub pixtuoid_core::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ProofOfLife
 pub pixtuoid_core::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::ProofOfLife::idle: bool
 pub pixtuoid_core::AgentEvent::Rename
 pub pixtuoid_core::AgentEvent::Rename::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Rename::label: alloc::string::String
@@ -1945,6 +1950,9 @@ pub pixtuoid_core::AgentEvent::ToolUseStart::tool_use_id: core::option::Option<a
 pub pixtuoid_core::AgentEvent::TurnEnd
 pub pixtuoid_core::AgentEvent::TurnEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnEnd::turn: core::option::Option<pixtuoid_core::state::TurnKey>
+pub pixtuoid_core::AgentEvent::TurnGoesOn
+pub pixtuoid_core::AgentEvent::TurnGoesOn::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::TurnGoesOn::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::TurnNamed
 pub pixtuoid_core::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey

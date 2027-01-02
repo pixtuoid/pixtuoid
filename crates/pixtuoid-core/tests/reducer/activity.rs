@@ -1614,15 +1614,18 @@ fn a_turnless_grok_report_settles_the_session() {
     }
 }
 
+/// A hook's request can be heard ahead of the transcript's start of its turn.
 #[test]
 fn a_turn_start_leaves_a_standing_request_to_its_answer() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let id = codex(&mut r, &mut scene, t0);
+    let mut keys = RequestKeys::default();
+    keys.turn = Some(pixtuoid_core::state::TurnKey::Id("t1".into()));
     apply(
         &mut r,
         &mut scene,
-        AgentEvent::user_action_request(id, None, RequestKeys::default()),
+        AgentEvent::user_action_request(id, None, keys),
         t0,
         Transport::Hook,
     );

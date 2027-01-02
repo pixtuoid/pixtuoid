@@ -201,6 +201,14 @@ pub enum AgentEvent {
         /// The turn.
         turn: TurnKey,
     },
+    /// The agent works in a turn, which runs on even where its end was heard:
+    /// another hook can block Claude Code's `Stop`.
+    TurnGoesOn {
+        /// The agent that works.
+        agent_id: AgentId,
+        /// The turn.
+        turn: TurnKey,
+    },
     /// The agent's foreground work ended: its turn, or a wait outside one
     /// (codewhale `session_idle`). It names no call.
     TurnEnd {
@@ -348,13 +356,18 @@ pub enum AgentEvent {
         as_child: bool,
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
-    /// id the probe currently vouches for. The reducer ONLY refreshes a
-    /// sweep-exemption timestamp for an existing, non-exiting slot — it must
-    /// never create a slot, never touch activity state, and never refresh
-    /// `last_event_at` (the label/back-fill logic stays driven by real events).
+    /// id the probe currently vouches for. The reducer refreshes a
+    /// sweep-exemption timestamp for an existing, non-exiting slot, and ends the
+    /// turn `idle` says is over as a `TurnEnd` would. It must change nothing else:
+    /// create no slot, touch no activity state and refresh no `last_event_at` (the
+    /// label/back-fill logic stays driven by real events).
     ProofOfLife {
         /// The vouched-live agent whose sweep-exemption to refresh.
         agent_id: AgentId,
+        /// Whether its CLI says that no turn of it runs: it ends the one open at
+        /// this poll and the last, whose end no hook told.
+        #[serde(default)]
+        idle: bool,
     },
     /// Identity context a hook decoder attaches ahead of a hook event that may
     /// be its session's first sight (an activity event or a turn end), or after
@@ -734,6 +747,7 @@ impl AgentEvent {
             AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
+            AgentEvent::TurnGoesOn { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
             AgentEvent::TurnNamed { agent_id, .. } => *agent_id,
             AgentEvent::UserActionRequest { agent_id, .. } => *agent_id,
@@ -764,6 +778,7 @@ impl AgentEvent {
             | AgentEvent::ToolUseEnd { .. }
             | AgentEvent::ToolUsePending { .. }
             | AgentEvent::TurnStart { .. }
+            | AgentEvent::TurnGoesOn { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
@@ -833,6 +848,7 @@ impl AgentEvent {
                 }
             },
             AgentEvent::TurnStart { agent_id: _, turn }
+            | AgentEvent::TurnGoesOn { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
             AgentEvent::TurnEnd { agent_id: _, turn } => (None, turn.as_mut()),
             AgentEvent::Usage {
