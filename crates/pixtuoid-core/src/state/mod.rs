@@ -79,9 +79,10 @@ pub enum ToolKind {
 pub enum ActivityState {
     /// Nothing the wire shows in flight.
     Idle,
-    /// Working: an item runs, or its open turn shows.
+    /// Working: an item runs, its open turn shows, or it is a child shown at work
+    /// for its whole run.
     Running {
-        /// The work in flight; `None` while an open turn shows none.
+        /// The work in flight; `None` between items.
         item: Option<ToolUse>,
     },
     /// Blocked on a permission/input prompt.

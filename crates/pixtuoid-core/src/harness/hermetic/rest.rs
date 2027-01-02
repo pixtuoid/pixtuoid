@@ -1,5 +1,5 @@
 //! Claude Code's registry through a run, which alone ends a turn no hook ends
-//! (`source/cc_probe.rs`) and which no page documents: the recorder logs each change
+//! (`source/cc_probe.rs`) and whose keys no page documents: the recorder logs each change
 //! of what pixtuoid reads in it, and the verdict holds them to the run's turns. The
 //! live pixtuoid polls too seldom for a run to show it.
 

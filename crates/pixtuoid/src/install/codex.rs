@@ -115,7 +115,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
             "statusMessage": "pixtuoid visualizer",
         }]
     });
-    host_plugin::render_hooks(CODEX_EVENTS, &group)
+    host_plugin::render_hooks(CODEX_EVENTS, |_| group.clone())
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {

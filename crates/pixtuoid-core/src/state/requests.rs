@@ -573,7 +573,7 @@ mod tests {
         for start in starts {
             turns.start(id(), TurnKey::clone(start));
         }
-        let end = turns.end(id(), turn, Brackets::OneStream);
+        let end = turns.end(id(), turn, Brackets::InOrder);
         let turn = turn.cloned();
         Ended { turns, turn, end }
     }
@@ -581,7 +581,7 @@ mod tests {
     impl Ended {
         /// `turn`'s end comes next, with no start ahead of it.
         fn then(mut self, turn: &TurnKey) -> Self {
-            self.end = self.turns.end(id(), Some(turn), Brackets::OneStream);
+            self.end = self.turns.end(id(), Some(turn), Brackets::InOrder);
             self.turn = Some(turn.clone());
             self
         }

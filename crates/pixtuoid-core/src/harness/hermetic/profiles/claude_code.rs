@@ -402,7 +402,7 @@ pub(crate) const PROFILE: Profile = Profile {
     live: None,
     daemon: None,
     server_stop: None,
-    // Each way a turn can end has its own hook
+    // Each of these has its own hook
     // (<https://code.claude.com/docs/en/hooks#hook-lifecycle>).
     turn_exits: Some(TurnExits {
         finished: TurnExit {

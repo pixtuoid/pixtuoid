@@ -75,10 +75,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         hook: Some(HookDecoding::Shared {
             tool_id_key: ToolIdKey::ToolUse,
-            // They swap the event's SUBJECT (child AgentId ≠ session AgentId),
-            // mark a dispatch whose result runs on as background ahead of its end
-            // (`runs_on`), and read a `Notification` by its type, which the shared
-            // arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
         }),
@@ -98,7 +94,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
             // It waits for each hook but a prompt's, which starts nothing once its
-            // turn is over. The exits with no hook of their own (a refused prompt,
+            // turn is over, and an `Interrupt`, whose turn the next one's start has
+            // closed by then. The exits with no hook of their own (a refused prompt,
             // an Esc ahead of its hooks' end, a hook's `continue: false`) are the
             // registry's to tell (`cc_probe`), on unix alone.
             brackets_turns: true,
@@ -200,10 +197,7 @@ fn in_its_turn(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
             }
             return Ok(evs);
         }
-        "Stop" | "StopFailure" | "Interrupt" => Some(match turn {
-            Some(turn) => AgentEvent::keyed_turn_end(agent_id, turn),
-            None => AgentEvent::turn_end(agent_id),
-        }),
+        "Stop" | "StopFailure" | "Interrupt" => Some(AgentEvent::TurnEnd { agent_id, turn }),
         _ => return Ok(None),
     };
     let identity = hook_identity(agent_id, hook.source, session, hook.obj);
@@ -1516,17 +1510,15 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_shows_from_its_prompt_to_its_end_whichever_it_is() {
+    fn a_turn_shows_from_its_prompt_to_its_end() {
         let mut session = Session::new();
         session.rests("no prompt yet");
-        for (turn, end) in [("p1", "Stop"), ("p2", "StopFailure"), ("p3", "Interrupt")] {
-            session.hook("UserPromptSubmit", Some(turn));
-            session.works(turn);
-            session.calls(turn, turn);
-            session.works("between its calls");
-            session.hook(end, Some(turn));
-            session.rests(end);
-        }
+        session.hook("UserPromptSubmit", Some("p1"));
+        session.works("its prompt");
+        session.calls("t1", "p1");
+        session.works("between its calls");
+        session.hook("Stop", Some("p1"));
+        session.rests("its end");
     }
 
     /// The prompt's hook runs in the background, so a short turn's end can be heard
@@ -1559,19 +1551,6 @@ mod tests {
         }
         session.hook("Stop", Some("p1"));
         session.rests("its last stop");
-    }
-
-    /// A prompt queued in a turn, whose hook names that turn, runs in one of its own
-    /// that no prompt's hook starts.
-    #[test]
-    fn an_end_closes_no_newer_turn_and_every_older_one() {
-        let mut session = Session::new();
-        session.hook("UserPromptSubmit", Some("p1"));
-        session.hook("UserPromptSubmit", Some("p2"));
-        session.hook("Stop", Some("p1"));
-        session.works("an older turn's end");
-        session.hook("Stop", Some("p3"));
-        session.rests("the end of a turn queued in this one, which Ctrl+Enter cut short");
     }
 
     /// A refused prompt, an Esc before its hooks are done and a hook's

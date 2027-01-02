@@ -147,8 +147,9 @@ struct IdentityCtx<'a> {
 }
 
 /// Link `slot` under the `parent` [`Reducer::resolve_parent_link`] returned,
-/// recording the link, and show a child that is one run ([`is_one_run`]) at work:
-/// the one write every arm that links a slot applies.
+/// recording the link, and show a child that is one run ([`is_one_run`]) at work.
+/// Every arm that links a slot goes through it; [`Reducer::register_slot`] has
+/// already written a new slot's `parent_id`.
 fn link_child(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId, now: SystemTime) {
     slot.parent_id = Some(parent);
     let life = if slot.exiting_at.is_some() {
@@ -845,10 +846,10 @@ impl Reducer {
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
-    /// The `TurnStart` arm: the turn scopes the agent's later requests and
-    /// calls, and on a source that brackets its turns an Idle agent works. A
-    /// thread runs one turn at a time, so a start of another turn ends the open
-    /// one.
+    /// The `TurnStart` arm, and `TurnGoesOn`'s once its turn is reopened: the turn
+    /// scopes the agent's later requests and calls, it ends a request raised in no
+    /// turn, and on a source that brackets its turns an Idle agent works. A thread
+    /// runs one turn at a time, so a start of another turn ends the open one.
     fn apply_turn_start(
         &mut self,
         scene: &mut SceneState,
@@ -878,7 +879,7 @@ impl Reducer {
             }
             self.revive_in_place(scene, agent_id, now);
         }
-        let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn.clone()) else {
+        let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
         };
         let ends_item = superseded.is_some();
@@ -903,7 +904,7 @@ impl Reducer {
     ) {
         let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
             if brackets_turns(slot) {
-                Brackets::OneStream
+                Brackets::InOrder
             } else {
                 Brackets::Split
             }

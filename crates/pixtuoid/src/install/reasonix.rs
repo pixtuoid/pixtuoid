@@ -227,7 +227,8 @@ pub(crate) fn render_manifest(hook_cmd: &str) -> Result<String> {
         "description": "pixtuoid visualizer",
     });
     let mut doc = manifest();
-    doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
+    doc["contributes"] =
+        json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, |_| entry.clone()) });
     Ok(serde_json::to_string_pretty(&doc)?)
 }
 

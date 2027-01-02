@@ -218,29 +218,28 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
-    let mut hooks = host_plugin::hooks_map(EVENTS, &managed_entry(hook_cmd));
-    // Claude Code holds a prompt until its hooks return, but for one that runs in
-    // the background (<https://code.claude.com/docs/en/hooks#how-async-hooks-execute>).
-    hooks[PROMPT][0]["hooks"][0]["async"] = json!(true);
-    Ok(serde_json::to_string_pretty(&json!({ "hooks": hooks }))?)
+    host_plugin::render_hooks(EVENTS, |event| managed_entry(hook_cmd, event))
 }
 
 /// The one place Claude's nested per-event shape lives. `args` makes the hook exec form:
 /// "`command` is resolved as an executable and spawned directly with `args` as the
 /// argument vector, with no shell involved"
 /// (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so no path needs quoting.
-fn managed_entry(shim: &str) -> Value {
-    json!({
-        "matcher": ".*",
-        "hooks": [{
-            "type": "command",
-            "command": shim,
-            "args": [
-                crate::install::hook_cmd::SOURCE_FLAG.trim(),
-                pixtuoid_core::source::claude_code::SOURCE_NAME,
-            ],
-        }]
-    })
+fn managed_entry(shim: &str, event: &str) -> Value {
+    let mut hook = json!({
+        "type": "command",
+        "command": shim,
+        "args": [
+            crate::install::hook_cmd::SOURCE_FLAG.trim(),
+            pixtuoid_core::source::claude_code::SOURCE_NAME,
+        ],
+    });
+    if event == PROMPT {
+        // Claude Code holds a prompt until its hooks return, but for one that runs in
+        // the background (<https://code.claude.com/docs/en/hooks#how-async-hooks-execute>).
+        hook["async"] = json!(true);
+    }
+    json!({ "matcher": ".*", "hooks": [hook] })
 }
 
 #[cfg(test)]
@@ -353,7 +352,7 @@ mod tests {
     fn each_hook_runs_the_shim_with_no_shell() {
         let shim = "/Users/Jane Doe/bin/pixtuoid-hook";
         assert_eq!(
-            managed_entry(shim)["hooks"],
+            managed_entry(shim, "Stop")["hooks"],
             json!([{ "type": "command", "command": shim, "args": ["--source", "claude-code"] }])
         );
     }

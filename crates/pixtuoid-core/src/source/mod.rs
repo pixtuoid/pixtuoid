@@ -360,9 +360,9 @@ pub enum AgentEvent {
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
     /// id the probe currently vouches for. The reducer refreshes a
-    /// sweep-exemption timestamp for an existing, non-exiting slot and ends the
-    /// turn `idle` says is over — it must never create a slot, never touch
-    /// activity state otherwise, nor then refresh `last_event_at` (the
+    /// sweep-exemption timestamp for an existing, non-exiting slot, and ends the
+    /// turn `idle` says is over as a `TurnEnd` would. It must change nothing else:
+    /// create no slot, touch no activity state and refresh no `last_event_at` (the
     /// label/back-fill logic stays driven by real events).
     ProofOfLife {
         /// The vouched-live agent whose sweep-exemption to refresh.

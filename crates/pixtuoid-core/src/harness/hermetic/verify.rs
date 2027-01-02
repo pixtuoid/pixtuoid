@@ -1144,12 +1144,13 @@ fn bracketed(
     }
 }
 
-/// The turns `events` start that none of them ends, by agent and key.
-pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> Vec<String> {
+/// The turns `events` open that none of them ends, by agent and key.
+pub(crate) fn unclosed_turns(events: &[AgentEvent]) -> BTreeSet<String> {
     events
         .iter()
         .filter_map(|e| match e {
-            AgentEvent::TurnStart { agent_id, turn } => Some((agent_id, turn)),
+            AgentEvent::TurnStart { agent_id, turn }
+            | AgentEvent::TurnGoesOn { agent_id, turn } => Some((agent_id, turn)),
             _ => None,
         })
         .filter(|(agent, key)| {

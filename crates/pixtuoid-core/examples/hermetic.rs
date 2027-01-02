@@ -60,6 +60,7 @@ mod run {
         capture_workspace, capture_workspace_tail, repo_root, required_version_probe,
         version_answer, wait_until,
     };
+    use pixtuoid_core::source::claude_code;
     use semver::Version;
 
     /// How long one read from aimock may hang.
@@ -1878,6 +1879,18 @@ mod run {
             self.var_os(key).map(PathBuf::from)
         }
 
+        /// Where `p`'s CLI registers its sessions, if pixtuoid reads that: Claude
+        /// Code's, on unix alone.
+        fn registry(&self, p: &Profile) -> std::io::Result<Option<PathBuf>> {
+            if !cfg!(unix) || p.source != claude_code::SOURCE_NAME {
+                return Ok(None);
+            }
+            let home = p.descriptor().home_env.and_then(|home| self.var(home));
+            home.and_then(|home| claude_code::registry_dir(&home.join("projects")))
+                .map(Some)
+                .ok_or_else(|| std::io::Error::other("Claude Code's registry is not sandboxed"))
+        }
+
         fn var_os(&self, key: &str) -> Option<&OsString> {
             self.env.var_os(key)
         }
@@ -2132,14 +2145,10 @@ mod run {
             .args(Invocation::plan_args(&plan_file))
             .stdout(log(dir, RECORDER_LOG)?)
             .stderr(log(dir, RECORDER_LOG)?);
-        // The registry pixtuoid reads, on unix alone.
-        let registry = (cfg!(unix) && p.source == "claude-code")
-            .then(|| sandbox.var("CLAUDE_CONFIG_DIR"))
-            .flatten();
-        let recorder = match registry {
+        let recorder = match sandbox.registry(p)? {
             None => recorder.status()?,
-            Some(home) => {
-                let (sessions, mut rests) = (home.join("sessions"), log(dir, REST_LOG)?);
+            Some(sessions) => {
+                let mut rests = log(dir, REST_LOG)?;
                 let done = AtomicBool::new(false);
                 std::thread::scope(|s| {
                     let logs = s.spawn(|| log_rests(&sessions, &done, &mut rests));

@@ -422,7 +422,7 @@ impl DeskLights {
 pub(crate) enum ScreenWork {
     /// Its turn's item: a call of this tool.
     ToolUse(ToolKind),
-    /// Its open turn, between items.
+    /// Between items.
     Turn,
 }
 

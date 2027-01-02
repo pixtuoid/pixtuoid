@@ -522,8 +522,8 @@ pub struct Profile {
     pub(crate) turn_exits: Option<TurnExits>,
 }
 
-/// Every in-process exit of a turn: one added here is one each source that
-/// brackets its turns owes a recording of.
+/// The exits of a turn that its source's wire tells: one added here is one each
+/// source that brackets its turns owes a recording of.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TurnExits {
     /// The model finished its answer.
@@ -1873,9 +1873,12 @@ mod tests {
         exits
             .iter()
             .filter(|e| {
-                [line.get("hook_event_name"), typed.get("type")]
-                    .iter()
-                    .any(|name| name.and_then(Value::as_str) == Some(e.exit))
+                [
+                    line.get(crate::source::decoder::HOOK_EVENT_NAME),
+                    typed.get("type"),
+                ]
+                .iter()
+                .any(|name| name.and_then(Value::as_str) == Some(e.exit))
             })
             .filter(|e| {
                 e.with

@@ -3,7 +3,7 @@
 //! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnGoesOn`],
 //! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one
 //! turn at a time, so a start of another turn proves the open one ended, and so does
-//! another turn's end where both brackets come in order ([`Brackets::OneStream`]).
+//! another turn's end where no end is heard late ([`Brackets::InOrder`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
 //! [`AgentEvent::TurnGoesOn`]: crate::AgentEvent::TurnGoesOn
@@ -18,10 +18,11 @@ use crate::state::TurnKey;
 /// How an agent's turn brackets reach the ledger (`SourceCaps::brackets_turns`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Brackets {
-    /// Its starts and ends come in order, as on one stream.
-    OneStream,
-    /// Its starts and ends reach the ledger in no order between them: on two
-    /// transports, or on hooks the listener serves concurrently (grok's).
+    /// An end is heard before any newer turn's start, so another turn's end proves
+    /// the open one over.
+    InOrder,
+    /// An end can be heard past a newer turn's start: on two transports, or on
+    /// hooks the listener serves concurrently (grok's).
     Split,
 }
 
@@ -207,7 +208,7 @@ impl TurnLedger {
             }
             // The stream is in order, so another turn's end proves the open
             // one ended.
-            Some(open) if brackets == Brackets::OneStream => {
+            Some(open) if brackets == Brackets::InOrder => {
                 self.close(id, open);
                 End::Applied
             }
@@ -412,7 +413,7 @@ mod tests {
         );
         assert_eq!(turns.open(&id()), Some(&key("a")));
         assert_eq!(
-            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            turns.end(id(), Some(&key("a")), Brackets::InOrder),
             End::Applied
         );
         assert_eq!(turns.open(&id()), None);
@@ -441,11 +442,11 @@ mod tests {
     }
 
     #[test]
-    fn an_end_of_another_turn_on_one_stream_implies_the_open_one_ended() {
+    fn an_end_of_another_turn_on_in_order_implies_the_open_one_ended() {
         let mut turns = TurnLedger::default();
         turns.start(id(), key("a"));
         assert_eq!(
-            turns.end(id(), Some(&key("b")), Brackets::OneStream),
+            turns.end(id(), Some(&key("b")), Brackets::InOrder),
             End::Applied
         );
         assert_eq!(turns.open(&id()), None);
@@ -472,12 +473,12 @@ mod tests {
     fn an_end_with_no_turn_open_applies_once() {
         let mut turns = TurnLedger::default();
         assert_eq!(
-            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            turns.end(id(), Some(&key("a")), Brackets::InOrder),
             End::StartUnseen,
             "the stream's current turn"
         );
         assert_eq!(
-            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            turns.end(id(), Some(&key("a")), Brackets::InOrder),
             End::Stale
         );
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
@@ -487,10 +488,10 @@ mod tests {
     fn a_replayed_end_of_a_closed_turn_leaves_the_open_one() {
         let mut turns = TurnLedger::default();
         turns.start(id(), key("a"));
-        turns.end(id(), Some(&key("a")), Brackets::OneStream);
+        turns.end(id(), Some(&key("a")), Brackets::InOrder);
         turns.start(id(), key("b"));
         assert_eq!(
-            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            turns.end(id(), Some(&key("a")), Brackets::InOrder),
             End::Stale
         );
         assert_eq!(turns.open(&id()), Some(&key("b")));
@@ -499,9 +500,9 @@ mod tests {
     #[test]
     fn an_end_naming_no_turn_ends_the_open_one() {
         let mut turns = TurnLedger::default();
-        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
+        assert_eq!(turns.end(id(), None, Brackets::InOrder), End::Applied);
         turns.start(id(), key("a"));
-        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
+        assert_eq!(turns.end(id(), None, Brackets::InOrder), End::Applied);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
     }
 
@@ -509,7 +510,7 @@ mod tests {
     fn a_closed_turn_refuses_its_replay_until_its_slot_goes() {
         let mut turns = TurnLedger::default();
         turns.start(id(), key("a"));
-        turns.end(id(), Some(&key("a")), Brackets::OneStream);
+        turns.end(id(), Some(&key("a")), Brackets::InOrder);
         turns.start(id(), key("b"));
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
         turns.end_life(id());
@@ -560,7 +561,7 @@ mod tests {
         let mut turns = TurnLedger::default();
         turns.start(id(), TurnKey::Seq(5));
         assert_eq!(
-            turns.end(id(), Some(&TurnKey::Seq(3)), Brackets::OneStream),
+            turns.end(id(), Some(&TurnKey::Seq(3)), Brackets::InOrder),
             End::Stale
         );
         assert_eq!(turns.open(&id()), Some(&TurnKey::Seq(5)));
@@ -572,7 +573,7 @@ mod tests {
         let mut turns = TurnLedger::default();
         turns.start(id(), TurnKey::Seq(5));
         assert_eq!(
-            turns.end(id(), Some(&TurnKey::Seq(7)), Brackets::OneStream),
+            turns.end(id(), Some(&TurnKey::Seq(7)), Brackets::InOrder),
             End::Applied
         );
         assert_eq!(turns.start(id(), TurnKey::Seq(6)), Start::Stale);
@@ -583,13 +584,13 @@ mod tests {
     fn a_seq_end_older_than_the_newest_with_no_turn_open_is_closed_only() {
         let mut turns = TurnLedger::default();
         turns.start(id(), TurnKey::Seq(5));
-        turns.end(id(), Some(&TurnKey::Seq(5)), Brackets::OneStream);
+        turns.end(id(), Some(&TurnKey::Seq(5)), Brackets::InOrder);
         assert_eq!(
-            turns.end(id(), Some(&TurnKey::Seq(3)), Brackets::OneStream),
+            turns.end(id(), Some(&TurnKey::Seq(3)), Brackets::InOrder),
             End::Stale
         );
         assert_eq!(
-            turns.end(id(), Some(&TurnKey::Seq(9)), Brackets::OneStream),
+            turns.end(id(), Some(&TurnKey::Seq(9)), Brackets::InOrder),
             End::StartUnseen,
             "a newer turn"
         );
@@ -620,7 +621,7 @@ mod tests {
         assert_eq!(turns.named(&id()), Some(&key("b")));
         assert_eq!(turns.open(&id()), Some(&key("a")), "the open turn closed");
         assert_eq!(
-            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            turns.end(id(), Some(&key("a")), Brackets::InOrder),
             End::Applied,
             "the open turn's own end no longer applies"
         );
@@ -640,15 +641,6 @@ mod tests {
         turns.name(id(), key("c"));
         turns.retain(|_| false);
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
-    }
-
-    #[test]
-    fn a_polled_turn_goes_with_the_slot() {
-        let mut turns = TurnLedger::default();
-        turns.start(id(), key("a"));
-        assert_eq!(turns.poll(id()), None, "opened since the last poll");
-        turns.retain(|_| false);
-        assert_eq!(turns.len(), 0);
     }
 
     /// The transcript alone opens a turn that fires no prompt hook.
@@ -706,9 +698,9 @@ mod tests {
         #[test]
         fn the_ledger_never_reopens_or_loses_a_turn(
             ops in proptest::collection::vec(op(), 0..32),
-            one_stream in any::<bool>(),
+            in_order in any::<bool>(),
         ) {
-            let brackets = if one_stream { Brackets::OneStream } else { Brackets::Split };
+            let brackets = if in_order { Brackets::InOrder } else { Brackets::Split };
             let mut turns = TurnLedger::default();
             for op in ops {
                 let before = turns.open(&id()).cloned();
@@ -761,7 +753,7 @@ mod tests {
                     }
                     Op::End(k) => {
                         let k = k.map(u64::from);
-                        turns.end(id(), k.map(TurnKey::Seq).as_ref(), Brackets::OneStream);
+                        turns.end(id(), k.map(TurnKey::Seq).as_ref(), Brackets::InOrder);
                         oracle.end(k);
                     }
                 }

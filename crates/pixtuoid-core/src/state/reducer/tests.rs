@@ -1068,8 +1068,8 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             now,
             Transport::Hook,
         );
-        // A turn-bracketing session whose transcript is live work, so the turn
-        // and caught-up maps fill too. Its call and reading carry the one copy
+        // A turn-bracketing session whose transcript is live work and whose probe
+        // answers in its turn, so the turn and caught-up maps fill too. Its call and reading carry the one copy
         // every session re-reads, as forks do: an id outlives its last reader
         // by `COPY_RETENTION`, longer than this stream.
         let c = AgentId::from_parts("codex", &format!("c{i}"));
@@ -1097,6 +1097,13 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
                 AgentEvent::TurnStart {
                     agent_id: c,
                     turn: turn.clone(),
+                },
+                Transport::Jsonl,
+            ),
+            (
+                AgentEvent::ProofOfLife {
+                    agent_id: c,
+                    idle: false,
                 },
                 Transport::Jsonl,
             ),
