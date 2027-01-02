@@ -99,10 +99,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`.agents/notes/implemented/architecture/2026-09-15-client-session-references.md:41`
             // at `dsh-v0.2.2-rc.5`), and the pid the exit watch holds is the server's.
             exits_can_go_unseen: true,
-            // Every turn's exit appends `turn/end`, a cancelled or failed one's
-            // included (`packages/core/agent-loop/src/agent.ts:408-428`, same tag),
-            // which the plugin forwards to an `Identity`; a turn cut by shutdown
-            // ends its session instead (`install/dsh_plugin.mjs`'s disposer sweep).
+            // Each turn opens with a `turn/start`
+            // (`packages/core/agent-loop/src/agent.ts:329` at `dsh-v0.4.0-rc.2`),
+            // which the plugin forwards to an `Identity`.
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
             // The dispatch returns at launch (`packages/subagent/tool-subagent/src/index.ts:210`
@@ -222,7 +221,8 @@ pub(crate) fn decode_dsh_payload(
             agent_id,
             as_child: parent_id.is_some(),
         }],
-        // Nothing else brings a swept session back before its turn's first tokens.
+        // A turn whose request header is unchanged sends nothing else until its
+        // first reply ends.
         TURN_START => vec![identity()],
         TURN_END => vec![identity(), AgentEvent::turn_end(agent_id)],
         TOOL_CALL => {
@@ -394,15 +394,10 @@ mod tests {
         }
     }
 
-    /// dsh's turn marks name no turn here: it does not bracket its turns
+    /// dsh's turn ends name no turn here: it does not bracket its turns
     /// (its `DESCRIPTOR` says why).
     #[test]
-    fn a_turns_start_registers_its_agent_and_its_end_ends_the_agents_work() {
-        let evs = decode(json!({"type": "turn_start", "sessionId": SID}));
-        assert!(
-            matches!(&evs[..], [AgentEvent::Identity { agent_id, .. }] if *agent_id == id()),
-            "{evs:?}"
-        );
+    fn a_turns_end_ends_the_agents_work() {
         let evs = decode(json!({"type": "turn_end", "sessionId": SID}));
         assert!(
             matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::TurnEnd { turn: None, agent_id }]

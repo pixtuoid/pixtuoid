@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn an_end_of_another_turn_on_in_order_implies_the_open_one_ended() {
+    fn an_end_of_another_turn_in_order_implies_the_open_one_ended() {
         let mut turns = TurnLedger::default();
         turns.start(id(), key("a"));
         assert_eq!(
@@ -693,8 +693,8 @@ mod tests {
         /// Over any bracket sequence of opaque ids: an open turn is never a
         /// closed one, a turn leaves `open` only into `closed`, an end closes
         /// its own turn, and an open turn closes only by its own end, an end
-        /// naming no turn, another turn's start, or, on one stream, another
-        /// turn's end.
+        /// naming no turn, another turn's start, or, in order, another turn's
+        /// end.
         #[test]
         fn the_ledger_never_reopens_or_loses_a_turn(
             ops in proptest::collection::vec(op(), 0..32),
