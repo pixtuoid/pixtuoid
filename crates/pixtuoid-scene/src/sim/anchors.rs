@@ -1,5 +1,5 @@
 //! Where a figure is drawn: its sprite's top-left, breath included, its name
-//! badge and its requires-action mark.
+//! badge, its requires-action mark and its sleep z.
 //!
 //! Pure geometry — no `RgbBuffer`, no rendering.
 

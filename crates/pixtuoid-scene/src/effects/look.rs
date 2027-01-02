@@ -184,7 +184,9 @@ pub(crate) const CAP_SHADE: i8 = -1;
 
 /// Layout rows a sleep z rises over its life.
 pub(crate) const SLEEP_Z_MAX_RISE: u16 = 4;
-/// Layout columns it drifts east over that rise, in the look that drifts it.
+/// Layout columns a sleep z drifts east over its rise in the look authored at a
+/// finer density ([`display::effects`](crate::display::effects)); the shared
+/// look's z rises straight.
 pub(crate) const SLEEP_Z_MAX_DRIFT: u16 = 1;
 
 /// How opaque a sleep z `phase_ms` into its rise is, and how far through the
