@@ -8,7 +8,7 @@
     "blanked": 109
   },
   "seed": "tests/sources/codex/hermetic/policy-deny",
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/codex/hermetic/policy-deny.json",
   "dropped": {
     "at": {
@@ -18,8 +18,6 @@
         "reasoning"
       ],
       "/type": [
-        "event_msg",
-        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -27,7 +25,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T08-31-09-01a2bd7d-d2ca-7512-b404-cd16380fd40c.jsonl": [
+    "rollout-2027-01-02T03-14-03-01a2d463-d873-7300-97c7-b3b7381d77c1.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
     ]

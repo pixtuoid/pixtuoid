@@ -8,7 +8,7 @@
     "blanked": 130
   },
   "seed": "tests/sources/codex/hermetic/stop-hook",
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/codex/hermetic/stop-hook.json",
   "dropped": {
     "at": {
@@ -18,8 +18,6 @@
         "reasoning"
       ],
       "/type": [
-        "event_msg",
-        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -27,7 +25,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T08-32-26-01a2bd7e-fda5-7aa0-941e-7054a33902c0.jsonl": [
+    "rollout-2027-01-02T03-14-57-01a2d464-ac82-7e43-a1a3-64cac0a0d7f7.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens",
       "9:/payload/info/last_token_usage/cached_input_tokens"

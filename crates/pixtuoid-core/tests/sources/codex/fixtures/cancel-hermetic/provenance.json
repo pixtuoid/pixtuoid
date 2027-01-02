@@ -7,19 +7,16 @@
     "method": "decoder-allowlist",
     "blanked": 68
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/codex/hermetic/cancel.json",
   "dropped": {
     "at": {
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "token_count"
+        "reasoning"
       ],
       "/type": [
-        "event_msg",
-        "response_item",
         "session_meta",
         "world_state"
       ]

@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 63
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/codex/hermetic/model-error.json",
   "dropped": {
     "at": {
@@ -16,8 +16,6 @@
         "message"
       ],
       "/type": [
-        "event_msg",
-        "response_item",
         "session_meta",
         "world_state"
       ]

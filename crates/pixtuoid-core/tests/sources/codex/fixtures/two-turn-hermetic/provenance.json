@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 200
   },
-  "aimock": "1.59.2",
+  "aimock": "1.62.0",
   "script": "tests/sources/codex/hermetic/two-turn.json",
   "dropped": {
     "at": {
@@ -17,8 +17,6 @@
         "reasoning"
       ],
       "/type": [
-        "event_msg",
-        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -26,7 +24,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-28T08-29-32-01a2bd7c-5652-7830-99d9-260bb1e330b3.jsonl": [
+    "rollout-2027-01-02T03-12-23-01a2d462-53b1-7471-b7f8-38af776b55dc.jsonl": [
       "15:/payload/info/last_token_usage/cached_input_tokens",
       "16:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",
