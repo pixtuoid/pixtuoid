@@ -379,17 +379,17 @@ pub struct FoldedRun {
     pub(crate) ended: BTreeSet<AgentId>,
 }
 
-/// A recorded run as the reducer takes it in, and how its children end. Its `files` (`capture_files_under`),
-/// each with its bytes, fold through one [`Fold`] unit by unit in the order their
-/// stamps (`Stamp`) say they were written, one with none at its file's nearest
-/// stamp before it, or at its first where none comes before. A call counts from
-/// the reducer's end alone, so a decoder's end at a stop whose hook kept
-/// the turn going, and an end its source's `child_end_inference` draws for a
-/// child that runs on, are each found by the calls the child goes on to make,
-/// until a unit shows it again with none of its ended life's work. Two files'
-/// units that share a stamp, or of which one has none, are no evidence of their
-/// order: a call counts only after an end its own file brought, or one stamped
-/// before it.
+/// A recorded run as the reducer takes it in, and how its children end. Its
+/// `files` (`capture_files_under`), each with its bytes, fold through one
+/// [`Fold`] unit by unit in the order their stamps (`Stamp`) say they were
+/// written, one with none at its file's nearest stamp before it, or at its
+/// first where none comes before. A call counts from the reducer's end alone,
+/// so a decoder's end at a stop whose hook kept the turn going, and an end its
+/// source's `child_end_inference` draws for a child that runs on, are each
+/// found by the calls the child goes on to make, until a unit shows it again
+/// with none of its ended life's work. Two files' units that share a stamp, or
+/// of which one has none, are no evidence of their order: a call counts only
+/// after an end its own file brought, or one stamped before it.
 ///
 /// # Errors
 ///

@@ -540,7 +540,7 @@ impl TurnExits {
 /// An in-process exit of a turn, and the scenario recording it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TurnExit {
-    /// The `type` of the line that closes the turn.
+    /// What closes the turn: a line by its `type`, or a hook by its event.
     pub(crate) exit: &'static str,
     /// A field that line carries on this exit alone.
     pub(crate) with: Option<&'static str>,
@@ -1854,9 +1854,9 @@ mod tests {
         events
     }
 
-    /// The exit of `exits` capture `line` takes: its `type`, in a rollout's
-    /// `payload` or else the line's own, is the exit's, and a field it carries
-    /// picks the exit naming it over the bare type's.
+    /// The exit of `exits` capture `line` takes: its hook's event, or its
+    /// `type`, in a rollout's `payload` or else the line's own, is the exit's,
+    /// and a field it carries picks the exit naming it over the bare type's.
     fn exit_of<'a>(exits: &'a [TurnExit], line: &Value) -> Option<&'a TurnExit> {
         let typed = line
             .get("payload")
@@ -1864,7 +1864,11 @@ mod tests {
             .unwrap_or(line);
         exits
             .iter()
-            .filter(|e| typed.get("type").and_then(Value::as_str) == Some(e.exit))
+            .filter(|e| {
+                [line.get("hook_event_name"), typed.get("type")]
+                    .iter()
+                    .any(|name| name.and_then(Value::as_str) == Some(e.exit))
+            })
             .filter(|e| {
                 e.with
                     .is_none_or(|f| typed.get(f).is_some_and(|v| !v.is_null()))

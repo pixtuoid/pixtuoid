@@ -1,6 +1,7 @@
 use super::hook_event_name;
 use crate::harness::hermetic::{
-    ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn, tui,
+    ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
+    TurnExit, TurnExits, tui,
 };
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
@@ -328,19 +329,21 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // A model error Claude Code doesn't retry ends its turn on a
         // `StopFailure` in place of `Stop`
-        // (<https://code.claude.com/docs/en/hooks#stopfailure>), and its transcript
-        // holds nothing a decoder reads, so its seed saves none. In the TUI, since
+        // (<https://code.claude.com/docs/en/hooks#stopfailure>). In the TUI, since
         // `-p` exits without waiting for that hook (observed at 2.1.358).
         Scenario {
             name: "model-error",
             shape: Shape::ModelError,
             surface: Surface::Tui { row: &TUI },
             expects: &["SessionStart", "StopFailure", "SessionEnd"],
-            turn: Turn {
-                seed: Some("model-switch"),
-                saves_transcript: false,
-                ..Turn::PROFILE
-            },
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "cancel",
+            shape: Shape::Cancel,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "Interrupt", "SessionEnd"],
+            turn: Turn::PROFILE,
         },
     ],
     script_vars: &[],
@@ -364,5 +367,23 @@ pub(crate) const PROFILE: Profile = Profile {
     live: None,
     daemon: None,
     server_stop: None,
-    turn_exits: None,
+    // Each way a turn can end has its own hook
+    // (<https://code.claude.com/docs/en/hooks#hook-lifecycle>).
+    turn_exits: Some(TurnExits {
+        finished: TurnExit {
+            exit: "Stop",
+            with: None,
+            scenario: "tool-run",
+        },
+        failed: TurnExit {
+            exit: "StopFailure",
+            with: None,
+            scenario: "model-error",
+        },
+        cancelled: TurnExit {
+            exit: "Interrupt",
+            with: None,
+            scenario: "cancel",
+        },
+    }),
 };
