@@ -6,7 +6,8 @@
         "reasoning": "Read the note.",
         "toolCalls": [ { "name": "Read", "arguments": { "file_path": "{workspace}/NOTE.txt" } } ],
         "usage": { "input_tokens": 12, "output_tokens": 7 }
-      }
+      },
+      "latency": 300
     },
     {
       "match": { "toolResultContains": "{note}" },
@@ -18,7 +19,8 @@
           "cache_creation_input_tokens": 222,
           "cache_read_input_tokens": 300
         }
-      }
+      },
+      "latency": 300
     }
   ]
 }

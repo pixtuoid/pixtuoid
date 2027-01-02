@@ -716,7 +716,6 @@ fn judge(
     }
 
     let mut events: Vec<AgentEvent> = Vec::new();
-    let mut reaches: Vec<(AgentId, Reach)> = Vec::new();
     // The most one transport's drive raised: a wait both carry counts once.
     let mut waits = 0;
     let mut absorb = |what: &str, d: Driven, findings: &mut Vec<(Label, String)>| {
@@ -729,7 +728,6 @@ fn judge(
                 format!("{what}: {} line(s) not JSON", d.unparseable),
             ));
         }
-        reaches.extend(d.reaches.iter().copied());
         waits = waits.max(d.waits);
         events.extend(d.into_wire());
     };
@@ -753,8 +751,8 @@ fn judge(
         cut_off.extend(calls_cut_off(&driven.events));
         absorb(&t.display().to_string(), driven, findings);
     }
-    let ends = crate::harness::merge::child_ends(p.source, &files)?;
-    for call in ends.calls_after {
+    let run = crate::harness::merge::fold_run(p.source, &files)?;
+    for call in run.calls_after {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
     }
 
@@ -790,7 +788,7 @@ fn judge(
         p.children_inherit_cwd,
         findings,
     );
-    let reached: Vec<Reach> = reaches.iter().map(|&(_, class)| class).collect();
+    let reached: Vec<Reach> = run.reaches.iter().map(|&(_, class)| class).collect();
     match scenario.shape {
         Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
         Shape::Permission => permission(
@@ -810,24 +808,42 @@ fn judge(
                 manifest.capture.note_survived,
                 findings,
             );
-            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
-            child_waited(&events, &reaches, waits, scenario.waits(), findings);
+            subagent(
+                &events,
+                &run.reaches,
+                &run.ended,
+                ChildStart::Called,
+                findings,
+            );
+            child_waited(&events, &run.reaches, waits, scenario.waits(), findings);
         }
-        Shape::Subagent => subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings),
+        Shape::Subagent => subagent(
+            &events,
+            &run.reaches,
+            &run.ended,
+            ChildStart::Called,
+            findings,
+        ),
         Shape::NestedSubagent => {
-            subagent(&events, &reaches, &ends.ended, ChildStart::Called, findings);
+            subagent(
+                &events,
+                &run.reaches,
+                &run.ended,
+                ChildStart::Called,
+                findings,
+            );
             nested(&events, findings);
         }
         Shape::Fleet => subagent(
             &events,
-            &reaches,
-            &ends.ended,
+            &run.reaches,
+            &run.ended,
             ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
         Shape::ChildError | Shape::ChildCancel => {
-            child_ended_early(&events, &reaches, &ends.ended, findings)
+            child_ended_early(&events, &run.reaches, &run.ended, findings)
         }
         Shape::Succession => succession(&events, findings),
         Shape::ModelSwitch => switched(&events, findings),
@@ -1216,7 +1232,7 @@ fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
 
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and has ended
-/// ([`ChildEnds::ended`](crate::harness::merge::ChildEnds::ended)), and the parent
+/// ([`FoldedRun::ended`](crate::harness::merge::FoldedRun::ended)), and the parent
 /// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],

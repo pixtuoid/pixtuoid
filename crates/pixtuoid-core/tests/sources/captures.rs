@@ -552,7 +552,7 @@ fn no_child_calls_after_its_own_end() {
         // file brings first can hide a call another file's own end precedes:
         // folded both ways, each pair of files meets that tie in both orders.
         for order in ["", " (files reversed)"] {
-            let calls = pixtuoid_core::harness::merge::child_ends(&c.source, &files)
+            let calls = pixtuoid_core::harness::merge::fold_run(&c.source, &files)
                 .unwrap_or_else(|e| panic!("{}: {e}", c.label()))
                 .calls_after;
             worked_on.extend(
