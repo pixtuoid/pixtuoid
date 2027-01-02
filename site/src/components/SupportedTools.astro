@@ -199,8 +199,9 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     font-size: 0.78rem;
     font-weight: 700;
     /* the app's real per-CLI hue, lightened toward white so the darkest badge
-       still clears WCAG AA on this ALWAYS-dark --screen ground. */
+       still clears WCAG AA on the board's ALWAYS-dark --screen ground. */
     color: color-mix(in srgb, var(--badge, var(--led)) 80%, white);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--badge, var(--led)) 55%, transparent);
     padding: 0.1rem 0.35rem;
     margin-right: 0.5rem;
   }
@@ -237,9 +238,6 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
   }
   .tools__board tbody tr:hover {
     background: var(--hw-hover);
-  }
-  .tools__board .tools__badge {
-    text-shadow: 0 0 8px color-mix(in srgb, var(--badge, var(--led)) 55%, transparent);
   }
   /* `.tools ` prefix lifts this to (0,3,1) so `opacity: 1` beats the base
      `.tools td.tools__how { opacity: .7 }` below — at equal (0,2,1) the base

@@ -602,8 +602,9 @@ async function expectWholeDevicePixels(page: Page) {
   }
 }
 
-/** The office host's replies to `fit` calls, passed through, failed, or held until the test releases them. */
-async function interceptFits(page: Page) {
+/** Taps the office host's replies. One to a `fit` call is passed through, failed, or held until the test releases it;
+ *  any other is dispatched as a `host-reply` event just before the page takes it. */
+async function interceptReplies(page: Page) {
   // Plain JS: it patches `Worker` before office-driver.js constructs the host.
   await page.addInitScript({
     content: `(() => {
@@ -620,7 +621,10 @@ async function interceptFits(page: Page) {
         }
         set onmessage(handler) {
           super.onmessage = (e) => {
-            if (!this.fitSeqs.has(e.data.seq)) return handler(e);
+            if (!this.fitSeqs.has(e.data.seq)) {
+              window.dispatchEvent(new CustomEvent('host-reply', { detail: e.data.value }));
+              return handler(e);
+            }
             if (fits.mode === 'fail') return handler({ data: { seq: e.data.seq, error: 'injected' } });
             if (fits.mode === 'hold') return void fits.held.push(() => handler(e));
             handler(e);
@@ -637,7 +641,7 @@ async function interceptFits(page: Page) {
 test('a host that fails the first fit leaves the poster up, as a failed boot does', async ({
   page,
 }) => {
-  await interceptFits(page);
+  await interceptReplies(page);
   await page.addInitScript(() => {
     (window as unknown as { __fits: { mode: string } }).__fits.mode = 'fail';
     sessionStorage.setItem('pix-booted', '1');
@@ -654,7 +658,7 @@ test('a host that fails the first fit leaves the poster up, as a failed boot doe
 test('a fit asked at one ratio and answered after the ratio moved still covers the backdrop', async ({
   page,
 }) => {
-  await interceptFits(page);
+  await interceptReplies(page);
   await gotoLive(page);
   const cdp = await page.context().newCDPSession(page);
   const { width, height } = page.viewportSize()!;
@@ -1025,24 +1029,10 @@ async function holdWasm(page: Page): Promise<() => void> {
   return release;
 }
 
-/** Dispatches each value the office's host replies with as a `host-reply` event, just before the page takes it. */
-const tapHost = (page: Page) =>
-  page.addInitScript(() => {
-    const { set } = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
-    Object.defineProperty(Worker.prototype, 'onmessage', {
-      set(handler: (_: MessageEvent) => void) {
-        set!.call(this, (e: MessageEvent) => {
-          window.dispatchEvent(new CustomEvent('host-reply', { detail: e.data.value }));
-          handler(e);
-        });
-      },
-    });
-  });
-
 test('a pause before the host lets the first frame through shows the poster, and resuming brings the office in', async ({
   page,
 }) => {
-  await tapHost(page);
+  await interceptReplies(page);
   await page.addInitScript(() => {
     sessionStorage.setItem('pix-booted', '1');
     let paused = false;
@@ -1284,10 +1274,9 @@ const hideTab = (page: Page) =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-type Tracked = { __sounds: Map<AudioBufferSourceNode, number>; __askedHidden?: boolean };
+type Tracked = { __sounds: Map<AudioBufferSourceNode, number> };
 
-/** Records in `__sounds` each one-shot the page starts, with its start, until it ends or is stopped, and in
- *  `__askedHidden` whether the last frame the page asked for was a hidden page's. */
+/** Records in `__sounds` each one-shot the page starts, with its start, until it ends or is stopped. */
 const trackSounds = (page: Page) =>
   page.addInitScript(() => {
     const w = window as unknown as Tracked;
@@ -1302,11 +1291,6 @@ const trackSounds = (page: Page) =>
     AudioBufferSourceNode.prototype.stop = function (...args) {
       w.__sounds.delete(this);
       Reflect.apply(stop, this, args);
-    };
-    const { postMessage } = Worker.prototype;
-    Worker.prototype.postMessage = function (msg, ...rest: unknown[]) {
-      if (msg.op === 'frame') w.__askedHidden = msg.hidden;
-      Reflect.apply(postMessage, this, [msg, ...rest]);
     };
   });
 
@@ -1325,9 +1309,10 @@ test('a mute ends the sounds under way, or their rest would open the next unmute
   expect(await left.jsonValue()).toEqual({ count: 0 });
 });
 
-test('a return to the tab ends the keys its last hidden tick queued ahead, and no sound under way', async ({
+test('a return to the tab ends the sounds its last hidden tick queued ahead, and none under way', async ({
   page,
 }) => {
+  const frames = await recordFrames(page, 'office');
   await trackSounds(page);
   await gotoLive(page);
   await page.locator('#office-audio').click();
@@ -1347,14 +1332,14 @@ test('a return to the tab ends the keys its last hidden tick queued ahead, and n
     };
   });
   expect(await back.jsonValue()).toEqual({ ahead: 0, cut: 0 });
-  await page.waitForFunction(() => (window as unknown as Tracked).__askedHidden === false);
+  await expect.poll(async () => (await frames()).at(-1)?.hidden).toBe(false);
 });
 
-test('a hidden tick that lands after the return to the tab leaves no key queued ahead', async ({
+test('a hidden tick that lands after the return to the tab leaves no sound queued ahead', async ({
   page,
 }) => {
   await trackSounds(page);
-  await tapHost(page);
+  await interceptReplies(page);
   await gotoLive(page);
   await page.locator('#office-audio').click();
   await page.evaluate(() => {
@@ -3210,7 +3195,7 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
 for (const stoppedBy of ['reduced motion', 'a page paused while the demo boots'] as const) {
   test(`VIBING on ${stoppedBy}: a control draws one still of its office`, async ({ page }) => {
     const errors = watchErrors(page);
-    const frames = await recordVibingFrames(page);
+    const frames = await recordFrames(page, 'vibing');
     const stage = page.locator('[data-stage="vibing"]');
     await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
     if (stoppedBy === 'reduced motion') {
@@ -3266,29 +3251,32 @@ test('VIBING’s pressed theme chip names its office’s theme, whatever the pag
   ).toBe('');
 });
 
-/** Record each frame the VIBING demo asks the office host for, its canvas's size telling it from the page's office. */
-async function recordVibingFrames(page: Page): Promise<() => Promise<VibingFrame[]>> {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __vibingFrames: VibingFrame[] };
-    w.__vibingFrames = [];
+/** Records each frame asked of the host for the page's own office, or for the VIBING demo's, told by its canvas's size. */
+async function recordFrames(
+  page: Page,
+  of: 'office' | 'vibing'
+): Promise<() => Promise<AskedFrame[]>> {
+  await page.addInitScript((of) => {
+    const w = window as unknown as { __frames: AskedFrame[] };
+    w.__frames = [];
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (msg, ...rest) {
       const { unitsW, unitsH } =
         document.querySelector<HTMLElement>('[data-vibing-canvas]')?.dataset ?? {};
-      if (msg.op === 'frame' && msg.w === Number(unitsW) && msg.h === Number(unitsH))
-        w.__vibingFrames.push({ now: msg.now, at: performance.now() });
+      const isVibing = msg.w === Number(unitsW) && msg.h === Number(unitsH);
+      if (msg.op === 'frame' && isVibing === (of === 'vibing'))
+        w.__frames.push({ now: msg.now, at: performance.now(), hidden: msg.hidden });
       return Reflect.apply(post, this, [msg, ...rest]);
     };
-  });
-  return () =>
-    page.evaluate(() => (window as unknown as { __vibingFrames: VibingFrame[] }).__vibingFrames);
+  }, of);
+  return () => page.evaluate(() => (window as unknown as { __frames: AskedFrame[] }).__frames);
 }
-type VibingFrame = { now: number; at: number };
+type AskedFrame = { now: number; at: number; hidden?: boolean };
 
 test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn at, which only moves on', async ({
   page,
 }) => {
-  const frames = await recordVibingFrames(page);
+  const frames = await recordFrames(page, 'vibing');
   const drawnAt = async () => (await frames()).at(-1)?.now ?? 0;
   const opened = Date.parse('2026-01-02T12:00:00Z');
   await page.clock.setSystemTime(opened);
@@ -3332,7 +3320,7 @@ test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn 
 
 test('VIBING asks for frames no faster than the page’s own office does', async ({ page }) => {
   const FRAMES = 40;
-  const frames = await recordVibingFrames(page);
+  const frames = await recordFrames(page, 'vibing');
   await gotoLive(page);
   await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect
@@ -4625,15 +4613,8 @@ test('the feed pauses while the tab is hidden — no ghosted double-exposure on 
       )
     );
 
-  // Force "hidden" AND read the lit line in the SAME synchronous evaluate: visibilitychange runs stopFeed → showOnlyFeed,
-  // so the read can't land in the fade gap (findIndex → -1) or race a free-running 6s tick.
-  const before = await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    return Array.from(document.querySelectorAll('.sl__item')).findIndex((el) =>
-      el.classList.contains('is-on')
-    );
-  });
+  await hideTab(page);
+  const before = await litIndex();
   expect(before).toBeGreaterThanOrEqual(0);
 
   // A pix:paused{false} can fire WHILE hidden, and startFeed's document.hidden
