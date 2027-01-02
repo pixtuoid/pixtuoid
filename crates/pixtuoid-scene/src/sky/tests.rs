@@ -1020,13 +1020,12 @@ fn the_transition_found_changes_the_weather() {
     }
 }
 
-/// Nightfall begins at the instant `nightfall_on` names, whichever second of
-/// the day it is asked at: none a minute before, some a minute after.
+/// Nightfall begins at the instant `nightfall_on` names: none a minute
+/// before, some a minute after.
 #[test]
 fn nightfall_begins_when_nightfall_on_says() {
     let morning = crate::localclock::at_hour(9);
     let start = nightfall_on(morning);
-    assert_eq!(nightfall_on(morning + Duration::from_secs(59)), start);
     let minute = Duration::from_secs(60);
     assert_eq!(nightfall(SolarTime::at(start - minute)), 0.0);
     assert!(nightfall(SolarTime::at(start + minute)) > 0.0);

@@ -4,9 +4,9 @@
 use std::f32::consts::TAU;
 use std::time::{Duration, SystemTime};
 
-use jiff::Timestamp;
 use jiff::civil::{Time, date};
 use jiff::tz::Offset;
+use jiff::{SignedDuration, Timestamp};
 
 use crate::RADIANS_PER_DEGREE;
 
@@ -56,14 +56,16 @@ impl Place {
 
     pub(crate) fn sun(self, now: SystemTime) -> SolarTime {
         const DAY_S: i64 = 24 * 60 * 60;
-        let mean_time = crate::localclock::timestamp(now).as_second() + self.mean_time;
-        let since_midnight = mean_time.rem_euclid(DAY_S);
+        let utc = crate::localclock::timestamp(now);
+        let since_midnight = (utc.as_second() + self.mean_time).rem_euclid(DAY_S);
+        let midnight =
+            now - SignedDuration::new(since_midnight, utc.subsec_nanosecond()).unsigned_abs();
         SolarTime {
             now,
-            midnight: now - Duration::from_secs(since_midnight.unsigned_abs()),
+            midnight,
             hour: (since_midnight / 60) as f32 / 60.0,
             latitude: self.latitude,
-            half_day: half_up(self.latitude, now, 0.0),
+            half_day: half_up(self.latitude, midnight + hours(NOON_H), 0.0),
         }
     }
 }
@@ -78,7 +80,8 @@ pub(crate) struct SolarTime {
     /// To the minute, 0..24.
     pub(crate) hour: f32,
     latitude: f32,
-    /// From sunrise to noon, and from noon to sunset.
+    /// From sunrise to noon, and from noon to sunset, by where the sun stands
+    /// at noon.
     half_day: f32,
 }
 
@@ -111,8 +114,12 @@ impl SolarTime {
     }
 
     fn instant(self, hour: f32) -> SystemTime {
-        self.midnight + Duration::from_secs_f32(hour * 3600.0)
+        self.midnight + hours(hour)
     }
+}
+
+fn hours(hours: f32) -> Duration {
+    Duration::from_secs_f32(hours * 3600.0)
 }
 
 /// How far north the zone `offset_at` reads is taken to lie, in radians, by the
@@ -218,6 +225,17 @@ mod tests {
                     "{name} on {day}: {seen}, {off} min from {h}:{m:02}"
                 );
             }
+        }
+    }
+
+    /// A day has one sunset, whenever in it that is asked: near an equinox,
+    /// when each day's differs most from the next's.
+    #[test]
+    fn a_day_has_one_sunset() {
+        let (place, noon) = noon_in(&zone("Europe/London"), date(2026, 3, 21));
+        let asked_at = |hour| place.sun(noon.instant(hour) + Duration::from_millis(1_500));
+        for hour in [1.0, 23.0] {
+            assert_eq!(asked_at(hour).sunset(), noon.sunset(), "asked at {hour}");
         }
     }
 
