@@ -111,6 +111,9 @@ struct Request {
     line: usize,
     turn: String,
     call: String,
+    /// The call whose rollout output ends it: its own, or the command a patch
+    /// was taken out of.
+    output_of: String,
 }
 
 fn codex_requests(run: &Run) -> Vec<Request> {
@@ -138,12 +141,13 @@ fn codex_requests(run: &Run) -> Vec<Request> {
                     pre_uses.len()
                 );
             };
+            let call = text(pre_use, "/tool_use_id").expect("a PreToolUse names its call");
+            let output_of = text(pre_use, "/parent_tool_use_id").unwrap_or(call);
             Request {
                 line,
                 turn: turn.to_owned(),
-                call: text(pre_use, "/tool_use_id")
-                    .expect("a PreToolUse names its call")
-                    .to_owned(),
+                call: call.to_owned(),
+                output_of: output_of.to_owned(),
             }
         })
         .collect::<Vec<_>>();
@@ -171,7 +175,7 @@ fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
     }
 }
 
-/// Whether `step`'s line is a rollout output of `req`'s call.
+/// Whether `step`'s line is the rollout output that ends `req`'s call.
 fn is_output(run: &Run, req: &Request, step: &Step) -> bool {
     let v = run.line(step);
     step.transport == Transport::Jsonl
@@ -179,7 +183,7 @@ fn is_output(run: &Run, req: &Request, step: &Step) -> bool {
             text(v, "/payload/type"),
             Some("function_call_output" | "custom_tool_call_output")
         )
-        && text(v, "/payload/call_id") == Some(req.call.as_str())
+        && text(v, "/payload/call_id") == Some(req.output_of.as_str())
 }
 
 fn requires_action(step: &Step) -> bool {
@@ -256,7 +260,7 @@ impl Asked {
                  `None` with no output: {order:?}",
                 run.name,
                 req.line,
-                req.call
+                req.output_of
             );
         }
     }
@@ -364,6 +368,12 @@ fn a_refused_turn_s_lagging_end_leaves_the_next_turn_s_request_standing() {
 #[test]
 fn a_codex_request_approved_in_the_tui_stands_until_its_resolution() {
     requests_and_turns_hold(&Run::of("codex", "approve-hermetic"));
+}
+
+/// A refused patch codex took out of a command has no end of its own.
+#[test]
+fn a_codex_patch_taken_out_of_a_command_asks_until_its_commands_output() {
+    requests_and_turns_hold(&Run::of("codex", "patch-in-command-hermetic"));
 }
 
 /// A nested call has no rollout output: its request stands past its cell's

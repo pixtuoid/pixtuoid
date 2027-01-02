@@ -403,6 +403,13 @@ impl Reducer {
             } => {
                 let drained = observed.is_some_and(|o| o.drained);
                 self.apply_tool_use_end(scene, agent_id, tool_use_id.as_deref(), drained, now);
+                if let Some(call) = tool_use_id {
+                    let ran = (self.corr.calls.pending(&agent_id))
+                        .filter(|p| p.parent == Some(&call))
+                        .map(|p| Arc::clone(p.call))
+                        .collect();
+                    self.end_calls(scene, agent_id, ran, now, from);
+                }
             }
             // Its call's record took its name and turn in the pre-pass, which
             // is all the pre-use of a call already over says.

@@ -1734,6 +1734,7 @@ fn every_interleaving_of_a_calls_two_streams_ends_alike() {
             tool_use_id: call.into(),
             tool_name: Some("Bash".into()),
             turn: None,
+            parent_tool_use_id: None,
         },
         start(),
         end(),

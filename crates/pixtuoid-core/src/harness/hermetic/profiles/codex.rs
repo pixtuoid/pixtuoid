@@ -243,6 +243,22 @@ trust_level = "trusted"
             ],
             turn: Turn::PROFILE,
         },
+        // The same patch as a shell command's own, which codex takes out of it and
+        // runs as a call of its own: refused, only its command's output ends it.
+        Scenario {
+            name: "patch-in-command",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PermissionRequest",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,
