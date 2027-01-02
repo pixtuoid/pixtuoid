@@ -12,8 +12,8 @@ use crate::sprite::{HeadView, Rgb};
 use crate::display::Span;
 use crate::display::pen::Pen;
 use crate::effects::look::{
-    CAP_SHADE, Glyph, Inks, REQUIRES_ACTION_MARK_1X, SLEEP_Z_MAX_RISE, plot_effect, sleep_z_fade,
-    walking_dust_foot,
+    CAP_SHADE, Glyph, Inks, REQUIRES_ACTION_MARK_1X, SLEEP_Z_MAX_DRIFT, SLEEP_Z_MAX_RISE,
+    plot_effect, sleep_z_fade, walking_dust_foot,
 };
 use crate::effects::{Cap, Effect, EffectKind};
 
@@ -144,8 +144,6 @@ const REQUIRES_ACTION_MARK: Glyph = Glyph::new(&[
 /// The opacity down to which a look stays whole: a dither through a glyph a
 /// stroke or two wide breaks it, so it dissolves only on its way out.
 const LOOK_SOLID: f32 = 0.3;
-/// Art rows a rising z drifts one column away from the head.
-const SLEEP_Z_DRIFT: i32 = 4;
 
 /// The walking dust's speckle, kicked up round a foot's sole.
 const DUST: Glyph = Glyph::new(&[
@@ -163,9 +161,9 @@ fn dense_look(e: Effect, brow: Brow, inks: &Inks, emit: &mut impl FnMut(ArtPoint
             let Some((alpha, t)) = sleep_z_fade(e.phase) else {
                 return;
             };
-            let rise = (t * f32::from(SLEEP_Z_MAX_RISE) * d as f32) as i32;
-            let x = i32::from(e.at.x) * d + rise / SLEEP_Z_DRIFT;
-            let top = i32::from(e.at.y) * d - i32::from(SLEEP_Z.height()) - rise;
+            let gone = |cells: u16| (t * f32::from(cells) * d as f32) as i32;
+            let x = i32::from(e.at.x) * d + gone(SLEEP_Z_MAX_DRIFT);
+            let top = i32::from(e.at.y) * d - i32::from(SLEEP_Z.height()) - gone(SLEEP_Z_MAX_RISE);
             let coverage = (alpha / LOOK_SOLID).min(1.0);
             stamp(SLEEP_Z, x, top, emit, (inks.sleep_z, coverage));
         }
@@ -377,5 +375,34 @@ mod tests {
         };
         let side = HeadView::Side;
         assert_eq!(look(HeadView::Front, side), look(side, side));
+    }
+
+    #[test]
+    fn a_z_beside_the_east_edge_rises_inside_the_office() {
+        use crate::layout::{Point, SceneLayout, Viewport};
+        let layout =
+            SceneLayout::compute(Viewport::full(160, 96), None, 0).expect("the office lays out");
+        let (east, south) = (layout.inner.right(), layout.inner.bottom());
+        let at = crate::sim::anchors::sleep_z_foot(Point { x: east, y: south }, &layout);
+        let inks = Inks::of(crate::theme::theme_by_name("normal").expect("normal theme"));
+        let brow = Brow {
+            at: ArtPoint { x: 0, y: 0 },
+            reach: (0, 0),
+            view: HeadView::Front,
+        };
+        let mut reach = None;
+        for phase in 0..crate::effects::SLEEP_Z_RISE_MS {
+            let z = Effect {
+                kind: EffectKind::SleepZ,
+                at,
+                phase,
+            };
+            dense_look(z, brow, &inks, &mut |p, side, _, _| {
+                reach = reach.max(Some(p.x + side));
+            });
+        }
+        let edge = i32::from(east) * i32::from(LOOK_DENSITY.get());
+        let reach = reach.expect("the z is drawn");
+        assert!(reach <= edge, "the z reaches {reach}, past {edge}");
     }
 }

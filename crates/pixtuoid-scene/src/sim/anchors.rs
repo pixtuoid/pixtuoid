@@ -3,7 +3,9 @@
 //!
 //! Pure geometry — no `RgbBuffer`, no rendering.
 
-use crate::effects::look::{REQUIRES_ACTION_MARK_1X, SLEEP_Z_1X, SLEEP_Z_MAX_RISE};
+use crate::effects::look::{
+    REQUIRES_ACTION_MARK_1X, SLEEP_Z_1X, SLEEP_Z_MAX_DRIFT, SLEEP_Z_MAX_RISE,
+};
 use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size};
 
 use crate::layout::Point;
@@ -115,11 +117,11 @@ pub(crate) fn mark_top_left(anchor: Point, layout: &SceneLayout) -> Point {
     beside(anchor, size, layout)
 }
 
-/// Where the z [`beside`] a sleeper sets off from: the foot of a box as tall as
-/// its whole rise, so the badge covers none of it.
+/// Where the z [`beside`] a sleeper sets off from: the foot of a box that holds
+/// its whole rise and drift, so the badge covers none of it and no edge cuts it.
 pub(crate) fn sleep_z_foot(anchor: Point, layout: &SceneLayout) -> Point {
     let size = Size {
-        w: SLEEP_Z_1X.width(),
+        w: SLEEP_Z_1X.width() + SLEEP_Z_MAX_DRIFT,
         h: SLEEP_Z_MAX_RISE + SLEEP_Z_1X.height(),
     };
     let top = beside(anchor, size, layout);
