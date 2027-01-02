@@ -27,16 +27,14 @@ fn pick(pack: &OfficeArt, agent: AgentId) -> Option<&str> {
         .max_by_key(|name| splitmix64(seed ^ fnv1a(name.bytes().map(u64::from))))
 }
 
-/// How a character frame is dressed: its head, the style its agent wears at
-/// its density where the pack draws that style there, and where the dressed
-/// figure's top lands.
+/// How a character frame is dressed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Dress {
     pub(crate) head: HeadMark,
+    /// What its agent wears, where the pack draws that style at its density.
     pub(crate) style: Option<String>,
-    /// The dressed figure's topmost drawn row, counted from the frame's top:
-    /// negative where it rises over it.
-    pub(crate) crest: i32,
+    /// How many art rows the dressed frame rises over the frame as drawn.
+    pub(crate) rise: u16,
     /// Art columns the dressed head spans west and east of its mark's column,
     /// on its mark's row: what a cap with its brim there covers.
     pub(crate) reach: (i32, i32),
@@ -67,7 +65,7 @@ pub(crate) fn max_rise(pack: &OfficeArt, art: &crate::pack::DenseFrame<'_>) -> u
         .filter(|style| style.density() == art.density)
         .map(Some)
         .chain([None])
-        .map(|style| Dress::of(art.frame, head, style).rise())
+        .map(|style| Dress::of(art.frame, head, style).rise)
         .max()
         .unwrap_or(0)
 }
@@ -83,14 +81,9 @@ impl Dress {
         Dress {
             head,
             style: style.map(|s| s.name().to_owned()),
-            crest: crest(body, head, style),
+            rise: rise(body, head, style),
             reach: reach(body, head, style),
         }
-    }
-
-    /// How many art rows the dressed frame rises over the frame as drawn.
-    pub(crate) fn rise(&self) -> u16 {
-        u16::try_from((-self.crest).max(0)).unwrap_or(0)
     }
 }
 
@@ -114,13 +107,13 @@ fn laid<'a>(
     std::iter::once((body, 0, 0)).chain(layers)
 }
 
-/// [`Dress::crest`] of `body` dressed in `style`: its hair's top or its own,
-/// and the outline's row above that.
-fn crest(body: &Frame, head: HeadMark, style: Option<&Hairstyle>) -> i32 {
-    let top = laid(body, head, style)
+/// [`Dress::rise`] of `body` dressed in `style`: its hair's top or its own, and
+/// the outline's row above that.
+fn rise(body: &Frame, head: HeadMark, style: Option<&Hairstyle>) -> u16 {
+    laid(body, head, style)
         .filter_map(|(f, _, dy)| Some(dy + i32::from(opaque_top(f)?)))
-        .min();
-    top.map_or(0, |top| top - 1)
+        .min()
+        .map_or(0, |top| u16::try_from(1 - top).unwrap_or(0))
 }
 
 /// [`Dress::reach`] of `body` dressed in `style`, as far as the body's sides,
@@ -156,7 +149,7 @@ pub(crate) fn dress(
     overrides: &[(char, Pixel)],
     line: Rgb,
 ) -> Frame {
-    let (head, up) = (dress.head, dress.rise());
+    let (head, up) = (dress.head, dress.rise);
     let layers = style.and_then(|s| s.layers(head.view));
     let (w, h) = (body.width(), body.height().saturating_add(up));
     let mut px: Vec<Pixel> = vec![None; usize::from(w) * usize::from(h)];
@@ -335,7 +328,7 @@ mod tests {
         let (dress, f) = dressed(&pack, AgentId::from_parts("x", "y"));
         // The layer's pixel sits a row above its mark, so above the body's top:
         // the frame rises a row for the hair and one more for its outline.
-        assert_eq!(dress.rise(), 2);
+        assert_eq!(dress.rise, 2);
         assert_eq!((f.width(), f.height()), (3, 6));
         let at = |x, y| f.get(x, y).copied().flatten();
         assert_eq!(
@@ -383,7 +376,7 @@ mod tests {
         let pack = pack_of(". S .\n. . .\n", (1, 0), &[]);
         let (dress, f) = dressed(&pack, AgentId::from_parts("x", "y"));
         assert_eq!(
-            (dress.style.clone(), dress.rise()),
+            (dress.style.clone(), dress.rise),
             (None, 1),
             "a row for the line alone"
         );
@@ -449,7 +442,7 @@ mod tests {
         let head = art.head.expect("premise: the 2x frame marks a head");
         assert_eq!(
             max_rise(pack, &art),
-            Dress::of(art.frame, head, at_2x).rise(),
+            Dress::of(art.frame, head, at_2x).rise,
             "the taller 4x layer never sizes a 2x frame's headroom"
         );
     }
@@ -477,7 +470,7 @@ mod tests {
         );
         let (dress, f) = dressed(&pack, AgentId::from_parts("x", "y"));
         assert_eq!(
-            f.get(2, 2 + dress.rise()).copied().flatten(),
+            f.get(2, 2 + dress.rise).copied().flatten(),
             Some(LINE),
             "the centre, walled in"
         );

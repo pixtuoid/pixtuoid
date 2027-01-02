@@ -499,6 +499,16 @@ fn every_character_frame_at_every_density_recolors_hair_and_shirt() {
     assert!(variants > 0, "the bundled pack ships character variants");
 }
 
+/// A sitter facing the viewer has a lap at every density: the meeting room's
+/// north sofa leaves the whole figure in view.
+#[test]
+fn a_front_sitter_has_a_lap() {
+    let pack = crate::pack::test_office();
+    for (name, anim) in arts_of(&pack, Piece::Seated) {
+        assert!(recolors(&pack, anim, 0, PANTS_KEY), "{name} has no lap");
+    }
+}
+
 /// A person drawn from `@Nx` art is the SAME person: the variant is picked at
 /// the render scale and recolored through the same per-agent palette, so the
 /// dense shirt is the classic profile's shirt colour.
@@ -5156,11 +5166,10 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
                         x < layout.buf_w && y < layout.buf_h && with.get(x, y) != without.get(x, y),
                         "{here}: ({x}, {y}) of the mark does not show"
                     );
-                    let (col, row) = CellMap::HALF_BLOCK.cell_of(Point { x, y });
                     for badge in &drawn.badges {
                         let line = badge.line_at(crate::badge::BADGE_CELLS, CellMap::HALF_BLOCK);
                         assert!(
-                            row != line.y || !(line.x..line.x + line.w).contains(&col),
+                            !cells_cover(line, CellMap::HALF_BLOCK, (x.into(), y.into(), 1)),
                             "{here}: ({x}, {y}) of the mark is under {:?}'s badge",
                             badge.name
                         );
@@ -5192,11 +5201,8 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
 /// layout rows.
 #[test]
 fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
-    use crate::display::cells::{CellMap, CellPx};
     use crate::display::text::TextRole;
     use crate::effects::EffectKind;
-    use crate::layout::CELL_ROWS;
-    use crate::render_scale::RenderScale;
     let theme = crate::theme::theme_by_name("normal").expect("normal theme");
     for terminal in [(200, 118), (240, 142)] {
         let (scene, layout, now, pack) = seated_at_every_desk(terminal);
@@ -5206,16 +5212,7 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
         for third in 0..3u64 {
             let at = now + std::time::Duration::from_millis(1_500 * third);
             let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
-            // A 1:2 cell, whose width is then the natural scale.
-            for natural in 8..=20 {
-                let scale = RenderScale::fit(natural, density).expect("the cell takes the art");
-                let map = CellMap {
-                    scale: scale.get(),
-                    cell: CellPx {
-                        w: natural,
-                        h: natural * CELL_ROWS,
-                    },
-                };
+            for (scale, map) in terminal_cells(density) {
                 let office = crate::display::Office {
                     layout: &layout,
                     pack: &pack,
@@ -5253,14 +5250,8 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
                     mark.look(&mut |p, size, _, _| {
                         let (x, y) = (p.x * art, p.y * art);
                         for b in &badges {
-                            let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
-                            let (left, top) = (i32::from(b.x) * w, i32::from(b.y) * h);
-                            let clear = x >= left + i32::from(b.w) * w
-                                || x + size * art <= left
-                                || y >= top + i32::from(b.h) * h
-                                || y + size * art <= top;
                             assert!(
-                                clear,
+                                !cells_cover(*b, map, (x, y, size * art)),
                                 "{terminal:?}, third {third}, {map:?}: ({x}, {y}) of {:?} is under {b:?}",
                                 mark.effect
                             );
@@ -5270,6 +5261,160 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
             }
         }
     }
+}
+
+/// The cutaway's scale on each terminal whose cells are 1:2 and 8 to 20 pixels
+/// wide, a cell's width being its natural scale, and the cells its text takes.
+fn terminal_cells(
+    density: crate::sprite::format::Density,
+) -> impl Iterator<
+    Item = (
+        crate::render_scale::RenderScale,
+        crate::display::cells::CellMap,
+    ),
+> {
+    use crate::display::cells::{CellMap, CellPx};
+    (8..=20).map(move |natural| {
+        let scale = crate::render_scale::RenderScale::fit(natural, density)
+            .expect("the cell takes the art");
+        let cell = CellPx {
+            w: natural,
+            h: natural * crate::layout::CELL_ROWS,
+        };
+        let map = CellMap {
+            scale: scale.get(),
+            cell,
+        };
+        (scale, map)
+    })
+}
+
+/// Whether `line`'s cells cover any of the `side`-wide square at `(x, y)`, in
+/// `map`'s real pixels.
+fn cells_cover(
+    line: crate::display::cells::CellRect,
+    map: crate::display::cells::CellMap,
+    (x, y, side): (i32, i32, i32),
+) -> bool {
+    let px = |v: i32| u16::try_from(v).expect("on the canvas");
+    let square = crate::layout::Bounds {
+        x: px(x),
+        y: px(y),
+        width: px(side),
+        height: px(side),
+    };
+    crate::display::cells::CellMap { scale: 1, ..map }
+        .area_of(line)
+        .overlaps(square)
+}
+
+/// The frames of its z's cycle [`no_badge_covers_a_z`] meets each sleeper at.
+const Z_STEPS: u64 = 24;
+
+/// Holds that the longest line a badge can hold covers no square of its
+/// sleeper's z, for one at a desk of each facing through the z's cycle. `zs`
+/// gives the squares of each z drawn of a frame, as [`cells_cover`] takes them,
+/// with their map and badge, from the frame, the layout, the pack and the badge
+/// the classic hangs.
+fn no_badge_covers_a_z(
+    zs: impl Fn(
+        &SimFrame,
+        &SceneLayout,
+        &OfficeArt,
+        &crate::display::Badge,
+    ) -> Vec<(
+        Vec<(i32, i32, i32)>,
+        crate::display::cells::CellMap,
+        crate::display::Badge,
+    )>,
+) {
+    use crate::layout::Facing;
+    for facing in [Facing::South, Facing::North] {
+        let (mut scene, layout, now, pack) = seated_at_every_desk((160, 96));
+        let desk = layout
+            .home_desks
+            .iter()
+            .position(|d| d.facing == facing)
+            .expect("a desk of each facing");
+        scene
+            .agents
+            .retain(|_, s| s.desk == Some(FloorDesk::new(0, desk)));
+        for slot in scene.agents.values_mut() {
+            slot.state = ActivityState::Idle;
+        }
+        let mut owned = OwnedSimStores::new();
+        let mut shown = 0;
+        for step in 0..Z_STEPS {
+            let into = crate::effects::SLEEP_Z_CYCLE_MS * step / Z_STEPS;
+            let at = now + std::time::Duration::from_millis(into);
+            let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
+            let drawn = paint_drawn(&owned, &scene, &layout, &pack, at, &frame);
+            let [hung] = &drawn.badges[..] else {
+                panic!("one agent, one badge: {:?}", drawn.badges)
+            };
+            for (z, map, badge) in zs(&frame, &layout, &pack, hung) {
+                shown += z.len();
+                let line = badge.line_at(crate::badge::BADGE_CELLS, map);
+                let under = z.iter().filter(|&&s| cells_cover(line, map, s)).count();
+                assert_eq!(
+                    under,
+                    0,
+                    "{facing:?} at +{into}ms, {map:?}: of {} squares",
+                    z.len()
+                );
+            }
+        }
+        assert!(shown > 0, "premise: a sleeper facing {facing:?} shows a z");
+    }
+}
+
+#[test]
+fn a_terminal_s_badge_cells_leave_the_cutaway_s_z_whole() {
+    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
+    no_badge_covers_a_z(|frame, layout, pack, _| {
+        let density = pack.max_density_variant();
+        let mut out = Vec::new();
+        for (scale, map) in terminal_cells(density) {
+            let office = crate::display::Office {
+                layout,
+                pack,
+                theme,
+                scale,
+            };
+            let list = crate::display::compose::tests::list_at(frame, office, 12);
+            let art = i32::from(scale.get() / density.get());
+            for piece in list.pieces() {
+                if let crate::display::PieceKind::Effect(r) = &piece.kind
+                    && r.effect.kind == crate::effects::EffectKind::SleepZ
+                {
+                    let mut z = Vec::new();
+                    r.look(&mut |p, side, _, _| z.push((p.x * art, p.y * art, side * art)));
+                    out.push((z, map, list.badges()[0].clone()));
+                }
+            }
+        }
+        out
+    });
+}
+
+#[test]
+fn a_terminal_s_badge_cells_leave_the_classic_s_z_whole() {
+    use crate::display::cells::CellMap;
+    use crate::effects::EffectKind;
+    use crate::effects::look::{Inks, plot_effect};
+    let inks = Inks::of(crate::theme::theme_by_name("normal").expect("normal theme"));
+    no_badge_covers_a_z(|frame, _, _, badge| {
+        let effects = &frame.characters[0].effects;
+        effects
+            .iter()
+            .filter(|e| e.kind == EffectKind::SleepZ)
+            .map(|e| {
+                let mut z = Vec::new();
+                plot_effect(e, &inks, &mut |x, y, _, _| z.push((x.into(), y.into(), 1)));
+                (z, CellMap::HALF_BLOCK, badge.clone())
+            })
+            .collect()
+    });
 }
 
 /// A typist keys on the art its seat resolves to: a back-turned desk plays

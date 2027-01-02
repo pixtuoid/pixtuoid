@@ -1438,7 +1438,7 @@ impl Clouds {
             // shade is the base's alone: a flank turned away stays body
             band = Band::Body;
         }
-        if band == Band::Lit && rim > 0.01 && !self.diffuse {
+        if band == Band::Lit && rim > MIN_RIM && !self.diffuse {
             // a rim: only within its depth of the edge the light falls on
             let l = (lx * lx + ly * ly).sqrt().max(f32::EPSILON);
             if m.inside(x + lx / l * RIM_DEPTH, y + ly / l * RIM_DEPTH) {
@@ -1554,6 +1554,8 @@ impl Clouds {
     }
 }
 
+/// The [`Lighting::rim`] up to which a mass is lit over its whole side.
+const MIN_RIM: f32 = 0.01;
 /// How far in from the edge it faces a low body's rim light reaches, in units.
 const RIM_DEPTH: f32 = 1.5;
 /// How much deeper a storm's base shades.
@@ -2532,7 +2534,7 @@ mod tests {
         let mut rims = 0;
         for hour in 0..24 {
             let c = clouds(Weather::Clear, hour, None);
-            if c.diffuse || c.lighting.rim <= 0.01 {
+            if c.diffuse || c.lighting.rim <= MIN_RIM {
                 continue;
             }
             for m in &c.masses {

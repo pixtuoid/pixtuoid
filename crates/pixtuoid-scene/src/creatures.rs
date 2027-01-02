@@ -507,20 +507,15 @@ pub(crate) fn gateway_mascot_def(source: &str) -> Option<GatewayMascotDef> {
 
 /// What a gateway's mascot says about it when hovered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GatewayCard {
+pub(crate) struct GatewayCard {
     /// Its source's [`display_name`](pixtuoid_core::source::display_name).
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// WHICH instance of that gateway this is, so a hover over one of two
     /// concurrent lobsters names the one under the cursor. `None` when its
     /// source runs a single instance, whose id means nothing to the user.
-    pub instance: Option<String>,
-    /// An agent turn is in flight. Keyed on the turn state, NOT the session count
-    /// — a single-user gateway holds one persistent session even at rest.
-    pub running: bool,
-    /// Gateway up but its model backend is failing every turn.
-    pub degraded: bool,
-    /// Number of sessions the gateway currently holds.
-    pub active_sessions: u32,
+    pub(crate) instance: Option<String>,
+    /// Its [`display_state`](pixtuoid_core::state::DaemonPresence::display_state).
+    pub(crate) state: DaemonState,
 }
 
 impl GatewayCard {
@@ -530,7 +525,6 @@ impl GatewayCard {
         gateway_mascot_def(key.source())?;
         let name = pixtuoid_core::source::display_name(key.source())?;
         let presence = scene.daemon(key.source(), key.instance())?;
-        let state = presence.display_state();
         // Per SOURCE: two gateways of ONE daemon need their ports, while two
         // daemon sources already read apart by name and sprite.
         let siblings = scene
@@ -540,9 +534,7 @@ impl GatewayCard {
         Some(Self {
             name,
             instance: (siblings > 1).then(|| key.instance().as_str().to_string()),
-            running: state == DaemonState::Running,
-            degraded: state == DaemonState::Degraded,
-            active_sessions: presence.active_sessions,
+            state: presence.display_state(),
         })
     }
 }
@@ -1288,6 +1280,50 @@ mod tests {
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
     }
 
+    /// Every pet's sleep is drawn with the head at the west end.
+    #[test]
+    fn a_sleeping_pets_z_rises_over_its_head() {
+        use crate::effects::look::{Inks, plot_effect};
+        use crate::layout::{Pivot, anchored_top_left};
+        let inks = Inks::of(&crate::theme::NORMAL);
+        let pack = test_pack();
+        let scene = SceneState::default();
+        for &kind in PetKind::ALL {
+            let pet = Pet::defaulted(kind);
+            let mut office = Office::new(192, 80);
+            let (mut west, mut east) = (0, 0);
+            for ms in (0..PET_REST_MS * 40).step_by(500) {
+                let p = office
+                    .frame(&scene, Some(&pet), None, ms)
+                    .pet
+                    .expect("drawn");
+                if p.anim_name != kind.sleep_anim() {
+                    continue;
+                }
+                let size = crate::sim::pack_frame_size(&pack, p.anim_name, p.frame_idx);
+                let art = anchored_top_left(Pivot::Center, p.pos, size.w, size.h);
+                let half = size.w / 2;
+                let head =
+                    art.x + if p.flip { half } else { 0 }..art.x + half * (1 + u16::from(p.flip));
+                for e in &p.effects {
+                    plot_effect(e, &inks, &mut |x, y, _, _| {
+                        *(if p.flip { &mut east } else { &mut west }) += 1;
+                        assert!(
+                            head.contains(&x) && y < art.y,
+                            "{kind:?} at +{ms}ms: the z paints ({x}, {y}), off its head's \
+                             columns {head:?} over row {}",
+                            art.y
+                        );
+                    });
+                }
+            }
+            assert!(
+                west > 0 && east > 0,
+                "{kind:?} sleeps facing both ways: {west}/{east}"
+            );
+        }
+    }
+
     /// An agent leaving mid-tool keeps no pet awake, unlike one at work: the
     /// dog, which naps by no desk, sleeps at every rest while the others idle.
     #[test]
@@ -1822,9 +1858,8 @@ mod tests {
         assert_eq!(checked, 64, "the derived window must visit 8x8 sizes");
     }
 
-    /// A gateway's one `DaemonState` lights exactly its own flag on its card.
     #[test]
-    fn a_gateways_state_reaches_its_card() {
+    fn a_gateways_state_reaches_its_hover_and_its_mascot() {
         let key = openclaw_key("18789");
         let in_flight = || {
             std::collections::HashMap::from([(
@@ -1832,17 +1867,14 @@ mod tests {
                 at(0),
             )])
         };
-        for (liveness, in_flight_turns, running, degraded) in [
-            (DaemonLiveness::UP, Default::default(), false, false),
-            (DaemonLiveness::UP, in_flight(), true, false),
-            (
-                DaemonLiveness::Up { degraded: true },
-                in_flight(),
-                false,
-                true,
-            ),
-            (DaemonLiveness::Down, in_flight(), false, false),
+        let failing = DaemonLiveness::Up { degraded: true };
+        for (liveness, in_flight_turns, says) in [
+            (DaemonLiveness::UP, Default::default(), "idle"),
+            (DaemonLiveness::UP, in_flight(), "running"),
+            (failing, in_flight(), "model error"),
+            (DaemonLiveness::Down, in_flight(), "down"),
         ] {
+            let bubbles = !in_flight_turns.is_empty();
             let mut scene = SceneState::uniform(16);
             scene.insert_daemon(
                 key.source(),
@@ -1858,10 +1890,21 @@ mod tests {
             );
             let card = GatewayCard::of(&scene, &key).expect("a gateway with a mascot");
             assert_eq!(
-                (card.running, card.degraded),
-                (running, degraded),
-                "{liveness:?}"
+                crate::tooltip::mascot_text(&card),
+                format!(" OpenClaw gateway \u{b7} {says} ")
             );
+            if liveness == DaemonLiveness::Down {
+                // `a_mascot_walks_in_and_out_through_the_elevator` holds that it has none.
+                continue;
+            }
+            // Long up, it rests in the room.
+            let mascots: Vec<(bool, bool)> = Office::new(160, 120)
+                .frame(&scene, None, None, 600_000)
+                .mascots
+                .iter()
+                .map(|m| (m.degraded, !m.effects.is_empty()))
+                .collect();
+            assert_eq!(mascots, [(liveness == failing, bubbles)], "{liveness:?}");
         }
     }
 

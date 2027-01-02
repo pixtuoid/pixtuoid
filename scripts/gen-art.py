@@ -259,8 +259,7 @@ def south_monitor_1x(g):
 def desk_south_1x():
     """The viewer-facing desk at 1x: the monitor's back, lit along its top
     edge. Its glass rows stay casing: a viewer-facing seat never shows a
-    screen, though the glow still lights them where a pack ships no
-    `desk_north` and this art stands in for it."""
+    screen."""
     g = desk_1x(0, "desk")
     south_monitor_1x(g)
     return g
@@ -1654,6 +1653,13 @@ def arms_mug_both(g, dy):
     mitt(g, 19, 31 + dy)
 
 
+def lap(g, dy, x0, x1, shade):
+    """A sitter's thighs to the knee, `shade` columns of the east edge darker."""
+    rect(g, x0, SEAT_Y + dy, x1, SEATED_ROWS * S + dy, PANTS)
+    rect(g, x0, SEAT_Y + dy, x1, SEAT_Y + 1 + dy, PANTS_LT)
+    rect(g, x1 - shade, SEAT_Y + 1 + dy, x1, SEATED_ROWS * S + dy, PANTS_SH)
+
+
 def side_body(g, dy):
     """Seated in profile: a narrow torso, the near arm reaching forward, the lap
     to the knee."""
@@ -1665,9 +1671,7 @@ def side_body(g, dy):
     rect(g, 16, 30 + dy, 24, 34 + dy, SHIRT)
     rect(g, 16, 33 + dy, 24, 34 + dy, SHIRT_SH)
     mitt(g, 24, 30 + dy, wrist_west=True)
-    rect(g, 9, SEAT_Y + dy, 28, SEATED_ROWS * S + dy, PANTS)
-    rect(g, 9, SEAT_Y + dy, 28, SEAT_Y + 1 + dy, PANTS_LT)
-    rect(g, 25, SEAT_Y + 1 + dy, 28, SEATED_ROWS * S + dy, PANTS_SH)
+    lap(g, dy, 9, 28, 3)
 
 
 def asleep_body(g, dy, lean):
@@ -1694,6 +1698,13 @@ def asleep_body(g, dy, lean):
 # ---- poses -------------------------------------------------------------------------
 def seated_front(hands):
     return lambda g, dy: (shirt(g, dy, SEAT_Y), hands(g, dy))
+
+
+def seated_at_rest(g, dy):
+    """With a lap, which the meeting room's north sofa leaves in view; a typist
+    is only ever behind a desk."""
+    seated_front(hands_level)(g, dy)
+    lap(g, dy, 8, 24, 2)
 
 
 def seated_rear(hands):
@@ -1728,7 +1739,7 @@ POSES = {
     "seated": (
         SEATED_ROWS,
         "front",
-        seated_front(hands_level),
+        seated_at_rest,
         "Front view at rest, both hands level.",
     ),
     "typing_0": (
@@ -2657,8 +2668,8 @@ def presents():
     """Wrapped presents where the succulent stood: a red box tied in gold
     under its bow, and a smaller blue one beside it."""
     g = canvas(5 * S, 4 * S)
-    gift(g, 3, 6, 13, 16, RED, DARK_RED, GOLD)
-    gift(g, 13, 10, 19, 16, BLUE, INK, CYAN)
+    gift(g, 3, 6, 13, 15, RED, DARK_RED, GOLD)
+    gift(g, 13, 10, 19, 15, BLUE, INK, CYAN)
     for x0 in (4, 9):
         rect(g, x0, 3, x0 + 3, 6, GOLD)
         put(g, x0 + 1, 4, DARK_RED)
@@ -2998,9 +3009,9 @@ def pantry_small():
 def snack_shelf():
     """A wooden rack of snack packets, three shelves, a drawer below."""
     g = canvas(7 * S, 10 * S)
-    rect(g, 1, 1, 27, 40, WOOD)
+    rect(g, 1, 1, 27, 39, WOOD)
     rect(g, 1, 1, 27, 2, WOOD_LT)
-    rect(g, 24, 2, 27, 40, WOOD_SH)
+    rect(g, 24, 2, 27, 39, WOOD_SH)
     rect(g, 3, 3, 24, 30, WOOD_DK)
     rng = Draws(33)
     for shelf in range(3):
@@ -3028,9 +3039,9 @@ def tv_stand():
     rect(g, 1, 1, 39, 2, SLATE)
     slide(g, 3, 3, 37, 22)
     rect(g, 18, 24, 22, 29, BEZEL)
-    rect(g, 4, 29, 36, 40, WOOD)
+    rect(g, 4, 29, 36, 39, WOOD)
     rect(g, 4, 29, 36, 30, WOOD_LT)
-    rect(g, 4, 38, 36, 40, WOOD_SH)
+    rect(g, 4, 37, 36, 39, WOOD_SH)
     rect(g, 19, 31, 20, 37, WOOD_DK)
     rect(g, 15, 33, 18, 34, STEEL)
     rect(g, 22, 33, 25, 34, STEEL)

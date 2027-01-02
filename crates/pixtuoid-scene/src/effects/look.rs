@@ -3,7 +3,9 @@
 
 use crate::sprite::{HeadView, Rgb};
 
-use super::{Cap, Effect, EffectKind, HEART_LIFE_MS, SLEEP_Z_RISE_MS, STEAM_CYCLE_MS};
+use super::{
+    Cap, Effect, EffectKind, HEART_LIFE_MS, SLEEP_Z_FADE_IN_MS, SLEEP_Z_RISE_MS, STEAM_CYCLE_MS,
+};
 use crate::composite::WHITE;
 use crate::layout::{Point, UPRIGHT_Y_OFF};
 use crate::theme::Theme;
@@ -182,6 +184,10 @@ pub(crate) const CAP_SHADE: i8 = -1;
 
 /// Layout rows a sleep z rises over its life.
 pub(crate) const SLEEP_Z_MAX_RISE: u16 = 4;
+/// Layout columns a sleep z drifts east over its rise in the look authored at a
+/// finer density ([`display::effects`](crate::display::effects)); the shared
+/// look's z rises straight.
+pub(crate) const SLEEP_Z_MAX_DRIFT: u16 = 1;
 
 /// How opaque a sleep z `phase_ms` into its rise is, and how far through the
 /// rise it is; `None` once it is too faint to see.
@@ -189,11 +195,10 @@ pub(crate) fn sleep_z_fade(phase_ms: u64) -> Option<(f32, f32)> {
     // The height-coupled fade (`1.0 - t`) is what keeps the z from reading as a
     // solid mark parked over the sprite: it is only briefly visible near the
     // head, then dissolves.
-    const FADE_IN_MS: f32 = 150.0;
     const PEAK_ALPHA: f32 = 0.9;
     let t = phase_ms as f32 / SLEEP_Z_RISE_MS as f32;
     // Ramp-in avoids a hard pop when a fresh z spawns at the head.
-    let fade_in = (phase_ms as f32 / FADE_IN_MS).min(1.0);
+    let fade_in = (phase_ms as f32 / SLEEP_Z_FADE_IN_MS as f32).min(1.0);
     let alpha = PEAK_ALPHA * fade_in * (1.0 - t);
     (alpha >= 0.06).then_some((alpha, t))
 }
@@ -204,9 +209,9 @@ fn plot_sleep_z(plot: &mut impl FnMut(u16, u16, Rgb, f32), at: Point, phase_ms: 
         return;
     };
     let rise = (t * f32::from(SLEEP_Z_MAX_RISE)) as u16;
-    let z_y = at.y.saturating_sub(rise + 3);
+    let z_y = at.y.saturating_sub(rise + SLEEP_Z_1X.height());
     for (dx, dy) in SLEEP_Z_1X.inked() {
-        plot(at.x + 5 + dx, z_y + dy, z_color, alpha);
+        plot(at.x + dx, z_y + dy, z_color, alpha);
     }
 }
 

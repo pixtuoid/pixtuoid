@@ -5,13 +5,14 @@
 use std::time::SystemTime;
 
 use crate::sprite::Rgb;
-use pixtuoid_core::state::{ActivityState, CalledTool, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, CalledTool, DaemonState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, SceneState};
 
 use crate::badge::source_letters;
+use crate::creatures::GatewayCard;
 use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, one_line, truncate, truncate_row, truncate_start};
-use crate::display::{BADGE_MARKER, GatewayCard, Icon};
+use crate::display::{BADGE_MARKER, Icon};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
@@ -455,35 +456,25 @@ pub fn pet(kind: PetKind, anim: crate::pack::Piece, on_cooldown: bool, name: &st
     Tooltip::label(text)
 }
 
-/// The gateway mascot's label. The verb keys on `running` — see
-/// [`GatewayCard::running`] for why the turn state, not the session count — and
-/// `degraded` outranks running/idle.
-pub fn mascot_text(card: &GatewayCard) -> String {
+/// The gateway mascot's label.
+pub(crate) fn mascot_text(card: &GatewayCard) -> String {
     let &GatewayCard {
         name,
         ref instance,
-        running,
-        degraded,
-        active_sessions,
+        state,
     } = card;
-    // `OpenClaw:19789` — `instance` is set only when there IS a sibling to tell
-    // apart, so the single-gateway label stays byte-unchanged.
+    // As in `OpenClaw:19789`.
     let name = match instance {
         Some(i) => format!("{name}:{i}"),
         None => name.to_string(),
     };
-    let verb = if degraded {
-        "model error"
-    } else if running {
-        "running"
-    } else {
-        "idle"
+    let verb = match state {
+        DaemonState::Idle => "idle",
+        DaemonState::Running => "running",
+        DaemonState::Degraded => "model error",
+        DaemonState::Down => "down",
     };
-    if active_sessions > 1 {
-        format!(" {name} gateway \u{b7} {verb} \u{b7} {active_sessions} sessions ")
-    } else {
-        format!(" {name} gateway \u{b7} {verb} ")
-    }
+    format!(" {name} gateway \u{b7} {verb} ")
 }
 
 #[cfg(test)]
