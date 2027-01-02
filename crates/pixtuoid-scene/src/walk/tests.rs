@@ -813,8 +813,7 @@ fn resolve_wander_target_falls_back_to_aimless_when_boxed_in() {
 #[test]
 fn wander_named_seat_is_some_iff_the_destination_is_sat_on() {
     use crate::layout::furniture_def;
-    // A full-size floor, because the tiny 120x96 `layout()` fixture has no seat
-    // waypoints — only the obstacle side of the boundary.
+    // A full-size floor, to sweep more waypoint kinds than the tiny `layout()` holds.
     let l = SceneLayout::compute(crate::layout::Viewport::full(240, 160), None, 0).expect("fits");
     let origin = l.home_desks[0];
     let (mut saw_obstacle, mut saw_seat) = (false, false);

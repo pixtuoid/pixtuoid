@@ -401,7 +401,7 @@ impl UiState {
 
     /// [`keys::DASHBOARD_FOCUS`](super::keys::DASHBOARD_FOCUS): the selected
     /// row's agent, for the focus-jump. The panel STAYS open — focusing a
-    /// terminal is a glance-and-return action, unlike Enter's floor navigation
+    /// session is a glance-and-return action, unlike Enter's floor navigation
     /// which closes to show it.
     pub(crate) fn dashboard_focus(&mut self, scene: &SceneState) -> Option<pixtuoid_core::AgentId> {
         self.dashboard_rows(scene);
@@ -612,9 +612,9 @@ const DEATH_STEPS: &str = " — see the log, then restart pixtuoid";
 
 /// The one footer warning every painter shows: a source's death (HIGHEST
 /// priority: nothing restarts it), else each setting named
-/// `unsaved`, which the user just changed and which reverts at the next launch,
-/// else that the sound found no output, else a passive decode-drift nudge naming
-/// each `drifted` source prefix.
+/// `unsaved`, which the user just changed and whose save failed, else that the
+/// sound found no output, else a passive decode-drift nudge naming each
+/// `drifted` source prefix.
 pub fn footer_warning(
     deaths: &[SourceDeath],
     unsaved: &[&str],
@@ -631,10 +631,7 @@ pub fn footer_warning(
         }
     }
     if !unsaved.is_empty() {
-        return Some(format!(
-            "{} not saved — reverts at the next launch (see log)",
-            unsaved.join(", ")
-        ));
+        return Some(format!("{} not saved (see log)", unsaved.join(", ")));
     }
     if no_output {
         return Some("no sound output (see log)".into());
@@ -688,7 +685,7 @@ mod tests {
         );
         assert_eq!(
             footer_warning(&[], &["appearance", "volume"], true, &drifted).as_deref(),
-            Some("appearance, volume not saved — reverts at the next launch (see log)")
+            Some("appearance, volume not saved (see log)")
         );
         assert_eq!(
             footer_warning(&[died("codex")], &["appearance"], false, &drifted),

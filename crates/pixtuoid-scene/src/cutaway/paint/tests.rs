@@ -837,8 +837,8 @@ fn the_dense_looks_keep_their_places() {
     looks_keep_their_places(test_office().max_density_variant().get());
 }
 
-/// [`the_dense_looks_keep_their_places`] on the base art, which draws its own
-/// z beside the head.
+/// [`the_dense_looks_keep_their_places`] on the base art, which draws the shared
+/// looks.
 #[test]
 fn the_base_looks_keep_their_places() {
     looks_keep_their_places(1);
@@ -856,6 +856,10 @@ fn looks_keep_their_places(s: u16) {
         scale,
     };
     let mut frame = capped(frames.last().expect("a seated frame").clone(), &pack);
+    for agent in &mut frame.agents {
+        // An ordinary name, whose badge is wider than its figure.
+        agent.label = "cc·pixtuoid".into();
+    }
     let cap = frame.characters[0].effects[0];
     for c in &mut frame.characters {
         c.effects = every_effect(c.top_left);
@@ -1045,87 +1049,6 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
         assert!(
             bolted > 0,
             "at scale {s} the bolt lit no glass past the room"
-        );
-    }
-}
-
-/// A rider's head, which the z floats beside, is its figure's top painted row
-/// over its head mark's column, turned with the figure, at the density the art
-/// is drawn at and at the base art's, for a sitter whose hair rises off their
-/// frame's top.
-#[test]
-fn a_riders_head_is_its_figures_top_row() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let densest = RenderScale::from(test_office().max_density_variant());
-    let (layout, pack, mut frame) = (0..64)
-        .find_map(|i| {
-            let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/rider/{i}.jsonl"));
-            let (layout, pack, frames, _) =
-                sit_down_as(test_office(), crate::layout::Facing::South, 2, id);
-            let frame = frames.last()?.clone();
-            let c = frame.characters.first()?;
-            let agent = &frame.agents[c.agent_idx];
-            let pose = crate::character::SpritePose::of(c, agent, theme);
-            let crest = crate::character::character_key(pose, agent, &pack, densest)
-                .dress
-                .map(|d| d.crest);
-            crest
-                .is_some_and(|crest| crest != 0)
-                .then_some((layout, pack, frame))
-        })
-        .expect("premise: a style moves the hair's top off the frame's");
-    for (scale, flip) in [RenderScale::ONE, densest]
-        .into_iter()
-        .flat_map(|s| [(s, false), (s, true)])
-    {
-        for c in &mut frame.characters {
-            c.effects = vec![crate::effects::subagent_cap(c.top_left, EVERY_CAP)];
-            c.flip_x = flip;
-        }
-        let office = Office {
-            layout: &layout,
-            pack: &pack,
-            theme,
-            scale,
-        };
-        let list = list_at(&frame, office, 12);
-        let figure = list
-            .pieces()
-            .iter()
-            .find(|p| matches!(p.kind, PieceKind::Character { .. }))
-            .expect("the figure");
-        let [a, b] =
-            painted_over_two_fills(&figure.kind, &layout, &pack, &Recolours::of(theme), scale);
-        let top = (0..a.height())
-            .find(|&y| (0..a.width()).any(|x| a.get(x, y) != UNDER[0] || b.get(x, y) != UNDER[1]))
-            .expect("the figure paints");
-        let riding = list
-            .pieces()
-            .iter()
-            .find_map(|p| match p.kind {
-                PieceKind::Effect(riding) => Some(riding),
-                _ => None,
-            })
-            .expect("the rider");
-        let head = match riding.head.expect("a head to float beside") {
-            crate::display::effects::Head::Base(head)
-            | crate::display::effects::Head::Dressed { crest: head, .. } => head,
-        };
-        let top = riding.pen.art_of_buffer(crate::display::pen::BufferPx(top));
-        assert_eq!(head.y, i32::from(top.0), "at scale {}", scale.get());
-        let c = &frame.characters[0];
-        let art = crate::pack::densest_frame(&pack, c.anim_name, c.frame_idx, scale);
-        let (d, mark) = (art.density.get(), art.head.expect("a head mark").x);
-        let x = if flip {
-            art.logical.0 * d - 1 - mark
-        } else {
-            mark
-        };
-        assert_eq!(
-            head.x,
-            i32::from(c.top_left.x * d + x),
-            "at scale {}, flipped: {flip}",
-            scale.get()
         );
     }
 }
@@ -2590,8 +2513,8 @@ fn a_back_turned_sitters_badge_clears_their_raised_monitor() {
     assert!(plate.y1 < top, "{plate:?} reaches the monitor top at {top}");
 }
 
-/// A solid casts its shadow under its south edge; a prop's upper band does
-/// not.
+/// A solid casts its shadow under its south edge; a prop's upper band and what
+/// stands on a desk do not.
 #[test]
 fn what_meets_the_ground_casts_a_shadow() {
     let pack = test_office();
@@ -2618,6 +2541,13 @@ fn what_meets_the_ground_casts_a_shadow() {
         ground_shadow(span, &band((NORTH_SOFA_SEAT_ROWS, h)), &pack).is_some(),
         "the foot band"
     );
+    let stood = PieceKind::DeskProp(StoodProp {
+        sprite: PackPiece::TokenTower,
+        frame: 0,
+        at: (10, 10),
+        flip: Flip::None,
+    });
+    assert_eq!(ground_shadow(span, &stood, &pack), None, "a desk prop");
 }
 
 /// The cutaway holds to
@@ -3118,7 +3048,7 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
         .map(|i| pixtuoid_core::AgentId::from_transcript_path(&format!("/style/{i}.jsonl")))
         .find(|&id| {
             crate::character::dress_for(&base, id, walk.frame, walk.head, walk.density)
-                .is_some_and(|d| d.rise() > 0)
+                .is_some_and(|d| d.rise > 0)
         })
         .expect("a style whose hair rises over the frame");
     let (_, pack, frames, _) = sit_down_as(base.clone(), crate::layout::Facing::South, 0, id);
@@ -3944,18 +3874,15 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let mut list = list_at(&frame, office, 12);
     list.lights_mut()
         .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
-    let figures: Vec<Span> = list
-        .pieces()
-        .iter()
-        .filter(|p| {
-            matches!(
-                p.kind,
-                PieceKind::Character { .. } | PieceKind::Creature { .. }
-            )
-        })
-        .map(|p| p.span)
-        .collect();
-    let mut on_figures = vec![0; figures.len()];
+    let spans_of = |of: fn(&PieceKind) -> bool| -> Vec<Span> {
+        let kept = list.pieces().iter().filter(|p| of(&p.kind));
+        kept.map(|p| p.span).collect()
+    };
+    let furniture_person_cat = [
+        spans_of(|k| matches!(k, PieceKind::Prop { .. } | PieceKind::Animated { .. })),
+        spans_of(|k| matches!(k, PieceKind::Character { .. })),
+        spans_of(|k| matches!(k, PieceKind::Creature { .. })),
+    ];
     // Without their shadows, the pieces are all that hides the bare ground.
     for piece in list.pieces_mut() {
         piece.shadow = None;
@@ -3965,7 +3892,7 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let shade = painted(&list, size);
     list.pieces_mut().retain(|p| p.kind.reads_under());
     let unfurnished = painted(&list, size);
-    let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
+    let (mut standing, mut ground, mut through_glass) = ([0; 3], 0, 0);
     for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
         let lit = sunlit.get(x, y) != shade.get(x, y);
         let cell = crate::layout::Bounds {
@@ -3975,9 +3902,8 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
             height: 1,
         };
         if shade.get(x, y) != unfurnished.get(x, y) {
-            standing += 1;
-            for (n, span) in on_figures.iter_mut().zip(&figures) {
-                *n += usize::from(span.meets(cell));
+            for (n, spans) in standing.iter_mut().zip(&furniture_person_cat) {
+                *n += usize::from(spans.iter().any(|s| s.meets(cell)));
             }
             assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
         } else if lit {
@@ -3986,17 +3912,16 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
         }
     }
     assert!(
-        standing > 0 && ground > 0 && through_glass > 0,
-        "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
-    );
-    assert!(
-        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
-        "a person and a cat stand in the sun: {on_figures:?}"
+        !standing.contains(&0) && ground > 0 && through_glass > 0,
+        "on furniture, a person and a cat {standing:?}, ground {ground}, \
+         through a wall's glass {through_glass}"
     );
 }
 
+/// The glow keeps the sign's hue undimmed: at half its alert and half its
+/// power, that hue is neither theme colour nor one the sign is drawn in.
 #[test]
-fn the_neon_glow_takes_its_tubes_hue() {
+fn the_neon_glow_keeps_its_hue_as_the_sign_dims() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let pack = test_office();
     let layout =
@@ -4007,34 +3932,69 @@ fn the_neon_glow_takes_its_tubes_hue() {
         theme,
         scale: RenderScale::from(pack.max_density_variant()),
     };
-    for neon in [
-        crate::floor::NeonLevels::CALM,
-        crate::floor::NeonLevels::ALERT,
-        crate::floor::NeonLevels {
-            alert: 0.5,
-            power: 1.0,
-        },
-    ] {
-        let frame = SimFrame {
-            neon,
-            ..empty_frame(&layout)
-        };
-        let list = list_at(&frame, office, 23);
-        let hue = list
-            .pieces()
-            .iter()
-            .find_map(|p| match p.kind {
-                PieceKind::Neon { hue, .. } => Some(hue),
-                _ => None,
-            })
-            .expect("the sign is drawn");
-        let glow = list
-            .lights()
-            .iter()
-            .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
-            .map(|l| l.view.tint());
-        assert_eq!(glow, Some(hue), "{neon:?}");
-    }
+    let neon = crate::floor::NeonLevels {
+        alert: 0.5,
+        power: 0.5,
+    };
+    let frame = SimFrame {
+        neon,
+        ..empty_frame(&layout)
+    };
+    let list = list_at(&frame, office, 23);
+    let glow = list
+        .lights()
+        .iter()
+        .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
+        .map(|l| l.view.tint());
+    assert_eq!(glow, Some(crate::floor::neon_look(neon, theme).halo));
+}
+
+/// An edge brighter than a starved tube would leave the sign's outline lit in a
+/// dark office.
+#[test]
+fn no_part_of_the_sign_outshines_its_tube() {
+    let theme = crate::theme::theme_by_name("normal").expect("theme");
+    let pack = test_office();
+    let layout = lively_office();
+    let scale = RenderScale::from(pack.max_density_variant());
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme,
+        scale,
+    };
+    let luma = crate::sprite::Rgb::lightness;
+    let neon = crate::floor::NeonLevels::VACANT;
+    let frame = SimFrame {
+        neon,
+        ..empty_frame(&layout)
+    };
+    let list = list_at(&frame, office, 23);
+    let sign = list
+        .pieces()
+        .iter()
+        .find(|p| matches!(p.kind, PieceKind::Neon { .. }))
+        .expect("the sign is drawn");
+    let mut buf = RgbBuffer::filled(
+        scale.to_buffer(layout.buf_w),
+        scale.to_buffer(layout.buf_h),
+        crate::sprite::Rgb { r: 0, g: 0, b: 0 },
+    );
+    paint_piece(
+        &sign.kind,
+        &pack,
+        list.recolours(),
+        scale,
+        &mut CutawayCache::default(),
+        &mut buf,
+    );
+    let brightest = buf
+        .as_slice()
+        .iter()
+        .copied()
+        .max_by(|&a, &b| luma(a).total_cmp(&luma(b)));
+    let tube = crate::floor::neon_look(neon, theme).tube;
+    assert_eq!(brightest, Some(tube));
 }
 
 /// Every desk's lamp pools where its art hangs the bulb, whichever way the

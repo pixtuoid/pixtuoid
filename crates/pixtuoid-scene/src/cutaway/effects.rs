@@ -60,7 +60,7 @@ mod tests {
                     at: crate::layout::Point { x: 10, y: 20 },
                     phase,
                 },
-                head: None,
+                brow: None,
                 pen,
                 inks: crate::effects::look::Inks::of(theme),
             };

@@ -324,7 +324,7 @@ fn bind_targets(
 ///
 /// The gate is the registry's [`FocusChannel`] capability. `TranscriptProbe`
 /// sources are skipped: the shim's resolved pid is the nearest non-shell ancestor, not necessarily the CLI,
-/// and `resolve_pid` would take that stamp for a session the probe finds no
+/// and `resolve_target` would take that stamp for a session the probe finds no
 /// process holding. The kernel start marker (#527, so the
 /// click-time guard can refuse a recycled pid) is read LAZILY on the first
 /// accepting Identity, sparing the high-volume non-accepting sources a syscall.

@@ -21,8 +21,8 @@ use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 use crate::anim::{Beat, Timing};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
-    CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
-    mascot_elevator, mascot_enter_delay, mascot_seed, naps_here,
+    CreatureKey, CreatureWalk, Ground, Roam, Stance, gateway_mascot_def, mascot_elevator,
+    mascot_enter_delay, mascot_seed, naps_here,
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
@@ -35,7 +35,7 @@ use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
-use anchors::{badge_anchor, inside_insets, mark_top_left, with_breath};
+use anchors::{badge_anchor, inside_insets, mark_top_left, sleep_z_foot, with_breath};
 use seat::{Seat, settle_seat};
 
 pub(crate) mod anchors;
@@ -183,11 +183,10 @@ pub(crate) struct MascotPlacement {
     pub(crate) frame_idx: usize,
     /// Which gateway instance it is.
     pub(crate) key: DaemonInstanceKey,
-    /// Its gateway's backend fails every turn ([`GatewayCard::degraded`]), so
-    /// it greys.
+    /// Its gateway is [`DaemonState::Degraded`], so it greys.
     pub(crate) degraded: bool,
     /// Its gateway is in the roster; one walking out past that has no
-    /// [`GatewayCard`], so it hovers as nothing.
+    /// [`GatewayCard`](crate::creatures::GatewayCard), so it hovers as nothing.
     pub(crate) on_roster: bool,
     /// What rides on it this tick: a bubble per turn in flight.
     pub(crate) effects: Vec<Effect>,
@@ -579,16 +578,23 @@ fn pet_placement(
     };
     let size = pack_frame_size(pack, anim_name, frame_idx);
     let pos = inside_insets(layout, Pivot::Center, at, size);
+    let heads_west = walk.heads_west();
+    let Point { x, y } = crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
+    let east_end = size.w - effects::look::SLEEP_Z_1X.width();
+    let z_foot = Point {
+        x: x + if heads_west { 0 } else { east_end },
+        y,
+    };
     Some(PetPlacement {
         kind,
         pos,
         sort_row: creature_row(pos, size.h, walk.carried()),
-        flip: walk.heads_west() != drawn_west,
+        flip: heads_west != drawn_west,
         anim_name,
         frame_idx,
         effects: pet_effects(
             kind,
-            pos,
+            (pos, z_foot),
             anim_name,
             petted.map(|p| if hearts_rise { p.elapsed_ms(now) } else { 0 }),
             beat,
@@ -601,28 +607,28 @@ fn pet_placement(
 const PET_SLEEP_Z_SEED: u64 = 0xCAFE;
 
 /// What rides on a `kind` pet at `pos` drawn as `anim_name`: hearts while it
-/// is being petted, `petted_ms` in, else a z while it sleeps.
+/// is being petted, `petted_ms` in, else a z off `z_foot` while it sleeps.
 pub(crate) fn pet_effects(
     kind: PetKind,
-    pos: Point,
+    (pos, z_foot): (Point, Point),
     anim_name: Piece,
     petted_ms: Option<u64>,
     beat: Beat,
 ) -> Vec<Effect> {
     match petted_ms {
         Some(ms) => effects::pet_hearts(pos, ms).collect(),
-        None if anim_name == kind.sleep_anim() => effects::sleep_z(pos, PET_SLEEP_Z_SEED, beat)
+        None if anim_name == kind.sleep_anim() => effects::sleep_z(z_foot, PET_SLEEP_Z_SEED, beat)
             .into_iter()
             .collect(),
         None => Vec::new(),
     }
 }
 
-/// One gateway mascot to draw this frame, and what its card shows.
+/// One gateway mascot to draw this frame.
 struct DrawnMascot {
     key: DaemonInstanceKey,
     stance: Stance,
-    /// [`GatewayCard::degraded`]; false once its gateway left the roster.
+    /// [`MascotPlacement::degraded`]; false once its gateway left the roster.
     degraded: bool,
     /// [`MascotPlacement::on_roster`].
     on_roster: bool,
@@ -687,7 +693,7 @@ fn mascot_placements(
         }
         if let Some(stance) = walk.step(roam, ground, timing) {
             drawn.push(DrawnMascot {
-                degraded: GatewayCard::of(scene, &key).is_some_and(|card| card.degraded),
+                degraded: state == DaemonState::Degraded,
                 on_roster: true,
                 key,
                 stance,
@@ -839,10 +845,10 @@ pub(crate) struct Cues {
 }
 
 /// What rides on the figure whose frame stands at `top_left` this tick, in
-/// paint order: dust underfoot, the `cap` it wears, then a sleeper's z or a
-/// waiter's `mark`.
+/// paint order: dust underfoot, the `cap` it wears, then a sleeper's z off
+/// `z_foot` or a waiter's `mark`.
 pub(crate) fn character_effects(
-    top_left: Point,
+    (top_left, z_foot): (Point, Point),
     cues: Cues,
     (cap, mark): (Option<Effect>, Option<Effect>),
     beat: Beat,
@@ -855,7 +861,7 @@ pub(crate) fn character_effects(
     out.extend(cap);
     out.extend(
         cues.sleep_seed
-            .and_then(|seed| effects::sleep_z(top_left, seed, beat)),
+            .and_then(|seed| effects::sleep_z(z_foot, seed, beat)),
     );
     out.extend(mark);
     out
@@ -876,13 +882,8 @@ pub(crate) fn cap_for(
     );
     let head = art.head?;
     let cap = team_cap(agent, pack, head.view, p.flip_x)?;
-    let x = if p.flip_x {
-        art.logical.0 - 1 - head.x
-    } else {
-        head.x
-    };
     let brow = Point {
-        x: p.top_left.x + x,
+        x: p.top_left.x + head.column(art.logical.0, p.flip_x),
         y: p.top_left.y + head.y,
     };
     Some(effects::subagent_cap(brow, cap))
@@ -1143,7 +1144,8 @@ pub(crate) fn resolve_characters(
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())
         });
-        p.effects = character_effects(p.top_left, *cues, (cap, mark), beat);
+        let z_foot = sleep_z_foot(p.label_anchor, layout);
+        p.effects = character_effects((p.top_left, z_foot), *cues, (cap, mark), beat);
     }
 
     (
@@ -1334,8 +1336,8 @@ mod tests {
         }
     }
 
-    /// A cap rides under a sleeper's z, which it would hide over a wide head, and
-    /// a waiter's mark, which the office's east rim pushes back onto the head.
+    /// A cap rides under a sleeper's z and a waiter's mark, which the office's east
+    /// rim pushes back onto the head.
     #[test]
     fn a_cap_rides_under_the_z_and_the_mark() {
         use crate::effects::EffectKind as K;
@@ -1355,10 +1357,11 @@ mod tests {
             sleep_seed: Some(0),
             planted_foot: Some(0),
         };
-        let kinds: Vec<K> = character_effects(at, cues, (Some(cap), Some(mark)), Beat::at_ms(0))
-            .iter()
-            .map(|e| e.kind)
-            .collect();
+        let kinds: Vec<K> =
+            character_effects((at, at), cues, (Some(cap), Some(mark)), Beat::at_ms(0))
+                .iter()
+                .map(|e| e.kind)
+                .collect();
         assert_eq!(kinds, [K::WalkingDust, cap.kind, K::SleepZ, mark.kind]);
     }
 

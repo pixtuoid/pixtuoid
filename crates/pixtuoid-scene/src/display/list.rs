@@ -127,9 +127,10 @@ pub(crate) struct Piece {
     /// reach past `span`, but never past [`reach`](Self::reach).
     pub(crate) shadow: Option<crate::ground::Contact>,
     /// Two pieces with one span and one fingerprint paint the same pixels over
-    /// the same pixels under them, so a caller can keep a piece whose pair did
-    /// not change without painting it. Compare it only within one layout,
-    /// theme, pack, scale and ambient: it does not capture a change to those.
+    /// the same pixels under them, so a caller can keep a piece two lists share
+    /// without painting it, unless its paint order among the shared ones changed.
+    /// Compare it only within one pack, and while nothing that
+    /// [`Repaint`](crate::cutaway::canvas::Repaint) names has changed.
     pub(crate) fingerprint: u64,
 }
 
@@ -321,9 +322,9 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
         PieceKind::Neon {
             at,
             tube,
-            hue,
+            edge,
             interior,
-        } => (at, tube, hue, interior).hash(&mut h),
+        } => (at, tube, edge, interior).hash(&mut h),
         PieceKind::Clock { at, reading, hand } => (at, reading, hand).hash(&mut h),
         // The body follows from `at` and `key`.
         PieceKind::Character {
@@ -489,7 +490,7 @@ pub(crate) enum PieceKind {
     Neon {
         at: Bounds,
         tube: crate::sprite::Rgb,
-        hue: crate::sprite::Rgb,
+        edge: crate::sprite::Rgb,
         interior: crate::sprite::Rgb,
     },
     /// The wall clock's dial from its top-left `at`, its hands at `reading`.

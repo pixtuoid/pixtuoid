@@ -7,6 +7,8 @@
 //! (`scripts/gen-fonts.py`); a symbol is an icon, not a glyph
 //! ([`paint_icon`]). [`grid`](super::grid) paints screen text in it too.
 
+use unicode_normalization::char::compose;
+
 use crate::sprite::{Rgb, RgbBuffer};
 
 use crate::display::pen::{ArtPx, ArtRect, Pen};
@@ -78,19 +80,41 @@ fn by_hand(c: char) -> Option<Rows> {
     Some(art.map(|ink| ink << (u8::BITS - u32::from(GLYPH_W))))
 }
 
-/// What `cluster`'s `n` cells show, each glyph with the cells it takes. When
-/// its characters' own cells add up to `n`, each draws in its own: a letter
-/// under a combining accent, or a letter and a halfwidth sound mark. Otherwise,
-/// as with a VS16 heart or a ZWJ sequence, it is one box `n` cells wide.
-pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> + '_ {
-    let own = |c: char| cells(c.encode_utf8(&mut [0; 4]));
-    let fits = cluster.chars().map(own).sum::<u16>() == n;
-    let each = cluster
-        .chars()
-        .filter(move |_| fits)
-        .map(move |c| (c, own(c)))
-        .filter(|&(_, k)| k > 0)
-        .map(move |(c, k)| (glyph(c).unwrap_or_else(|| tofu(k)), k));
+/// The characters `cluster` is drawn with: its letters joined with their marks
+/// where the face has every one, else as given.
+fn drawn_chars(cluster: &str) -> Vec<char> {
+    let mut joined: Vec<char> = Vec::new();
+    for c in cluster.chars() {
+        if let Some(letter) = joined.last_mut()
+            && let Some(whole) = compose(*letter, c)
+        {
+            *letter = whole;
+        } else {
+            joined.push(c);
+        }
+    }
+    if joined.iter().all(|&c| glyph(c).is_some()) {
+        joined
+    } else {
+        cluster.chars().collect()
+    }
+}
+
+fn own_cells(c: char) -> u16 {
+    cells(c.encode_utf8(&mut [0; 4]))
+}
+
+/// What `cluster`'s `n` cells show, each glyph with the cells it takes. When its
+/// [`drawn_chars`]' own cells add up to `n`, each draws in its own, a
+/// halfwidth sound mark beside its letter. Otherwise, as with a VS16 heart or a
+/// ZWJ sequence, it is one box `n` cells wide.
+pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> {
+    let chars = drawn_chars(cluster);
+    let fits = chars.iter().map(|&c| own_cells(c)).sum::<u16>() == n;
+    let each = chars.into_iter().filter(move |_| fits).map(|c| {
+        let k = own_cells(c);
+        (glyph(c).unwrap_or_else(|| tofu(k)), k)
+    });
     each.chain((!fits).then(|| (tofu(n), n)))
 }
 
@@ -557,6 +581,34 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn a_decomposed_name_draws_as_its_composed_form() {
+        for (decomposed, composed) in [
+            // The font has it, but not the syllable without its last letter.
+            ("\u{110a}\u{1163}\u{11bc}", "썅"),
+            ("cafe\u{301}", "café"),
+        ] {
+            assert_eq!(ink(decomposed), ink(composed), "{composed}");
+        }
+    }
+
+    /// No single character encodes an old syllable
+    /// (<https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-18/#G11859>),
+    /// though the font has the one its first two letters make.
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn an_old_korean_syllable_is_a_box() {
+        assert_eq!(ink("\u{1112}\u{1169}\u{11d9}"), ink("\u{3400}"));
+    }
+
+    /// The font has no `ệ`.
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn a_letter_the_font_lacks_with_its_mark_draws_without_it() {
+        assert_eq!(ink("Vie\u{323}\u{302}t"), ink("Viet"));
+    }
+
     /// A grapheme cluster paints inside the cells it takes, and the run after
     /// it starts there: a VS16 heart and a ZWJ sequence each take two.
     #[test]
@@ -604,7 +656,7 @@ mod tests {
         // Thai, and CJK Extension A: not in Fusion Pixel's subset.
         for (c, n) in [('\u{0e01}', 1), ('\u{3400}', 2)] {
             assert_eq!(glyph(c), None, "{c:?}");
-            assert_eq!(cells(c.encode_utf8(&mut [0; 4])), n, "{c:?}");
+            assert_eq!(own_cells(c), n, "{c:?}");
             let text = c.to_string();
             let want: std::collections::BTreeSet<_> = (0..width(&text).0)
                 .flat_map(|x| (ACCENT_ROWS..ACCENT_ROWS + CAP_H).map(move |y| (x, y)))
@@ -649,7 +701,7 @@ mod tests {
             .zip(glyphs)
             .filter_map(|(&point, rows)| {
                 let c = char::from_u32(u32::from(point))?;
-                let n = cells(c.encode_utf8(&mut [0; 4]));
+                let n = own_cells(c);
                 (!fits(rows, n)).then_some((c, n))
             })
             .collect();

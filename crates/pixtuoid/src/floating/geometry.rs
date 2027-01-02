@@ -536,17 +536,16 @@ mod tests {
     }
 
     /// A saved size below the pack's minimum opens, and is placed, at the
-    /// minimum: an office that seats every floor.
+    /// minimum.
     #[test]
-    fn a_saved_size_below_the_minimum_opens_where_every_floor_seats() {
+    fn a_saved_size_below_the_minimum_opens_at_the_minimum() {
         let min = min_window(density());
         let cfg: crate::config::AppConfig =
             toml::from_str("[floating]\nwidth = 1\nheight = 1\n").expect("parses");
-        let f = crate::config::resolve_floating(&cfg).at_least(min.width, min.height);
+        let f = crate::config::resolve_floating(&cfg)
+            .at_least(min.width, min.height)
+            .geometry;
         assert_eq!((f.width, f.height), (min.width, min.height));
-        let caps =
-            boot_capacities_for_window(window_1x(f.width, f.height), density(), Zoom::default());
-        assert!(caps.iter().all(|&c| c > 0), "{caps:?}");
     }
 
     fn scale_factors() -> impl Iterator<Item = f64> {

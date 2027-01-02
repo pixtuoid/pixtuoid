@@ -1,9 +1,11 @@
 //! Where a figure is drawn: its sprite's top-left, breath included, its name
-//! badge and its requires-action mark.
+//! badge, its requires-action mark and its sleep z.
 //!
 //! Pure geometry — no `RgbBuffer`, no rendering.
 
-use crate::effects::look::REQUIRES_ACTION_MARK_1X;
+use crate::effects::look::{
+    REQUIRES_ACTION_MARK_1X, SLEEP_Z_1X, SLEEP_Z_MAX_DRIFT, SLEEP_Z_MAX_RISE,
+};
 use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size};
 
 use crate::layout::Point;
@@ -96,19 +98,37 @@ pub(crate) fn badge_anchor(top_left: Point, size: Size, ceiling: Option<u16>) ->
     }
 }
 
-/// The top-left of the requires-action mark of the figure whose badge hangs from
+/// The top-left of a `size` box beside the figure whose badge hangs from
 /// `anchor`: level with it and past the figure's east side, or as near that as
 /// `layout`'s insets leave room.
-pub(crate) fn mark_top_left(anchor: Point, layout: &SceneLayout) -> Point {
-    let beside = Point {
+fn beside(anchor: Point, size: Size, layout: &SceneLayout) -> Point {
+    let at = Point {
         x: anchor.x + CHARACTER_SPRITE_W / 2,
         y: anchor.y,
     };
+    inside_insets(layout, Pivot::TopLeft, at, size)
+}
+
+pub(crate) fn mark_top_left(anchor: Point, layout: &SceneLayout) -> Point {
     let size = Size {
         w: REQUIRES_ACTION_MARK_1X.width(),
         h: REQUIRES_ACTION_MARK_1X.height(),
     };
-    inside_insets(layout, Pivot::TopLeft, beside, size)
+    beside(anchor, size, layout)
+}
+
+/// Where the z [`beside`] a sleeper sets off from: the foot of a box that holds
+/// its whole rise and drift, so the badge covers none of it and no edge cuts it.
+pub(crate) fn sleep_z_foot(anchor: Point, layout: &SceneLayout) -> Point {
+    let size = Size {
+        w: SLEEP_Z_1X.width() + SLEEP_Z_MAX_DRIFT,
+        h: SLEEP_Z_MAX_RISE + SLEEP_Z_1X.height(),
+    };
+    let top = beside(anchor, size, layout);
+    Point {
+        y: top.y + size.h,
+        ..top
+    }
 }
 
 /// A test oracle: the sprite's default-size top-left, re-derived from the pose

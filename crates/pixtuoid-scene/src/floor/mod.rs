@@ -896,11 +896,13 @@ impl NeonLevels {
     }
 }
 
-/// The neon sign's colors for one frame: a bright TUBE, a colored HALO that
-/// spills onto the wall and whatever hangs there, and a faintly tinted interior.
+/// The neon sign's colors for one frame: a bright TUBE between colored EDGES,
+/// a HALO that spills onto the wall and whatever hangs there, and a faintly
+/// tinted interior.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct NeonLook {
     pub tube: Rgb,
+    pub edge: Rgb,
     pub interior: Rgb,
     pub halo: Rgb,
 }
@@ -915,8 +917,10 @@ const NEON_INTERIOR_TINT: f32 = 0.07;
 pub(crate) fn neon_look(levels: NeonLevels, theme: &Theme) -> NeonLook {
     let power = levels.power;
     let hue = theme.ui.neon_brand.mix(theme.ui.neon_alert, levels.alert);
+    let driven = |lit| blend_rgb(BLACK, lit, power);
     NeonLook {
-        tube: blend_rgb(BLACK, blend_rgb(hue, WHITE, NEON_TUBE_WHITEN), power),
+        tube: driven(blend_rgb(hue, WHITE, NEON_TUBE_WHITEN)),
+        edge: driven(hue),
         interior: blend_rgb(theme.office.neon_panel_bg, hue, NEON_INTERIOR_TINT * power),
         halo: hue,
     }

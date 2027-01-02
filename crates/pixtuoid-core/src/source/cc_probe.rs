@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use super::proc_start::{StartPins, pid_start};
 use crate::source::decoder::checked_pid;
 use crate::source::jsonl::ProbeSnapshot;
+use crate::source::registry::FocusTarget;
+#[cfg(unix)]
+use crate::source::registry::SessionLink;
 
 /// One set for every reader of this host's registry, the probe and the focus
 /// lookup alike: `FocusProbe` takes a stateless `fn`.
@@ -46,10 +49,10 @@ pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     }
 }
 
-pub(crate) fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
+pub(crate) fn target_for_session(sessions_dir: &Path, session_id: &str) -> Option<FocusTarget> {
     #[cfg(unix)]
     {
-        scan(sessions_dir, &PINS)?.focus_pid(session_id)
+        scan(sessions_dir, &PINS)?.focus_target(session_id)
     }
     #[cfg(not(unix))]
     {
@@ -81,24 +84,28 @@ impl Registry {
         live
     }
 
-    /// The process a click on `session_id` walks up from, the largest pid as
-    /// [`ProbeSnapshot::focus_pid`] picks. A background session runs below a
-    /// supervisor
+    /// What a click on `session_id` goes to: the link or else the process of one
+    /// entry, the largest pid's as [`ProbeSnapshot::focus_pid`] picks. A
+    /// background session runs below a supervisor
     /// (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>),
     /// recorded from 2.1.353 as the child of the `claude` that started it until
     /// that one ends, so a click takes the process that moved the session there,
     /// if one did. No recorded key names the terminal it is attached in.
-    fn focus_pid(&self, session_id: &str) -> Option<i32> {
+    fn focus_target(&self, session_id: &str) -> Option<FocusTarget> {
         let named = |entry: &RegistryEntry| entry.session_id == session_id;
         let moved_it = |entry: &RegistryEntry| {
             let mut jobs = self.0.iter().filter(|job| named(job));
             entry.parked_job_id.is_some() && jobs.any(|job| job.job_id == entry.parked_job_id)
         };
-        self.0
+        let entry = self
+            .0
             .iter()
             .filter(|entry| (named(entry) && entry.job_id.is_none()) || moved_it(entry))
-            .map(|entry| entry.pid)
-            .max()
+            .max_by_key(|entry| entry.pid)?;
+        Some(match &entry.desktop_link {
+            Some(link) => FocusTarget::Link(link.clone()),
+            None => FocusTarget::Process(entry.pid),
+        })
     }
 }
 
@@ -168,7 +175,7 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<Registry> {
 const MAX_REGISTRY_ENTRY_BYTES: u64 = 64 * 1024;
 
 /// One parsed registry entry: the fields the probe and the click need, the
-/// optional ones recorded from 2.1.353.
+/// job ones recorded from 2.1.353.
 #[cfg(unix)]
 #[derive(Debug)]
 struct RegistryEntry {
@@ -185,6 +192,14 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
+    /// The link that opens the session in the Claude desktop app, if the app hosts
+    /// it: each local session is a child of the one app process, so a walk up from
+    /// `pid` shows whichever is open. Its key, `hostSessionId`, is undocumented, and
+    /// no link the app documents opens an existing Code session
+    /// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
+    /// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
+    /// 20.3155.1, whose own session list gives this link.
+    desktop_link: Option<SessionLink>,
 }
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
@@ -231,6 +246,8 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             job_id: text("jobId"),
             parked_job_id: text("parkedJobId"),
             spare: v.get("spare").and_then(serde_json::Value::as_bool) == Some(true),
+            desktop_link: text("hostSessionId")
+                .and_then(|id| SessionLink::new("claude://claude.ai/epitaxy/", &id)),
         })
     };
     parse().map_or_else(|outcome| outcome, RegistryParse::Entry)
@@ -306,24 +323,30 @@ mod liveness_tests {
     // Gated with its only callers: on Windows this would be dead code.
     #[cfg(unix)]
     fn write_entry(dir: &Path, name: &str, pid: i64, session_id: &str) {
+        write_entry_with(dir, name, pid, session_id, &serde_json::json!({}));
+    }
+
+    /// `keys` go beside the ones the probe requires, or in place of one.
+    #[cfg(unix)]
+    fn write_entry_with(
+        dir: &Path,
+        name: &str,
+        pid: i64,
+        session_id: &str,
+        keys: &serde_json::Value,
+    ) {
         // The pid's real start, so the PID-reuse guard vouches for a live one.
         let started = i32::try_from(pid)
             .ok()
             .and_then(pid_start)
             .map_or(0, |start| start.secs);
-        write_entry_started(dir, name, pid, session_id, started * 1000);
-    }
-
-    #[cfg(unix)]
-    fn write_entry_started(dir: &Path, name: &str, pid: i64, session_id: &str, started_ms: u64) {
-        std::fs::write(
-            dir.join(name),
-            serde_json::json!({
-                "pid": pid, "sessionId": session_id, "startedAt": started_ms, "status": "idle"
-            })
-            .to_string(),
-        )
-        .unwrap();
+        let mut entry = serde_json::json!({
+            "pid": pid, "sessionId": session_id, "startedAt": started * 1000
+        });
+        for (key, value) in keys.as_object().expect("an entry's keys") {
+            entry[key] = value.clone();
+        }
+        std::fs::write(dir.join(name), entry.to_string()).unwrap();
     }
 
     #[test]
@@ -493,17 +516,13 @@ mod liveness_tests {
     #[test]
     fn multi_kib_entry_still_parses_within_the_read_cap() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("padded.json"),
-            serde_json::json!({
-                "pid": i64::from(std::process::id()),
-                "sessionId": "padded-session",
-                "startedAt": pid_start(std::process::id() as i32).map_or(0, |start| start.secs) * 1000,
-                "future_upstream_key": "y".repeat(8 * 1024),
-            })
-            .to_string(),
-        )
-        .unwrap();
+        write_entry_with(
+            dir.path(),
+            "padded.json",
+            i64::from(std::process::id()),
+            "padded-session",
+            &serde_json::json!({"future_upstream_key": "y".repeat(8 * 1024)}),
+        );
         let live = live_cc_session_ids(dir.path()).expect("readable dir is a healthy probe");
         assert!(
             live.contains("padded-session"),
@@ -659,36 +678,21 @@ mod liveness_tests {
         let own_pid = std::process::id() as i32;
         let own_start = pid_start(own_pid).expect("own start time").secs;
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("recycled.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "recycled-session",
-                "startedAt": (own_start - 3600) * 1000
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("genuine.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "genuine-session",
-                "startedAt": own_start * 1000 + 1200
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("claimed.json"),
-            serde_json::json!({
-                "pid": own_pid,
-                "sessionId": "claimed-an-old-spare",
-                "startedAt": (own_start + 3600) * 1000
-            })
-            .to_string(),
-        )
-        .unwrap();
+        let claimed = |ms: u64| serde_json::json!({"startedAt": ms});
+        let entries = [
+            (
+                "recycled-session",
+                own_pid,
+                claimed((own_start - 3600) * 1000),
+            ),
+            ("genuine-session", own_pid, claimed(own_start * 1000 + 1200)),
+            (
+                "claimed-an-old-spare",
+                own_pid,
+                claimed((own_start + 3600) * 1000),
+            ),
+        ];
+        register(dir.path(), &entries);
         let pins = StartPins::new();
         for scan_no in 1..=2 {
             let live = scan(dir.path(), &pins).expect("readable dir is a healthy probe");
@@ -709,7 +713,7 @@ mod liveness_tests {
         let mut worker = crate::test_child::sleeper();
         let (terminal, job) = (std::process::id() as i32, worker.id() as i32);
         let dir = tempfile::tempdir().unwrap();
-        for (session_id, pid, mut entry) in [
+        let entries = [
             ("in-the-terminal", terminal, serde_json::json!({})),
             (
                 "left-behind",
@@ -723,13 +727,8 @@ mod liveness_tests {
                 job,
                 serde_json::json!({"jobId": "ae0af79a", "spare": true}),
             ),
-        ] {
-            entry["pid"] = pid.into();
-            entry["sessionId"] = session_id.into();
-            entry["startedAt"] = (pid_start(pid).map_or(0, |start| start.secs) * 1000).into();
-            let path = dir.path().join(format!("{session_id}.json"));
-            std::fs::write(path, entry.to_string()).unwrap();
-        }
+        ];
+        register(dir.path(), &entries);
         // Read, then reap, then assert: a panicking assert would leak the sleeper.
         let hosts = live_cc_session_ids(dir.path());
         let sessions = [
@@ -740,7 +739,7 @@ mod liveness_tests {
             "unclaimed",
             "unknown",
         ];
-        let clicked = sessions.map(|id| pid_for_session(dir.path(), id));
+        let clicked = sessions.map(|id| target_for_session(dir.path(), id));
         let _ = worker.kill();
         let _ = worker.wait();
         let hosts = hosts.expect("a healthy probe");
@@ -751,15 +750,69 @@ mod liveness_tests {
         assert_eq!(
             clicked,
             [
-                Some(terminal),
-                Some(terminal),
-                Some(terminal),
+                Some(FocusTarget::Process(terminal)),
+                Some(FocusTarget::Process(terminal)),
+                Some(FocusTarget::Process(terminal)),
                 None,
                 None,
                 None
             ],
             "a background session's own process leads to the terminal that started the supervisor"
         );
+    }
+
+    /// Registers each session id with its process and its other keys.
+    #[cfg(unix)]
+    fn register(dir: &Path, entries: &[(&str, i32, serde_json::Value)]) {
+        for (session_id, pid, keys) in entries {
+            let name = format!("{session_id}-{pid}.json");
+            write_entry_with(dir, &name, i64::from(*pid), session_id, keys);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_host_session_id_with_a_refused_character_gets_no_link() {
+        let me = std::process::id() as i32;
+        for id in [
+            "local_a/b",
+            "local_a%2F",
+            "local_a?b",
+            "local_a b",
+            "local_a\n",
+            "local_é",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let keys = serde_json::json!({"hostSessionId": id});
+            register(dir.path(), &[("s", me, keys)]);
+            assert_eq!(
+                target_for_session(dir.path(), "s"),
+                Some(FocusTarget::Process(me)),
+                "{id:?}"
+            );
+        }
+    }
+
+    /// A click on a background session goes to the process that moved it, so the
+    /// link is the mover's.
+    #[cfg(unix)]
+    #[test]
+    fn a_background_session_opens_where_it_was_moved_from() {
+        let mut worker = crate::test_child::sleeper();
+        let moved = serde_json::json!({"jobId": "ed97a88f"});
+        let mover = serde_json::json!({"hostSessionId": "local_mover", "parkedJobId": "ed97a88f"});
+        let entries = [
+            ("moved", worker.id() as i32, moved),
+            ("left-behind", std::process::id() as i32, mover),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        register(dir.path(), &entries);
+        // Click, then reap, then assert: a panicking assert would leak the sleeper.
+        let clicked = target_for_session(dir.path(), "moved");
+        let _ = worker.kill();
+        let _ = worker.wait();
+        let link = SessionLink::new("claude://claude.ai/epitaxy/", "local_mover");
+        assert_eq!(clicked, link.map(FocusTarget::Link));
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -771,12 +824,12 @@ mod liveness_tests {
         let start = pid_start(pid).expect("own start time");
         let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
-        write_entry_started(
+        write_entry_with(
             dir.path(),
             "kept.json",
             i64::from(pid),
             "kept",
-            claimed_secs * 1000,
+            &serde_json::json!({"startedAt": claimed_secs * 1000}),
         );
         let at_claim = Start {
             secs: claimed_secs,
@@ -801,12 +854,12 @@ mod liveness_tests {
         let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
         let write = || {
-            write_entry_started(
+            write_entry_with(
                 dir.path(),
                 "stepped.json",
                 i64::from(pid),
                 "stepped",
-                claimed_secs * 1000,
+                &serde_json::json!({"startedAt": claimed_secs * 1000}),
             );
         };
         write();
@@ -849,7 +902,7 @@ mod liveness_tests {
             for (name, pid) in ["aaa.json", "zzz.json"].into_iter().zip(pids) {
                 write_entry(dir.path(), name, i64::from(pid), "dup");
             }
-            pid_for_session(dir.path(), "dup")
+            target_for_session(dir.path(), "dup")
         });
         // Probe, then reap, then assert: a panicking assert would leak both
         // sleepers.
@@ -861,8 +914,40 @@ mod liveness_tests {
         let live = snapshot.expect("readable dir is a healthy probe");
         assert_eq!(live.ids().cloned().collect::<Vec<_>>(), ["dup"]);
         assert_eq!(live.pids("dup"), expected);
-        assert_eq!(clicked, [Some(high); 2], "a click takes the largest pid");
+        let largest = Some(FocusTarget::Process(high));
+        assert_eq!(
+            clicked,
+            [largest.clone(), largest],
+            "a click takes the largest pid"
+        );
         assert_eq!(live.focus_pid("dup"), Some(high), "by the snapshot's rule");
+    }
+
+    /// One entry answers the click whole: the other's link never stands in.
+    #[cfg(unix)]
+    #[test]
+    fn a_click_on_a_twice_registered_session_takes_no_link_of_the_smaller_pid() {
+        let mut children = [crate::test_child::sleeper(), crate::test_child::sleeper()];
+        let mut pids = children.each_ref().map(|c| c.id() as i32);
+        pids.sort_unstable();
+        let [smaller, larger] = pids;
+        let entries = [
+            (
+                "dup",
+                smaller,
+                serde_json::json!({"hostSessionId": "local_a"}),
+            ),
+            ("dup", larger, serde_json::json!({})),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        register(dir.path(), &entries);
+        let clicked = target_for_session(dir.path(), "dup");
+        // Click, then reap, then assert: a panicking assert would leak both sleepers.
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert_eq!(clicked, Some(FocusTarget::Process(larger)));
     }
 
     #[test]

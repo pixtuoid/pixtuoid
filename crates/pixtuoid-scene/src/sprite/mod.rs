@@ -521,6 +521,11 @@ pub(crate) struct HeadMark {
 }
 
 impl HeadMark {
+    /// The mark's column on its frame, `width` wide, turned with it when `flip`.
+    pub(crate) fn column(self, width: u16, flip: bool) -> u16 {
+        if flip { width - 1 - self.x } else { self.x }
+    }
+
     /// The head `mark` places, where it is a `head.<view>` mark.
     pub(crate) fn of(mark: &Mark) -> Option<Self> {
         let view = HeadView::from_name(mark.name().strip_prefix(HEAD_MARK)?)?;

@@ -1,8 +1,8 @@
 //! The [effects](crate::effects) riding on the display list's figures, drawn on the
 //! figure's own art grid: a look authored at [`LOOK_DENSITY`] where the figure
-//! is drawn there with a head to set it on or beside, the base art's z beside
-//! its head, else its [shared look](crate::effects::look), a layout cell per
-//! art cell block. A look stays whole down to [`LOOK_SOLID`].
+//! is drawn there with a head to set it on, else its
+//! [shared look](crate::effects::look), a layout cell per art cell block. A look
+//! stays whole down to [`LOOK_SOLID`].
 
 use std::collections::BTreeMap;
 
@@ -12,8 +12,8 @@ use crate::sprite::{HeadView, Rgb};
 use crate::display::Span;
 use crate::display::pen::Pen;
 use crate::effects::look::{
-    CAP_SHADE, Glyph, Inks, REQUIRES_ACTION_MARK_1X, SLEEP_Z_1X, SLEEP_Z_MAX_RISE, plot_effect,
-    sleep_z_fade, walking_dust_foot,
+    CAP_SHADE, Glyph, Inks, REQUIRES_ACTION_MARK_1X, SLEEP_Z_MAX_DRIFT, SLEEP_Z_MAX_RISE,
+    plot_effect, sleep_z_fade, walking_dust_foot,
 };
 use crate::effects::{Cap, Effect, EffectKind};
 
@@ -28,59 +28,6 @@ pub(crate) struct ArtPoint {
     pub(crate) y: i32,
 }
 
-/// A figure's head on its art grid, which its riders set their looks by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Head {
-    /// The base art's: its frame's top row over the head mark's column.
-    Base(ArtPoint),
-    /// A dressed frame's: its crest, the top of its hair over the head mark's
-    /// column, and its brow.
-    Dressed { crest: ArtPoint, brow: Brow },
-}
-
-impl Head {
-    /// The head of the frame `key` draws, its 1x art `base`, with its top-left
-    /// at `at`: its mark's column, turned with the frame, a dressed frame's on
-    /// its crest and its brow on its mark's row, the base art's on its top row.
-    pub(crate) fn of(
-        key: &crate::character::CharacterKey,
-        base: &crate::pack::DenseFrame<'_>,
-        at: crate::layout::Point,
-    ) -> Option<Self> {
-        let d = key.frame.density.get();
-        let column = |x: u16, d: i32| {
-            let x = i32::from(x);
-            let frame_w = i32::from(base.logical.0) * d;
-            i32::from(at.x) * d + if key.frame.flip_x { frame_w - 1 - x } else { x }
-        };
-        match key.dress.as_ref() {
-            Some(dress) => {
-                let d = i32::from(d);
-                let x = column(dress.head.x, d);
-                let row = |y: i32| ArtPoint {
-                    x,
-                    y: i32::from(at.y) * d + y,
-                };
-                Some(Head::Dressed {
-                    crest: row(dress.crest),
-                    brow: Brow {
-                        at: row(i32::from(dress.head.y)),
-                        reach: dress.reach,
-                        view: dress.head.view,
-                    },
-                })
-            }
-            None if d == 1 => base.head.map(|m| {
-                Head::Base(ArtPoint {
-                    x: column(m.x, 1),
-                    y: i32::from(at.y),
-                })
-            }),
-            None => None,
-        }
-    }
-}
-
 /// A dressed head's brow on the art grid: its mark, the columns it is drawn
 /// across there ([`Dress::reach`](crate::character::Dress::reach)) and the view
 /// it is seen from, which a cap there takes its shape from.
@@ -91,13 +38,36 @@ pub(crate) struct Brow {
     pub(crate) view: HeadView,
 }
 
+impl Brow {
+    /// The brow of the dressed frame `key` draws with `pen`, its 1x art `base`,
+    /// with its top-left at `at`: its mark, its column turned with the frame.
+    pub(crate) fn of(
+        key: &crate::character::CharacterKey,
+        pen: Pen,
+        base: &crate::pack::DenseFrame<'_>,
+        at: crate::layout::Point,
+    ) -> Option<Self> {
+        let dress = key.dress.as_ref()?;
+        let width = pen.art(base.logical.0).0;
+        let column = dress.head.column(width, key.frame.flip_x);
+        Some(Self {
+            at: ArtPoint {
+                x: i32::from(pen.art(at.x).0) + i32::from(column),
+                y: i32::from(pen.art(at.y).0) + i32::from(dress.head.y),
+            },
+            reach: dress.reach,
+            view: dress.head.view,
+        })
+    }
+}
+
 /// One effect on the figure it rides on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Riding {
     pub(crate) effect: Effect,
-    /// The figure's head. `None` where its frame marks none to float a look
-    /// beside.
-    pub(crate) head: Option<Head>,
+    /// The figure's brow, `None` where its frame isn't
+    /// [dressed](crate::character::dress_for).
+    pub(crate) brow: Option<Brow>,
     /// The figure's own grid.
     pub(crate) pen: Pen,
     /// The theme's colours its look is drawn in.
@@ -134,12 +104,8 @@ impl Riding {
     pub(crate) fn look(&self, emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32)) {
         let (e, inks) = (self.effect, &self.inks);
         let d = self.pen.density();
-        match self.head {
-            Some(Head::Dressed { crest, brow }) if d == LOOK_DENSITY => {
-                return dense_look(e, (crest, brow), inks, emit);
-            }
-            Some(Head::Base(head)) if d == Density::ONE && base_look(e, head, inks, emit) => return,
-            _ => {}
+        if let Some(brow) = self.brow {
+            return dense_look(e, brow, inks, emit);
         }
         let d = i32::from(d.get());
         plot_effect(&e, inks, &mut |x, y, c, alpha| {
@@ -175,16 +141,9 @@ const REQUIRES_ACTION_MARK: Glyph = Glyph::new(&[
     "..##..", //
 ]);
 
-/// Art columns from the head mark to the west edge of the z beside the head:
-/// clear of the hair, and of the badge centred over it.
-const BESIDE_DX: i32 = 9;
-/// Art rows from the hair's top down to the bottom of the z beside it.
-const BESIDE_DY: i32 = 5;
 /// The opacity down to which a look stays whole: a dither through a glyph a
 /// stroke or two wide breaks it, so it dissolves only on its way out.
 const LOOK_SOLID: f32 = 0.3;
-/// Art rows a rising z drifts one column away from the head.
-const SLEEP_Z_DRIFT: i32 = 4;
 
 /// The walking dust's speckle, kicked up round a foot's sole.
 const DUST: Glyph = Glyph::new(&[
@@ -193,56 +152,18 @@ const DUST: Glyph = Glyph::new(&[
     "#.#.#.#", //
 ]);
 
-/// Columns from the base art's head to the west edge of the z beside it: past
-/// the head, and the badge centred over it.
-const BESIDE_DX_1X: i32 = 5;
-/// Rows from the head's top down to the bottom of the z beside it.
-const BESIDE_DY_1X: i32 = 1;
-
-/// `e`'s look on the base art, from its rider's `head`, where the base art
-/// has a look of its own: whether it drew one.
-fn base_look(
-    e: Effect,
-    head: ArtPoint,
-    inks: &Inks,
-    emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32),
-) -> bool {
-    match e.kind {
-        EffectKind::SleepZ => {
-            if let Some((alpha, t)) = sleep_z_fade(e.phase) {
-                let rise = (t * f32::from(SLEEP_Z_MAX_RISE)) as i32;
-                let top = head.y + BESIDE_DY_1X - i32::from(SLEEP_Z_1X.height()) - rise;
-                let coverage = (alpha / LOOK_SOLID).min(1.0);
-                stamp(
-                    SLEEP_Z_1X,
-                    head.x + BESIDE_DX_1X,
-                    top,
-                    emit,
-                    (inks.sleep_z, coverage),
-                );
-            }
-            true
-        }
-        _ => false,
-    }
-}
-
-/// `e`'s look at [`LOOK_DENSITY`], from its rider's crest, `head`, and its `brow`.
-fn dense_look(
-    e: Effect,
-    (head, brow): (ArtPoint, Brow),
-    inks: &Inks,
-    emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32),
-) {
+/// `e`'s look at [`LOOK_DENSITY`]: a cap on its rider's `brow`, the rest from
+/// where `e` is.
+fn dense_look(e: Effect, brow: Brow, inks: &Inks, emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32)) {
     let d = i32::from(LOOK_DENSITY.get());
     match e.kind {
         EffectKind::SleepZ => {
             let Some((alpha, t)) = sleep_z_fade(e.phase) else {
                 return;
             };
-            let rise = (t * f32::from(SLEEP_Z_MAX_RISE) * d as f32) as i32;
-            let x = head.x + BESIDE_DX + rise / SLEEP_Z_DRIFT;
-            let top = head.y + BESIDE_DY - i32::from(SLEEP_Z.height()) - rise;
+            let gone = |cells: u16| (t * f32::from(cells) * d as f32) as i32;
+            let x = i32::from(e.at.x) * d + gone(SLEEP_Z_MAX_DRIFT);
+            let top = i32::from(e.at.y) * d - i32::from(SLEEP_Z.height()) - gone(SLEEP_Z_MAX_RISE);
             let coverage = (alpha / LOOK_SOLID).min(1.0);
             stamp(SLEEP_Z, x, top, emit, (inks.sleep_z, coverage));
         }
@@ -268,7 +189,7 @@ fn dense_look(
             stamp(DUST, x, y, emit, (inks.dust, 1.0));
         }
         EffectKind::SubagentCap(cap) => cap_look(cap, brow, emit),
-        // A creature's riders have no head, so `look` plots them as the classic
+        // A creature's riders have no brow, so `look` plots them as the classic
         // does; steam isn't drawn here.
         EffectKind::PetHeart | EffectKind::SteamPuff | EffectKind::MascotBubble => {}
     }
@@ -431,50 +352,57 @@ fn stamp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render_scale::RenderScale;
 
-    /// The densest art's cap takes its shape from its own frame's view, even
-    /// where the base art's, which the effect carries for the base look,
-    /// differs: a profile's peak juts past the brow, a front's does not.
+    /// The densest art's cap takes its shape from its own frame's view, whatever
+    /// the base art's, which the effect carries for the shared look.
     #[test]
     fn a_dense_cap_takes_its_own_frames_view() {
-        let theme = crate::theme::theme_by_name("normal").expect("theme");
-        let line = Rgb { r: 1, g: 1, b: 1 };
-        let at = ArtPoint { x: 40, y: 40 };
-        let reach = (10, 10);
-        let east_edge = |view: HeadView| {
+        let look = |base: HeadView, view: HeadView| {
             let cap = Cap {
-                ink: Rgb {
-                    r: 0xec,
-                    g: 0xec,
-                    b: 0xec,
-                },
-                line,
-                view: HeadView::Front,
+                ink: Rgb::from_u32(0xececec),
+                line: Rgb::from_u32(0x010101),
+                view: base,
                 flip: false,
             };
-            let riding = Riding {
-                effect: crate::effects::subagent_cap(crate::layout::Point { x: 10, y: 10 }, cap),
-                head: Some(Head::Dressed {
-                    crest: at,
-                    brow: Brow { at, reach, view },
-                }),
-                pen: Pen::new(RenderScale::new(4).expect("nonzero"), LOOK_DENSITY)
-                    .expect("a density divides itself"),
-                inks: Inks::of(theme),
+            let brow = Brow {
+                at: ArtPoint { x: 40, y: 40 },
+                reach: (10, 10),
+                view,
             };
-            let mut east = i32::MIN;
-            riding.look(&mut |p, _, c, _| {
-                if c != line {
-                    east = east.max(p.x);
-                }
-            });
-            east
+            let mut drawn = Vec::new();
+            cap_look(cap, brow, &mut |at, side, c, _| drawn.push((at, side, c)));
+            drawn
         };
-        assert_eq!(east_edge(HeadView::Front), at.x + reach.1);
-        assert!(
-            east_edge(HeadView::Side) > at.x + reach.1,
-            "no peak in profile"
-        );
+        let side = HeadView::Side;
+        assert_eq!(look(HeadView::Front, side), look(side, side));
+    }
+
+    #[test]
+    fn a_z_beside_the_east_edge_rises_inside_the_office() {
+        use crate::layout::{Point, SceneLayout, Viewport};
+        let layout =
+            SceneLayout::compute(Viewport::full(160, 96), None, 0).expect("the office lays out");
+        let (east, south) = (layout.inner.right(), layout.inner.bottom());
+        let at = crate::sim::anchors::sleep_z_foot(Point { x: east, y: south }, &layout);
+        let inks = Inks::of(crate::theme::theme_by_name("normal").expect("normal theme"));
+        let brow = Brow {
+            at: ArtPoint { x: 0, y: 0 },
+            reach: (0, 0),
+            view: HeadView::Front,
+        };
+        let mut reach = None;
+        for phase in 0..crate::effects::SLEEP_Z_RISE_MS {
+            let z = Effect {
+                kind: EffectKind::SleepZ,
+                at,
+                phase,
+            };
+            dense_look(z, brow, &inks, &mut |p, side, _, _| {
+                reach = reach.max(Some(p.x + side));
+            });
+        }
+        let edge = i32::from(east) * i32::from(LOOK_DENSITY.get());
+        let reach = reach.expect("the z is drawn");
+        assert!(reach <= edge, "the z reaches {reach}, past {edge}");
     }
 }

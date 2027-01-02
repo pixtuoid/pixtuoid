@@ -1214,7 +1214,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
     })
 }
 
-/// Click a sprite → its terminal comes forward. The channel buckets come
+/// Click a sprite → its session comes forward. The channel buckets come
 /// straight from the registry, so a new source lands in the right bucket with
 /// no edit here.
 fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
@@ -1229,7 +1229,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
         });
         let row = format!(
-            "{DETAIL_INDENT}{} — pid probe{}",
+            "{DETAIL_INDENT}{} — focus probe{}",
             prefixed_name(p.source),
             if stamped { " (ahead of its stamp)" } else { "" }
         );
@@ -1465,9 +1465,9 @@ mod tests {
         assert_eq!(c.status, CategoryStatus::Ok);
         assert_eq!(c.summary, "test-backend");
         let s = c.details.join("\n");
-        assert!(s.contains("claude-code — pid probe ✓"), "{s}");
+        assert!(s.contains("claude-code — focus probe ✓"), "{s}");
         assert!(
-            s.contains("om\u{b7}omp — pid probe (ahead of its stamp)"),
+            s.contains("om\u{b7}omp — focus probe (ahead of its stamp)"),
             "omp keeps its probe row beside the stamp census: {s}"
         );
         let bucket = |label: &str| {
@@ -1546,7 +1546,7 @@ mod tests {
         assert!(
             c.details
                 .iter()
-                .any(|l| l.contains("pid probe disabled (non-standard projects root)")),
+                .any(|l| l.contains("focus probe disabled (non-standard projects root)")),
             "{:?}",
             c.details
         );
@@ -2192,7 +2192,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("claude-code — pid probe ✗ missing /tmp/reg"),
+            out.contains("claude-code — focus probe ✗ missing /tmp/reg"),
             "{out}"
         );
     }
