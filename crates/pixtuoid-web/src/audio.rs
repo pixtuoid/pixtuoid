@@ -106,8 +106,8 @@ impl WebAudioDriver {
     }
 }
 
-/// What a page's tick plays: the gains its last engine step left, and every
-/// step's one-shots, each with the seconds after the tick it starts at.
+/// What a page's tick plays: the gains and music its last engine step left, and
+/// every step's one-shots, each with the seconds after the tick it starts at.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Tick {
     gains: [f32; LoopStem::ALL.len()],

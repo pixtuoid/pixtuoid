@@ -560,8 +560,9 @@ const officeDriverUrl = asset('office-driver.js');
       const draw = revealAt(nowMs);
       // A paused repaint leaves the sound's clock where the pause froze it.
       const audio = audioReady && !paused;
+      const hidden = document.hidden;
       hero
-        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio, hidden: document.hidden })
+        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio, hidden })
         .then(
           function (r) {
             markEngineResolved();
@@ -582,6 +583,8 @@ const officeDriverUrl = asset('office-driver.js');
               overlayEl.classList.add('is-on');
             }
             if (r.audio) audioCommands(JSON.parse(r.audio));
+            // A hidden tick that lands on a shown page has missed the return's own stop.
+            if (hidden && !document.hidden) syncAudioCtx();
           },
           function () {
             /* a host that died leaves the last frame up */

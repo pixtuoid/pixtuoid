@@ -1044,25 +1044,34 @@ test('a page paused before its office arrives shows the poster, and resuming bri
   await expect(canvas).toHaveCSS('opacity', '1');
 });
 
-test('a pause before the host lets the first frame through shows the poster, and resuming brings the office in', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('pix-booted', '1');
+/** Dispatches each value the office's host replies with as a `host-reply` event, just before the page takes it. */
+const tapHost = (page: Page) =>
+  page.addInitScript(() => {
     const { set } = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
-    let paused = false;
     Object.defineProperty(Worker.prototype, 'onmessage', {
       set(handler: (_: MessageEvent) => void) {
         set!.call(this, (e: MessageEvent) => {
-          const frame = e.data.value;
-          // Holds every frame back until one is asked for whole, long after the first drawn, and pauses as that lands.
-          if (!paused && frame?.overlay) {
-            paused = true;
-            document.getElementById('office-pause')!.click();
-          } else if (!paused && frame?.written) frame.written = false;
+          window.dispatchEvent(new CustomEvent('host-reply', { detail: e.data.value }));
           handler(e);
         });
       },
+    });
+  });
+
+test('a pause before the host lets the first frame through shows the poster, and resuming brings the office in', async ({
+  page,
+}) => {
+  await tapHost(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    let paused = false;
+    window.addEventListener('host-reply', (e) => {
+      const frame = (e as CustomEvent).detail;
+      // Holds every frame back until one is asked for whole, long after the first drawn, and pauses as that lands.
+      if (!paused && frame?.overlay) {
+        paused = true;
+        document.getElementById('office-pause')!.click();
+      } else if (!paused && frame?.written) frame.written = false;
     });
   });
   await page.goto('./');
@@ -1299,8 +1308,8 @@ const hideTab = (page: Page) =>
 
 type Sound = { __sounds: Map<AudioBufferSourceNode, number>; __askedHidden?: boolean };
 
-/** Keeps the page's sounds neither over nor stopped, each with its start, and whether the last frame it asked for was
- *  a hidden page's. */
+/** Records in `__sounds` each one-shot the page starts, with its start, until it ends or is stopped, and in
+ *  `__askedHidden` whether the last frame the page asked for was a hidden page's. */
 const trackSounds = (page: Page) =>
   page.addInitScript(() => {
     const w = window as unknown as Sound;
@@ -1361,6 +1370,30 @@ test('a return to the tab ends the keys its last hidden tick queued ahead, and n
   });
   expect(await back.jsonValue()).toEqual({ ahead: 0, cut: 0 });
   await page.waitForFunction(() => (window as unknown as Sound).__askedHidden === false);
+});
+
+test('a hidden tick that lands after the return to the tab leaves no key queued ahead', async ({
+  page,
+}) => {
+  await trackSounds(page);
+  await tapHost(page);
+  await gotoLive(page);
+  await page.locator('#office-audio').click();
+  await page.evaluate(() => {
+    window.addEventListener('host-reply', (e) => {
+      const { plays } = JSON.parse((e as CustomEvent).detail?.audio ?? '{"plays":[]}');
+      if (!plays.some((play: number[]) => play[3])) return;
+      Reflect.deleteProperty(document, 'hidden'); // shown again
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  });
+  await hideTab(page);
+  const back = await page.waitForFunction(() => {
+    if (document.hidden) return null;
+    const { __sounds } = window as unknown as Sound;
+    return { ahead: [...__sounds].filter(([s, at]) => at > s.context.currentTime).length };
+  });
+  expect(await back.jsonValue()).toEqual({ ahead: 0 });
 });
 
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({
