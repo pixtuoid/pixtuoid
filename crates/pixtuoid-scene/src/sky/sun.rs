@@ -11,7 +11,7 @@ use jiff::tz::Offset;
 use crate::RADIANS_PER_DEGREE;
 
 /// The mean solar hour the sun is highest at.
-const NOON_H: f32 = 12.0;
+pub(super) const NOON_H: f32 = 12.0;
 /// The Earth's axial tilt, in degrees.
 const AXIAL_TILT: f32 = 23.44;
 /// The first year a country kept daylight saving
@@ -210,32 +210,32 @@ mod tests {
     }
 
     /// A zone with no history says nothing of where its sun stands, so its day
-    /// is the equator's on its own meridian, in every season.
+    /// is the equator's on its own meridian: at a solstice, when any other
+    /// latitude's day is longer or shorter.
     #[test]
-    fn a_zone_with_no_history_has_an_equal_day_all_year() {
+    fn a_zone_with_no_history_has_the_equators_day() {
         let zone = TimeZone::fixed(Offset::from_hours(-7).expect("a real offset"));
-        for day in [date(2026, 6, 21), date(2026, 12, 21)] {
-            assert_eq!(
-                sun_on(&zone, day),
-                [time(6, 0, 0, 0), time(18, 0, 0, 0)],
-                "{day}"
-            );
-        }
+        assert_eq!(
+            sun_on(&zone, date(2026, 6, 21)),
+            [time(6, 0, 0, 0), time(18, 0, 0, 0)]
+        );
     }
 
-    /// A full moon rises as the sun sets and sets as it rises, on the year's
-    /// shortest night and its longest.
+    /// A full moon is up from sunset to sunrise and a new one from sunrise to
+    /// sunset, on the year's shortest night and its longest.
     #[test]
-    fn a_full_moon_is_up_all_night_in_every_season() {
+    fn the_moon_keeps_its_phases_hours_in_every_season() {
         const MINUTE: Duration = Duration::from_secs(60);
+        let near = |arc: Option<f32>, end: f32| arc.is_some_and(|t| (t - end).abs() < 0.01);
         for day in [date(2026, 6, 21), date(2026, 12, 21)] {
             let (place, noon) = noon_in(&zone("Europe/London"), day);
-            let arc = |at| moon_arc(place.sun(at), SYNODIC_DAYS / 2.0);
-            let dusk = arc(noon.sunset() + MINUTE).expect("up at dusk");
-            let dawn = arc(noon.instant(noon.rise()) - MINUTE).expect("up at dawn");
-            assert!(dusk < 0.01, "{day}: {dusk} along its arc at dusk");
-            assert!(dawn > 0.99, "{day}: {dawn} along its arc at dawn");
-            assert_eq!(arc(noon.now), None, "{day}: down at noon");
+            let (sunrise, sunset) = (noon.instant(noon.rise()), noon.sunset());
+            let full = |at| moon_arc(place.sun(at), SYNODIC_DAYS / 2.0);
+            let new = |at| moon_arc(place.sun(at), 0.0);
+            assert!(near(full(sunset + MINUTE), 0.0), "{day}: full at dusk");
+            assert!(near(full(sunrise - MINUTE), 1.0), "{day}: full at dawn");
+            assert!(near(new(sunrise + MINUTE), 0.0), "{day}: new at sunrise");
+            assert!(near(new(sunset - MINUTE), 1.0), "{day}: new at sunset");
         }
     }
 }

@@ -692,7 +692,7 @@ fn the_windows_look_out_on_the_one_city_where_the_layout_tiles_them() {
     };
     let rows = crate::layout::window_rows(layout.wall_band_h());
     let k = scale.get() / d.get();
-    // Noon, the sun at dusk, a full moon up, a new moon down.
+    // Noon, a low sun, a full moon up, a new moon down.
     for (day, hour) in [(1, 12), (2, 17), (2, 22), (17, 0)] {
         let now = crate::localclock::on_day(day, hour);
         // Clear, so no weather lies over the city and the sky.
