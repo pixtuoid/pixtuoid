@@ -762,6 +762,8 @@ const officeDriverUrl = asset('office-driver.js');
         }
         if (cmd.music) musicGain.gain.setTargetAtTime(cmd.music.gain, now, dezipper);
         for (const p of cmd.plays) {
+          // What a shown page's tick makes up for a gap, its first one back included, would sound over the live keys.
+          if (p[3] && !document.hidden) continue;
           const bank = oneShotBufs[p[0]];
           const buf = bank && bank[p[1]];
           if (!buf) continue;
@@ -784,24 +786,19 @@ const officeDriverUrl = asset('office-driver.js');
     }
     // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one's clock stands still
     // (https://www.w3.org/TR/webaudio-1.1/#dom-audiocontext-suspend), so what is queued against it plays on resume:
-    // nothing is scheduled while it is, and what a tick queued ahead is dropped.
+    // nothing is scheduled while it is.
     function audible() {
       return audioPlaying && !paused && live;
     }
     function syncAudioCtx() {
       if (!audioCtx) return;
-      if (audible()) {
-        audioCtx.resume();
-        return;
-      }
-      dropQueued();
-      audioCtx.suspend();
-    }
-    // What a hidden tick queued ahead; a sound under way plays on.
-    function dropQueued() {
+      const on = audible();
+      // What a hidden tick queued ahead is dropped at a return too, where a sound under way plays on.
       oneShots.forEach(function (at, s) {
-        if (at > audioCtx.currentTime) s.stop();
+        if (!on || at > audioCtx.currentTime) s.stop();
       });
+      if (on) audioCtx.resume();
+      else audioCtx.suspend();
     }
     // WebAudio can fail outright (headless CI, locked-down browser, no output device): hide the ♩ and stop
     // re-trying, so no "playing" button is left making no sound.
@@ -1021,7 +1018,6 @@ const officeDriverUrl = asset('office-driver.js');
         }
       } else {
         stopBgTicks();
-        dropQueued(); // the live frames play their own
         start();
       }
       syncAudioCtx();

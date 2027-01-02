@@ -1270,38 +1270,50 @@ const hideTab = (page: Page) =>
 
 for (const act of ['mute', 'return'])
   test(`the keys a hidden tick had queued ahead go at a ${act}`, async ({ page }) => {
-    await page.addInitScript((muting) => {
-      const w = window as unknown as { __leftQueued?: number };
+    type Sound = { __ahead: Set<AudioBufferSourceNode>; __ticks: number };
+    await page.addInitScript(() => {
+      const w = window as unknown as Sound;
+      w.__ahead = new Set();
+      const { parse } = JSON;
+      JSON.parse = (...args) => {
+        const value = parse(...args);
+        if (value?.plays) {
+          // Each tick makes up one key more, half a second ahead: the office's own typing has lulls.
+          value.plays.push([0, 0, 1, 0.5]);
+          w.__ticks++;
+        }
+        return value;
+      };
       const { start, stop } = AudioBufferSourceNode.prototype;
-      const ahead = new Set<AudioBufferSourceNode>();
       AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
         Reflect.apply(start, this, [when, ...rest]);
-        if (when - this.context.currentTime < 0.1) return;
-        ahead.add(this);
-        // Acts a task later, once the tick has queued the rest of its keys.
-        setTimeout(() => {
-          if (w.__leftQueued !== undefined) return;
-          if (muting) document.getElementById('office-audio')!.click();
-          else {
-            Reflect.deleteProperty(document, 'hidden'); // shown again
-            document.dispatchEvent(new Event('visibilitychange'));
-          }
-          w.__leftQueued = ahead.size;
-        });
+        if (when <= this.context.currentTime) return;
+        w.__ahead.add(this);
+        this.addEventListener('ended', () => w.__ahead.delete(this));
       };
       AudioBufferSourceNode.prototype.stop = function (...args) {
-        ahead.delete(this);
+        w.__ahead.delete(this);
         Reflect.apply(stop, this, args);
       };
-    }, act === 'mute');
+    });
     await gotoLive(page);
     await page.locator('#office-audio').click();
     await hideTab(page);
-    const leftQueued = await page.waitForFunction(() => {
-      const { __leftQueued } = window as unknown as { __leftQueued?: number };
-      return __leftQueued === undefined ? null : { count: __leftQueued };
-    });
-    expect(await leftQueued.jsonValue()).toEqual({ count: 0 });
+    await page.waitForFunction((muting) => {
+      const w = window as unknown as Sound;
+      if (!w.__ahead.size) return false;
+      w.__ticks = 0;
+      if (muting) document.getElementById('office-audio')!.click();
+      else {
+        Reflect.deleteProperty(document, 'hidden'); // shown again
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      return true;
+    }, act === 'mute');
+    // A shown page's frames tick on, each with its made-up key.
+    if (act === 'return')
+      await page.waitForFunction(() => (window as unknown as Sound).__ticks > 2);
+    expect(await page.evaluate(() => (window as unknown as Sound).__ahead.size)).toBe(0);
   });
 
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({
