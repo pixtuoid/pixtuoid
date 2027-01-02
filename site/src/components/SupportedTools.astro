@@ -201,7 +201,6 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     /* the app's real per-CLI hue, lightened toward white so the darkest badge
        still clears WCAG AA on this ALWAYS-dark --screen ground. */
     color: color-mix(in srgb, var(--badge, var(--led)) 80%, white);
-    background: var(--screen);
     padding: 0.1rem 0.35rem;
     margin-right: 0.5rem;
   }
@@ -240,7 +239,6 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     background: var(--hw-hover);
   }
   .tools__board .tools__badge {
-    background: none;
     text-shadow: 0 0 8px color-mix(in srgb, var(--badge, var(--led)) 55%, transparent);
   }
   /* `.tools ` prefix lifts this to (0,3,1) so `opacity: 1` beats the base
