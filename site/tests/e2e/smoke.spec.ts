@@ -2885,9 +2885,9 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   await expect(timeInput).toHaveAttribute('aria-valuetext', '12:00');
   await expect(timeWrap).toHaveAttribute('data-phase', 'day');
   await expect.poll(vibingShot, { timeout: 5_000 }).not.toBe(beforeSlider);
-  await setHour(22); // hours past sunset → the moon branch
-  await expect(stage.locator('[data-vibing-time-label]')).toHaveText('22:00');
-  await expect(timeInput).toHaveAttribute('aria-valuetext', '22:00');
+  await setHour(0); // the hour furthest from the sun's in any season → the moon branch
+  await expect(stage.locator('[data-vibing-time-label]')).toHaveText('00:00');
+  await expect(timeInput).toHaveAttribute('aria-valuetext', '00:00');
   await expect(timeWrap).toHaveAttribute('data-phase', 'night');
   // A box shorter than the thumb would draw the focus ring across it.
   const thumb = await timeWrap.evaluate((el) =>

@@ -55,13 +55,13 @@ impl Place {
     }
 
     pub(crate) fn sun(self, now: SystemTime) -> SolarTime {
-        const MINUTE_S: i64 = 60;
-        const DAY_MINUTES: i64 = 24 * 60;
+        const DAY_S: i64 = 24 * 60 * 60;
         let mean_time = crate::localclock::timestamp(now).as_second() + self.mean_time;
-        let minute = mean_time.div_euclid(MINUTE_S).rem_euclid(DAY_MINUTES);
+        let since_midnight = mean_time.rem_euclid(DAY_S);
         SolarTime {
             now,
-            hour: minute as f32 / 60.0,
+            midnight: now - Duration::from_secs(since_midnight.unsigned_abs()),
+            hour: (since_midnight / 60) as f32 / 60.0,
             latitude: self.latitude,
             half_day: half_up(self.latitude, now, 0.0),
         }
@@ -73,6 +73,8 @@ impl Place {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SolarTime {
     pub(crate) now: SystemTime,
+    /// When its solar day began.
+    midnight: SystemTime,
     /// To the minute, 0..24.
     pub(crate) hour: f32,
     latitude: f32,
@@ -109,8 +111,7 @@ impl SolarTime {
     }
 
     fn instant(self, hour: f32) -> SystemTime {
-        let since_midnight = |h: f32| Duration::from_secs_f32(h * 3600.0);
-        self.now - since_midnight(self.hour) + since_midnight(hour)
+        self.midnight + Duration::from_secs_f32(hour * 3600.0)
     }
 }
 
@@ -244,7 +245,7 @@ mod tests {
             let arc = |h| moon_arc(place.sun(noon.instant(h)), turn * SYNODIC_DAYS);
             for (hour, end) in [(rise + 2.0 * MINUTE_H, 0.0), (set - 2.0 * MINUTE_H, 1.0)] {
                 let near = arc(hour).is_some_and(|t| (t - end).abs() < 0.01);
-                assert!(near, "{day}, {turn} round: {:?} at {hour}", arc(hour));
+                assert!(near, "{day}, {turn} round: not {end} of its way across");
             }
         };
         let december = date(2026, 12, 21);
