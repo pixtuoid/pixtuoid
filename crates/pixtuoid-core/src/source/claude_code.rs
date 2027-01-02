@@ -331,11 +331,14 @@ const RELOCATED: &str = "relocated";
 /// mid-turn carry none. Claude Code documents no field of a line; its recordings
 /// hold the pair (`every_capture_ends_each_turn_it_opens_by_its_key`).
 const TURN_PROMPT_ID: &str = "turnPromptId";
-/// The turn a line belongs to, by the same id.
+/// Set on the line that follows a prompt a hook's `continue: false` stopped
+/// Claude at (<https://code.claude.com/docs/en/hooks#json-output>), whose turn, by
+/// the same id, is its [`LINE_PROMPT_ID`]. No hook tells of that end.
+const PROMPT_HALTED: &str = "promptStopEndsTurn";
 const LINE_PROMPT_ID: &str = "promptId";
-/// Set on the line that sends Claude back with what a blocking hook said, its
-/// `event` the one that hook answered (the schema text in the 2.1.358 bundle).
-const HOOK_FEEDBACK: &str = "hookFeedback";
+/// The attachment a `continue: false` at a call leaves, which ends the turn
+/// unheard too and names none.
+const ATTACHMENT_HALTED: &str = "hook_stopped_continuation";
 const MESSAGE: &str = "message";
 const TIMESTAMP: &str = "timestamp";
 
@@ -376,12 +379,8 @@ fn attribution_label(obj: &serde_json::Map<String, Value>) -> Option<String> {
 /// reminder says nothing of its own: the raise it asks for is the turn's level
 /// (<https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning>),
 /// which [`turn_effort`] reads.
-fn attachment_ultracode(obj: &serde_json::Map<String, Value>) -> Option<bool> {
-    match obj
-        .get("attachment")
-        .and_then(|a| a.get("type"))
-        .and_then(|t| t.as_str())?
-    {
+fn attachment_ultracode(kind: &str) -> Option<bool> {
+    match kind {
         ATTACHMENT_ULTRA_ENTER => Some(true),
         ATTACHMENT_ULTRA_EXIT => Some(false),
         _ => None,
@@ -462,9 +461,13 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     }
 
     if ty == ATTACHMENT
-        && let Some(on) = attachment_ultracode(obj)
+        && let Some(kind) = (obj.get(ATTACHMENT)).and_then(|a| a.get("type")?.as_str())
     {
-        out.push(AgentEvent::Ultracode { agent_id, on });
+        out.extend(attachment_ultracode(kind).map(|on| AgentEvent::Ultracode { agent_id, on }));
+        out.extend((kind == ATTACHMENT_HALTED).then_some(AgentEvent::TurnEnd {
+            agent_id,
+            turn: None,
+        }));
     }
 
     let Some(message) = message else {
@@ -496,27 +499,21 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
             });
         }
     }
-    let written_at = || {
-        let read = |k| rfc3339_to_epoch(non_empty(obj, k)?);
-        required(source, ty, TIMESTAMP, read).map(|since| SystemTime::UNIX_EPOCH + since)
-    };
     if let Some(prompt) = non_empty(obj, TURN_PROMPT_ID) {
+        let read = |k| rfc3339_to_epoch(non_empty(obj, k)?);
+        let written = required(source, ty, TIMESTAMP, read);
         out.push(AgentEvent::TurnStart {
             agent_id,
             turn: TurnKey::Id(prompt.into()),
-            at: written_at(),
+            at: written.map(|since| SystemTime::UNIX_EPOCH + since),
         });
     }
-    let blocked = (obj.get(HOOK_FEEDBACK)).and_then(|f| f.get("event")?.as_str());
-    if blocked == Some("Stop")
-        && let Some(turn) = required(source, HOOK_FEEDBACK, LINE_PROMPT_ID, |k| non_empty(obj, k))
-        && let Some(at) = written_at()
-    {
-        out.push(AgentEvent::TurnSentOn {
+    if obj.get(PROMPT_HALTED).and_then(Value::as_bool) == Some(true) {
+        let turn = required(source, PROMPT_HALTED, LINE_PROMPT_ID, |k| non_empty(obj, k));
+        out.extend(turn.map(|id| AgentEvent::TurnEnd {
             agent_id,
-            turn: TurnKey::Id(turn.into()),
-            at,
-        });
+            turn: Some(TurnKey::Id(id.into())),
+        }));
     }
     let content = message.get("content");
     match (ty, content) {

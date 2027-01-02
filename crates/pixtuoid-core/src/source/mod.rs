@@ -212,23 +212,14 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<SystemTime>,
     },
-    /// A hook blocked an end of the agent's turn and sent the agent on in it,
-    /// whether that [`TurnEnd`](Self::TurnEnd) comes before this or after.
-    TurnSentOn {
-        /// The agent sent on.
-        agent_id: AgentId,
-        /// The turn that goes on.
-        turn: TurnKey,
-        /// When the line that says so was written, which also names it: read
-        /// again, it tells of the same time.
-        at: SystemTime,
-    },
     /// The agent's foreground work ended: its turn, or a wait outside one
     /// (codewhale `session_idle`). It names no call.
     TurnEnd {
         /// The agent whose work ended.
         agent_id: AgentId,
-        /// The turn; `None` from a source whose turn end names none.
+        /// The turn; `None` from a source whose turn end names none, or from a
+        /// transcript's line that ends the turn last started above it, where that
+        /// source's hooks end the others.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
@@ -757,7 +748,6 @@ impl AgentEvent {
             AgentEvent::Reply { agent_id, .. } => *agent_id,
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
-            AgentEvent::TurnSentOn { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
             AgentEvent::TurnNamed { agent_id, .. } => *agent_id,
             AgentEvent::UserActionRequest { agent_id, .. } => *agent_id,
@@ -788,7 +778,6 @@ impl AgentEvent {
             | AgentEvent::ToolUseEnd { .. }
             | AgentEvent::ToolUsePending { .. }
             | AgentEvent::TurnStart { .. }
-            | AgentEvent::TurnSentOn { .. }
             | AgentEvent::TurnEnd { .. }
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
@@ -862,11 +851,6 @@ impl AgentEvent {
                 }
             },
             AgentEvent::TurnStart {
-                agent_id: _,
-                turn,
-                at: _,
-            }
-            | AgentEvent::TurnSentOn {
                 agent_id: _,
                 turn,
                 at: _,

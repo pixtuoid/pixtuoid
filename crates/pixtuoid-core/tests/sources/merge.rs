@@ -621,7 +621,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         AgentEvent::Ultracode { .. } => vec![Unkeyed::Ultracode],
         AgentEvent::Cwd { .. } => vec![Unkeyed::Cwd],
         AgentEvent::Rename { .. } => vec![Unkeyed::Label],
-        AgentEvent::TurnStart { .. } | AgentEvent::TurnSentOn { .. } => vec![Unkeyed::TurnStart],
+        AgentEvent::TurnStart { .. } => vec![Unkeyed::TurnStart],
         AgentEvent::Reply { .. } => vec![Unkeyed::Reply],
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],
         AgentEvent::UserActionRequest {

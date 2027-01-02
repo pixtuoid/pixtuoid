@@ -217,6 +217,19 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
+        // The seed's Stop hook blocks the turn's first stop, as `/goal` does
+        // (<https://code.claude.com/docs/en/hooks#stop>), and the turn's call comes
+        // past it.
+        Scenario {
+            name: "stop-hook",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: TOOL_RUN_HOOKS,
+            turn: Turn {
+                seed: Some("stop-hook"),
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,

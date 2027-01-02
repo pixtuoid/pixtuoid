@@ -9,7 +9,7 @@ use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
-use crate::state::turns::{End, Start, TurnLedger};
+use crate::state::turns::{End, Start};
 use crate::state::{ActivityState, AgentSlot, SceneState, Today, ToolUse, TurnKey, fsm, scope};
 
 #[doc(hidden)]
@@ -431,14 +431,9 @@ impl Reducer {
                 ..
             } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now, from),
             AgentEvent::TurnStart { agent_id, turn, at } => {
+                self.corr.turns.write(agent_id, turn.clone());
                 if self.end_to_come(scene, agent_id, at) {
-                    self.open_turn(scene, agent_id, turn, TurnLedger::start, from, now);
-                }
-            }
-            AgentEvent::TurnSentOn { agent_id, turn, at } => {
-                if self.end_to_come(scene, agent_id, Some(at)) {
-                    let record = |turns: &mut TurnLedger, id, turn| turns.send_on(id, turn, at);
-                    self.open_turn(scene, agent_id, turn, record, from, now);
+                    self.apply_turn_start(scene, agent_id, turn, from, now);
                 }
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
@@ -661,6 +656,13 @@ impl Reducer {
                     AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
                     _ => None,
                 };
+                // Its hooks say a call and an end in order. On one stream a codex
+                // cell's call names the turn that started the cell, over or not.
+                if let Some(turn) = wire
+                    && scene.agents.get(&id).and_then(brackets_turns) == Some(Brackets::Split)
+                {
+                    self.corr.turns.go_on(id, turn);
+                }
                 let turns = self.corr.turns.place(&id, wire);
                 let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
@@ -851,26 +853,24 @@ impl Reducer {
     }
 
     /// Whether the end of a turn can still be heard, where a hook brings it apart
-    /// from the line, written `at`, that starts the turn or sends it on
-    /// ([`Brackets::Split`]): a turn with a line from before the session's first
-    /// hook was heard may have ended unheard, and a session no hook was heard from
-    /// may have none to send.
+    /// from the line, written `at`, that starts the turn ([`Brackets::Split`]): one
+    /// from before the session's first hook was heard may have ended unheard, and a
+    /// session no hook was heard from may have none to send.
     fn end_to_come(&self, scene: &SceneState, agent_id: AgentId, at: Option<SystemTime>) -> bool {
         let brackets = scene.agents.get(&agent_id).and_then(brackets_turns);
         let heard = self.corr.hooks_heard.get(&agent_id);
         brackets != Some(Brackets::Split) || at.zip(heard).is_some_and(|(at, heard)| at >= *heard)
     }
 
-    /// The `TurnStart` and `TurnSentOn` arms, each by its own `record`: the turn
-    /// scopes the agent's later requests and calls, and on a source that brackets
-    /// its turns an Idle agent works. A thread runs one turn at a time, so a start
-    /// of another turn ends the open one.
-    fn open_turn(
+    /// The `TurnStart` arm: the turn scopes the agent's later requests and
+    /// calls, and on a source that brackets its turns an Idle agent works. A
+    /// thread runs one turn at a time, so a start of another turn ends the open
+    /// one.
+    fn apply_turn_start(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: TurnKey,
-        record: impl FnOnce(&mut TurnLedger, AgentId, TurnKey) -> Start,
         from: Transport,
         now: SystemTime,
     ) {
@@ -895,8 +895,7 @@ impl Reducer {
             }
             self.revive_in_place(scene, agent_id, now);
         }
-        let started = record(&mut self.corr.turns, agent_id, turn.clone());
-        let Start::Opened { superseded } = started else {
+        let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn.clone()) else {
             return;
         };
         let ends_item = superseded.is_some();
@@ -922,7 +921,13 @@ impl Reducer {
         let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
-        let brackets = brackets_turns(slot).unwrap_or(Brackets::Split);
+        let brackets = brackets_turns(slot);
+        let turn = turn.or_else(|| {
+            (brackets == Some(Brackets::Split))
+                .then(|| self.corr.turns.written(&agent_id).cloned())
+                .flatten()
+        });
+        let brackets = brackets.unwrap_or(Brackets::Split);
         let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
         let resolved = self.close_turn(agent_id, turn.as_ref(), end);
         let applies = end != End::Stale;

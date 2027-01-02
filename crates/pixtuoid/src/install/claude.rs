@@ -29,7 +29,7 @@ pub(crate) const EVENTS: &[&str] = &[
     // A turn's end, by how it ended
     // (https://code.claude.com/docs/en/hooks#hook-lifecycle): it ends the wait and
     // the calls the turn left open. A `Stop` another hook blocks is taken back by
-    // the transcript (`AgentEvent::TurnSentOn`).
+    // the turn's next `PreToolUse`.
     "Stop",
     "StopFailure",
     "Interrupt",

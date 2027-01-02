@@ -35,11 +35,16 @@ fn prompt(id: &str, at: SystemTime) -> Value {
            "timestamp": stamp(at), "message": {"role": "user", "content": "go"}})
 }
 
-/// The line that sends Claude back into turn `id`, whose `Stop` a hook blocked.
-fn feedback(id: &str, at: SystemTime) -> Value {
-    json!({"type": "user", "promptId": id, "cwd": "/repo", "timestamp": stamp(at),
-           "hookFeedback": {"event": "Stop", "text_at": 0},
-           "message": {"role": "user", "content": "Stop hook feedback:"}})
+/// The line past the prompt of turn `id`, at which a hook stopped Claude.
+fn halted_at_the_prompt(id: &str, at: SystemTime) -> Value {
+    json!({"type": "user", "promptId": id, "promptStopEndsTurn": true, "timestamp": stamp(at),
+           "message": {"role": "user", "content": "Operation stopped by hook"}})
+}
+
+/// The line past a call at which a hook stopped Claude. It names no turn.
+fn halted_at_a_call(_: &str, at: SystemTime) -> Value {
+    json!({"type": "attachment", "timestamp": stamp(at),
+           "attachment": {"type": "hook_stopped_continuation", "hookEvent": "PostToolUse"}})
 }
 
 /// A line of the model's answer, whose id tells a read of it.
@@ -54,7 +59,7 @@ fn reply(id: &str, at: SystemTime) -> Value {
 struct Session {
     root: TempDir,
     fold: Watched,
-    /// The prompts and the feedback its file holds.
+    /// Its file's lines but for its replies.
     past: Vec<Value>,
 }
 
@@ -103,12 +108,6 @@ impl Session {
     /// Its CLI appends the line that starts `turn`, and the watcher reads it.
     async fn prompts(&mut self, turn: &str) {
         let line = prompt(turn, self.later());
-        self.writes(line).await;
-    }
-
-    /// A hook blocks the end of `turn`, which the line sending Claude back says.
-    async fn is_sent_on(&mut self, turn: &str) {
-        let line = feedback(turn, self.later());
         self.writes(line).await;
     }
 
@@ -222,9 +221,6 @@ async fn a_file_read_again_from_its_top_starts_no_turn_that_ended() {
     session.hook("SessionStart", None);
     session.prompts("p1").await;
     session.hook("Stop", Some("p1"));
-    session.is_sent_on("p1").await;
-    session.works("its stop, blocked");
-    session.hook("Stop", Some("p1"));
     // Each shorter than the one before, which is what tells a rewrite.
     let past = [&session.past[..], &[reply("r", session.fold.at)]].concat();
     std::fs::write(session.file(), text(&past)).expect("rewritten");
@@ -246,8 +242,6 @@ async fn a_file_moved_to_another_folder_starts_no_turn_that_ended() {
     session.reads_a_replay().await;
     session.hook("SessionStart", None);
     session.prompts("p1").await;
-    session.hook("Stop", Some("p1"));
-    session.is_sent_on("p1").await;
     session.hook("Stop", Some("p1"));
 
     let next = session.root.path().join("next");
@@ -336,32 +330,51 @@ async fn a_prompt_queued_in_a_turn_keeps_the_agent_at_work_until_its_own_end() {
     }
 }
 
-/// Another hook that blocks a `Stop` keeps the agent at work in the same turn.
+/// Another hook can block a `Stop`, which no hook tells of, and the turn's next
+/// call does (`claude_code/fixtures/stop-hook-hermetic`).
 #[tokio::test]
-async fn a_turn_whose_stop_a_hook_blocks_runs_on_to_its_last_end() {
+async fn a_turn_whose_stop_a_hook_blocks_shows_again_from_its_next_call() {
     let mut session = Session::heard().await;
-    for (turn, stop_first) in [("p1", true), ("p2", false)] {
-        session.prompts(turn).await;
-        if stop_first {
-            session.hook("Stop", Some(turn));
-            session.rests("its stop, still to be blocked");
-            session.is_sent_on(turn).await;
-        } else {
-            session.is_sent_on(turn).await;
-            session.hook("Stop", Some(turn));
+    session.prompts("p1").await;
+    for call in ["t1", "t2"] {
+        session.hook("Stop", Some("p1"));
+        session.rests("its stop");
+        let of_a_child = json!({"agent_id": "a1", "tool_name": "Bash", "tool_use_id": "c1"});
+        session.fires(SESSION, "PreToolUse", Some("p1"), of_a_child);
+        session.rests("its background child's call");
+        for event in ["PreToolUse", "PostToolUse"] {
+            let of_its_own = json!({"tool_name": "Bash", "tool_use_id": call});
+            session.fires(SESSION, event, Some("p1"), of_its_own);
         }
-        session.works("its stop, blocked");
-        session.hook("Stop", Some(turn));
-        session.rests("its last end");
+        session.works("past its own call");
     }
-    session.prompts("p3").await;
-    session.hook("Stop", Some("p3"));
-    session.hook("Stop", Some("p3"));
-    session.is_sent_on("p3").await;
-    session.rests("its first stop's block, read past its last stop");
+    session.hook("Stop", Some("p1"));
+    session.rests("its last stop");
+    session.prompts("p2").await;
+    session.works("its next turn");
 }
 
-/// A session that writes no file says nowhere that a hook sent it on.
+/// A hook's `continue: false` ends a turn with no hook to tell of it
+/// (<https://code.claude.com/docs/en/hooks#json-output>).
+#[tokio::test]
+async fn a_turn_a_hook_halts_is_over_and_its_line_ends_no_later_one() {
+    for halted in [halted_at_the_prompt, halted_at_a_call] {
+        let mut session = Session::heard().await;
+        session.prompts("p1").await;
+        session.works("its turn");
+        let line = halted("p1", session.later());
+        session.writes(line.clone()).await;
+        session.rests(&format!("{line}"));
+
+        session.prompts("p2").await;
+        let past = [&session.past[..], &[reply("r", session.fold.at)]].concat();
+        std::fs::write(session.file(), text(&past)).expect("rewritten");
+        session.reads_a_replay().await;
+        session.works("its next turn, its file read again");
+    }
+}
+
+/// A `Stop` a hook blocks ends no wait raised past it.
 #[tokio::test]
 async fn a_wait_raised_past_a_blocked_stop_ends_with_its_turns_next_end() {
     let mut session = Session::heard().await;
