@@ -70,7 +70,7 @@ pub(crate) struct FloatingConfig {
 }
 
 impl FloatingConfig {
-    /// This geometry with its size raised to at least `min_w`×`min_h`, the
+    /// This config with its size raised to at least `min_w`×`min_h`, the
     /// one size the window opens at and is placed by.
     #[must_use]
     pub(crate) fn at_least(self, min_w: u32, min_h: u32) -> Self {

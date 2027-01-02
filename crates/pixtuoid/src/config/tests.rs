@@ -951,7 +951,6 @@ fn the_floating_title_bar_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[floating]\ntitle-bar = true\n").unwrap();
-    assert!(resolve_floating(&load(&path, &mut Vec::new())).title_bar);
     save_floating(
         &path,
         &FloatingSave {

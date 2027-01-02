@@ -157,15 +157,18 @@ pub(super) enum SizedBy {
 
 impl SizedBy {
     /// The system, for a window minimized on Windows, which [parks it off every
-    /// screen][parked], and for one maximized on Windows or Linux, which has the
-    /// screen's size. X11 only [unmaps a minimized one][iconic], and macOS keeps
-    /// its frame (opinion, seen on macOS 27.4).
+    /// screen][parked], and for one maximized on Windows or Linux, whose size
+    /// [Windows][maximized], the [Wayland compositor][set_maximized] or the X11
+    /// window manager (opinion) sets. X11 only [unmaps a minimized one][iconic],
+    /// and macOS keeps its frame (opinion, seen on macOS 27.4).
     ///
     /// On macOS `maximized` is not asked: a window the green button enlarged
     /// reopens at that size, and winit swaps a frameless window's style mask to
     /// answer (winit-0.30.13 `macos/window_delegate.rs:1192-1209`).
     ///
     /// [parked]: https://devblogs.microsoft.com/oldnewthing/20041028-00/?p=37453
+    /// [maximized]: https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features#minimized-maximized-and-restored-windows
+    /// [set_maximized]: https://gitlab.freedesktop.org/wayland/wayland-protocols/-/raw/main/stable/xdg-shell/xdg-shell.xml
     /// [iconic]: https://www.x.org/releases/X11R7.7/doc/xorg-docs/icccm/icccm.html#Changing_Window_State
     pub(super) fn of(minimized: Option<bool>, maximized: impl FnOnce() -> bool) -> Self {
         let parked = cfg!(windows) && minimized == Some(true);
@@ -424,7 +427,7 @@ mod tests {
     }
 
     /// A window the config holds as [`configured`], that came as [`opened`], and
-    /// the file its saves go to.
+    /// the file its saves go to, absent until the first.
     struct Saving {
         saved: SavedWindow,
         saves: Saves,
