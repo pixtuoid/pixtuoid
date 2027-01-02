@@ -600,6 +600,35 @@ mod tests {
         );
     }
 
+    /// The plugin copies the message's id into every start, so one without it is
+    /// drift, and its call is told apart by its own id alone.
+    #[test]
+    fn a_tool_start_naming_no_message_has_no_copy_id_and_breadcrumbs() {
+        let logs = crate::test_capture::capture_logs(|| {
+            let got = decode_all(json!({"type": TOOL_STARTED,
+                "data": {"sessionID": "ses_c", "id": "read:0", "name": "read"}}));
+            assert!(
+                matches!(
+                    got.as_slice(),
+                    [
+                        AgentEvent::Identity { .. },
+                        AgentEvent::ToolUseStart { copy_id: None, .. }
+                    ]
+                ),
+                "{got:?}"
+            );
+        });
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &[("field", "assistantMessageID")]
+            ),
+            "{logs}"
+        );
+    }
+
     /// A settle names its start's turn; one whose start this plugin never saw
     /// names none, which ends whatever is open.
     #[test]

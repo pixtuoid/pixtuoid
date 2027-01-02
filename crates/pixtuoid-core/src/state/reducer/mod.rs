@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use crate::AgentId;
 use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
-use crate::state::calls::{Fact, Observed};
+use crate::state::calls::{Fact, Observed, PendingCall};
 use crate::state::correlation::{Correlation, LinkedLife};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Raise, Seen};
@@ -404,11 +404,7 @@ impl Reducer {
                 let drained = observed.is_some_and(|o| o.drained);
                 self.apply_tool_use_end(scene, agent_id, tool_use_id.as_deref(), drained, now);
                 if let Some(call) = tool_use_id {
-                    let ran = (self.corr.calls.pending(&agent_id))
-                        .filter(|p| p.parent == Some(&call))
-                        .map(|p| Arc::clone(p.call))
-                        .collect();
-                    self.end_calls(scene, agent_id, ran, now, from);
+                    self.end_calls(scene, agent_id, |p| p.parent == Some(&call), now, from);
                 }
             }
             // Its call's record took its name and turn in the pre-pass, which
@@ -432,11 +428,7 @@ impl Reducer {
                     return;
                 }
                 // A call that only a hook has named can be this reply's own.
-                let over = (self.corr.calls.pending(&agent_id))
-                    .filter(|p| p.seen_on(Transport::Jsonl))
-                    .map(|p| Arc::clone(p.call))
-                    .collect();
-                self.end_calls(scene, agent_id, over, now, from);
+                self.end_calls(scene, agent_id, |p| p.seen_on(Transport::Jsonl), now, from);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -752,16 +744,20 @@ impl Reducer {
         today.as_mut()
     }
 
-    /// Ends each of `calls`, which a later event proved over, as its own end
+    /// Ends each pending call that a later event proved `over`, as its own end
     /// would.
     fn end_calls(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        calls: Vec<Arc<str>>,
+        over: impl Fn(&PendingCall<'_>) -> bool,
         now: SystemTime,
         from: Transport,
     ) {
+        let calls: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
+            .filter(over)
+            .map(|p| Arc::clone(p.call))
+            .collect();
         for call in calls {
             let end = AgentEvent::ToolUseEnd {
                 agent_id,
@@ -790,10 +786,9 @@ impl Reducer {
         else {
             return;
         };
-        let over = (self.corr.calls.pending(&agent_id))
-            .filter(|p| **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool)))
-            .map(|p| Arc::clone(p.call))
-            .collect();
+        let over = |p: &PendingCall<'_>| {
+            **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool))
+        };
         self.end_calls(scene, agent_id, over, now, from);
     }
 

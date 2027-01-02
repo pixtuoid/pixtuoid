@@ -154,7 +154,7 @@ pub enum AgentEvent {
         tool_use_id: Option<String>,
         /// Structured tool detail (e.g. a subagent-dispatch `Task`), when known.
         detail: Option<ToolDetail>,
-        /// Its id across its source's transcripts, where its wire names one.
+        /// Its id across its source, where its wire names one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copy_id: Option<CopyId>,
     },
@@ -543,12 +543,11 @@ pub enum Resolution {
     Elicitation,
 }
 
-/// An id unique across every transcript of its source, so a line repeating it
-/// in another transcript repeats the same work: a [`AgentEvent::Usage`] or
-/// [`AgentEvent::ToolUseStart`] under one counts for the first of its source's
-/// agents to read it, while any of them holds it and for `COPY_RETENTION`
-/// after. An id unique in one transcript alone stays a `reading_id` or
-/// `tool_use_id`.
+/// An id unique across its source, so an event repeating it repeats the same
+/// work: a [`AgentEvent::Usage`] or [`AgentEvent::ToolUseStart`] under one
+/// counts for the first of its source's agents to read it, while any of them
+/// holds it and for `COPY_RETENTION` after. An id unique in one transcript
+/// alone stays a `reading_id` or `tool_use_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CopyId(String);

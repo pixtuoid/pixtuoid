@@ -243,8 +243,8 @@ trust_level = "trusted"
             ],
             turn: Turn::PROFILE,
         },
-        // The same patch as a shell command's own, which codex takes out of it and
-        // runs as a call of its own: refused, only its command's output ends it.
+        // `custom-tool`'s patch inside a shell command: codex runs the patch as a
+        // separate call, and if that call is refused, only the command's output ends it.
         Scenario {
             name: "patch-in-command",
             shape: Shape::ToolRun,

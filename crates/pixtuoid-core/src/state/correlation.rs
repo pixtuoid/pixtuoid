@@ -147,7 +147,7 @@ impl MetIds {
     }
 }
 
-/// A [`CopyId`] keyed by the source whose transcripts it is unique across.
+/// A [`CopyId`] keyed by the source it is unique across.
 type SourceCopy = (Arc<str>, CopyId);
 
 /// How long a [`CopyId`] outlives the last agent holding it: the span a

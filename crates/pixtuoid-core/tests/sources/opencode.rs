@@ -31,8 +31,8 @@ fn the_child_registers_under_its_parent() {
     );
 }
 
-/// A bump rewrites the snapshots unread, so this alone fails once opencode's
-/// message ids stop telling the two calls apart.
+/// `just hermetic-bump` accepts re-recorded snapshots as they come, so this test
+/// alone stops a bump whose message ids no longer tell the two calls apart.
 #[test]
 fn a_call_id_repeated_in_a_later_message_is_a_call_of_its_own() {
     let d = hooks("repeated-id-hermetic");

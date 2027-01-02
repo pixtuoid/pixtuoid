@@ -195,7 +195,7 @@ fn requires_action(step: &Step) -> bool {
 struct Asked {
     /// Each one raised, and whether nothing has resolved it yet.
     raised: BTreeMap<usize, bool>,
-    /// Whether the last rollout output of each one's call left its agent
+    /// Whether the last rollout output that ends each one's call left its agent
     /// waiting, with no later request raised to stand in its place or beside it.
     outlived: BTreeMap<usize, bool>,
 }
@@ -244,8 +244,8 @@ impl Asked {
         }
     }
 
-    /// Each request, a top-level call's, was resolved once that call's rollout
-    /// output applied in `order`.
+    /// Each request was resolved once the rollout output that ends its call
+    /// applied in `order`.
     fn all_resolved_by_an_output(
         &self,
         run: &Run,
