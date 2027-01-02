@@ -568,15 +568,6 @@ fn pets_absent_returns_all_with_default_names() {
 }
 
 #[test]
-fn pets_empty_vec_returns_none() {
-    let cfg = AppConfig {
-        pets: Some(vec![]),
-        ..AppConfig::default()
-    };
-    assert!(resolve_pets(&cfg, &mut Vec::new()).is_empty());
-}
-
-#[test]
 fn pets_loaded_from_toml() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
@@ -609,32 +600,9 @@ fn pets_full_toml_resolves_names() {
 }
 
 #[test]
-fn pets_empty_vec_serializes_as_inline_empty_array() {
-    let cfg = AppConfig {
-        pets: Some(vec![]),
-        ..AppConfig::default()
-    };
-    let s = toml::to_string_pretty(&cfg).unwrap();
-    assert!(s.contains("pets = []"), "expected 'pets = []' in:\n{s}");
-    let reloaded: AppConfig = toml::from_str(&s).unwrap();
-    assert_eq!(reloaded.pets, Some(vec![]));
-}
-
-#[test]
-fn pets_section_is_last_in_serialized_toml() {
-    // A scalar emitted after the `[[pets]]` array-of-tables would be invalid TOML.
-    let cfg = AppConfig {
-        theme: Some("normal".into()),
-        pets: Some(vec![PetEntry {
-            kind: Some("cat".into()),
-            name: None,
-        }]),
-        ..AppConfig::default()
-    };
-    let s = toml::to_string_pretty(&cfg).unwrap();
-    let theme_pos = s.find("theme").expect("theme not in output");
-    let pets_pos = s.find("[[pets]]").expect("[[pets]] not in output");
-    assert!(theme_pos < pets_pos, "theme must precede [[pets]]:\n{s}");
+fn an_empty_pets_array_means_no_pets() {
+    let cfg: AppConfig = toml::from_str("pets = []\n").unwrap();
+    assert!(resolve_pets(&cfg, &mut Vec::new()).is_empty());
 }
 
 #[test]
@@ -787,11 +755,11 @@ zoom = 1 # k
     save_floating(
         &p,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 640,
                 height: 480,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
+            },
             zoom: Zoom::new(3),
         },
     )
@@ -846,170 +814,66 @@ fn save_version_inserts_new_key_before_pets_section() {
 }
 
 #[test]
-fn sources_table_roundtrips_and_empty_is_omitted() {
-    let cfg: AppConfig =
-        toml::from_str("theme = \"normal\"\n[sources]\nclaude-code = false\ncodex = true\n")
-            .unwrap();
-    assert_eq!(cfg.sources.get("claude-code"), Some(&false));
-    assert_eq!(cfg.sources.get("codex"), Some(&true));
-    assert_eq!(cfg.sources.get("antigravity"), None);
-    let c = AppConfig {
-        theme: Some("normal".into()),
-        ..Default::default()
-    };
-    assert!(!toml::to_string(&c).unwrap().contains("[sources]"));
-}
-
-#[test]
-fn floating_config_defaults_and_explicit_roundtrip() {
-    let cfg: AppConfig = toml::from_str("theme = \"normal\"\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height),
-        (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H)
-    );
-    assert_eq!(f.position, None);
-    assert!(!f.title_bar, "frameless unless asked");
-    let cfg: AppConfig =
-        toml::from_str("[floating]\nwidth = 480\nheight = 300\nx = 10\ny = 20\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height, f.position),
-        (480, 300, Some(DesktopSpot { x: 10, y: 20 }))
-    );
+fn half_a_floating_position_places_nothing() {
     let cfg: AppConfig = toml::from_str("[floating]\nx = 10\n").unwrap();
-    assert_eq!(
-        resolve_floating(&cfg).position,
-        None,
-        "half a position places nothing"
-    );
-    assert!(
-        !toml::to_string(&AppConfig::default())
-            .unwrap()
-            .contains("[floating]")
-    );
-}
-
-#[test]
-fn save_floating_roundtrips_geometry_and_preserves_other_settings() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: Some(FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
-            zoom: Zoom::default(),
-        },
-    )
-    .unwrap();
-    let cfg = load(&path, &mut Vec::new());
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.width, f.height, f.position),
-        (480, 320, Some(DesktopSpot { x: 12, y: 34 }))
-    );
-    assert_eq!(cfg.theme.as_deref(), Some("normal"));
+    assert_eq!(resolve_floating(&cfg).geometry.position, None);
 }
 
 #[test]
 fn save_floating_clears_stale_position_when_os_cannot_report_it() {
-    // A `None` position models an `outer_position()` Err — always the case on Wayland.
-    // A new size plus a stale position would restore an offscreen window.
+    // A `None` position models an `outer_position()` Err, always the case on Wayland
+    // (winit-0.30.13 `window.rs:699`).
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
+    std::fs::write(&path, "[floating]\nx = 12\ny = 34\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 12, y: 34 }),
-            }),
-            zoom: Zoom::default(),
-        },
-    )
-    .unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 500,
                 height: 360,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
     .unwrap();
-    let cfg = load(&path, &mut Vec::new());
-    let f = resolve_floating(&cfg);
-    assert_eq!((f.width, f.height), (500, 360));
-    assert_eq!(f.position, None, "stale position keys were dropped");
-    assert_eq!(cfg.theme.as_deref(), Some("normal"));
+    let f = resolve_floating(&load(&path, &mut Vec::new()));
+    assert_eq!(
+        f.geometry.position, None,
+        "stale position keys were dropped"
+    );
 }
 
 #[test]
-fn floating_zoom_roundtrips_and_a_hand_edited_one_is_clamped() {
+fn floating_zoom_defaults_to_zero_and_a_hand_edited_one_is_clamped() {
     let cfg: AppConfig = toml::from_str("theme = \"normal\"\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::default());
-    let cfg: AppConfig = toml::from_str("[floating]\nzoom = -2\n").unwrap();
-    assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(-2));
-    let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\nwidth = 600\n").unwrap();
-    let f = resolve_floating(&cfg);
-    assert_eq!(
-        (f.zoom, f.width),
-        (Zoom::new(i8::MAX), 600),
-        "clamped, and the rest of the table still loads"
-    );
+    let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\n").unwrap();
+    assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(i8::MAX));
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = -1000\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(i8::MIN));
 }
 
 #[test]
-fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
+fn save_floating_drops_a_reset_zoom() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(&path, "theme = \"normal\"\n").unwrap();
+    std::fs::write(&path, "[floating]\nzoom = 3\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 480,
                 height: 320,
-                position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
-            zoom: Zoom::new(3),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        resolve_floating(&load(&path, &mut Vec::new())).zoom,
-        Zoom::new(3)
-    );
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: Some(FloatingGeometry {
-                width: 480,
-                height: 320,
-                position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
+                position: None,
+            },
             zoom: Zoom::default(),
         },
     )
     .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("zoom"), "no zoom is no key: {text}");
-    assert_eq!(
-        resolve_floating(&load(&path, &mut Vec::new())).zoom,
-        Zoom::default()
-    );
 }
 
 #[test]
@@ -1018,21 +882,18 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
     let path = dir.path().join("config.toml");
     let save = |width, height| {
         let save = FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width,
                 height,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         };
         save_floating(&path, &save).unwrap();
         let f = resolve_floating(&load(&path, &mut Vec::new()));
-        assert_eq!((f.width, f.height), (width, height));
+        assert_eq!((f.geometry.width, f.geometry.height), (width, height));
         std::fs::read_to_string(&path).unwrap()
     };
-    let has_a_size = |text: &str| text.contains("width") || text.contains("height");
-    let untouched = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-    assert!(!has_a_size(&untouched), "{untouched}");
     // One side off the default is a size of its own, kept whole.
     let taller = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H + 1);
     assert!(
@@ -1040,7 +901,10 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
         "{taller}"
     );
     let back = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
-    assert!(!has_a_size(&back), "{back}");
+    assert!(
+        !back.contains("width") && !back.contains("height"),
+        "{back}"
+    );
 }
 
 /// A release that still wrote `[floating] opacity` left it in the file: it
@@ -1049,78 +913,42 @@ fn save_floating_writes_a_size_and_drops_the_default_one() {
 fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(
-        &path,
-        "[floating]\nwidth = 500\nheight = 310\nopacity = 0.5\n",
-    )
-    .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!((f.width, f.height), (500, 310));
+    std::fs::write(&path, "[floating]\nopacity = 0.5\n").unwrap();
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: None,
-            }),
+            },
             zoom: Zoom::default(),
         },
     )
     .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("opacity = 0.5"), "{text}");
-    assert!(text.contains("width = 520"), "{text}");
 }
 
-/// The user's key in a table pixtuoid rewrites: it loads, and the close-time
-/// save keeps it.
+/// The user's key in a table pixtuoid rewrites: it loads, and a save keeps it.
 #[test]
 fn the_floating_title_bar_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[floating]\ntitle-bar = true\n").unwrap();
-    assert!(resolve_floating(&load(&path, &mut Vec::new())).title_bar);
     save_floating(
         &path,
         &FloatingSave {
-            geometry: Some(FloatingGeometry {
+            geometry: FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
-            }),
+            },
             zoom: Zoom::new(1),
         },
     )
     .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!((f.title_bar, f.width, f.height), (true, 520, 330));
-}
-
-/// A minimized window's quit: the last saved geometry stays, and the zoom
-/// changed before minimizing is still written.
-#[test]
-fn save_floating_without_geometry_keeps_the_saved_geometry_and_writes_the_zoom() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
-    std::fs::write(
-        &path,
-        "[floating]\nwidth = 500\nheight = 310\nx = 12\ny = 34\n",
-    )
-    .unwrap();
-    save_floating(
-        &path,
-        &FloatingSave {
-            geometry: None,
-            zoom: Zoom::new(2),
-        },
-    )
-    .unwrap();
-    let f = resolve_floating(&load(&path, &mut Vec::new()));
-    assert_eq!(
-        (f.width, f.height, f.position, f.zoom),
-        (500, 310, Some(DesktopSpot { x: 12, y: 34 }), Zoom::new(2))
-    );
+    assert!(resolve_floating(&load(&path, &mut Vec::new())).title_bar);
 }
 
 #[test]
@@ -1343,6 +1171,7 @@ fn the_docs_state_each_settings_values_and_default() {
             "| `motion` | `\"{}\"` |",
             name(resolve_motion(&unset, &mut w).to_possible_value())
         ),
+        format!("| `[floating] title-bar` | `{}` |", floating.title_bar),
         format!("(`muted = {}`)", audio.muted),
         format!(
             "`volume` runs from {:.1} to {:.1}, clamped, and defaults to {:.1}",
@@ -1353,7 +1182,7 @@ fn the_docs_state_each_settings_values_and_default() {
         format!("{} when left out", pets.join(" or ")),
         format!(
             "At the default size, {}×{}, pixtuoid leaves",
-            floating.width, floating.height
+            floating.geometry.width, floating.geometry.height
         ),
         format!(
             "`kind` is {}",

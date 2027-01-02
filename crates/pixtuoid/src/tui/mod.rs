@@ -1854,7 +1854,7 @@ mod apply_key_action_tests {
     }
 
     /// A choice the config refuses still shows this run, and the footer says it
-    /// reverts at the next launch until a later save of it is written.
+    /// isn't saved until a later save of it is written.
     #[test]
     fn a_refused_save_shows_in_the_footer_until_one_is_written() {
         let mut h = Harness::new();
@@ -1865,7 +1865,7 @@ mod apply_key_action_tests {
         h.settle();
         let footer = h.footer();
         assert!(
-            footer.contains("appearance not saved \u{2014} reverts at the next launch (see log)"),
+            footer.contains("appearance not saved (see log)"),
             "{footer}"
         );
         h.apply(KeyAction::ToggleAudioMute);
