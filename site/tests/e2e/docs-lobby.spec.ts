@@ -171,7 +171,7 @@ test('the tenant board shows its Windows column at phone widths', async ({ page 
   const board = page.locator('#tools .tools__board');
   const windows = board.getByRole('columnheader', { name: 'Windows' });
   await page.goto('./');
-  // The narrowest window of each of the board's two layouts there.
+  // A phone's width in each of the board's two layouts there.
   for (const width of [360, 481]) {
     await page.setViewportSize({ width, height: 844 });
     const b = (await board.boundingBox())!;
@@ -186,13 +186,22 @@ test('a long name on the tenant board wraps under itself at phone widths', async
   await page.goto('./');
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const edges = await page.locator('#tools tbody th a').evaluateAll((names) =>
-      names
-        .map((name) => [...name.getClientRects()].map((line) => line.left))
-        .filter((lines) => lines.length > 1)
-        .map((lines) => new Set(lines).size)
+    const wrapped = await page.locator('#tools .tools__tool').evaluateAll((tools) =>
+      tools.flatMap((tool) => {
+        const [first, ...rest] = tool.querySelector('a')!.getClientRects();
+        const badge = tool.querySelector('.tools__badge')!.getBoundingClientRect();
+        const ragged = rest.some((line) => line.left !== first.left);
+        return rest.length ? { ragged, beside: first.left >= badge.right } : [];
+      })
     );
-    expect(new Set(edges), `${width}px: left edges of a wrapped name`).toEqual(new Set([1]));
+    expect(
+      wrapped.filter((name) => name.ragged),
+      `${width}px`
+    ).toEqual([]);
+    expect(
+      wrapped.some((name) => name.beside),
+      `${width}px: one beside its badge`
+    ).toBe(true);
   }
 });
 

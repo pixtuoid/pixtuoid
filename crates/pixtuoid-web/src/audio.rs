@@ -3,8 +3,8 @@
 //! sink commands each tick for the site's WebAudio glue to flush.
 //!
 //! Time is a PARAMETER (`now_ms` from JS): the driver never reads a clock, and
-//! a tick makes up at most [`HIDDEN_TICK`] of it, so a page back from a sleep
-//! doesn't replay a keystroke backlog.
+//! a tick makes up at most [`MAX_DT_S`] of it, or [`HIDDEN_TICK`] on a hidden
+//! page, so a page back from a sleep doesn't replay a keystroke backlog.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,10 +60,16 @@ impl WebAudioDriver {
 
     /// `now_ms` is the site's PAUSE-SHIFTED clock, so pause freezes the sound
     /// coherently.
-    pub(crate) fn tick(&mut self, now_ms: f64, frame: AudioFrame) -> Tick {
+    pub(crate) fn tick(&mut self, now_ms: f64, hidden: bool, frame: AudioFrame) -> Tick {
+        // More on a shown page would sound over its next ticks.
+        let most_s = if hidden {
+            HIDDEN_TICK.as_secs_f32()
+        } else {
+            MAX_DT_S
+        };
         let elapsed_s = (self.last_ms.replace(now_ms))
             .map_or(0.0, |prev| ((now_ms - prev) / 1000.0) as f32)
-            .clamp(0.0, HIDDEN_TICK.as_secs_f32());
+            .clamp(0.0, most_s);
         // The engine takes at most `MAX_DT_S` a step.
         let steps = (elapsed_s / MAX_DT_S).ceil().max(1.0);
         let dt = elapsed_s / steps;
@@ -319,7 +325,7 @@ mod tests {
         let mut last_rain = 0.0;
         for _ in 0..200 {
             now += 50.0;
-            let cmd = d.tick(now, running_rainy());
+            let cmd = d.tick(now, false, running_rainy());
             last_rain = cmd.gains[at(LoopStem::Rain)];
             typed += cmd
                 .plays
@@ -329,7 +335,7 @@ mod tests {
         }
         assert!(last_rain > 0.0, "rain gain ramped up");
         assert_eq!(
-            d.tick(now + 50.0, running_rainy())
+            d.tick(now + 50.0, false, running_rainy())
                 .music
                 .map(|m| m.controls),
             Some(running_rainy().music),
@@ -347,13 +353,13 @@ mod tests {
     fn a_hidden_page_types_as_a_shown_one_does() {
         // A whole number of both ticks.
         const SPAN: Duration = Duration::from_secs(30);
-        let typed_at = |every: Duration| {
+        let typed_at = |every: Duration, hidden: bool| {
             let mut d = WebAudioDriver::new();
             while d.warmup_step() > 0 {}
             let mut at = Vec::new();
             for n in 0..=SPAN.div_duration_f64(every) as u32 {
                 let now = every * n;
-                let tick = d.tick(now.as_secs_f64() * 1000.0, running_rainy());
+                let tick = d.tick(now.as_secs_f64() * 1000.0, hidden, running_rainy());
                 let made_up_from = now.saturating_sub(every).as_secs_f32();
                 at.extend(
                     (tick.plays.iter())
@@ -363,7 +369,7 @@ mod tests {
             }
             at
         };
-        let (hidden, shown) = (typed_at(HIDDEN_TICK), typed_at(PAINT_FRAME));
+        let (hidden, shown) = (typed_at(HIDDEN_TICK, true), typed_at(PAINT_FRAME, false));
         assert!(!shown.is_empty(), "premise: the office types");
         assert_eq!(hidden.len(), shown.len());
         for (hidden, shown) in hidden.iter().zip(&shown) {
@@ -375,14 +381,19 @@ mod tests {
     }
 
     #[test]
-    fn a_gap_of_any_length_makes_up_one_hidden_tick() {
-        let after = |gap: Duration| {
+    fn a_gap_of_any_length_makes_up_what_its_page_takes_at_most() {
+        let after = |gap: Duration, hidden: bool| {
             let mut d = WebAudioDriver::new();
             while d.warmup_step() > 0 {}
-            d.tick(0.0, running_rainy());
-            d.tick(gap.as_secs_f64() * 1000.0, running_rainy())
+            d.tick(0.0, hidden, running_rainy());
+            d.tick(gap.as_secs_f64() * 1000.0, hidden, running_rainy())
         };
-        assert_eq!(after(30 * HIDDEN_TICK), after(HIDDEN_TICK));
+        for (hidden, most) in [
+            (true, HIDDEN_TICK),
+            (false, Duration::from_secs_f32(MAX_DT_S)),
+        ] {
+            assert_eq!(after(30 * HIDDEN_TICK, hidden), after(most, hidden));
+        }
     }
 
     const ONESHOT_POOL_SIZES: [(OneShotPool, usize); 5] = [

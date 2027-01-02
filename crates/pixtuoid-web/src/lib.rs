@@ -561,7 +561,8 @@ impl Office {
     }
 
     /// Advance the audio one tick at `now_ms` (the site's pause-shifted clock,
-    /// same as `step`) and return the JS glue commands as JSON:
+    /// same as `step`) for a shown page or a `hidden` one, and return the JS
+    /// glue commands as JSON:
     /// `{"gains":[g…],"plays":[[poolWire,idx,gain,afterS],…],"music":{"controls":[…],"gain":g}|null}`,
     /// one gain per [`LoopStem::ALL`](pixtuoid_scene::audio::mixer::LoopStem::ALL)
     /// stem — JS ramps each GainNode to its gain, starts each one-shot `afterS`
@@ -572,7 +573,7 @@ impl Office {
     /// # Errors
     ///
     /// If the commands fail to serialize; JS sees a thrown `Error`.
-    pub fn audio_tick(&mut self, now_ms: f64) -> Result<String, JsError> {
+    pub fn audio_tick(&mut self, now_ms: f64, hidden: bool) -> Result<String, JsError> {
         let silent = || Ok(audio::commands_json(&audio::Tick::default())?);
         let Some(now) = self.last_now else {
             return silent();
@@ -584,7 +585,7 @@ impl Office {
         // The shared observer composes the whole AudioFrame, single-sourced with
         // the desktop painters. Single-floor hero → floor 0.
         let frame = self.session.audio_frame(&self.scene, conditions, now);
-        Ok(audio::commands_json(&audio.tick(now_ms, frame))?)
+        Ok(audio::commands_json(&audio.tick(now_ms, hidden, frame))?)
     }
 }
 

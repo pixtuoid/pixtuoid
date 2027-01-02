@@ -1294,30 +1294,17 @@ test('every ♩ lane and one-shot reaches the speakers only through the limiter 
 const hideTab = (page: Page) =>
   page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', {
-      get: () => 'hidden',
-      configurable: true,
-    });
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-type Sound = { __sounds: Map<AudioBufferSourceNode, number>; __ticks: number };
+type Sound = { __sounds: Map<AudioBufferSourceNode, number>; __askedHidden?: boolean };
 
-/** Has each tick play one key at once and one half a second ahead, since the office's own typing has lulls, and
- *  keeps the sounds neither over nor stopped, each with its start. */
+/** Keeps the page's sounds neither over nor stopped, each with its start, and whether the last frame it asked for was
+ *  a hidden page's. */
 const trackSounds = (page: Page) =>
   page.addInitScript(() => {
     const w = window as unknown as Sound;
     w.__sounds = new Map();
-    const { parse } = JSON;
-    JSON.parse = (...args) => {
-      const value = parse(...args);
-      if (value?.plays) {
-        value.plays.push([0, 0, 1, 0], [0, 0, 1, 0.5]);
-        w.__ticks++;
-      }
-      return value;
-    };
     const { start, stop } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
       Reflect.apply(start, this, [when, ...rest]);
@@ -1328,6 +1315,11 @@ const trackSounds = (page: Page) =>
     AudioBufferSourceNode.prototype.stop = function (...args) {
       w.__sounds.delete(this);
       Reflect.apply(stop, this, args);
+    };
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (msg, ...rest: unknown[]) {
+      if (msg.op === 'frame') w.__askedHidden = msg.hidden;
+      Reflect.apply(postMessage, this, [msg, ...rest]);
     };
   });
 
@@ -1354,25 +1346,21 @@ test('a return to the tab ends the keys its last hidden tick queued ahead, and n
   await page.locator('#office-audio').click();
   await hideTab(page);
   const back = await page.waitForFunction(() => {
-    const w = window as unknown as Sound;
+    const { __sounds } = window as unknown as Sound;
     const isAhead = (sound: AudioBufferSourceNode) =>
-      w.__sounds.get(sound)! > sound.context.currentTime;
-    const sounds = [...w.__sounds.keys()];
+      __sounds.get(sound)! > sound.context.currentTime;
+    const sounds = [...__sounds.keys()];
     const underWay = sounds.filter((sound) => !isAhead(sound));
     if (!underWay.length || underWay.length === sounds.length) return null;
     Reflect.deleteProperty(document, 'hidden'); // shown again
     document.dispatchEvent(new Event('visibilitychange'));
-    w.__ticks = 0;
-    return { cut: underWay.filter((sound) => !w.__sounds.has(sound)).length };
+    return {
+      ahead: [...__sounds.keys()].filter(isAhead).length,
+      cut: underWay.filter((sound) => !__sounds.has(sound)).length,
+    };
   });
-  expect(await back.jsonValue()).toEqual({ cut: 0 });
-  // The live frames tick on, each with its key ahead.
-  const ahead = await page.waitForFunction(() => {
-    const { __sounds, __ticks } = window as unknown as Sound;
-    if (__ticks < 3) return null;
-    return { count: [...__sounds].filter(([s, at]) => at > s.context.currentTime).length };
-  });
-  expect(await ahead.jsonValue()).toEqual({ count: 0 });
+  expect(await back.jsonValue()).toEqual({ ahead: 0, cut: 0 });
+  await page.waitForFunction(() => (window as unknown as Sound).__askedHidden === false);
 });
 
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({

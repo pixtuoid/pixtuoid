@@ -561,7 +561,7 @@ const officeDriverUrl = asset('office-driver.js');
       // A paused repaint leaves the sound's clock where the pause froze it.
       const audio = audioReady && !paused;
       hero
-        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio })
+        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio, hidden: document.hidden })
         .then(
           function (r) {
             markEngineResolved();
@@ -764,8 +764,6 @@ const officeDriverUrl = asset('office-driver.js');
         }
         if (cmd.music) musicGain.gain.setTargetAtTime(cmd.music.gain, now, dezipper);
         for (const p of cmd.plays) {
-          // What a shown page's tick makes up for a gap, its first one back included, would sound over the live keys.
-          if (p[3] && !document.hidden) continue;
           const bank = oneShotBufs[p[0]];
           const buf = bank && bank[p[1]];
           if (!buf) continue;
@@ -795,8 +793,8 @@ const officeDriverUrl = asset('office-driver.js');
     function syncAudioCtx() {
       if (!audioCtx) return;
       const on = audible();
-      // A return ends what a hidden tick queued ahead; a mute or a pause ends a sound under way too, or its rest would
-      // play on resume.
+      // A return ends what a hidden tick queued ahead; a page that stops being audible ends a sound under way too, or its
+      // rest would play on resume.
       oneShots.forEach(function (at, s) {
         if (!on || at > audioCtx.currentTime) s.stop();
       });

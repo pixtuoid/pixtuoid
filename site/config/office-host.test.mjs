@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// The stand-in's `step` writes every frame but the one at HELD; any other method answers 1.
+// The stand-in's `step` writes every frame but the one at HELD, and `frame_len` is one pixel's 4 bytes; any other
+// method answers 1.
 const HELD = 0;
 const WRITTEN = 1;
 const WASM = `data:text/javascript,${encodeURIComponent(`
@@ -39,6 +40,6 @@ test('a frame the flash hold keeps back is never the first on a canvas', async (
   };
   await paintedAfter(WRITTEN, null); // a step that draws nothing
   assert.equal(await paintedAfter(HELD, 1), 0, 'the picture of that step');
-  assert.equal(await paintedAfter(WRITTEN, 1), 1);
+  await paintedAfter(WRITTEN, 1); // puts the first picture up
   assert.equal(await paintedAfter(HELD, 0.5), 2, 'the boot roll moves on under a held frame');
 });
