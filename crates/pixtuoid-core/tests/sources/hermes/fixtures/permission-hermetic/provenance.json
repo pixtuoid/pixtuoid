@@ -1,13 +1,13 @@
 {
   "origin": "recorded",
   "cli": "hermes",
-  "version": "Hermes Agent v1.1.2 (2026.9.24) · stable · local d8778557d325",
+  "version": "Hermes Agent v1.1.3 (2027.1.1) · stable · local 2973acab88a1",
   "command": "just hermetic --record hermes",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 3
   },
-  "aimock": "1.61.0",
+  "aimock": "1.62.0",
   "script": "tests/sources/hermes/hermetic/permission.json",
   "dropped": {
     "at": {}
