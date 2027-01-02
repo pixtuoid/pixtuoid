@@ -92,7 +92,7 @@ async function settleAnimations(page: Page): Promise<void> {
 
 /**
  * The office moments anything graded against the REAL office composite must meet, in UTC. The office is lit by the sun (its
- * height follows local time, `body_at`) and by the weather (a hash of the absolute `WEATHER_CYCLE_MS` slot, `transmission`),
+ * height follows solar time, `body_at`) and by the weather (a hash of the absolute `WEATHER_CYCLE_MS` slot, `transmission`),
  * so the moments are chosen by those drivers, not by hour label: a Clear slot with the sun highest (the brightest), an
  * Overcast slot in the deep night (not Storm: a pure non-Storm slot has no storm share for `strikes` to draw against, so
  * no frame depends on a lightning phase), a Clear slot mid-slope of the morning sun and one at low evening sun. Found by
@@ -103,7 +103,7 @@ const OFFICE_MOMENTS = [
   { at: '2026-01-03T12:30:00Z', what: 'sun highest, Clear' },
   { at: '2026-01-04T02:00:00Z', what: 'deep night, Overcast' },
   { at: '2026-01-02T08:00:00Z', what: 'morning sun, Clear' },
-  { at: '2026-01-02T19:30:00Z', what: 'low evening sun, Clear' },
+  { at: '2026-01-02T17:30:00Z', what: 'low evening sun, Clear' },
 ] as const;
 
 /** Pins the clock to `at` (UTC) and seeds `theme`. `setSystemTime`, not `setFixedTime`: a frozen Date stalls the office host's own wait on the clock. */
@@ -2880,12 +2880,12 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }, h);
   const beforeSlider = await vibingShot();
-  await setHour(6); // 06:00 — inside the engine's [5,20) sun window → day
-  await expect(stage.locator('[data-vibing-time-label]')).toHaveText('06:00');
-  await expect(timeInput).toHaveAttribute('aria-valuetext', '06:00');
+  await setHour(12); // hours from sunrise and sunset → day
+  await expect(stage.locator('[data-vibing-time-label]')).toHaveText('12:00');
+  await expect(timeInput).toHaveAttribute('aria-valuetext', '12:00');
   await expect(timeWrap).toHaveAttribute('data-phase', 'day');
   await expect.poll(vibingShot, { timeout: 5_000 }).not.toBe(beforeSlider);
-  await setHour(22); // 22:00 — past sunset (≥ 20) → the moon branch
+  await setHour(22); // hours past sunset → the moon branch
   await expect(stage.locator('[data-vibing-time-label]')).toHaveText('22:00');
   await expect(timeInput).toHaveAttribute('aria-valuetext', '22:00');
   await expect(timeWrap).toHaveAttribute('data-phase', 'night');
@@ -3348,19 +3348,19 @@ test.describe('the office moments still span the light range', () => {
 });
 
 test.describe('the office keeps the visitor’s zone', () => {
-  // UTC+09:00 all year (tzdb `asia:2169-2170`, eggert/tz 8fbf8fe643d2, its last DST rule 1951): Tokyo reads the
-  // morning moment as day and the sun-highest one as night. Read with the offset's sign flipped, both are night; read
-  // in UTC, the second is the brighter.
-  test.use({ timezoneId: 'Asia/Tokyo' });
-  test('Tokyo reads the morning moment as day and the sun-highest one as night', async ({
+  // UTC+07:00 all year, with no daylight saving on record: Bangkok reads the morning moment as day and the
+  // sun-highest one as night. Read with the offset's sign flipped, both are night; read in UTC, the second is the
+  // brighter.
+  test.use({ timezoneId: 'Asia/Bangkok' });
+  test('Bangkok reads the morning moment as day and the sun-highest one as night', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     const [sunHighest, , morning] = OFFICE_MOMENTS;
-    const dayInTokyo = await officeLuminanceAt(page, morning.at);
-    const nightInTokyo = await officeLuminanceAt(page, sunHighest.at);
-    expect(dayInTokyo, 'the office did not read the browser’s zone').toBeGreaterThan(
-      FAR_BRIGHTER * nightInTokyo
+    const dayInBangkok = await officeLuminanceAt(page, morning.at);
+    const nightInBangkok = await officeLuminanceAt(page, sunHighest.at);
+    expect(dayInBangkok, 'the office did not read the browser’s zone').toBeGreaterThan(
+      FAR_BRIGHTER * nightInBangkok
     );
   });
 });

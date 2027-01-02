@@ -401,11 +401,10 @@ impl Office {
         }
     }
 
-    /// Whether the office's sky shows the SUN at hour-of-day `hour` (0..24) — the
-    /// site's sky-slider thumb reads this, so it delegates to the engine's ONE
-    /// day/night boundary rather than restating it.
-    pub fn is_day(&self, hour: f32) -> bool {
-        pixtuoid_scene::sky::hour_is_day(hour)
+    /// Whether the office's sky shows the sun at `now_ms` (UNIX-epoch
+    /// milliseconds, as `step` takes): the site's sky-slider thumb reads this.
+    pub fn is_day(&self, now_ms: f64) -> bool {
+        pixtuoid_scene::sky::is_day(pixtuoid_scene::anim::from_epoch_ms(now_ms))
     }
 
     /// Export the current frame's name-badge labels + neon wall-board TEXT as a
@@ -1983,13 +1982,15 @@ mod tests {
     }
 
     #[test]
-    fn is_day_matches_the_engine_sun_window() {
+    fn is_day_reads_the_engines_sun_at_an_instant() {
         let o = office();
-        assert!(!o.is_day(4.9), "pre-dawn is night");
-        assert!(o.is_day(5.0), "sunrise is day");
-        assert!(o.is_day(12.0), "noon is day");
-        assert!(o.is_day(19.9), "just before sunset is day");
-        assert!(!o.is_day(20.0), "sunset flips to night");
-        assert!(!o.is_day(23.0), "late night is night");
+        let day_at = |hour| {
+            let at = pixtuoid_scene::localclock::at_hour(hour)
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("after the epoch");
+            o.is_day(at.as_secs_f64() * 1000.0)
+        };
+        assert!(day_at(12), "noon is day");
+        assert!(!day_at(0), "midnight is night");
     }
 }

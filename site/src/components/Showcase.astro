@@ -240,7 +240,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     // previews. The SSR `data-phase` holds until boot.
     function setSliderPhase(h) {
       if (!vibingTimeWrap || !vOffice) return;
-      vOffice.call('is_day', h).then(function (day) {
+      vOffice.call('is_day', anchorForHour(h)).then(function (day) {
         if (h === scrubHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // a later scrub's answer wins
       });
     }
