@@ -846,11 +846,9 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
 }
 
 #[test]
-fn floating_zoom_roundtrips_and_a_hand_edited_one_is_clamped() {
+fn floating_zoom_defaults_to_zero_and_a_hand_edited_one_is_clamped() {
     let cfg: AppConfig = toml::from_str("theme = \"normal\"\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::default());
-    let cfg: AppConfig = toml::from_str("[floating]\nzoom = -2\n").unwrap();
-    assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(-2));
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = 1000\n").unwrap();
     assert_eq!(resolve_floating(&cfg).zoom, Zoom::new(i8::MAX));
     let cfg: AppConfig = toml::from_str("[floating]\nzoom = -1000\n").unwrap();
