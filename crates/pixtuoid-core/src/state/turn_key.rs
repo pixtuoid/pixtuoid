@@ -4,7 +4,7 @@
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TurnKey {
     /// A position on the agent's ordered bracket stream: opencode's durable
-    /// `seq`, or dsh's turn number.
+    /// `seq`.
     Seq(u64),
     /// An opaque wire id.
     Id(std::sync::Arc<str>),

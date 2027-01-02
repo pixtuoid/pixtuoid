@@ -40,7 +40,6 @@ use crate::source::registry::{
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys};
-use crate::state::TurnKey;
 
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
@@ -187,7 +186,6 @@ pub(crate) fn decode_dsh_payload(
     /// An approval's own id.
     const APPROVAL_ID: &str = "id";
     const TOOL_NAME: &str = "toolName";
-    const TURN: &str = "turn";
     let (obj, ty) = (hook.obj, hook.event);
     let session_id = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, session_id);
@@ -201,12 +199,6 @@ pub(crate) fn decode_dsh_payload(
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
     let required_id =
         |key| required(SOURCE_NAME, ty, key, |k| non_empty(obj, k)).map(str::to_string);
-
-    let turn = || {
-        required(SOURCE_NAME, ty, TURN, |k| {
-            obj.get(k).and_then(|v| v.as_u64()).map(TurnKey::Seq)
-        })
-    };
 
     let ended = |key| {
         vec![
@@ -230,16 +222,9 @@ pub(crate) fn decode_dsh_payload(
             agent_id,
             as_child: parent_id.is_some(),
         }],
-        TURN_START => std::iter::once(identity())
-            .chain(turn().map(|turn| AgentEvent::TurnStart { agent_id, turn }))
-            .collect(),
-        TURN_END => vec![
-            identity(),
-            AgentEvent::TurnEnd {
-                agent_id,
-                turn: turn(),
-            },
-        ],
+        // Nothing else brings a swept session back before its turn's first tokens.
+        TURN_START => vec![identity()],
+        TURN_END => vec![identity(), AgentEvent::turn_end(agent_id)],
         TOOL_CALL => {
             let tool_use_id = required_id(CALL_ID);
             let tool = required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
@@ -409,19 +394,19 @@ mod tests {
         }
     }
 
+    /// dsh's turn marks name no turn here: it does not bracket its turns
+    /// (its `DESCRIPTOR` says why).
     #[test]
-    fn a_turns_start_and_end_name_it_by_its_number() {
-        let bracket = |ty: &str| decode(json!({"type": ty, "sessionId": SID, "turn": 2}));
-        let evs = bracket("turn_start");
+    fn a_turns_start_registers_its_agent_and_its_end_ends_the_agents_work() {
+        let evs = decode(json!({"type": "turn_start", "sessionId": SID}));
         assert!(
-            matches!(&evs[..], [AgentEvent::Identity { .. },
-                AgentEvent::TurnStart { agent_id, turn: TurnKey::Seq(2), .. }] if *agent_id == id()),
+            matches!(&evs[..], [AgentEvent::Identity { agent_id, .. }] if *agent_id == id()),
             "{evs:?}"
         );
-        let evs = bracket("turn_end");
+        let evs = decode(json!({"type": "turn_end", "sessionId": SID}));
         assert!(
-            matches!(&evs[..], [AgentEvent::Identity { .. },
-                AgentEvent::TurnEnd { agent_id, turn: Some(TurnKey::Seq(2)) }] if *agent_id == id()),
+            matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::TurnEnd { turn: None, agent_id }]
+                if *agent_id == id()),
             "{evs:?}"
         );
     }
