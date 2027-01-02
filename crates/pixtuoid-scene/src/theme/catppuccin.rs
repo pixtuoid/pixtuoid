@@ -134,7 +134,7 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
         codex: SKY,
         reasonix: MAUVE,
         antigravity: GREEN,
-        codewhale: Rgb::from_u32(0x33c0ac), // deep teal — pulled off the pale sky codex uses (badge legibility)
+        codewhale: Rgb::from_u32(0x33c0ac),
         opencode: RED,
         copilot: Rgb::from_u32(0xe0609c),
     },

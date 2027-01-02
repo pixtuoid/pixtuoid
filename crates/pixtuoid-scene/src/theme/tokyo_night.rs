@@ -92,7 +92,6 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         shell: YELLOW,
         task: MAGENTA,
         search: GREEN,
-        // The palette's spare `green1`: its cyan is `read`.
         default: Rgb::from_u32(0x73daca),
     },
     ui: UiColors {
@@ -130,6 +129,6 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         antigravity: GREEN,
         codewhale: Rgb::from_u32(0x2ac0b0),
         opencode: RED,
-        copilot: Rgb::from_u32(0xd05cc8), // copilot rose-magenta (tokyo-night's opencode is pink-red)
+        copilot: Rgb::from_u32(0xd05cc8),
     },
 };
