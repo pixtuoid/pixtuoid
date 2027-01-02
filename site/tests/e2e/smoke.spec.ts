@@ -1044,6 +1044,39 @@ test('a page paused before its office arrives shows the poster, and resuming bri
   await expect(canvas).toHaveCSS('opacity', '1');
 });
 
+test('a pause before the host lets the first frame through shows the poster, and resuming brings the office in', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    const { set } = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
+    let paused = false;
+    Object.defineProperty(Worker.prototype, 'onmessage', {
+      set(handler: (_: MessageEvent) => void) {
+        set!.call(this, (e: MessageEvent) => {
+          const frame = e.data.value;
+          // Holds every frame back until one is asked for whole, long after the first drawn, and pauses as that lands.
+          if (!paused && frame?.overlay) {
+            paused = true;
+            document.getElementById('office-pause')!.click();
+          } else if (!paused && frame?.written) frame.written = false;
+          handler(e);
+        });
+      },
+    });
+  });
+  await page.goto('./');
+  const canvas = page.locator('#office-live');
+  const live = page.locator('.backdrop.is-live');
+  const pause = page.locator('#office-pause');
+  await expect(pause).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+  await expect(canvas).toHaveCSS('opacity', '0');
+  await expect(live).not.toBeAttached();
+  await pause.click();
+  await expect(live).toBeAttached();
+  await expect(canvas).toHaveCSS('opacity', '1');
+});
+
 test('each office control draws another shape once pressed, so colour is never its only cue', async ({
   page,
 }) => {

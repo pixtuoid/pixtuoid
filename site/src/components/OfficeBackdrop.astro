@@ -547,6 +547,9 @@ const officeDriverUrl = asset('office-driver.js');
       setSegments(boardCtx, b.context);
     }
 
+    function announced() {
+      return wrap.classList.contains('is-live');
+    }
     // Step the office to `nowMs` and draw what the reveal lets through, then lay its captions and play its sound.
     function paint(nowMs) {
       if (!hero || unitsW < 1) return;
@@ -554,9 +557,7 @@ const officeDriverUrl = asset('office-driver.js');
         queuedPaint = nowMs;
         return;
       }
-      const wasLive = live;
       const draw = revealAt(nowMs);
-      const goesLive = live && !wasLive;
       // A paused repaint leaves the sound's clock where the pause froze it.
       const audio = audioReady && !paused;
       hero
@@ -564,8 +565,9 @@ const officeDriverUrl = asset('office-driver.js');
         .then(
           function (r) {
             markEngineResolved();
-            // The office announces itself live with its first frame on the canvas, unless reduced motion came first.
-            if (goesLive && live) {
+            // The office announces itself live with its first frame on the canvas, unless reduced motion or a pause
+            // came first: the host may hold a frame back.
+            if (live && r.written && !paused && !announced()) {
               cover();
               wrap.classList.add('is-live');
               document.dispatchEvent(new CustomEvent('pix:onair', { detail: { live: true } }));
@@ -647,7 +649,7 @@ const officeDriverUrl = asset('office-driver.js');
       if (p) {
         pausedAt = Date.now();
         stop();
-        if (!live) uncover();
+        if (!announced()) uncover();
       } else {
         pauseOffset += Date.now() - pausedAt;
         start();
