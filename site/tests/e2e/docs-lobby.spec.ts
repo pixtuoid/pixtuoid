@@ -182,6 +182,20 @@ test('the tenant board shows its Windows column at phone widths', async ({ page 
   }
 });
 
+test('a long name on the tenant board wraps under itself at phone widths', async ({ page }) => {
+  await page.goto('./');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const edges = await page.locator('#tools tbody th a').evaluateAll((names) =>
+      names
+        .map((name) => [...name.getClientRects()].map((line) => line.left))
+        .filter((lines) => lines.length > 1)
+        .map((lines) => new Set(lines).size)
+    );
+    expect(new Set(edges), `${width}px: left edges of a wrapped name`).toEqual(new Set([1]));
+  }
+});
+
 test('the skip link passes the rail: Tab goes on into the text', async ({ page }) => {
   await page.goto('./config/');
   await page.keyboard.press('Tab');
