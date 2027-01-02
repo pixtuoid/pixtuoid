@@ -38,7 +38,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
 
 <Base title={pageTitle(title)} description={description}>
   <Nav />
-  <main id="main" tabindex="-1" class="wing">
+  <div class="wing">
     <nav class="wing__rail wing__sidebar hw-panel" aria-label={wing.name}>
       <p class="wing__bank">elevator — {wing.bank}</p>
       <ul class="wing__list">
@@ -65,7 +65,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
       </ul>
     </nav>
 
-    <div class="wing__body">
+    <main id="main" tabindex="-1" class="wing__body">
       <Body class="prose">
         <slot />
       </Body>
@@ -96,7 +96,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
         </a>
         — this page renders it verbatim{source.note && ` (${source.note})`}.
       </p>}
-    </div>
+    </main>
 
     {toc.length > 0 && <nav class="wing__rail wing__toc" aria-label="On this page">
       <p class="wing__toc-label">on this page</p>
@@ -108,7 +108,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
         </li>)}
       </ul>
     </nav>}
-  </main>
+  </div>
   <Footer />
   <Statusline wingPath={wing.path} pageSlug={page && pageName(page).split('/').pop()} />
 </Base>
@@ -169,8 +169,13 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     scroll-margin-top: 1.5rem;
   }
   .wing__rail {
+    --rail-top: calc(var(--nav-h) + 1.5rem);
     position: sticky;
-    top: calc(var(--nav-h) + 1.5rem);
+    top: var(--rail-top);
+    /* In a window shorter than the rail its end would stay under the statusline. */
+    max-height: calc(100dvh - var(--rail-top) - var(--statusline-h));
+    overflow-y: auto;
+    padding: var(--focus-ring-room);
     font-family: var(--font-mono);
     font-size: 0.84rem;
   }
@@ -216,7 +221,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     color: var(--chip-dim);
     margin: 0 0 0.5rem 0.6rem;
   }
-  .wing__list--building {
+  .wing__list + .wing__bank {
     margin-top: 1.3rem;
   }
   .wing__sidebar a {

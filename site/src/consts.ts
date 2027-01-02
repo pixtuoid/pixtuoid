@@ -41,6 +41,9 @@ export const THEME_BG: Record<ThemeId, string> = {
 // 'lights N%' readout from it (100·(1 − DIM_BARE_TEXT)).
 export const DIM_BARE_TEXT = 0.74;
 
+// The live offices' paint gate, in ms: pixtuoid-scene's PAINT_FRAME, whose test pins it.
+export const FRAME_MS = 33;
+
 // A page of a wing: one of the reading rooms Wing.astro's shell frames.
 export interface WingPage {
   route: string; // base-path-relative, slashed as its page's canonical URL (asset(route))
@@ -105,13 +108,10 @@ export interface StillVariant {
   featured?: boolean; // default chip for its channel
 }
 
-// Weather chips preview only; theme chips also retint the page — hence
-// per-group `retint` rather than one channel-level flag.
 export interface VariantGroup {
   key: 'weather' | 'theme';
   label: string;
   variantsRef: 'themes' | 'weather';
-  retint?: boolean;
 }
 
 export interface ShowcaseChannel {
@@ -169,7 +169,6 @@ export function featureForChannel(id: string): Feature {
 export interface EnrichedVariantGroup {
   key: string;
   label: string;
-  retint: boolean;
   variants: LiveVariant[];
 }
 
@@ -193,7 +192,6 @@ export function showcaseGroups(c: ShowcaseChannel): EnrichedVariantGroup[] {
   return (c.variantGroups ?? []).map((g: VariantGroup) => ({
     key: g.key,
     label: g.label,
-    retint: g.retint ?? false,
     variants: LIVE_VARIANTS[g.variantsRef],
   }));
 }

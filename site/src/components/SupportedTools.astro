@@ -86,16 +86,20 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
           <tbody>
             {supported.map((s) => <tr>
               <th scope="row">
-                {s.badge && <span
-                  class="tools__badge"
-                  style={s.badge_color ? `--badge:${s.badge_color}` : undefined}
-                  aria-hidden="true"
-                >
-                  {s.badge}
-                </span>}
-                <a href={s.url} target="_blank" rel="noreferrer">
-                  {s.name}
-                </a>
+                <div class="tools__tool">
+                  {s.badge && <span
+                    class="tools__badge"
+                    style={s.badge_color ? `--badge:${s.badge_color}` : undefined}
+                    aria-hidden="true"
+                  >
+                    {s.badge}
+                  </span>}
+                  <span class="tools__name">
+                    <a href={s.url} target="_blank" rel="noreferrer">
+                      {s.name}
+                    </a>
+                  </span>
+                </div>
               </th>
               {OSES.map((o) => <td class="tools__cell" data-state={s.platforms[o.key]}>
                 <span class="sr-only">{stateLabel(s.platforms[o.key])}</span>
@@ -195,9 +199,9 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     font-size: 0.78rem;
     font-weight: 700;
     /* the app's real per-CLI hue, lightened toward white so the darkest badge
-       still clears WCAG AA on this ALWAYS-dark --screen ground. */
+       still clears WCAG AA on the board's ALWAYS-dark --screen ground. */
     color: color-mix(in srgb, var(--badge, var(--led)) 80%, white);
-    background: var(--screen);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--badge, var(--led)) 55%, transparent);
     padding: 0.1rem 0.35rem;
     margin-right: 0.5rem;
   }
@@ -234,10 +238,6 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
   }
   .tools__board tbody tr:hover {
     background: var(--hw-hover);
-  }
-  .tools__board .tools__badge {
-    background: none;
-    text-shadow: 0 0 8px color-mix(in srgb, var(--badge, var(--led)) 55%, transparent);
   }
   /* `.tools ` prefix lifts this to (0,3,1) so `opacity: 1` beats the base
      `.tools td.tools__how { opacity: .7 }` below — at equal (0,2,1) the base
@@ -326,9 +326,22 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     .tools__how {
       display: none;
     }
+    /* The names give way, or the longest pushes the Windows column off the board. */
+    .tools tbody th[scope='row'] {
+      white-space: normal;
+    }
+    .tools__tool {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+    }
+    /* Beside the badge while its longest word fits there, else below it: a name's lines share one left edge. */
+    .tools__name {
+      flex: 1 1 min-content;
+    }
   }
-  /* 390px: Tool + 3 OS columns must fit without clipping the Windows column */
   @media (max-width: 480px) {
+    .tools thead th,
     .tools th,
     .tools td {
       padding: 0.5rem 0.35rem;
@@ -336,6 +349,8 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     }
     .tools__badge {
       margin-right: 0.3rem;
+      /* Padding would narrow a name beside the badge, and set the badge's words in from a name below it. */
+      padding: 0;
     }
   }
 </style>

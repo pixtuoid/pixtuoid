@@ -1,4 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import media from '../../../scripts/media.json' with { type: 'json' };
 import docs from '../../src/docs.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
 import officeThemes from '../../src/themes.json' with { type: 'json' };
@@ -56,6 +57,13 @@ function parseRgb(css: string): [number, number, number, number] {
   throw new Error(`unparseable color: ${css}`);
 }
 
+/** The page's own paint gate, in ms. */
+const frameMs = async (page: Page) =>
+  Number(await page.locator('[data-frame-ms]').getAttribute('data-frame-ms'));
+
+/** Waits as long as a running office takes to paint a dozen frames. */
+const aDozenFrames = async (page: Page) => page.waitForTimeout(12 * (await frameMs(page)));
+
 /** The stops of a two-stop `linear-gradient()`. */
 function gradientInks(image: string): [number, number, number, number][] {
   const stops = [...image.matchAll(/rgba?\([^)]+\)/g)].map(([css]) => parseRgb(css));
@@ -63,9 +71,14 @@ function gradientInks(image: string): [number, number, number, number][] {
   return stops;
 }
 
-// The dimmer polls scrollY each animation frame: its target opacity lands a
-// frame or two after the scroll.
-const SCROLL_SETTLE_MS = 300;
+/** Brings `target` into view at once, and waits out the two frames in which the dimmer, which polls scrollY, follows. */
+async function settleInView(target: Locator): Promise<void> {
+  await target.evaluate(() => (document.documentElement.style.scrollBehavior = 'auto'));
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+  });
+}
 
 /** The observer adds `.in` once, then unobserves — `.in` IS the settled state. */
 async function settleReveals(page: Page): Promise<void> {
@@ -154,10 +167,7 @@ async function officeGrounds(
     undefined,
     { timeout: 20_000 }
   );
-  await page.locator(selector).nth(nth).scrollIntoViewIfNeeded();
-  // Under reduced motion no scroll moves the dimmer.
-  if (await page.evaluate(() => !matchMedia('(prefers-reduced-motion: reduce)').matches))
-    await page.waitForTimeout(SCROLL_SETTLE_MS);
+  await settleInView(page.locator(selector).nth(nth));
   const sampled = await page.evaluate(
     ([sel, i]) => {
       const live = document.getElementById('office-live') as HTMLCanvasElement;
@@ -245,6 +255,9 @@ async function officeGrounds(
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
  */
 async function paintedContrast(page: Page, selector: string, nth = 0): Promise<number> {
+  // A `fade` block's opacity, read below, follows the scroll.
+  const el = page.locator(selector).nth(nth);
+  if (await el.evaluate((n) => n.closest('[data-lit="fade"]') !== null)) await settleInView(el);
   const { ink, inkGradient, chain } = await page.evaluate(
     ([sel, i]) => {
       const el = document.querySelectorAll(sel)[i as number];
@@ -589,8 +602,9 @@ async function expectWholeDevicePixels(page: Page) {
   }
 }
 
-/** The office host's replies to `fit` calls, passed through, failed, or held until the test releases them. */
-async function interceptFits(page: Page) {
+/** Taps the office host's replies. One to a `fit` call is passed through, failed, or held until the test releases it;
+ *  any other is dispatched as a `host-reply` event just before the page takes it. */
+async function interceptReplies(page: Page) {
   // Plain JS: it patches `Worker` before office-driver.js constructs the host.
   await page.addInitScript({
     content: `(() => {
@@ -607,7 +621,10 @@ async function interceptFits(page: Page) {
         }
         set onmessage(handler) {
           super.onmessage = (e) => {
-            if (!this.fitSeqs.has(e.data.seq)) return handler(e);
+            if (!this.fitSeqs.has(e.data.seq)) {
+              window.dispatchEvent(new CustomEvent('host-reply', { detail: e.data.value }));
+              return handler(e);
+            }
             if (fits.mode === 'fail') return handler({ data: { seq: e.data.seq, error: 'injected' } });
             if (fits.mode === 'hold') return void fits.held.push(() => handler(e));
             handler(e);
@@ -624,7 +641,7 @@ async function interceptFits(page: Page) {
 test('a host that fails the first fit leaves the poster up, as a failed boot does', async ({
   page,
 }) => {
-  await interceptFits(page);
+  await interceptReplies(page);
   await page.addInitScript(() => {
     (window as unknown as { __fits: { mode: string } }).__fits.mode = 'fail';
     sessionStorage.setItem('pix-booted', '1');
@@ -641,7 +658,7 @@ test('a host that fails the first fit leaves the poster up, as a failed boot doe
 test('a fit asked at one ratio and answered after the ratio moved still covers the backdrop', async ({
   page,
 }) => {
-  await interceptFits(page);
+  await interceptReplies(page);
   await gotoLive(page);
   const cdp = await page.context().newCDPSession(page);
   const { width, height } = page.viewportSize()!;
@@ -980,7 +997,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
   const frozen = await settledShot(page, shot);
-  await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
+  await aDozenFrames(page);
   expect(await shot()).toBe(frozen);
   await expect(page.locator('[data-sl-onair]')).toHaveText('❚❚ PAUSED');
   // The host draws only when asked and no loop asks while paused, so the resize
@@ -991,7 +1008,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   expect(await btn.getAttribute('aria-pressed')).toBe('true');
   expect(await canvasColours(page, '#office-live')).toBeGreaterThan(0);
   const frozen2 = await settledShot(page, shot);
-  await page.waitForTimeout(400);
+  await aDozenFrames(page);
   expect(await shot()).toBe(frozen2);
   await btn.focus();
   await page.keyboard.press('Enter');
@@ -999,6 +1016,72 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   await expect.poll(shot, { timeout: 10_000 }).not.toBe(frozen2);
   await expect(page.locator('[data-sl-onair]')).toHaveText('● LIVE');
   expect(errors()).toEqual([]);
+});
+
+/** Keeps the office's wasm from arriving until the function returned is called. */
+async function holdWasm(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.context().route('**/pixtuoid_web_bg.wasm', async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+test('a pause before the host lets the first frame through shows the poster, and resuming brings the office in', async ({
+  page,
+}) => {
+  await interceptReplies(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    let paused = false;
+    window.addEventListener('host-reply', (e) => {
+      const frame = (e as CustomEvent).detail;
+      // Holds every frame back until one is asked for whole, long after the first drawn, and pauses as that lands.
+      if (!paused && frame?.overlay) {
+        paused = true;
+        document.getElementById('office-pause')!.click();
+      } else if (!paused && frame?.written) frame.written = false;
+    });
+  });
+  await page.goto('./');
+  const canvas = page.locator('#office-live');
+  const pause = page.locator('#office-pause');
+  await expect(pause).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 });
+  await expect(canvas).toHaveCSS('opacity', '0');
+  await pause.click();
+  await expect(canvas).toHaveCSS('opacity', '1');
+});
+
+test('each office control draws another shape once pressed, so colour is never its only cue', async ({
+  page,
+}) => {
+  // WCAG 2.2 SC 1.4.1, https://www.w3.org/TR/WCAG22/#use-of-color.
+  await page.goto('./');
+  const controls = await page.locator('.office-ctl').evaluateAll((els) =>
+    els.map((el) => {
+      const control = el as HTMLElement;
+      control.hidden = false;
+      const pixels = (pressed: boolean) => {
+        control.setAttribute('aria-pressed', String(pressed));
+        return [...control.querySelectorAll('rect')]
+          .filter((rect) => rect.checkVisibility())
+          .flatMap((rect) => {
+            const width = rect.width.baseVal.value;
+            return Array.from({ length: width * rect.height.baseVal.value }, (_, i) => {
+              const x = rect.x.baseVal.value + (i % width);
+              return `${x},${rect.y.baseVal.value + Math.floor(i / width)}`;
+            });
+          })
+          .sort();
+      };
+      return { id: control.id, off: pixels(false), on: pixels(true) };
+    })
+  );
+  for (const { id, off, on } of controls) {
+    expect(on, `#${id} draws the same pixels pressed and not pressed`).not.toEqual(off);
+  }
 });
 
 test('the hero ♩ sound toggle: muted by default, gesture-gated, no AudioContext until clicked', async ({
@@ -1085,7 +1168,7 @@ test('♩ music: the music worker streams lofi into the worklet, which plays it'
     const host = await drv.officeHost();
     const office = await host.open(0, document.createElement('canvas'));
     // The controls as a tick hands them over.
-    const tick = { now: Date.now(), w: 64, h: 64, draw: null, overlay: false };
+    const tick = { now: Date.now(), w: 64, h: 64, draw: null };
     await office.frame({ ...tick, audio: false });
     await office.warmAudio(false);
     const { controls } = JSON.parse((await office.frame({ ...tick, audio: true })).audio).music;
@@ -1183,6 +1266,98 @@ test('every ♩ lane and one-shot reaches the speakers only through the limiter 
   expect(errors()).toEqual([]);
 });
 
+/** Has the page take its tab for a hidden one. */
+const hideTab = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+type Tracked = { __sounds: Map<AudioBufferSourceNode, number> };
+
+/** Records in `__sounds` each one-shot the page starts, with its start, until it ends or is stopped. */
+const trackSounds = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as unknown as Tracked;
+    w.__sounds = new Map();
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      Reflect.apply(start, this, [when, ...rest]);
+      if (this.loop) return;
+      w.__sounds.set(this, when);
+      this.addEventListener('ended', () => w.__sounds.delete(this));
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      w.__sounds.delete(this);
+      Reflect.apply(stop, this, args);
+    };
+  });
+
+test('a mute ends the sounds under way, or their rest would open the next unmute', async ({
+  page,
+}) => {
+  await trackSounds(page);
+  await gotoLive(page);
+  await page.locator('#office-audio').click();
+  const left = await page.waitForFunction(() => {
+    const { __sounds } = window as unknown as Tracked;
+    if (!__sounds.size) return null;
+    document.getElementById('office-audio')!.click();
+    return { count: __sounds.size };
+  });
+  expect(await left.jsonValue()).toEqual({ count: 0 });
+});
+
+test('a return to the tab ends the sounds its last hidden tick queued ahead, and none under way', async ({
+  page,
+}) => {
+  const frames = await recordFrames(page, 'backdrop');
+  await trackSounds(page);
+  await gotoLive(page);
+  await page.locator('#office-audio').click();
+  await hideTab(page);
+  const back = await page.waitForFunction(() => {
+    const { __sounds } = window as unknown as Tracked;
+    const isAhead = (sound: AudioBufferSourceNode) =>
+      __sounds.get(sound)! > sound.context.currentTime;
+    const sounds = [...__sounds.keys()];
+    const underWay = sounds.filter((sound) => !isAhead(sound));
+    if (!underWay.length || underWay.length === sounds.length) return null;
+    Reflect.deleteProperty(document, 'hidden'); // shown again
+    document.dispatchEvent(new Event('visibilitychange'));
+    return {
+      ahead: [...__sounds.keys()].filter(isAhead).length,
+      cut: underWay.filter((sound) => !__sounds.has(sound)).length,
+    };
+  });
+  expect(await back.jsonValue()).toEqual({ ahead: 0, cut: 0 });
+  await expect.poll(async () => (await frames()).at(-1)?.hidden).toBe(false);
+});
+
+test('a hidden tick that lands after the return to the tab leaves no sound queued ahead', async ({
+  page,
+}) => {
+  await trackSounds(page);
+  await interceptReplies(page);
+  await gotoLive(page);
+  await page.locator('#office-audio').click();
+  await page.evaluate(() => {
+    window.addEventListener('host-reply', (e) => {
+      const { plays } = JSON.parse((e as CustomEvent).detail?.audio ?? '{"plays":[]}');
+      if (!plays.some((play: number[]) => play[3])) return;
+      Reflect.deleteProperty(document, 'hidden'); // shown again
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  });
+  await hideTab(page);
+  const back = await page.waitForFunction(() => {
+    if (document.hidden) return null;
+    const { __sounds } = window as unknown as Tracked;
+    return { ahead: [...__sounds].filter(([s, at]) => at > s.context.currentTime).length };
+  });
+  expect(await back.jsonValue()).toEqual({ ahead: 0 });
+});
+
 test('background playback: a hidden tab keeps ticking, reduced-motion stops it cold', async ({
   page,
 }) => {
@@ -1202,15 +1377,7 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
   const liveFires = () =>
     page.evaluate(() => (window as unknown as { __onairLive: number }).__onairLive);
   const baseline = await liveFires();
-  // simulate a hidden tab (document.hidden is read-only — shadow it)
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
-    Object.defineProperty(document, 'visibilityState', {
-      get: () => 'hidden',
-      configurable: true,
-    });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  await hideTab(page);
   await page.waitForTimeout(2500); // ≥2 background ticks
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForTimeout(2500);
@@ -2358,18 +2525,21 @@ test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, t
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
 });
 
-test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
-  browser,
-}) => {
-  const context = await browser.newContext(SYNC_MOTION);
-  const page = await context.newPage();
-  await page.addInitScript(() => {
+const blockSiteData = (page: Page) =>
+  page.addInitScript(() => {
     const blocked = () => {
       throw new DOMException('persistence blocked', 'SecurityError');
     };
     Storage.prototype.getItem = blocked;
     Storage.prototype.setItem = blocked;
   });
+
+test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await blockSiteData(page);
   await page.goto('./');
   await page.locator('[data-floor-toggle]').click();
   await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
@@ -2630,6 +2800,68 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
+// Playwright turns the back/forward cache off, so the restore is its event alone
+// (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L72).
+const restore = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+
+test('Escape undoes the typed egg alone: the after-hours note stands', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  await page.keyboard.type('dracula');
+  const note = page.locator('.footer__clock');
+  await expect(note).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(note).toBeVisible();
+  await page.keyboard.type('dracula');
+  await restore(page); // takes the egg off too
+  await page.keyboard.press('t');
+  await page.clock.setFixedTime(new Date('2026-01-02T08:00:00'));
+  await page.keyboard.press('Escape');
+  await expect(note, 'an Escape with no egg to undo').toBeVisible();
+});
+
+test('a page the back/forward cache restores takes the theme saved since it was left', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('./how-it-works/');
+  await page.evaluate(() => localStorage.setItem('pix-theme', 'day'));
+  await restore(page);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
+});
+
+test('with site data blocked, the theme follows the system', async ({ page }) => {
+  await blockSiteData(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('./how-it-works/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+});
+
+test('a theme picked on a page holds when the back/forward cache restores it, over its ?theme= and with storage full', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('./config/?theme=dracula');
+  await page.evaluate(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (value === 'day') throw new DOMException('storage is full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+  const html = page.locator('html');
+  await page.locator('#theme-toggle').click();
+  await restore(page);
+  await expect(html).toHaveAttribute('data-theme', 'day');
+  await page.locator('#theme-toggle').click();
+  await expect(html).toHaveAttribute('data-theme', 'night');
+});
+
 test('tabs: the install switcher has one tab stop, arrows select but a chord does not, quick picks throw nothing, and every tab list underlines its picked tab', async ({
   page,
 }) => {
@@ -2722,19 +2954,26 @@ test('install: tabs swap panels and both clipboard branches deliver', async ({ p
   expect(selected).not.toContain('#');
 });
 
-test('a link reached by keyboard is never wholly behind the bars fixed over a doc page', async ({
+test('a tab stop of a doc page shows its focus ring between the bars fixed over it', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); // no smooth scroll to wait out
   await page.goto('./config/');
-  const hidden = () =>
+  const cut = () =>
     page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       if (!el.closest('main')) return null;
       const box = el.getBoundingClientRect();
-      const top = document.querySelector('.nav')!.getBoundingClientRect().bottom;
+      const ring = parseFloat(getComputedStyle(el).getPropertyValue('--focus-ring-room'));
+      // Less the bar's hairline, which takes a pixel of the ring's room.
+      const top = document.querySelector('.nav')!.clientHeight;
       const bottom = document.querySelector('.statusline')!.getBoundingClientRect().top;
-      return box.bottom <= top || box.top >= bottom ? el.textContent!.trim() : '';
+      const shown = Math.min(box.bottom + ring, bottom) - Math.max(box.top - ring, top);
+      // A table taller than the room between the bars can only fill it.
+      const most = Math.min(box.height + 2 * ring, bottom - top);
+      // Chromium rounds a scroll to a whole pixel, so an edge lands up to half of one short
+      // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/scroll/scrollable_area.cc#620).
+      return shown < most - 0.5 ? el.textContent!.trim() : '';
     });
   for (const [key, from] of [
     ['Tab', 'first'],
@@ -2744,13 +2983,13 @@ test('a link reached by keyboard is never wholly behind the bars fixed over a do
     await page.locator('main a')[from]().focus();
     const behind: string[] = [];
     let stops = 0;
-    for (let at = await hidden(); at !== null; at = await hidden()) {
+    for (let at = await cut(); at !== null; at = await cut()) {
       stops++;
       if (at) behind.push(at);
       await page.keyboard.press(key);
     }
     expect(stops, `${key} walked no page of links`).toBeGreaterThan(20);
-    expect(behind, `${key} left these behind a bar`).toEqual([]);
+    expect(behind, `${key} left the focus ring of each of these behind a bar`).toEqual([]);
   }
 });
 
@@ -2830,6 +3069,53 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
   expect(errors()).toEqual([]);
 });
 
+test('showcase studio: the hero’s demo link lands on its demo, whichever demo is up and however often it is clicked', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const vibing = page.locator('[data-stage="vibing"]');
+  await page.locator('button.mon[data-ch="agents"]').click();
+  await expect(vibing).toBeHidden();
+  // The first click names a demo that is still hidden, the second the one already in the address.
+  for (const click of ['first', 'second']) {
+    await page.locator('.hero__ghost[href="#showcase-vibing"]').click();
+    await expect(vibing, `${click} click`).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
+test('showcase studio: the hero’s demo link shows the demo’s title bar, though the studio rises as it lands', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const landed = page.evaluate(
+    () =>
+      new Promise((resolve) => addEventListener('scrollend', () => resolve(true), { once: true }))
+  );
+  await page.locator('.hero__ghost[href="#showcase-vibing"]').click();
+  await landed;
+  await expect(page.locator('#studio')).toHaveCSS('transform', 'none');
+  expect((await page.locator('[data-stage="vibing"]').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+});
+
+test('showcase studio: on a phone the demo picked below the wall comes into view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const pick = page.locator('button.mon[data-ch="agents"]');
+  await pick.evaluate((b) => b.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  // Its reveal, long over for a reader who scrolled here, moves the demo.
+  await expect(page.locator('#studio')).toHaveCSS('transform', 'none');
+  await pick.click();
+  await expect(page.locator('[data-stage="agents"] .terminal__screen')).toBeInViewport({
+    ratio: 0.99,
+  });
+});
+
 test('VIBING channel: live office paints, is pause-gated, chips drive it', async ({ page }) => {
   const errors = watchErrors(page);
   await gotoLive(page);
@@ -2899,12 +3185,152 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'true');
   const frozen = await settledShot(page, vibingShot);
-  await page.waitForTimeout(400); // >12 would-be frames at the 33ms cap
+  await aDozenFrames(page);
   expect(await vibingShot()).toBe(frozen);
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(vibingShot, { timeout: 5_000 }).not.toBe(frozen);
   expect(errors()).toEqual([]);
+});
+
+for (const stoppedBy of ['reduced motion', 'a page paused while the demo boots'] as const) {
+  test(`VIBING on ${stoppedBy}: a control draws one still of its office`, async ({ page }) => {
+    const errors = watchErrors(page);
+    const frames = await recordFrames(page, 'vibing');
+    const stage = page.locator('[data-stage="vibing"]');
+    await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+    if (stoppedBy === 'reduced motion') {
+      await page.emulateMedia(SYNC_MOTION);
+      await page.goto('./');
+    } else {
+      const release = await holdWasm(page);
+      await page.goto('./');
+      await settleInView(stage);
+      await page.locator('#office-pause').click();
+      release();
+      await expect.poll(async () => (await frames()).length, { timeout: 15_000 }).toBe(1);
+    }
+    await stage.scrollIntoViewIfNeeded();
+    const shot = () =>
+      stage.locator('[data-vibing-canvas]').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+    let last = await shot();
+    const drawsOneStill = async (what: string) => {
+      await expect.poll(shot, { message: what, timeout: 15_000 }).not.toBe(last);
+      last = await settledShot(page, shot);
+      await aDozenFrames(page);
+      expect(await shot(), `${what}, once drawn`).toBe(last);
+    };
+    await stage.locator('.osd__chip[data-weather="snow"]').click();
+    await drawsOneStill('a weather chip');
+    // Checked in this row only: the theme chip and the clock run the same code whatever stopped the loop.
+    if (stoppedBy === 'reduced motion') {
+      const [opened, drawn] = await frames();
+      const poster = media.find((job) => job.id === 'vibing-poster')!;
+      expect(drawn.now - opened.now, 'an empty room').toBeGreaterThanOrEqual(poster.advance_ms!);
+      await stage.locator('.osd__chip[data-theme="cyberpunk"]').click();
+      await drawsOneStill('a theme chip');
+      await stage.locator('[data-vibing-time]').press('End');
+      await drawsOneStill('the clock');
+    }
+    expect(errors()).toEqual([]);
+  });
+}
+
+test('VIBING’s pressed theme chip names its office’s theme, whatever the page’s own does', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const pressed = page.locator('[data-stage="vibing"] .osd__chip[data-theme][aria-pressed="true"]');
+  await page.locator('[data-stage="vibing"] .osd__chip[data-theme="cyberpunk"]').click();
+  await page.locator('#theme-toggle').click();
+  await expect(pressed).toHaveAttribute('data-theme', 'cyberpunk');
+  expect(
+    await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral')),
+    'the accent the chip gave the page'
+  ).toBe('');
+});
+
+/** Records each frame asked of the host for the backdrop's office, or for VIBING's, whose canvas names its layout units. */
+async function recordFrames(
+  page: Page,
+  of: 'backdrop' | 'vibing'
+): Promise<() => Promise<AskedFrame[]>> {
+  await page.addInitScript((of) => {
+    const w = window as unknown as { __frames: AskedFrame[] };
+    w.__frames = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      const { unitsW, unitsH } =
+        document.querySelector<HTMLElement>('[data-vibing-canvas]')?.dataset ?? {};
+      const isVibing = msg.w === Number(unitsW) && msg.h === Number(unitsH);
+      if (msg.op === 'frame' && isVibing === (of === 'vibing'))
+        w.__frames.push({ now: msg.now, at: performance.now(), hidden: msg.hidden });
+      return Reflect.apply(post, this, [msg, ...rest]);
+    };
+  }, of);
+  return () => page.evaluate(() => (window as unknown as { __frames: AskedFrame[] }).__frames);
+}
+type AskedFrame = { now: number; at: number; hidden?: boolean };
+
+test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn at, which only moves on', async ({
+  page,
+}) => {
+  const frames = await recordFrames(page, 'vibing');
+  const drawnAt = async () => (await frames()).at(-1)?.now ?? 0;
+  const opened = Date.parse('2026-01-02T12:00:00Z');
+  await page.clock.setSystemTime(opened);
+  await gotoLive(page);
+  await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect.poll(drawnAt, { timeout: 15_000 }).toBeGreaterThan(0);
+
+  const slider = page.locator('[data-vibing-time]');
+  const firstHour = Number(await slider.inputValue());
+  // Carries the slider's first hour just past the engine's sunset.
+  const HOURS_ON = 2;
+  const onMs = HOURS_ON * 60 * 60_000;
+  const before = await drawnAt();
+  await page.clock.setSystemTime(opened + onMs + 5 * 60_000);
+  await expect.poll(drawnAt).toBeGreaterThan(before + onMs);
+  const officeTime = await page.evaluate(
+    (ms) => {
+      const at = new Date(ms);
+      return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    },
+    await drawnAt()
+  );
+  await expect(page.locator('[data-vibing-time-label]')).toHaveText(officeTime);
+  await expect(slider).toHaveAttribute('aria-valuetext', officeTime);
+  await expect(slider).toHaveValue(String(firstHour + HOURS_ON));
+  await expect(page.locator('[data-stage="vibing"] .vibing__time')).toHaveAttribute(
+    'data-phase',
+    'night'
+  );
+
+  const reached = await drawnAt();
+  // An hour the office has already passed today.
+  await slider.fill(String(firstHour + HOURS_ON - 1));
+  const asked = (await frames()).length;
+  await expect.poll(async () => (await frames()).length).toBeGreaterThan(asked);
+  // Past what the clock itself runs on meanwhile.
+  expect(await drawnAt(), 'an hour already passed is the next day’s').toBeGreaterThan(
+    reached + 12 * 60 * 60_000
+  );
+});
+
+test('VIBING asks for frames no faster than the page’s own office does', async ({ page }) => {
+  const FRAMES = 40;
+  const frames = await recordFrames(page, 'vibing');
+  await gotoLive(page);
+  await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect
+    .poll(async () => (await frames()).length, { timeout: 15_000 })
+    .toBeGreaterThan(FRAMES);
+  const asked = await frames();
+  const perFrame = (asked.at(-1)!.at - asked.at(-FRAMES)!.at) / (FRAMES - 1);
+  // Less the jitter of the callbacks at both ends.
+  expect(perFrame).toBeGreaterThan(0.9 * (await frameMs(page)));
 });
 
 for (const theme of VALID_THEMES) {
@@ -3115,12 +3541,7 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
     });
   });
   await page.goto('./'); // no live-office wait — everything here is wasm-independent
-  // The load-bearing half of the floating variant: no live blur filter over a
-  // 30fps canvas (the compositor-flicker class).
   await expect(page.locator('.nav')).toHaveClass(/nav--floating/);
-  expect(
-    await page.evaluate(() => getComputedStyle(document.querySelector('.nav')!).backdropFilter)
-  ).toBe('none');
   await expect(page.locator('html')).toHaveAttribute('data-first-lights', /^lights \d+%$/);
   await expect(page.locator('[data-sl-clock]')).toHaveText(/^\d{2}:\d{2} (day|night)$/);
   const toggle = page.locator('[data-floor-toggle]');
@@ -3128,6 +3549,9 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#sl-floors')).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.locator('#sl-floors')).toBeHidden();
+  await toggle.click();
+  await page.locator('#docs-btn').click();
   await expect(page.locator('#sl-floors')).toBeHidden();
   await toggle.click();
   await page.locator('[data-floor-btn="1F"]').click();
@@ -3162,6 +3586,53 @@ test('on a short landscape phone every row of the floor popover can be reached',
     expect(box.y + box.height, `${fl} runs under the statusline`).toBeLessThanOrEqual(bar.y);
   }
   await context.close();
+});
+
+test('in a short window every link of the burger panel can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto('./config/');
+  await page.locator('#nav-burger').click();
+  const last = page.locator('#nav-links a').last();
+  await last.focus();
+  const [box, bar] = [await last.boundingBox(), await page.locator('#statusline').boundingBox()];
+  expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+});
+
+test('at 400% zoom on a laptop every reveal still shows, and both office controls stay on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 180 });
+  await gotoLive(page);
+  // The upper of the two.
+  await expect
+    .poll(async () => (await page.locator('#office-audio').boundingBox())!.y)
+    .toBeGreaterThanOrEqual(0);
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+      window.scrollTo({ top: y, behavior: 'instant' });
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+  await expect(page.locator('.reveal:not(.in)')).toHaveCount(0);
+});
+
+test('forced colours keep what is on or picked apart from what is not', async ({ page }) => {
+  await page.emulateMedia({ ...SYNC_MOTION, forcedColors: 'active' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const [led, ground] = await page
+    .locator('.tools__led--on')
+    .first()
+    .evaluate((el) => [
+      getComputedStyle(el).backgroundColor,
+      getComputedStyle(document.body).backgroundColor,
+    ]);
+  expect(led).not.toBe(ground);
+  const underlined = (selector: string) =>
+    expect(page.locator(selector).first()).toHaveCSS('text-decoration-line', 'underline');
+  await underlined('.osd__chip.is-active');
+  await page.goto('./contributing/#releasing');
+  await underlined('.wing__toc a[aria-current]');
 });
 
 test('no horizontal overflow at phone widths (mobile pan guard)', async ({ browser }) => {
@@ -3373,6 +3844,19 @@ const NAV_OVER_OFFICE = [
   '.nav__docs-btn',
 ];
 
+test('a recording is smoothed as it shrinks, so the words in it stay whole', async ({ page }) => {
+  for (const [path, recordings] of [
+    ['./', 'video, .pantry__still img, img.terminal__screen:not([data-vibing-poster])'],
+    ['./404.html', 'img.terminal__screen'],
+  ]) {
+    await page.goto(path);
+    const scaling = await page
+      .locator(recordings)
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).imageRendering));
+    expect(new Set(scaling), path).toEqual(new Set(['auto']));
+  }
+});
+
 /** The WCAG AA floor of `selector`'s first match: large text's from 18pt, else body text's. 14pt bold text gets body text's, though WCAG counts it large (https://www.w3.org/TR/WCAG22/#dfn-large-scale). */
 async function textFloor(page: Page, selector: string): Promise<number> {
   const large = await page
@@ -3528,10 +4012,11 @@ atOfficeMoments(
         `${theme} ${moment} ${name}: WCAG AA floor is ${floor}:1; measured ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(floor);
     }
-    for (const selector of NAV_OVER_OFFICE) {
-      const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
+    for (const selector of [...NAV_OVER_OFFICE, '.hero__ghost']) {
+      const link = page.locator(selector).first();
+      const ink = () => link.evaluate((el) => getComputedStyle(el).color);
       const atRest = await ink();
-      await page.hover(selector);
+      await link.hover();
       await expect
         .poll(ink, `${theme} ${moment} ${selector}: hover changes nothing`)
         .not.toBe(atRest);
@@ -4129,15 +4614,8 @@ test('the feed pauses while the tab is hidden — no ghosted double-exposure on 
       )
     );
 
-  // Force "hidden" AND read the lit line in the SAME synchronous evaluate: visibilitychange runs stopFeed → showOnlyFeed,
-  // so the read can't land in the fade gap (findIndex → -1) or race a free-running 6s tick.
-  const before = await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    return Array.from(document.querySelectorAll('.sl__item')).findIndex((el) =>
-      el.classList.contains('is-on')
-    );
-  });
+  await hideTab(page);
+  const before = await litIndex();
   expect(before).toBeGreaterThanOrEqual(0);
 
   // A pix:paused{false} can fire WHILE hidden, and startFeed's document.hidden
@@ -4180,7 +4658,9 @@ test("the footer's row fits on one line at the first width that shows its dots",
   // A dot opens its group, so a wrapped row starts a line with one.
   await gotoLive(page);
   // The row at its longest: the night clock's words show.
-  await page.evaluate(() => document.documentElement.setAttribute('data-clock-night', '1'));
+  await page.evaluate(() =>
+    Object.assign(document.documentElement.dataset, { theme: 'night', clockNight: '1' })
+  );
   await expect(page.locator('.footer__clock')).toBeVisible();
   // A wider viewport only gives the row more room, so the narrowest width that shows the dots decides.
   const shown = await firstWidthWhere(page, 900, () =>
@@ -4355,6 +4835,21 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   await expect.poll(paused).toBe(false);
   await expect(page.locator('.proof__coda')).toContainText('pixtuoid floating');
   expect(errors()).toEqual([]);
+});
+
+test('a clip the browser will not play by itself shows its native controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    HTMLMediaElement.prototype.play = () =>
+      Promise.reject(new DOMException('refused', 'NotAllowedError'));
+  });
+  await page.goto('./#showcase-agents');
+  for (const clip of ['[data-stage="agents"] video', '.proof__video--wide']) {
+    await page
+      .locator(clip)
+      .evaluate((v) => v.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(page.locator(clip)).toHaveAttribute('controls', '');
+  }
 });
 
 // The posters' WHY is on ProofSplit; the clips wait on `preload="none"`.
@@ -4647,6 +5142,23 @@ test('audit C9: pausing the office before the pantry reveals keeps the FAQ visib
     .toBeGreaterThan(0.5);
 });
 
+test('resuming a paused page leaves the FAQ it has already shown in place', async ({ page }) => {
+  await gotoLive(page);
+  const scene = page.locator('.pantry__scene');
+  const setPaused = (paused: boolean) =>
+    page.evaluate(
+      (p) => document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: p } })),
+      paused
+    );
+  await scene.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(scene).toHaveClass(/(^| )in( |$)/);
+  await setPaused(true);
+  await setPaused(false);
+  const lines = scene.locator('.pantry__bubble, .pantry__cite');
+  const opacities = await lines.evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity));
+  expect(new Set(opacities)).toEqual(new Set(['1']));
+});
+
 test('audit C5: ♩ hides and never persists a silent "playing" when the AudioContext constructor throws', async ({
   page,
 }) => {
@@ -4700,6 +5212,39 @@ test('a printed page shows what waits to be revealed, and the hero copy the ligh
   await expect(hero).toHaveCSS('opacity', '0.001');
   await page.emulateMedia({ media: 'print' });
   await expect(hero).toHaveCSS('opacity', '1');
+});
+
+test('paper takes the day colours, no fixed bar, and every line of code whole', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  const printed: Record<string, string[]> = {
+    './404.html': ['.eyebrow'],
+    './': ['.hero__badge', '.hero__badge-code', '.install__note a'],
+    './contributing/': ['.prose a'],
+  };
+  for (const [path, inked] of Object.entries(printed)) {
+    const inks = async (theme: string) => {
+      await page.goto(`${path}?theme=${theme}`);
+      return page.evaluate(
+        (selectors) => selectors.map((s) => getComputedStyle(document.querySelector(s)!).color),
+        inked
+      );
+    };
+    const day = await inks('day');
+    for (const theme of VALID_THEMES.filter((t) => t !== 'day')) {
+      expect(await inks(theme), `${path} in ${theme}: ${inked}`).toEqual(day);
+    }
+  }
+  await expect(page.locator('.statusline')).toBeHidden();
+  await expect(page.locator('.skip-link')).toBeHidden();
+  const whole = await page
+    .locator('.prose pre')
+    .evaluateAll((els) =>
+      els.map((el) => el.checkVisibility() && el.scrollWidth <= el.clientWidth)
+    );
+  expect(new Set(whole)).toEqual(new Set([true]));
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({

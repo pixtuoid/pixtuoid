@@ -4,8 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { quietInstant } from '../public/office-driver.js';
+import { nextHour, quietInstant } from '../public/office-driver.js';
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const SKY = read('../../crates/pixtuoid-scene/src/sky/mod.rs');
@@ -29,7 +30,24 @@ test('quietInstant lands in its own bucket\u2019s strike-free tail', () => {
   }
 });
 
-test('the Showcase scrubber lands its jumps through quietInstant', () => {
+test('nextHour is the next time the clock reads the hour asked for, strike-free', () => {
+  process.env.TZ = 'Africa/Cairo';
+  let reached = +new Date('2026-04-23T12:00');
+  for (const [hour, next] of [
+    // The 24th has no 0:00: its clocks skip it (https://github.com/eggert/tz/blob/2026f/africa#L338).
+    [0, '2026-04-25T00:00'],
+    [18, '2026-04-25T18:00'],
+    [8.5, '2026-04-26T08:30'],
+    [24, '2026-04-27T00:00'],
+  ]) {
+    reached = nextHour(hour, reached);
+    assert.equal(reached, quietInstant(+new Date(next)), `${hour}: ${new Date(reached)}`);
+  }
+});
+
+test('the Showcase clock is anchored through nextHour alone', () => {
   const showcase = read('../src/components/Showcase.astro');
-  assert.match(showcase, /vBase = vDriver \? vDriver\.quietInstant\(at\) : at;/);
+  assert.deepEqual(showcase.match(/vBase = (?!new Date\().*/g), [
+    'vBase = vDriver.nextHour(vHour, officeNow());',
+  ]);
 });

@@ -61,11 +61,11 @@ const WASM_INIT_BACKOFF_MS = 400;
 
 // The page's ONE office host (office-host.js), which every live-office consumer opens its `Office` on, so one wasm
 // instance serves the page. A module worker runs it wherever a canvas can hand its drawing to one, so the wasm's boot
-// and frames never block the page's thread (Lighthouse's TBT); else the page's thread does. A host whose wasm never
+// and frames never block the page's thread; else the page's thread does. A host whose wasm never
 // loaded clears the memo, so a later consumer starts a fresh one (#671). Resolves to
-// `{ offThread, open(seed, canvas, journey) }`; `open` resolves to the office's handle, whose `frame`, `call` and
+// `{ offThread, open(seed, canvas, opts) }`; `open` resolves to the office's handle, whose `frame`, `call` and
 // `warmAudio` are office-host.js's ops of those names, and whose `journey` (`{ lines, jumpMs }`) a journey office
-// carries.
+// carries. `opts` holds the `journey` or `overlay` of office-host.js's `open`.
 export function officeHost() {
   if (!window.__pixOfficeHost) {
     const host = startHost(HOST_URL, WASM_JS_URL);
@@ -120,12 +120,12 @@ async function startHost(hostUrl, wasmJsUrl) {
   }
   return {
     offThread: !!worker,
-    open(seed, canvas, journey) {
+    open(seed, canvas, opts) {
       const id = ++ids;
       const target = worker ? canvas.transferControlToOffscreen() : canvas;
       return rpc(
         'open',
-        { id, seed, canvas: target, journey: !!journey },
+        Object.assign({ id, seed, canvas: target }, opts),
         worker ? [target] : []
       ).then(function (info) {
         let busy = false;
@@ -207,6 +207,18 @@ const STRIKE_GAP_MS = 1000;
 export function quietInstant(t) {
   const bucket = Math.floor(t / LIGHTNING_PERIOD_MS) * LIGHTNING_PERIOD_MS;
   return bucket + LIGHTNING_PERIOD_MS - STRIKE_GAP_MS;
+}
+
+// The next strike-free instant the viewer's clock reads `hour` (0–24), not before `reached`: an office's show and its
+// walks play only forward, so a clock set back would stop them until it caught up.
+export function nextHour(hour, reached) {
+  const from = new Date(reached);
+  const minutes = (hour % 24) * 60;
+  // Built from each day's date, not 24 h apart: a clock change makes a day longer or shorter.
+  const on = (days) =>
+    quietInstant(+new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, 0, minutes));
+  const reads = (t) => new Date(t).getHours() * 60 + new Date(t).getMinutes() === minutes;
+  return [0, 1, 2].map(on).find((t) => t >= reached && reads(t));
 }
 
 // "Compute reduction gain to be compressor gain multiplied by the return value of computing the makeup gain",

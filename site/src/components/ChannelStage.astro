@@ -64,7 +64,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
         dial/OSD are JS-only anyway. */}
     {isClip ? (
       <video
-        class="terminal__screen px"
+        class="terminal__screen"
         {...size}
         muted
         loop
@@ -97,7 +97,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       </>
     ) : (
       <img
-        class="terminal__screen px"
+        class="terminal__screen"
         {...size}
         src={active ? demo(still!) : undefined}
         data-src={active ? undefined : demo(still!)}
@@ -133,13 +133,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       {c.groups.map((g: EnrichedVariantGroup) => {
         const def = defaultVariant(g);
         const dataKey = `data-${g.key}`;
-        return <div
-          class="stage__osd"
-          data-group={g.key}
-          data-retint={g.retint ? 'true' : undefined}
-          role="group"
-          aria-label={g.label}
-        >
+        return <div class="stage__osd" data-group={g.key} role="group" aria-label={g.label}>
           {g.variants.map((v: LiveVariant) => <button
             class:list={['osd__chip', { 'is-active': v.id === def?.id }]}
             aria-pressed={v.id === def?.id ? 'true' : 'false'}
@@ -202,8 +196,8 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     background: transparent;
   }
   /* A "sky scrubber": the track IS a full day of sky (00→24h) and the thumb is a
-     sun that becomes a moon after dusk. Showcase.astro's slider handler sets
-     data-phase here, swapping the vars both pseudo-element families read. The
+     sun that becomes a moon after dusk. Showcase.astro sets data-phase here as the
+     hour changes, swapping the vars both pseudo-element families read. The
      webkit/moz pseudo rules MUST stay split — a browser drops a whole rule that
      lists a pseudo it doesn't know. */
   .vibing__time {

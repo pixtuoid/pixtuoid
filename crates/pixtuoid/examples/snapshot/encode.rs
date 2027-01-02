@@ -7,7 +7,8 @@ use image::{Delay, Frame as GifFrame, Rgba, RgbaImage};
 use pixtuoid::dev::{DrawCtx, draw_over_image, draw_scene};
 use pixtuoid_core::SceneState;
 use pixtuoid_scene::cutaway::{Canvas, CellPx, GridInk, paint_grid};
-use pixtuoid_scene::floor::{Conditions, FloorSession, PerFloor};
+use pixtuoid_scene::floor::{Conditions, FloorSession, PerFloor, floor_seed};
+use pixtuoid_scene::layout::{SceneLayout, Viewport};
 use pixtuoid_scene::pack::OfficeArt;
 use pixtuoid_scene::theme::Theme;
 use ratatui::Terminal;
@@ -427,6 +428,15 @@ pub(crate) fn draw_frame(
     };
     pixel.render(world, ctx.theme, Some(under))?;
     Ok(None)
+}
+
+/// The layout [`draw_frame`] draws its floor on at `cols`×`rows`, in either
+/// look (`the_pixel_office_has_the_half_blocks_viewport`), for a scene staged
+/// before the first frame: on any other, what is staged by index lands on the
+/// wrong desk or waypoint.
+pub(crate) fn drawn_layout(cols: u16, rows: u16) -> Option<SceneLayout> {
+    let (w, h) = pixtuoid::dev::scene_buf_size(cols, rows);
+    SceneLayout::compute(Viewport::full(w, h), None, floor_seed(0))
 }
 
 /// Drive [`draw_frame`] over one floor and encode it; `skip_ms` (from --anim,

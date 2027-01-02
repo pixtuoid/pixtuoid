@@ -25,10 +25,15 @@ export function serve(port) {
       wasm = await mod.default();
       return [true];
     },
-    // `journey` opens the How it works page's office, which plays only the hook lines it is sent.
-    open({ id, seed, canvas, journey }) {
-      const office = journey ? mod.Office.journey(seed) : new mod.Office(seed);
-      offices.set(id, { office, canvas, ctx: canvas.getContext('2d'), img: null });
+    // `journey` opens the How it works page's office, which plays only the hook lines it is sent; `overlay`, the
+    // hero's show on a page that lays each frame's `overlay` over it.
+    open({ id, seed, canvas, journey, overlay }) {
+      const office = journey
+        ? mod.Office.journey(seed)
+        : overlay
+          ? mod.Office.with_overlay(seed)
+          : new mod.Office(seed);
+      offices.set(id, { office, canvas, ctx: canvas.getContext('2d'), img: null, overlay });
       return [
         {
           journey: journey
@@ -41,22 +46,24 @@ export function serve(port) {
             releaseS: office.audio_limiter_release_s(),
             musicAheadS: office.audio_music_ahead_s(),
             dezipperS: office.audio_gain_dezipper_s(),
+            hiddenTickS: office.audio_hidden_tick_s(),
           },
         },
       ];
     },
     // Step to `now` at `w`×`h` layout units, then draw: `draw` null leaves the canvas as it is, 1 blits the frame, and
-    // under 1 is the boot roll's progress. `overlay` and `audio` ask for the step's captions and a tick's sound
-    // commands, which the page applies or drops as it stands when the reply lands.
-    frame({ id, now, w, h, draw, overlay, audio }) {
+    // under 1 is the boot roll's progress. `audio` asks for a tick's sound commands, a shown page's or a `hidden` one's.
+    // The page applies them, and a whole frame's captions, or drops them, as it stands when the reply lands.
+    frame({ id, now, w, h, draw, audio, hidden }) {
       const o = offices.get(id);
       const written = o.office.step(now, w, h);
-      if (draw !== null) paint(o, w, h, draw);
+      // While the canvas is empty a held frame's picture is one no one saw, of a step that drew nothing.
+      if (draw !== null && (written || o.img)) paint(o, w, h, draw);
       return [
         {
           written,
-          overlay: overlay ? o.office.overlay_json() : null,
-          audio: audio ? o.office.audio_tick(now) : null,
+          overlay: o.overlay && draw === 1 ? o.office.overlay_json() : null,
+          audio: audio ? o.office.audio_tick(now, hidden) : null,
         },
       ];
     },

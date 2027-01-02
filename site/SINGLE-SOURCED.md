@@ -40,7 +40,7 @@ Notes no gate carries:
   Safari can stall the whole main thread ~1.4s in tab-snapshot IPC right as
   the roll starts; a wall-clock ramp froze mid-roll and SNAPPED. So `revealAt()`
   accumulates `reveal.elapsed` per PAINTED frame (step clamped to
-  `REVEAL_MAX_STEP_MS`, DERIVED from `FRAME_MS` — a hardcoded twin silently
+  `REVEAL_MAX_STEP_MS`, DERIVED from consts' `FRAME_MS` — a hardcoded twin silently
   disarms the clamp), holds the start for `REVEAL_READY_FRAMES` on-budget
   frames (bounded by `REVEAL_READY_MAX_WAIT`), and defers `is-live` /
   `pix:onair` / ♩ until then. The four reveal fields share ONE `reveal` object
@@ -78,6 +78,7 @@ Notes no gate carries:
   `public/office-driver.js`'s `officeHost` places and memoizes (#671). VIBING's
   SECOND `Office` (#468) keeps its own weather; its rAF loop runs only active +
   in-view + not paused + not reduced-motion, and joins the `pix:paused` set.
+  With the loop off, each of its controls draws one still.
 - **Scoped `<style>` does not reach `set:html` content** — runtime-injected
   markup carries no Astro scope hash; target it with `:global(...)`. Caught
   only by rendering, never the static gates.

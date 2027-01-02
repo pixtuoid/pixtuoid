@@ -70,8 +70,10 @@ judge the rest. `.github/workflows/pages.yml` deploys.
 - **The building (OPEN FLOOR).** The home page is one continuous camera hold
   on the real office.
   `OfficeBackdrop.astro` runs the `pixtuoid-web` wasm engine on a fixed
-  full-viewport canvas, showing its poster first. Under reduced motion,
-  without script, or if the engine fails, the poster stays.
+  full-viewport canvas, which covers the poster with the page's ground
+  colour until the office's first frame. Under reduced motion, without
+  script, if the engine fails, or while the page is paused before that
+  frame, the poster shows instead.
   - Scrolling is the light switch: the `#dimmer` sheet darkens toward a
     statement and lifts in the office gaps (`.office-gap`).
   - Each section is a floor, from the top floor down to 1F. The fixed chrome
@@ -95,10 +97,11 @@ judge the rest. `.github/workflows/pages.yml` deploys.
   - `Install.astro` fires `pix:install-copy`; the backdrop walks a coworker
     in (capped), then `pix:hired` flashes the statusline's receipt.
   - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme`,
-    `__pixScrollspy()`, `__pixTransition()`, `__pixTabs()` and `__pixKeys`.
-    Never derive the night window, the theme's background map, the section
-    being read, a view transition's guard, a tab list's keys and mark or a
-    key shortcut's guard again inline.
+    `__pixStored()`, `__pixScrollspy()`, `__pixTransition()`, `__pixPlay()`,
+    `__pixTabs()` and `__pixKeys`. Never derive the night window, the page's
+    theme, a saved value, the section being read, a view transition's guard, a
+    refused clip's controls, a tab list's keys and mark or a key shortcut's
+    guard again inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor
     roll, and `__pixEngineReady` lets the splash lift straight into it.
 - **Effects.** The CRT power-on, the hero's pixel dust and the dimmer, all

@@ -467,6 +467,11 @@ const FEED_ROTATE_MS = 6000;
       padding: 0.6rem 0.5rem;
     }
   }
+  @media print {
+    .statusline {
+      display: none;
+    }
+  }
 </style>
 
 <script
@@ -501,7 +506,7 @@ const FEED_ROTATE_MS = 6000;
     }
     function go(btn) {
       const sec = document.getElementById(btn.dataset.target);
-      sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
+      sec.scrollIntoView();
       sec.setAttribute('tabindex', '-1');
       sec.focus({ preventScroll: true });
       closeList();
@@ -685,7 +690,7 @@ const FEED_ROTATE_MS = 6000;
       if (installLink.pathname !== location.pathname) return;
       const sec = document.getElementById(installLink.hash.slice(1));
       e.preventDefault();
-      sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
+      sec.scrollIntoView();
       sec.setAttribute('tabindex', '-1');
       sec.focus({ preventScroll: true });
     });

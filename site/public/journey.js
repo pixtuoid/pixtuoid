@@ -60,7 +60,7 @@ export async function start(figure) {
 
   async function run() {
     const host = await officeHost();
-    const office = await host.open(SEED, canvas, true);
+    const office = await host.open(SEED, canvas, { journey: true });
     const lines = office.journey.lines;
     const payloads = lines.map(function (line) {
       return JSON.parse(line);
@@ -102,16 +102,14 @@ export async function start(figure) {
         requestAnimationFrame(still);
         return;
       }
-      office
-        .frame({ now: at, w: units[0], h: units[1], draw: 1, overlay: false, audio: false })
-        .then(
-          function (reply) {
-            if (!reply.written) requestAnimationFrame(still);
-          },
-          function () {
-            /* a host that died leaves the last still up */
-          }
-        );
+      office.frame({ now: at, w: units[0], h: units[1], draw: 1, audio: false }).then(
+        function (reply) {
+          if (!reply.written) requestAnimationFrame(still);
+        },
+        function () {
+          /* a host that died leaves the last still up */
+        }
+      );
     }
     const refit = function () {
       fit().then(still);

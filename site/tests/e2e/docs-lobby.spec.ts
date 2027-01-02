@@ -88,6 +88,12 @@ test('the docs sidebar is an elevator panel: current-doc LED + a building bank f
   await expect(panel).toHaveClass(/hw-panel/);
   await expect(panel.locator('a[aria-current="page"] .led-dot')).toHaveClass(/led-selected/);
   expect(await panel.locator('.led-dot.led-selected').count()).toBe(1);
+  // A bank's label sits nearer the list it names than the one above it.
+  const [above, label, list] = await panel
+    .locator('.wing__list, .wing__bank')
+    .evaluateAll((els) => els.slice(1).map((el) => el.getBoundingClientRect()))
+    .then((r) => r.map(({ y, height }) => ({ y, end: y + height })));
+  expect(label.y - above.end).toBeGreaterThan(list.y - label.end);
   // the building bank lists every floor the landing page stamps from FLOORS
   const building = panel.locator('.wing__list--building a');
   await expect(building.first()).toHaveAttribute('href', /^\/#/);
@@ -155,6 +161,73 @@ test('the star plaque hangs beside the tenant board when wide and under it on a 
     } else {
       expect(p.y, `${width}px: under the board`).toBeGreaterThanOrEqual(b.y + b.height);
     }
+  }
+});
+
+// The board scrolls sideways when its table is wider than it, and nothing on screen says so.
+test('the tenant board shows its Windows column at phone widths', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const board = page.locator('#tools .tools__board');
+  const windows = board.getByRole('columnheader', { name: 'Windows' });
+  await page.goto('./');
+  // A phone's width in each of the board's two layouts there.
+  for (const width of [360, 481]) {
+    await page.setViewportSize({ width, height: 844 });
+    const b = (await board.boundingBox())!;
+    const col = (await windows.boundingBox())!;
+    expect(col.x + col.width, `${width}px: past the board's right edge`).toBeLessThanOrEqual(
+      b.x + b.width
+    );
+  }
+});
+
+test('a long name on the tenant board wraps under itself on a phone, or in line under its badge', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('./');
+  const wrapped = await page.locator('#tools .tools__tool').evaluateAll((tools) =>
+    tools.flatMap((tool) => {
+      const [first, ...rest] = tool.querySelector('a')!.getClientRects();
+      const badge = document.createRange();
+      badge.selectNodeContents(tool.querySelector('.tools__badge')!);
+      const { left, right } = badge.getBoundingClientRect();
+      const beside = first.left >= right;
+      const ragged =
+        rest.some((line) => line.left !== first.left) || (!beside && left !== first.left);
+      return rest.length ? { ragged, beside } : [];
+    })
+  );
+  expect(wrapped.filter((name) => name.ragged)).toEqual([]);
+  expect(
+    wrapped.some((name) => name.beside),
+    'one beside its badge'
+  ).toBe(true);
+});
+
+test('the skip link passes the rail: Tab goes on into the text', async ({ page }) => {
+  await page.goto('./config/');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.prose :focus')).toBeVisible();
+});
+
+test('in a short window every link of the rails can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 320 });
+  await page.goto('./contributing/');
+  const bar = (await page.locator('#statusline').boundingBox())!;
+  for (const rail of ['.wing__sidebar', '.wing__toc']) {
+    expect(
+      await page.locator(rail).evaluate((el) => el.scrollHeight > el.clientHeight),
+      `${rail} must overflow at this height for the test to bite`
+    ).toBe(true);
+    const last = page.locator(`${rail} a`).last();
+    await last.scrollIntoViewIfNeeded();
+    const box = (await last.boundingBox())!;
+    expect(box.y + box.height, `${rail}: its last link runs under the bar`).toBeLessThan(bar.y + 1);
   }
 });
 

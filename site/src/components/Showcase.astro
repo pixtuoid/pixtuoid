@@ -6,6 +6,7 @@ import {
   asset,
   FEATURES,
   featureForChannel,
+  FRAME_MS,
 } from '../consts';
 import { floorById, floorName } from '../../config/floors.mjs';
 import ChannelStage from './ChannelStage.astro';
@@ -66,13 +67,17 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       <p class="eyebrow">{floor.fl} · {floorName(floor)} — watch it work</p>
       <h2 class="statement statement--md">{countWord} demos.<br />One office.</h2>
       <p class="lead">
-        What's playing is live — the same office running in your browser. Every demo on the list is
-        watchable: pick one and the wall plays it. Drag the clock, roll in a storm, switch the vibe.
+        Every demo on the list is watchable: pick one and the wall plays it. Drag the clock, roll in
+        a storm, switch the vibe.
       </p>
     </div>
 
     <div class="studio reveal" id="studio">
       <div class="studio__stages">
+        {/* What each `#showcase-<id>` link lands on, since its stage may be hidden. */}
+        {live.map((c) => (
+          <span id={`showcase-${c.id}`} aria-hidden="true"></span>
+        ))}
         {live.map((c) => (
           <ChannelStage channel={c} active={c.id === def.id} />
         ))}
@@ -124,6 +129,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
   is:inline
   define:vars={{
     officeDriverUrl: asset('office-driver.js'),
+    FRAME_MS,
   }}
 >
   (function () {
@@ -133,15 +139,6 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     const dialDesc = studio.querySelector('.dial__desc');
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     let inView = false;
-
-    // Retints the page's DECORATIVE hues only. Deliberately NOT --coral-deep:
-    // that's the AA text color, and a raw chip accent drops it below WCAG 1.4.3
-    // (https://www.w3.org/TR/WCAG22/#contrast-minimum).
-    function retintPage(accent, accent2) {
-      const root = document.documentElement;
-      root.style.setProperty('--coral', accent);
-      root.style.setProperty('--amber', accent2 || accent);
-    }
 
     // Promote data-src stills and data-poster posters on first pick/hover.
     function hydrate(stage) {
@@ -159,7 +156,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     }
 
     // A clip plays iff its stage is picked AND in view AND reduced-motion is off AND
-    // the office isn't paused; under reduced-motion it shows native controls instead.
+    // the office isn't paused; under reduced-motion, or where the browser refuses to play it, it shows
+    // native controls instead.
     let userPaused = false;
     function syncVideos() {
       stages.forEach(function (st) {
@@ -170,12 +168,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           v.setAttribute('controls', '');
           return;
         }
-        v.removeAttribute('controls');
-        if (!st.hidden && inView && !userPaused) {
-          v.play().catch(function () {});
-        } else {
-          v.pause();
-        }
+        if (!st.hidden && inView && !userPaused) window.__pixPlay(v);
+        else v.pause();
       });
     }
     new IntersectionObserver(
@@ -190,9 +184,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       syncVideos();
       syncCanvas();
     });
-    // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): the clips carry no visible
-    // controls in normal motion, so the page-wide #office-pause button IS their pause
-    // affordance.
+    // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): a clip that plays by itself carries
+    // no visible controls, so the page-wide #office-pause button IS its pause affordance.
     document.addEventListener('pix:paused', function (e) {
       userPaused = e.detail.paused;
       syncVideos();
@@ -202,7 +195,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     // VIBING demo: a live pixtuoid office (wasm) driven by the time slider +
     // weather/theme chips. Its Office is a SEPARATE one from OfficeBackdrop's
-    // page-wide one, on the same office host. `syncCanvas` mirrors syncVideos' gate.
+    // page-wide one, on the same office host. Its loop runs behind syncVideos' gate; with no loop, a
+    // control draws one still.
     const vibingStage = studio.querySelector('[data-stage="vibing"]');
     const vibingCanvas = vibingStage && vibingStage.querySelector('[data-vibing-canvas]');
     const vibingTime = vibingStage && vibingStage.querySelector('[data-vibing-time]');
@@ -212,16 +206,31 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       vibingStage && vibingStage.querySelector('.stage__osd[data-group="weather"]');
     const vibingTheme = vibingStage && vibingStage.querySelector('.stage__osd[data-group="theme"]');
     const VIBING_SEED = 11; // distinct from OfficeBackdrop's page office (seed 0)
+    // A new office's first frame is an empty room, so a still finds it this far into its show: the vibing
+    // poster's `advance_ms`.
+    const STILL_ADVANCE_MS = 100000;
     const vUnits = vibingCanvas
       ? [Number(vibingCanvas.dataset.unitsW), Number(vibingCanvas.dataset.unitsH)]
       : [0, 0];
     let vOffice = null; // its handle on the office host
     let vDriver = null; // office-driver.js
     let vRaf = 0;
+    let vLast = 0;
+    let vRunning = false; // the loop's gate
+    let vOwed = false; // a control's change that no frame has shown
     let vBooted = false;
-    let scrubHour = vibingTime ? parseFloat(vibingTime.value) : 18;
-    let vBase = anchorForHour(scrubHour);
+    let vHour = vibingTime ? parseFloat(vibingTime.value) : 18; // the hour the controls read
+    // The office's clock: `vBase` at `vStart`, running on from there. Until the first hour is set, today's midnight.
+    let vBase = new Date().setHours(0, 0, 0, 0);
     let vStart = Date.now();
+    function officeNow() {
+      return vBase + (Date.now() - vStart);
+    }
+    // The next time the office's day comes round to the hour the controls read, and on from there.
+    function anchorOffice() {
+      vBase = vDriver.nextHour(vHour, officeNow());
+      vStart = Date.now();
+    }
 
     // Sets `aria-valuetext` as well as the label, so a screen reader announces
     // "18:00" instead of the raw 0–24 range value.
@@ -233,7 +242,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       if (vibingTimeLabel) vibingTimeLabel.textContent = t;
       if (vibingTime) vibingTime.setAttribute('aria-valuetext', t);
     }
-    updateClock(scrubHour);
+    updateClock(vHour);
 
     // Sky-scrubber phase: the day/night boundary is the ENGINE's own Office.is_day,
     // not a second copy in JS, so the sun/moon can't drift from the office it
@@ -241,33 +250,49 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     function setSliderPhase(h) {
       if (!vibingTimeWrap || !vOffice) return;
       vOffice.call('is_day', h).then(function (day) {
-        if (h === scrubHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // a later scrub's answer wins
+        if (h === vHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // else the hour has moved on
       });
     }
 
-    function anchorForHour(h) {
-      const d = new Date();
-      d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
-      return d.getTime();
+    function showHour(h) {
+      // At the slider's top, 24, the office reads 00:00: the thumb stays there, not jumping to the bottom.
+      if (h === vHour % 24) return;
+      vHour = h;
+      if (vibingTime) vibingTime.value = h;
+      updateClock(h);
+      setSliderPhase(h);
     }
-    function vFrame() {
+    function drawOffice(now, draw) {
+      return vOffice.frame({ now, w: vUnits[0], h: vUnits[1], draw, audio: false });
+    }
+    function vFrame(t) {
       vRaf = 0;
-      if (!vOffice.busy) {
-        const now = vBase + (Date.now() - vStart);
-        vOffice
-          .frame({ now, w: vUnits[0], h: vUnits[1], draw: 1, overlay: false, audio: false })
-          .catch(function () {
-            /* a host that died leaves the last frame up */
-          });
-      }
+      if (!vRunning && !vOwed) return;
       vRaf = requestAnimationFrame(vFrame);
+      if (vOffice.busy || t - vLast < FRAME_MS) return;
+      vLast = t;
+      vOwed = false;
+      const now = officeNow();
+      const at = new Date(now);
+      // Cut to the minute, as the office's own wall clock is.
+      showHour(at.getHours() + at.getMinutes() / 60);
+      drawOffice(now, 1).then(
+        function (r) {
+          // The engine's flash hold kept this frame back, so the change is still to show.
+          if (!r.written) redraw();
+        },
+        function () {
+          /* a host that died leaves the last frame up */
+        }
+      );
     }
-    function startCanvas() {
-      if (!vRaf && vOffice) vRaf = requestAnimationFrame(vFrame);
+    function redraw() {
+      vOwed = true;
+      wake();
     }
-    function stopCanvas() {
-      if (vRaf) cancelAnimationFrame(vRaf);
-      vRaf = 0;
+    function wake() {
+      if (!vOffice) bootCanvas();
+      else if (!vRaf) vRaf = requestAnimationFrame(vFrame);
     }
     function bootCanvas() {
       if (vBooted) return;
@@ -276,6 +301,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       import(officeDriverUrl)
         .then(function (drv) {
           vDriver = drv;
+          anchorOffice();
           return drv.officeHost();
         })
         .then(function (host) {
@@ -291,33 +317,24 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           if (w0) vOffice.call('set_weather', w0.dataset.weather);
           const t0 = vibingStage.querySelector('.osd__chip[data-theme].is-active');
           if (t0) vOffice.call('set_theme', t0.dataset.theme);
-          setSliderPhase(scrubHour);
-          syncCanvas(); // gating may have moved on while the boot was in flight
+          setSliderPhase(vHour);
+          if (!vRunning) drawOffice(officeNow() - STILL_ADVANCE_MS, null);
+          wake();
         })
         .catch(function () {
-          /* the stage stays blank; officeHost lets a later consumer retry */
+          /* the poster stays up; officeHost lets a later consumer retry */
         });
     }
     function syncCanvas() {
       if (!vibingStage || !vibingCanvas) return;
-      const run = !vibingStage.hidden && inView && !userPaused && !mq.matches;
-      if (run) {
-        if (!vOffice) bootCanvas();
-        else startCanvas();
-      } else {
-        stopCanvas();
-      }
+      vRunning = !vibingStage.hidden && inView && !userPaused && !mq.matches;
+      if (vRunning) wake();
     }
     if (vibingTime) {
       vibingTime.addEventListener('input', function () {
-        scrubHour = parseFloat(vibingTime.value);
-        updateClock(scrubHour);
-        setSliderPhase(scrubHour);
-        // re-anchor: the office keeps living at this hour. A jump can land
-        // mid-strike, so it lands on a strike-free instant instead.
-        const at = anchorForHour(scrubHour);
-        vBase = vDriver ? vDriver.quietInstant(at) : at;
-        vStart = Date.now();
+        showHour(parseFloat(vibingTime.value));
+        if (vDriver) anchorOffice(); // else the boot anchors at the hour shown
+        redraw();
       });
     }
     if (vibingWeather) {
@@ -330,6 +347,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           x.classList.toggle('is-active', on);
           x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
+        redraw();
       });
     }
     if (vibingTheme) {
@@ -342,22 +360,9 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           x.classList.toggle('is-active', on);
           x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
-        if (vibingTheme.dataset.retint && chip.dataset.accent) {
-          retintPage(chip.dataset.accent, chip.dataset.accent2);
-        }
+        window.__pixTheme.retint(chip.dataset.accent, chip.dataset.accent2);
+        redraw();
       });
-      if (vibingTheme.dataset.retint) {
-        // A real theme change elsewhere clears this preview's pressed state. The
-        // chips never DISPATCH pix:theme themselves: this is a decorative preview,
-        // so dispatching would self-clear the is-active state just set above and
-        // wrongly tell Base.astro's listener a real theme change happened.
-        document.addEventListener('pix:theme', function () {
-          vibingTheme.querySelectorAll('.osd__chip').forEach(function (x) {
-            x.classList.remove('is-active');
-            x.setAttribute('aria-pressed', 'false');
-          });
-        });
-      }
     }
 
     // The last pick, whose swap may not have run yet.
@@ -365,7 +370,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     const markPicked = window.__pixTabs(monitors, function (m) {
       tune(m.dataset.ch);
     });
-    function tune(id) {
+    function tune(id, byHash) {
       if (id === picked) return;
       picked = id;
       const next = studio.querySelector('[data-stage="' + id + '"]');
@@ -382,6 +387,11 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         dialDesc.classList.add('dial__desc--pulse');
         syncVideos();
         syncCanvas();
+        // On a phone the wall and the demo don't fit one screen. A demo picked by arrow key
+        // stays put, since scrolling to it would take the focused tab out of view; to one the
+        // address names, the browser has scrolled.
+        if (!byHash && !studio.querySelector('[role="tab"]:focus-visible'))
+          next.querySelector('.terminal__screen').scrollIntoView({ block: 'nearest' });
       }
       window.__pixTransition(swap);
       history.replaceState(null, '', '#showcase-' + id);
@@ -457,12 +467,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       if (!id || !/^[\w-]+$/.test(id)) return;
       const exists = studio.querySelector('[data-stage="' + id + '"]');
       if (!exists) return;
-      tune(id);
-      // #showcase-<id> matches no element id, so the browser never scrolls on its
-      // own — bring the studio into view.
-      document
-        .getElementById('showcase')
-        .scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
+      tune(id, true);
     }
     // wire the listener BEFORE the initial call, so a throw in fromHash can never
     // leave hashchange unbound.
@@ -578,6 +583,11 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
   .studio__stages {
     min-width: 0;
   }
+  .studio__stages > span {
+    /* More than `.reveal`'s rise (global.css), which a jump measures before it plays out, and air above
+       the demo after. */
+    scroll-margin-top: 1.5rem;
+  }
   .studio__panel {
     min-width: 0;
   }
@@ -602,6 +612,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     grid-template-areas: 'icon name' 'icon body';
     column-gap: 0.7rem;
     align-items: start;
+    align-content: start;
     text-align: left;
     /* BARE over the dimmed office — no plate: the section's dim backing IS the
        background (same rule as the hero + tools table) */
@@ -625,14 +636,5 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     /* bare over the office: the tuned ink, not --fg-muted — applied directly here
        because Astro's scoped specificity beats the global rule */
     color: var(--office-ink);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    /* the VIBING controls only make sense with the office running, and
-       reduced-motion never boots it. :global because that markup belongs to
-       ChannelStage, not this component's template. */
-    :global([data-stage='vibing'] .vibing__time),
-    :global([data-stage='vibing'] .stage__osd) {
-      display: none;
-    }
   }
 </style>

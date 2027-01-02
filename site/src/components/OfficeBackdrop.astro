@@ -1,5 +1,5 @@
 ---
-import { asset, DIM_BARE_TEXT } from '../consts';
+import { asset, DIM_BARE_TEXT, FRAME_MS } from '../consts';
 
 interface Props {
   poster: string;
@@ -9,9 +9,9 @@ const { poster } = Astro.props;
 const officeDriverUrl = asset('office-driver.js');
 ---
 
-{/* The wasm office renders into #office-live; the poster is the instant
-     FALLBACK layer — reduced-motion / no-JS / no-wasm / fetch-failure all
-     simply stay on it. */}
+{/* The wasm office renders into #office-live; the poster is the FALLBACK
+     layer — reduced-motion / no-JS / no-wasm / fetch-failure / a pause before
+     the first frame all show it. */}
 <div class="backdrop" aria-hidden="true">
   <img class="backdrop__poster px" src={poster} alt="" decoding="async" fetchpriority="high" />
   <canvas id="office-live" class="backdrop__live px"></canvas>
@@ -76,10 +76,11 @@ const officeDriverUrl = asset('office-driver.js');
     <rect x="1" y="3" width="1" height="2"></rect>
     <rect x="2" y="2" width="1" height="4"></rect>
     <rect x="3" y="1" width="1" height="6"></rect>
-    <rect x="5" y="2" width="1" height="1"></rect>
-    <rect x="6" y="3" width="1" height="1"></rect>
-    <rect x="5" y="5" width="1" height="1"></rect>
+    <rect x="5" y="3" width="1" height="1"></rect>
+    <rect x="7" y="3" width="1" height="1"></rect>
     <rect x="6" y="4" width="1" height="1"></rect>
+    <rect x="5" y="5" width="1" height="1"></rect>
+    <rect x="7" y="5" width="1" height="1"></rect>
   </svg>
 </button>
 
@@ -87,6 +88,9 @@ const officeDriverUrl = asset('office-driver.js');
   .backdrop {
     position: fixed;
     inset: 0;
+    /* Not the height the address bar leaves: each time it hides or returns, the office would be laid out anew.
+       https://drafts.csswg.org/css-values-4/#large-viewport-size */
+    height: 100lvh;
     z-index: -1;
     background: var(--bg);
     pointer-events: none;
@@ -249,9 +253,13 @@ const officeDriverUrl = asset('office-driver.js');
     max-width: calc(100% - var(--gap-caption-inset) - var(--office-ctl-gutter));
   }
   @media (max-width: 960px) {
-    /* Footer.astro's row wraps non-monotonically with viewport width, so no flat offset clears it — --footer-h tracks its REAL height, the fallback shows pre-JS only. */
+    /* Footer.astro's row wraps non-monotonically with viewport width, so no flat offset clears it — --footer-h tracks its REAL height, the fallback shows pre-JS only.
+       At high zoom that lift outgrows the window, so it stops where both controls still fit. */
     .office-ctl {
-      --ctl-bottom: calc(var(--statusline-h) + var(--footer-h, 74px) + var(--office-ctl-edge));
+      --ctl-bottom: min(
+        var(--statusline-h) + var(--footer-h, 74px) + var(--office-ctl-edge),
+        100% - 2 * var(--office-ctl-w) - var(--office-ctl-gap) - var(--office-ctl-edge)
+      );
     }
     /* In a viewport this short the lifted controls reach up to the nav bar's row at the page's
        top, so the row takes the gutter too. */
@@ -298,7 +306,7 @@ const officeDriverUrl = asset('office-driver.js');
   }
 </style>
 
-<script is:inline data-office-driver-url={officeDriverUrl}>
+<script is:inline data-office-driver-url={officeDriverUrl} data-frame-ms={FRAME_MS}>
   (function () {
     const script = document.currentScript;
     const { officeDriverUrl } = script.dataset;
@@ -335,7 +343,7 @@ const officeDriverUrl = asset('office-driver.js');
     if (hasWasm && !mq.matches) cover();
     else markEngineResolved();
 
-    const FRAME_MS = 33;
+    const FRAME_MS = Number(script.dataset.frameMs);
     // ONE office for the whole page (user-pinned): seed 0 is the app's 1F Standard look.
     const SEED = 0;
     const REVEAL_MS = 1600;
@@ -539,6 +547,9 @@ const officeDriverUrl = asset('office-driver.js');
       setSegments(boardCtx, b.context);
     }
 
+    function announced() {
+      return wrap.classList.contains('is-live');
+    }
     // Step the office to `nowMs` and draw what the reveal lets through, then lay its captions and play its sound.
     function paint(nowMs) {
       if (!hero || unitsW < 1) return;
@@ -546,18 +557,19 @@ const officeDriverUrl = asset('office-driver.js');
         queuedPaint = nowMs;
         return;
       }
-      const wasLive = live;
       const draw = revealAt(nowMs);
-      const goesLive = live && !wasLive;
       // A paused repaint leaves the sound's clock where the pause froze it.
       const audio = audioReady && !paused;
+      const hidden = document.hidden;
       hero
-        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, overlay: draw === 1, audio })
+        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio, hidden })
         .then(
           function (r) {
             markEngineResolved();
-            // The office announces itself live with its first frame on the canvas, unless reduced motion came first.
-            if (goesLive && live) {
+            // The office announces itself live with its first frame on the canvas, unless reduced motion or a pause
+            // came first: the host may hold a frame back.
+            if (live && r.written && !paused && !announced()) {
+              cover();
               wrap.classList.add('is-live');
               document.dispatchEvent(new CustomEvent('pix:onair', { detail: { live: true } }));
               showAudioBtn();
@@ -571,6 +583,8 @@ const officeDriverUrl = asset('office-driver.js');
               overlayEl.classList.add('is-on');
             }
             if (r.audio) audioCommands(JSON.parse(r.audio));
+            // A hidden tick that lands on a shown page has missed the return's own stop.
+            if (hidden && !document.hidden) syncAudioCtx();
           },
           function () {
             /* a host that died leaves the last frame up */
@@ -638,6 +652,7 @@ const officeDriverUrl = asset('office-driver.js');
       if (p) {
         pausedAt = Date.now();
         stop();
+        if (!announced()) uncover();
       } else {
         pauseOffset += Date.now() - pausedAt;
         start();
@@ -654,7 +669,7 @@ const officeDriverUrl = asset('office-driver.js');
 
     // The engine records per-tick gain/play commands (office.audio_tick, in each frame's reply) and JS is dumb glue — the mixing decisions all live in Rust.
     const audioBtn = document.getElementById('office-audio');
-    const AUDIO_PREF = 'pix:audio';
+    const audioPref = window.__pixStored('pix:audio');
     let audioCtx = null;
     let audioBus = null;
     let audioReady = false;
@@ -664,6 +679,7 @@ const officeDriverUrl = asset('office-driver.js');
     let restoreArmed = false;
     let loopGains = [];
     let oneShotBufs = {};
+    const oneShots = new Map(); // the sources not yet played out, each with its start
 
     function audioBuffer(samples) {
       if (!samples.length) return null;
@@ -760,20 +776,32 @@ const officeDriverUrl = asset('office-driver.js');
           const s = audioCtx.createBufferSource();
           s.buffer = buf;
           s.connect(g);
-          s.start();
+          const at = now + p[3];
+          oneShots.set(s, at);
+          s.onended = function () {
+            oneShots.delete(s);
+          };
+          s.start(at);
         }
       } catch (e) {
         audioDisable();
       }
     }
-    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one fires every node queued
-    // against it at once on resume, so nothing is scheduled while it is.
+    // The AudioContext runs only while the ♩ plays a live, unpaused office. A suspended one's clock stands still
+    // (https://www.w3.org/TR/webaudio-1.1/#dom-audiocontext-suspend), so what is queued against it plays on resume:
+    // nothing is scheduled while it is.
     function audible() {
       return audioPlaying && !paused && live;
     }
     function syncAudioCtx() {
       if (!audioCtx) return;
-      if (audible()) audioCtx.resume();
+      const on = audible();
+      // A return ends what a hidden tick queued ahead; a page that stops being audible ends a sound under way too, or its
+      // rest would play on resume.
+      oneShots.forEach(function (at, s) {
+        if (!on || at > audioCtx.currentTime) s.stop();
+      });
+      if (on) audioCtx.resume();
       else audioCtx.suspend();
     }
     // WebAudio can fail outright (headless CI, locked-down browser, no output device): hide the ♩ and stop
@@ -828,7 +856,7 @@ const officeDriverUrl = asset('office-driver.js');
         audioBus = officeDriver.audioBus(audioCtx, hero.audio);
       } catch (e) {
         // WebAudio unavailable (Tor / hardened Firefox / enterprise lockdown): HIDE the ♩ too, not just a flag-set —
-        // a visible button lets the click handler flip to a silent "playing" state and persist AUDIO_PREF=1.
+        // a visible button lets the click handler flip to a silent "playing" state and remember it.
         audioDisable();
         return;
       }
@@ -847,11 +875,7 @@ const officeDriverUrl = asset('office-driver.js');
     function setAudioPlaying(on) {
       audioPlaying = on;
       audioBtn.setAttribute('aria-pressed', String(on));
-      try {
-        window.localStorage.setItem(AUDIO_PREF, on ? '1' : '0');
-      } catch (e) {
-        /* private mode: fine, just don't remember */
-      }
+      audioPref.set(on ? '1' : '0');
       syncAudioCtx();
     }
     audioBtn.addEventListener('click', function () {
@@ -861,16 +885,13 @@ const officeDriverUrl = asset('office-driver.js');
       setAudioPlaying(!audioPlaying);
     });
     let audioBtnShown = false;
-    // AUDIO_PREF is a remembered CHOICE restored on the visitor's FIRST gesture: autoplay policy forbids resuming without one, so this can never become an on-load restore.
+    // `audioPref` is a remembered CHOICE restored on the visitor's FIRST gesture: a browser may keep an AudioContext
+    // suspended until one (https://www.w3.org/TR/webaudio-1.1/#allowed-to-start), so this can never become an on-load restore.
     function showAudioBtn() {
       if (mq.matches || audioBtnShown) return;
       audioBtn.hidden = false;
       audioBtnShown = true;
-      let remembered = false;
-      try {
-        remembered = window.localStorage.getItem(AUDIO_PREF) === '1';
-      } catch (e) {}
-      if (!remembered) return;
+      if (audioPref.get() !== '1') return;
       const restore = function (e) {
         // Only a gesture that grants user activation may start audio: HTML's
         // activation-triggering events, where a touch's pointerdown and an Escape
@@ -938,7 +959,7 @@ const officeDriverUrl = asset('office-driver.js');
         })
         .then(function (host) {
           hostOffThread = host.offThread;
-          return host.open(SEED, canvas);
+          return host.open(SEED, canvas, { overlay: true });
         })
         .then(function (o) {
           hero = o;
@@ -991,13 +1012,13 @@ const officeDriverUrl = asset('office-driver.js');
       if (document.hidden) {
         stop();
         // Background PLAYBACK (owner decision): the office is a radio first, so switching tabs must not stop the music. The
-        // SAME full tick as frame() at 1 Hz keeps the sim advancing, so the cue tracker sees real edges, not a return-burst volley.
+        // SAME full tick as frame(), slower, keeps the sim advancing, so the cue tracker sees real edges, not a return-burst volley.
         if (audioCtx && audible() && !bgTimer) {
           bgTimer = setInterval(function () {
             // reduced-motion may engage while hidden: paint() would re-live the poster-still office
             if (!audible()) return;
             paint(Date.now() - pauseOffset);
-          }, 1000);
+          }, hero.audio.hiddenTickS * 1000);
         }
       } else {
         stopBgTicks();
@@ -1112,14 +1133,7 @@ const officeDriverUrl = asset('office-driver.js');
 
     // Registered UNCONDITIONALLY, not behind the reduced-motion gate: on a page loaded reduced, only these fill
     // `blocks`, and the frame loop reads it once motion returns.
-    let rraf = 0;
-    window.addEventListener('resize', function () {
-      if (rraf) return;
-      rraf = requestAnimationFrame(function () {
-        rraf = 0;
-        measure();
-      });
-    });
+    window.addEventListener('resize', measure);
     // content below (boot reveal, lazy media) can shift rects after load
     window.addEventListener('load', measure);
     // A Showcase channel tune swaps stages of different heights, which resize and load alone miss. Call measure()

@@ -22,7 +22,7 @@ const tall = clipPoster('proof-tall');
       eager `poster=` bills the visitor for a section screens below the fold — a
       narrow one for BOTH variants. */}
     <video
-      class="proof__video proof__video--wide px"
+      class="proof__video proof__video--wide"
       {...await demoSize(wide)}
       hidden
       muted
@@ -35,7 +35,7 @@ const tall = clipPoster('proof-tall');
       <ClipSources clip="proof" />
     </video>
     <video
-      class="proof__video proof__video--tall px"
+      class="proof__video proof__video--tall"
       {...await demoSize(tall)}
       hidden
       muted
@@ -49,7 +49,7 @@ const tall = clipPoster('proof-tall');
     </video>
     <noscript>
       <img
-        class="proof__video px"
+        class="proof__video"
         src={demo(wide)}
         {...await demoSize(wide)}
         decoding="async"
@@ -93,11 +93,8 @@ const tall = clipPoster('proof-tall');
           v.pause();
           return;
         }
-        if (!v.hidden && inView && !userPaused) {
-          v.play().catch(function () {});
-        } else {
-          v.pause();
-        }
+        if (!v.hidden && inView && !userPaused) window.__pixPlay(v);
+        else v.pause();
       });
     }
     // Two viewports of lead: enough for a scroll on a slow link. A JUMP to

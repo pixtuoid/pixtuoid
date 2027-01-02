@@ -147,7 +147,7 @@ import { REPO } from '../../config/github.mjs';
     display: none;
     color: var(--amber);
   }
-  :global([data-clock-night='1']) .footer__clock {
+  :global([data-theme='night'][data-clock-night='1']) .footer__clock {
     display: inline;
   }
 </style>

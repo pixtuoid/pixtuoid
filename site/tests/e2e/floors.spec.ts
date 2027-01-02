@@ -53,6 +53,19 @@ test('the below-stage roster is exactly the features WITHOUT a channel', async (
   expect(renderedNames).toEqual(expectedNames);
 });
 
+test('every roster row sets its text right under its name', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('./');
+  await expect(page.locator('.roster__row').first()).toBeVisible();
+  const gaps = await page.locator('.roster__row').evaluateAll((rows) =>
+    rows.map((row) => {
+      const name = row.querySelector('.roster__name')!.getBoundingClientRect();
+      return row.querySelector('.roster__body')!.getBoundingClientRect().top - name.bottom;
+    })
+  );
+  expect(Math.max(...gaps.map(Math.abs))).toBeLessThan(1);
+});
+
 test('the feature roster stays a quiet, non-interactive grid — the dial is the switcher', async ({
   page,
 }) => {

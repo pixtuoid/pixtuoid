@@ -88,6 +88,9 @@
      Wing.astro derives its rail top from it; and `html`'s `scroll-padding-top`
      clears the sticky nav with it. */
   --nav-h: 60px;
+  /* How far the focus ring reaches outside its control: a scroller's padding is at least this, or
+     it would clip the ring. */
+  --focus-ring-room: 4px;
 
   /* Screen chrome — text that sits on/over the office render, THEME-INDEPENDENT
      (the office pixels don't change with the site theme, so neither do these):
@@ -116,37 +119,42 @@
   --office-ink-accent: #6b2a10;
 }
 
-:root[data-theme='night'] {
-  /* warm "after-hours office" dark — pairs with the night-office renders */
-  --coral: #e3845f;
-  --coral-deep: #f0a07f;
-  --amber: #ecae66;
-  --ok: #788c5d;
-  --grad-1: var(--coral-deep);
-  --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
-  --bg: #1d1813;
-  --scrim: rgba(29, 24, 19, 0.94);
-  --bg-tint: #18130f;
-  --surface: #271f17;
-  --surface-2: #322820;
-  --fg: #f4eee2;
-  --fg-muted: #b3a890;
-  --border: color-mix(in srgb, #f4eee2 13%, transparent);
-  --border-strong: color-mix(in srgb, #f4eee2 24%, transparent);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.4), 0 24px 60px rgba(0, 0, 0, 0.6);
-  --glow: color-mix(in srgb, var(--coral) 24%, transparent);
-  --chrome-halo: 0 1px 8px rgba(0, 0, 0, 0.45);
-  /* night's dark --bg darkens the office composite (opposite of day) — reuse
-     the already-light, theme-independent --chip-ink rather than a second
-     literal; --office-ink-accent stays its own (lighter) coral so the
-     eyebrow keeps its brand hue instead of drifting toward --chip-ink's
-     neutral warm gray. */
-  --office-ink: var(--chip-ink);
-  --office-ink-accent: #f5c9a0;
-  /* the office composite is already dark here, so the raw LED is the legible
-     one — day's darkening would invert the problem. */
-  --led-ink: var(--led);
+/* A theme's inks hold on screen alone. A browser prints no page ground by default
+   (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/print-color-adjust), so
+   on paper only day's inks can be read. */
+@media screen {
+  :root[data-theme='night'] {
+    /* warm "after-hours office" dark — pairs with the night-office renders */
+    --coral: #e3845f;
+    --coral-deep: #f0a07f;
+    --amber: #ecae66;
+    --ok: #788c5d;
+    --grad-1: var(--coral-deep);
+    --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
+    --bg: #1d1813;
+    --scrim: rgba(29, 24, 19, 0.94);
+    --bg-tint: #18130f;
+    --surface: #271f17;
+    --surface-2: #322820;
+    --fg: #f4eee2;
+    --fg-muted: #b3a890;
+    --border: color-mix(in srgb, #f4eee2 13%, transparent);
+    --border-strong: color-mix(in srgb, #f4eee2 24%, transparent);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.4), 0 24px 60px rgba(0, 0, 0, 0.6);
+    --glow: color-mix(in srgb, var(--coral) 24%, transparent);
+    --chrome-halo: 0 1px 8px rgba(0, 0, 0, 0.45);
+    /* night's dark --bg darkens the office composite (opposite of day) — reuse
+       the already-light, theme-independent --chip-ink rather than a second
+       literal; --office-ink-accent stays its own (lighter) coral so the
+       eyebrow keeps its brand hue instead of drifting toward --chip-ink's
+       neutral warm gray. */
+    --office-ink: var(--chip-ink);
+    --office-ink-accent: #f5c9a0;
+    /* the office composite is already dark here, so the raw LED is the legible
+       one — day's darkening would invert the problem. */
+    --led-ink: var(--led);
+  }
 }
 
 /* Not every engine supports color-mix(). On one that doesn't, an invalid
@@ -167,15 +175,17 @@
     --glow: rgba(217, 119, 87, 0.15);
     --chip-bg: rgba(14, 13, 12, 0.82);
   }
-  :root[data-theme='night'] {
-    --border: rgba(244, 238, 226, 0.13);
-    --border-strong: rgba(244, 238, 226, 0.24);
-    --glow: rgba(227, 132, 95, 0.24);
-  }
-  :root[data-theme='dracula'] {
-    --border: rgba(248, 248, 242, 0.13); /* #f8f8f2 @ 13% */
-    --border-strong: rgba(248, 248, 242, 0.24); /* #f8f8f2 @ 24% */
-    --glow: rgba(189, 147, 249, 0.26); /* --coral #bd93f9 @ 26% */
+  @media screen {
+    :root[data-theme='night'] {
+      --border: rgba(244, 238, 226, 0.13);
+      --border-strong: rgba(244, 238, 226, 0.24);
+      --glow: rgba(227, 132, 95, 0.24);
+    }
+    :root[data-theme='dracula'] {
+      --border: rgba(248, 248, 242, 0.13); /* #f8f8f2 @ 13% */
+      --border-strong: rgba(248, 248, 242, 0.24); /* #f8f8f2 @ 24% */
+      --glow: rgba(189, 147, 249, 0.26); /* --coral #bd93f9 @ 26% */
+    }
   }
 }
 
@@ -256,8 +266,10 @@ a {
    colour (hero ghost, nav logo, docs pager, plaque): coral at rest would drop
    the hero's links below AA over the office and cost the docs pager its hover
    cue. */
-:where(:root[data-theme='night']) a:not(.btn) {
-  color: var(--coral);
+@media screen {
+  :where(:root[data-theme='night']) a:not(.btn) {
+    color: var(--coral);
+  }
 }
 
 /* The picked tab's ink is under 3:1 from the others', too close to mark it without a second cue
@@ -281,11 +293,13 @@ a {
   outline: 2px solid var(--chip-bright);
   outline-offset: 0;
   /* !important: a control's own shadow would replace the dark band. */
-  box-shadow: 0 0 0 4px var(--screen) !important;
+  box-shadow: 0 0 0 var(--focus-ring-room) var(--screen) !important;
   /* A link that wraps would leave the dark band open at the line break. Safari reads only the prefixed name
      (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/box-decoration-break#browser_compatibility). */
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+  /* Focus scrolls the ring clear of the fixed bars too, not the control alone. */
+  scroll-margin: var(--focus-ring-room);
   border-radius: 3px;
 }
 
@@ -309,6 +323,11 @@ a {
 }
 .skip-link:focus {
   transform: none;
+}
+@media print {
+  .skip-link {
+    display: none;
+  }
 }
 
 /* ---------- type ---------- */
@@ -350,8 +369,10 @@ h3 {
   content: '› ';
   opacity: 0.7;
 }
-:root[data-theme='night'] .eyebrow {
-  color: var(--coral);
+@media screen {
+  :root[data-theme='night'] .eyebrow {
+    color: var(--coral);
+  }
 }
 .lead {
   font-size: clamp(1.08rem, 1rem + 0.5vw, 1.34rem);
@@ -624,6 +645,18 @@ section[data-lit] {
   color: var(--led);
   text-shadow: 0 0 6px var(--led-glow);
 }
+/* Forced colours drop every fill and shadow that tells the lit or picked one from the rest, and
+   keep a system colour and an underline
+   (https://drafts.csswg.org/css-color-adjust-1/#forced-colors-properties). */
+@media (forced-colors: active) {
+  .led-dot.is-on {
+    background: CanvasText;
+  }
+  [aria-pressed='true'],
+  [aria-current] {
+    text-decoration-line: underline !important; /* over the rails' own `none` */
+  }
+}
 /* Every bare muted-text surface over the office rides the hero's tuned inks
    (day LIGHTENS the composite, night DARKENS it — stock --fg-muted clears
    neither extreme; see --office-ink's doc comment above). .roster__body gets
@@ -692,10 +725,12 @@ section[data-lit] .section-head .lead a {
   mix-blend-mode: multiply;
 }
 
-/* crisp pixel art at any scale */
+/* Hard-edged pixel art. Chromium scales it without interpolation
+   (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/style/computed_style.cc#1338),
+   which drops whole rows and columns of pixels from an image it shrinks, so a recording, whose words
+   must stay whole, goes without. */
 .px {
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 /* visually hidden, still screen-reader available */
@@ -803,38 +838,40 @@ code {
 }
 
 /* Dracula — hidden easter-egg theme (see site/README.md) */
-:root[data-theme='dracula'] {
-  --coral: #bd93f9;
-  --coral-deep: #caa6fb;
-  --amber: #ff79c6;
-  --ok: #9db87e;
-  --grad-1: var(--coral-deep);
-  --grad-2: #ff91db; /* light pink, past --amber: the office behind it is lighter than --bg */
-  --bg: #282a36;
-  --scrim: rgba(40, 42, 54, 0.94);
-  --bg-tint: #21222c;
-  --surface: #343746;
-  --surface-2: #44475a;
-  --fg: #f8f8f2;
-  /* Dracula's own palette steps much further from --bg (#282a36) to --surface-2
-     (#44475a, upstream "Selection": https://draculatheme.com/spec#color-palette)
-     than day/night do, so the muted ink has
-     to climb to match. The INK is lightened, not the plate darkened: the
-     plate hexes are upstream Dracula. */
-  --fg-muted: #b2b9e0;
-  --border: color-mix(in srgb, #f8f8f2 13%, transparent);
-  --border-strong: color-mix(in srgb, #f8f8f2 24%, transparent);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.4), 0 24px 60px rgba(0, 0, 0, 0.6);
-  --glow: color-mix(in srgb, var(--coral) 26%, transparent);
-  --chrome-halo: 0 1px 8px rgba(0, 0, 0, 0.45);
-  /* dracula's --bg is dark too, so its dimmer DARKENS the office like night's, but
-     less (its --bg is lighter), so at midday --chip-ink and --coral-deep alone
-     miss AA (smoke.spec's office moments): both are lifted, keeping the eyebrow purple. */
-  --office-ink: var(--chip-bright);
-  --office-ink-accent: color-mix(in srgb, var(--coral-deep) 35%, white);
-  /* dark office composite, same as night — raw LED stays legible. */
-  --led-ink: var(--led);
+@media screen {
+  :root[data-theme='dracula'] {
+    --coral: #bd93f9;
+    --coral-deep: #caa6fb;
+    --amber: #ff79c6;
+    --ok: #9db87e;
+    --grad-1: var(--coral-deep);
+    --grad-2: #ff91db; /* light pink, past --amber: the office behind it is lighter than --bg */
+    --bg: #282a36;
+    --scrim: rgba(40, 42, 54, 0.94);
+    --bg-tint: #21222c;
+    --surface: #343746;
+    --surface-2: #44475a;
+    --fg: #f8f8f2;
+    /* Dracula's own palette steps much further from --bg (#282a36) to --surface-2
+       (#44475a, upstream "Selection": https://draculatheme.com/spec#color-palette)
+       than day/night do, so the muted ink has
+       to climb to match. The INK is lightened, not the plate darkened: the
+       plate hexes are upstream Dracula. */
+    --fg-muted: #b2b9e0;
+    --border: color-mix(in srgb, #f8f8f2 13%, transparent);
+    --border-strong: color-mix(in srgb, #f8f8f2 24%, transparent);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.4), 0 24px 60px rgba(0, 0, 0, 0.6);
+    --glow: color-mix(in srgb, var(--coral) 26%, transparent);
+    --chrome-halo: 0 1px 8px rgba(0, 0, 0, 0.45);
+    /* dracula's --bg is dark too, so its dimmer DARKENS the office like night's, but
+       less (its --bg is lighter), so at midday --chip-ink and --coral-deep alone
+       miss AA (smoke.spec's office moments): both are lifted, keeping the eyebrow purple. */
+    --office-ink: var(--chip-bright);
+    --office-ink-accent: color-mix(in srgb, var(--coral-deep) 35%, white);
+    /* dark office composite, same as night — raw LED stays legible. */
+    --led-ink: var(--led);
+  }
 }
 
 /* ---------- boot intro overlay ---------- */
@@ -938,9 +975,11 @@ code {
      alone. */
   overflow-wrap: break-word;
 }
-:root[data-theme='night'] .prose a,
-:root[data-theme='dracula'] .prose a {
-  color: var(--coral);
+@media screen {
+  :root[data-theme='night'] .prose a,
+  :root[data-theme='dracula'] .prose a {
+    color: var(--coral);
+  }
 }
 /* An inline code chip inside a prose LINK wears the link's accent hue on the
    chip's --surface-2 plate. Dracula's accent is upstream Dracula Purple
@@ -970,7 +1009,7 @@ code {
      mobile viewport — body{overflow-x:hidden} would clip them unreachably */
   overflow-wrap: anywhere;
 }
-/* fenced code blocks (Shiki sets the colors; we frame them) */
+/* fenced code blocks (Prism's sheet sets the colors; we frame them) */
 .prose pre {
   margin: 1.2rem 0;
   padding: 1rem 1.1rem;
@@ -982,6 +1021,15 @@ code {
 }
 .prose pre code {
   font-family: var(--font-mono);
+}
+@media print {
+  /* The `code` by name: Prism's sheet sets `white-space` on it as well as on its `pre`
+     (https://github.com/PrismJS/prism/blob/v1.30.0/themes/prism-tomorrow.css#L14). */
+  .prose pre,
+  .prose pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 /* tables — display:block + overflow-x:auto gives a bare markdown <table> its OWN
    horizontal scroll on mobile instead of overflowing the page (which

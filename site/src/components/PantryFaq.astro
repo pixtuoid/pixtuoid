@@ -10,23 +10,11 @@ import { REPO_BLOB } from '../../config/github.mjs';
 const still = 'space_pantry.png';
 ---
 
-<div
-  class="pantry"
-  id="pantry"
-  role="region"
-  aria-label="pantry FAQ: two coworkers answer common questions"
->
+<div class="pantry" id="pantry" role="region" aria-label="pantry FAQ">
   <div class="pantry__scene reveal">
-    <figure class="pantry__still">
-      <img
-        class="px"
-        src={demo(still)}
-        {...await demoSize(still)}
-        alt="the office pantry: pixel-art coworkers by the coffee machine"
-        loading="lazy"
-        decoding="async"
-      />
-    </figure>
+    <div class="pantry__still">
+      <img src={demo(still)} {...await demoSize(still)} alt="" loading="lazy" decoding="async" />
+    </div>
     <ol class="pantry__chat" data-pantry-chat>
       {faq.map((f, i) => <li class="pantry__turn">
         <p class="pantry__bubble pantry__bubble--q" style={`--turn:${i * 2}`}>
@@ -54,7 +42,9 @@ const still = 'space_pantry.png';
     // its backwards-fill from-keyframe (opacity:0), so pausing before the pantry
     // reveals would blank the whole FAQ.
     document.addEventListener('pix:paused', function (e) {
-      scene.classList.toggle('is-paused', e.detail.paused);
+      if (e.detail.paused) scene.classList.add('is-paused');
+      // Lines already on screen keep it, or they would pop in again.
+      else if (!scene.classList.contains('in')) scene.classList.remove('is-paused');
     });
   })();
 </script>
@@ -73,7 +63,6 @@ const still = 'space_pantry.png';
     align-items: center;
   }
   .pantry__still {
-    margin: 0;
     flex: 0 1 380px;
   }
   .pantry__still img {
