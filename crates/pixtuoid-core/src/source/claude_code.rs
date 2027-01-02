@@ -97,6 +97,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`).
             child_end_inference: ChildEndInference::None,
+            // It waits for each hook but a prompt's, which starts nothing once its
+            // turn is over. The exits with no hook of their own (a refused prompt,
+            // an Esc ahead of its hooks' end, a hook's `continue: false`) are the
+            // registry's to tell (`cc_probe`), on unix alone.
             brackets_turns: true,
             asking_calls_run_alone: false,
         },

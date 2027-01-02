@@ -842,13 +842,7 @@ fn judge(
     if matches!(scenario.surface, Surface::Tui { .. })
         && let Ok(log) = std::fs::read_to_string(dir.join(rest::REST_LOG))
     {
-        let turns: BTreeSet<String> = (events.iter())
-            .filter_map(|e| match e {
-                AgentEvent::TurnStart { turn, .. } => Some(format!("{turn:?}")),
-                _ => None,
-            })
-            .collect();
-        rest::judge(&log, scenario.shape, turns.len(), findings);
+        rest::judge(&log, scenario, findings);
     }
     let prefix = SlotLabel::join(p.descriptor().label_prefix, "");
     let (who, owed) = match scenario.shape {

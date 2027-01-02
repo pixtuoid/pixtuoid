@@ -141,8 +141,8 @@ pub(crate) struct SourceCaps {
     pub(crate) delegations_are_hook_silent: bool,
     /// What a subagent dispatch's end says about its child.
     pub(crate) child_end_inference: ChildEndInference,
-    /// Does ONE ordered stream carry each turn's start and its end, the end
-    /// written on every in-process exit? Then an open turn shows the agent
+    /// Do each turn's start and its end come in order, the end told on every
+    /// in-process exit? Then an open turn shows the agent
     /// running between its items; on any other source a start with no sure
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.

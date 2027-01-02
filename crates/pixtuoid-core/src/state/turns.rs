@@ -1,11 +1,12 @@
 //! The agents' turns: the one turn each has open, the turns its slot has closed,
 //! those its CLI's own reviewer decides and the turn its hooks last named, and
-//! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnEnd`] or
-//! [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a
-//! start of another turn proves the open one ended, and so does another turn's
-//! end where one ordered stream carries both brackets ([`Brackets::OneStream`]).
+//! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnGoesOn`],
+//! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one
+//! turn at a time, so a start of another turn proves the open one ended, and so does
+//! another turn's end where both brackets come in order ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
+//! [`AgentEvent::TurnGoesOn`]: crate::AgentEvent::TurnGoesOn
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
 //! [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
 
@@ -17,7 +18,7 @@ use crate::state::TurnKey;
 /// How an agent's turn brackets reach the ledger (`SourceCaps::brackets_turns`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Brackets {
-    /// One ordered stream carries its starts and its ends.
+    /// Its starts and ends come in order, as on one stream.
     OneStream,
     /// Its starts and ends reach the ledger in no order between them: on two
     /// transports, or on hooks the listener serves concurrently (grok's).
@@ -310,11 +311,20 @@ impl TurnLedger {
 
     /// Keep the turns of the agents `keep` names.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&AgentId) -> bool) {
-        self.open.retain(|id, _| keep(id));
-        self.closed.retain(|id, _| keep(id));
-        self.newest.retain(|id, _| keep(id));
-        self.named.retain(|id, _| keep(id));
-        self.reviewed.retain(|id, _| keep(id));
+        let Self {
+            open,
+            closed,
+            newest,
+            named,
+            polled,
+            reviewed,
+        } = self;
+        open.retain(|id, _| keep(id));
+        closed.retain(|id, _| keep(id));
+        newest.retain(|id, _| keep(id));
+        named.retain(|id, _| keep(id));
+        polled.retain(|id, _| keep(id));
+        reviewed.retain(|id, _| keep(id));
     }
 
     fn close(&mut self, id: AgentId, key: TurnKey) {
@@ -630,6 +640,15 @@ mod tests {
         turns.name(id(), key("c"));
         turns.retain(|_| false);
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
+    }
+
+    #[test]
+    fn a_polled_turn_goes_with_the_slot() {
+        let mut turns = TurnLedger::default();
+        turns.start(id(), key("a"));
+        assert_eq!(turns.poll(id()), None, "opened since the last poll");
+        turns.retain(|_| false);
+        assert_eq!(turns.len(), 0);
     }
 
     /// The transcript alone opens a turn that fires no prompt hook.
