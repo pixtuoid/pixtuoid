@@ -793,7 +793,8 @@ const officeDriverUrl = asset('office-driver.js');
     function syncAudioCtx() {
       if (!audioCtx) return;
       const on = audible();
-      // What a hidden tick queued ahead is dropped at a return too, where a sound under way plays on.
+      // A return ends what a hidden tick queued ahead; a mute or a pause ends a sound under way too, or its rest would
+      // play on resume.
       oneShots.forEach(function (at, s) {
         if (!on || at > audioCtx.currentTime) s.stop();
       });
