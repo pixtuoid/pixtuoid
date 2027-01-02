@@ -692,8 +692,8 @@ fn the_windows_look_out_on_the_one_city_where_the_layout_tiles_them() {
     };
     let rows = crate::layout::window_rows(layout.wall_band_h());
     let k = scale.get() / d.get();
-    // Noon, the sun at dusk, a full moon up, a new moon down.
-    for (day, hour) in [(1, 12), (2, 18), (2, 22), (17, 0)] {
+    // Noon, a low sun, a full moon up, a new moon down.
+    for (day, hour) in [(1, 12), (2, 17), (2, 22), (17, 0)] {
         let now = crate::localclock::on_day(day, hour);
         // Clear, so no weather lies over the city and the sky.
         let moment = moment_at(crate::sky::Weather::Clear, now);
@@ -3718,7 +3718,7 @@ fn one_set_of_lights_one_set_of_pixels() {
     let mut repeats = 0;
     for s in [1, pack.max_density_variant().get()] {
         let scale = RenderScale::new(s).expect("nonzero");
-        for hour in [18, 20, 23] {
+        for hour in [16, 18, 23] {
             for frame in frames.iter().step_by(4) {
                 let list = list_at(
                     frame,
@@ -4430,7 +4430,7 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
         let outside = |(x, y): (u16, u16)| {
             x < inner.x || y < inner.y || x >= inner.right() || y >= inner.bottom()
         };
-        for hour in [0, 8, 17] {
+        for hour in [0, 9, 15] {
             let office = Office {
                 layout: &layout,
                 pack: &pack,

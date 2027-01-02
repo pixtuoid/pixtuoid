@@ -6,8 +6,8 @@ use std::time::SystemTime;
 use jiff::Timestamp;
 use jiff::civil::date;
 use jiff::tz::Offset;
-use pixtuoid_scene::localclock::read_viewer_offset_with;
-use pixtuoid_scene::sky::nightfall_on;
+use pixtuoid_scene::localclock::{read_viewer_offset_with, try_on_day};
+use pixtuoid_scene::sky::is_day;
 use pixtuoid_scene::tally::local_day;
 
 fn stamp(s: &str) -> Timestamp {
@@ -35,10 +35,10 @@ fn the_office_reads_the_hosts_offset_at_each_instant_both_ways() {
     read_viewer_offset_with(springs_forward_east_of_utc);
     assert_eq!(local_day(at("2026-09-26T11:30:00Z")), date(2026, 9, 26));
     assert_eq!(local_day(at("2026-09-27T11:30:00Z")), date(2026, 9, 28));
-    // Dusk on the evening before the change is in that evening's +12:00,
-    // though 20:00 read as UTC lands after the change.
-    assert_eq!(
-        nightfall_on(at("2026-09-26T00:00:00Z")),
-        Some(at("2026-09-26T08:00:00Z"))
-    );
+    // 20:00 on the evening before the change, 267 days after day 0, is in that
+    // evening's +12:00, though read as UTC it lands after the change.
+    assert_eq!(try_on_day(267, 20), Some(at("2026-09-26T08:00:00Z")));
+    // The sun keeps the host's first offset, +12:00, so it sets at 18:00 there.
+    assert!(is_day(at("2026-09-27T05:30:00Z")));
+    assert!(!is_day(at("2026-09-27T06:30:00Z")));
 }

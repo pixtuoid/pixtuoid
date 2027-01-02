@@ -97,8 +97,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       }}
     >
       // THE site clock boundary (7/19) — one source of truth for this init, the
-      // Escape fallback and the statusline clock, approximating the engine's own
-      // dawn/dusk ramp (pixtuoid-scene's `sky` model).
+      // Escape fallback and the statusline clock. A rule of the page's own, not
+      // the office's sunset: it picks the theme before the engine has loaded.
       window.__pixNight = function () {
         const h = new Date().getHours();
         return h >= 19 || h < 7;

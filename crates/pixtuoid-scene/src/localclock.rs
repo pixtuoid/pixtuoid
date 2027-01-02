@@ -16,10 +16,12 @@ use jiff::tz::{Offset, TimeZone};
 /// [`read_viewer_offset_with`].
 static VIEWER_OFFSET: OnceLock<fn(Timestamp) -> Offset> = OnceLock::new();
 
-/// Reads the viewer's offset at each instant through `offset_at` in place of
-/// `TimeZone::system()`, for a host whose platform jiff finds no zone on
-/// without a bundled tz database: a browser, whose own clock knows its offset
-/// (jiff 1.0.2 `PLATFORM.md:363-397`). The first host's reading stands.
+/// Reads the viewer's offset through `offset_at` in place of
+/// `TimeZone::system()`, at any instant back to [`Timestamp::MIN`], since the
+/// sun's hours come from the zone's history: for a host whose platform jiff
+/// finds no zone on without a bundled tz database, such as a browser, whose own
+/// clock knows its offset (jiff 1.0.2 `PLATFORM.md:363-397`). The first host's
+/// reading stands.
 pub fn read_viewer_offset_with(offset_at: fn(Timestamp) -> Offset) {
     let _ = VIEWER_OFFSET.set(offset_at);
 }
@@ -29,6 +31,11 @@ fn zone_at(instant: Timestamp) -> TimeZone {
     VIEWER_OFFSET
         .get()
         .map_or_else(system_zone, |offset_at| TimeZone::fixed(offset_at(instant)))
+}
+
+/// The viewer's offset from UTC at `instant`.
+pub(crate) fn offset_at(instant: Timestamp) -> Offset {
+    zone_at(instant).to_offset(instant)
 }
 
 #[cfg(not(test))]
@@ -49,9 +56,13 @@ fn system_zone() -> TimeZone {
     TimeZone::fixed(Offset::try_from(offset).expect("the offset is within a day of UTC"))
 }
 
+pub(crate) fn timestamp(now: SystemTime) -> Timestamp {
+    Timestamp::try_from(now).expect("a clock reading is inside jiff's calendar")
+}
+
 /// `now` in the viewer's local time.
 pub(crate) fn local_time(now: SystemTime) -> jiff::civil::DateTime {
-    let instant = Timestamp::try_from(now).expect("a clock reading is inside jiff's calendar");
+    let instant = timestamp(now);
     zone_at(instant).to_datetime(instant)
 }
 
@@ -90,12 +101,6 @@ fn local(day: u32, h: u32, m: u32) -> SystemTime {
         .expect("a helper's time in the weeks after day 0 is valid and unambiguous in every zone")
 }
 
-/// Local `time` on `at`'s own local date, not day 0: a run on
-/// today's sky. `None` where [`local_instant`] gives none.
-pub(crate) fn on_date_of(at: SystemTime, time: jiff::civil::Time) -> Option<SystemTime> {
-    local_instant(local_time(at).date().to_datetime(time))
-}
-
 /// Local `h:00` on day 0.
 pub fn at_hour(h: u32) -> SystemTime {
     local(0, h, 0)
@@ -129,6 +134,7 @@ pub fn try_on_day(day: u32, h: u32) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sky::sun::SolarTime;
 
     /// The whole point of the module: the same call names the same LOCAL hour
     /// the office then reads, which a raw epoch offset does not.
@@ -208,7 +214,10 @@ mod tests {
                 crate::holiday::Occasion::default(),
                 "{h}:{m:02}"
             );
-            assert!(crate::holiday::fireworks_at(t).is_none(), "{h}:{m:02}");
+            assert!(
+                crate::holiday::fireworks_at(SolarTime::at(t)).is_none(),
+                "{h}:{m:02}"
+            );
             assert!(!crate::holiday::finale_at(t), "{h}:{m:02}");
         }
     }

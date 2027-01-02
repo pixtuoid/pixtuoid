@@ -499,9 +499,10 @@ pub(crate) mod tests {
 
     /// Every weather by day, at sunset and by night, a storm mid-strike too.
     pub(crate) fn every_sky() -> Vec<Weathered> {
-        use crate::sky::{NIGHTFALL_H, SUN_SET_H};
+        use crate::sky::NIGHTFALL_H;
+        let (_, set) = crate::sky::sun::test_hours();
         let mut skies = Vec::new();
-        for hour in [12.0, SUN_SET_H - 1.0, SUN_SET_H + NIGHTFALL_H] {
+        for hour in [12.0, set - 1.0, set + NIGHTFALL_H] {
             let now = crate::localclock::at_hours(hour);
             for w in Weather::ALL {
                 let strikes = if w == Weather::Storm {
@@ -688,7 +689,8 @@ pub(crate) mod tests {
     /// theme; and a drift alone draws anew only what passes the sun.
     #[test]
     fn the_outside_cache_draws_what_a_fresh_frame_draws() {
-        use crate::sky::{SUN_SET_H, WeatherMix};
+        use crate::sky::WeatherMix;
+        let (_, set) = crate::sky::sun::test_hours();
         let pack = crate::pack::test_office();
         let wall = (crate::layout::WINDOW_W * 3, 32);
         struct Frame {
@@ -742,7 +744,7 @@ pub(crate) mod tests {
                     [0.2, 0.4, 0.6, 0.8].map(|p| WeatherMix::toward(from, to, p))
                 }));
         let mut cache = OutsideCache::default();
-        let evening = crate::localclock::at_hours(SUN_SET_H - 3.0);
+        let evening = crate::localclock::at_hours(set - 3.0);
         for weather in mixes {
             for minutes in [0, 1, 120, 300] {
                 let now = evening + std::time::Duration::from_secs(minutes * 60);
@@ -761,7 +763,7 @@ pub(crate) mod tests {
         // key that drops it serves the first frame's to the second.
         let noon = crate::localclock::at_hour(12);
         let at = |mix, secs: u64| moment(mix, noon + std::time::Duration::from_secs(secs), 0.0);
-        let noon_to_dusk = (3600.0 * (SUN_SET_H - 12.0)) as u64;
+        let noon_to_dusk = (3600.0 * (set - 12.0)) as u64;
         // a grid of its own whatever variants the pack draws
         let (one, dense) = (Density::ONE, test_density(4));
         let overcast = WeatherMix::pure(Weather::Overcast);
