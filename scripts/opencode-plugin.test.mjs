@@ -21,6 +21,7 @@ const FULL = {
   location: { directory: "/r", secret: "SECRET_PATH" },
   model: { id: "m", prompt: "SECRET_PROMPT" },
   id: "c1",
+  assistantMessageID: "msg_1",
   name: "bash",
   action: "bash",
   source: { id: "s", input: "SECRET_ARGUMENT" },

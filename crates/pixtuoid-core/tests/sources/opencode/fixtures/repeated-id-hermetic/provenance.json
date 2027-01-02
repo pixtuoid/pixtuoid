@@ -1,0 +1,15 @@
+{
+  "origin": "recorded",
+  "cli": "opencode",
+  "version": "opencode v2.7.0",
+  "command": "just hermetic --record opencode",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 3
+  },
+  "aimock": "1.62.0",
+  "script": "tests/sources/opencode/hermetic/repeated-id.json",
+  "dropped": {
+    "at": {}
+  }
+}

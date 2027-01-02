@@ -156,6 +156,20 @@ pub(crate) const PROFILE: Profile = Profile {
             ],
             turn: Turn::PROFILE,
         },
+        // The model gives its second message's call the first's id, as one is
+        // reported to (<https://github.com/anomalyco/opencode/issues/54588>).
+        Scenario {
+            name: "repeated-id",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "session.execution.started",
+                "session.tool.input.started",
+                "session.tool.success",
+                "session.execution.succeeded",
+            ],
+            turn: Turn::PROFILE,
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,
