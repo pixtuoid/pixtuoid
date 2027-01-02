@@ -8,8 +8,10 @@
 use std::time::{Duration, SystemTime};
 
 use crate::anim::Motion;
+use sun::SolarTime;
 
 pub(crate) mod fireworks;
+pub(crate) mod sun;
 #[cfg(test)]
 mod tests;
 
@@ -424,13 +426,6 @@ pub(crate) struct SkyBody {
 /// eases from overhead to its disc, and over which each goes back as it sets.
 pub(crate) const HORIZON_FADE: f32 = 0.1;
 
-// The sun rides the arc over its up-span; the moon's span moves with its age
-// (`moon_arc`), and a full moon's is the night.
-pub(crate) const SUN_RISE_H: f32 = 5.0;
-pub(crate) const SUN_SET_H: f32 = 20.0;
-/// How long a moon stays up: the night's length, so a full moon rises at dusk
-/// and sets at dawn.
-const MOON_UP_H: f32 = SUN_RISE_H + 24.0 - SUN_SET_H;
 /// How long, after dusk and before dawn, the night takes to come in and to go:
 /// the moon's light, the city's glow and the stars ride [`nightfall`] up and
 /// down across it rather than switching with the body.
@@ -447,11 +442,9 @@ pub(crate) const SYNODIC_DAYS: f32 = 29.530_588;
 /// lunation's offset from the mean into every phase.
 const NEW_MOON_EPOCH_UNIX_DAYS: f32 = 18_227.123;
 
-/// Whether the sky shows the SUN (not the moon) at hour-of-day `h` (0..24) — the
-/// ONE definition of the day/night boundary, so the sky body and any external
-/// consumer can't drift from a second hardcoded copy.
-pub fn hour_is_day(h: f32) -> bool {
-    (SUN_RISE_H..SUN_SET_H).contains(&h)
+/// Whether the sky shows the sun, not the moon, at `now`.
+pub fn is_day(now: SystemTime) -> bool {
+    SolarTime::at(now).is_day()
 }
 
 /// What a wall clock reads at `now`, local time.
@@ -470,7 +463,6 @@ impl ClockReading {
     }
 }
 
-/// Not [`local_hour_frac`]: the hands need the raw `hour % 12` and `minute`.
 pub(crate) fn clock_reading(now: SystemTime) -> ClockReading {
     let local = crate::localclock::local_time(now);
     ClockReading {
@@ -498,50 +490,38 @@ pub(crate) fn octant_offset(turn: f32) -> (i32, i32) {
     OCTANTS[oct as usize]
 }
 
-/// Fractional local hour (`hour + minute/60`, in `0.0..24.0`) for `now`.
-pub(crate) fn local_hour_frac(now: SystemTime) -> f32 {
-    let local = crate::localclock::local_time(now);
-    f32::from(local.hour()) + f32::from(local.minute()) / 60.0
-}
-
-/// When nightfall begins on `at`'s local date: where `just pace-check --run
-/// dusk` starts its clock. `None` where `localclock::on_date_of` gives none.
+/// When nightfall begins on `at`'s solar day: where `just pace-check --run
+/// dusk` starts its clock.
 #[doc(hidden)]
-pub fn nightfall_on(at: SystemTime) -> Option<SystemTime> {
-    crate::localclock::on_date_of(at, DUSK)
+pub fn nightfall_on(at: SystemTime) -> SystemTime {
+    SolarTime::at(at).sunset(at)
 }
 
-/// The local time of day nightfall begins at.
-pub(crate) const DUSK: jiff::civil::Time = {
-    let hour = SUN_SET_H as i8;
-    assert!(hour as f32 == SUN_SET_H, "DUSK holds a whole SUN_SET_H");
-    jiff::civil::time(hour, 0, 0, 0)
-};
-
-/// How far into the night hour `h` is, 0..=1: zero by day, rising over
+/// How far into the night `sun` is, 0..=1: zero by day, rising over
 /// [`NIGHTFALL_H`] after dusk and falling over it before dawn.
-fn nightfall(h: f32) -> f32 {
-    if hour_is_day(h) {
+fn nightfall(sun: SolarTime) -> f32 {
+    if sun.is_day() {
         return 0.0;
     }
-    let since_dusk = (h - SUN_SET_H).rem_euclid(24.0);
-    let until_dawn = (SUN_RISE_H - h).rem_euclid(24.0);
+    let since_dusk = (sun.hour - sun.set()).rem_euclid(24.0);
+    let until_dawn = (sun.rise() - sun.hour).rem_euclid(24.0);
     (since_dusk.min(until_dawn) / NIGHTFALL_H).min(1.0)
 }
 
-/// The moon's progress along its arc at hour `h`, 0 as it rises .. 1 as it
-/// sets, or `None` while it is down. A full moon rises at dusk; each day of
-/// its `age` puts the rise a synodic share of the day later.
-fn moon_arc(h: f32, age: f32) -> Option<f32> {
-    let rise = SUN_SET_H + 24.0 * (age / SYNODIC_DAYS - 0.5);
-    let t = (h - rise).rem_euclid(24.0) / MOON_UP_H;
+/// The moon's progress along its arc at `sun`, 0 as it rises .. 1 as it sets,
+/// or `None` while it is down. It stays up the night's length, and a full moon
+/// rises at dusk; each day of its `age` puts the rise a synodic share of the day
+/// later.
+fn moon_arc(sun: SolarTime, age: f32) -> Option<f32> {
+    let rise = sun.set() + 24.0 * (age / SYNODIC_DAYS - 0.5);
+    let t = (sun.hour - rise).rem_euclid(24.0) / sun.night();
     (t <= 1.0).then_some(t)
 }
 
-/// The body the sky shows at local hour `h`, `nightfall` into the night.
-fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
-    if hour_is_day(h) {
-        let t = (h - SUN_RISE_H) / (SUN_SET_H - SUN_RISE_H);
+/// The body the sky shows at `sun`, `nightfall` into the night.
+fn body_at(sun: SolarTime, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
+    if sun.is_day() {
+        let t = (sun.hour - sun.rise()) / (sun.set() - sun.rise());
         let altitude = libm::sinf(std::f32::consts::PI * t);
         return SkyBody {
             kind: BodyKind::Sun,
@@ -551,15 +531,15 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
             lum: altitude,
         };
     }
-    let t = moon_arc(h, moon_age).unwrap_or(0.0);
+    let t = moon_arc(sun, moon_age).unwrap_or(0.0);
     let altitude = libm::sinf(std::f32::consts::PI * t);
-    let sun = if h >= SUN_SET_H { 1.0 } else { 0.0 };
+    let sun_end = if sun.hour >= sun.set() { 1.0 } else { 0.0 };
     let moon = 0.5 + (t - 0.5) * (altitude / HORIZON_FADE).min(1.0);
     SkyBody {
         kind: BodyKind::Moon,
         altitude,
         azimuth: t,
-        light_from: sun + (moon - sun) * nightfall,
+        light_from: sun_end + (moon - sun_end) * nightfall,
         lum: MOON_PEAK_LUM * altitude * moon_phase * nightfall,
     }
 }
@@ -769,20 +749,23 @@ impl Sky {
     pub(crate) fn at(timing: crate::anim::Timing, policy: WeatherPolicy) -> Self {
         let now = timing.now;
         let (moon_phase, moon_age) = (moon_phase_at(now), moon_age_at(now));
-        let h = local_hour_frac(now);
-        let nightfall = nightfall(h);
+        let sun = SolarTime::at(now);
+        let nightfall = nightfall(sun);
         let weather = policy.weather_at(now);
         let strike = strike_phase_at(timing.beat, policy);
-        let bursts = crate::holiday::fireworks_at(now).map_or([None; fireworks::LANES], |hues| {
-            fireworks::bursts_at(timing.beat, hues, |wall_ms| {
-                crate::holiday::finale_at(SystemTime::UNIX_EPOCH + Duration::from_millis(wall_ms))
-            })
-        });
+        let bursts =
+            crate::holiday::fireworks_at(now, sun).map_or([None; fireworks::LANES], |hues| {
+                fireworks::bursts_at(timing.beat, hues, |wall_ms| {
+                    crate::holiday::finale_at(
+                        SystemTime::UNIX_EPOCH + Duration::from_millis(wall_ms),
+                    )
+                })
+            });
         tracing::trace!(weather = ?weather, strike = ?strike, nightfall, "sky.at");
         Self {
             policy,
             weather,
-            body: body_at(h, nightfall, moon_phase, moon_age),
+            body: body_at(sun, nightfall, moon_phase, moon_age),
             moon_phase,
             moon_waxing: moon_age < SYNODIC_DAYS / 2.0,
             nightfall,

@@ -1945,7 +1945,7 @@ mod tests {
                 Duration::from_millis(crate::sky::TRANSITION_MS),
             ),
             (
-                crate::sky::nightfall_on(noon).expect("dusk"),
+                crate::sky::nightfall_on(noon),
                 WeatherPolicy::Forced(Weather::Clear),
                 Duration::from_secs(300),
             ),
@@ -2425,8 +2425,9 @@ mod tests {
 
     #[test]
     fn each_cloud_is_lit_on_the_edges_facing_the_sun_or_the_moon() {
-        use crate::sky::{BodyKind, HORIZON_FADE, SUN_RISE_H, SUN_SET_H};
-        let [rise, set] = [SUN_RISE_H, SUN_SET_H].map(|h| (h * 60.0) as u64);
+        use crate::sky::{BodyKind, HORIZON_FADE};
+        let (rise, set) = crate::sky::sun::test_hours();
+        let [rise, set] = [rise, set].map(|h| (h * 60.0) as u64);
         let low_sun = (rise..rise + 3 * 60).chain(set - 3 * 60..set).step_by(5);
         let every_fifth_day = (0..30 * 24 * 60)
             .step_by(20)
@@ -2496,7 +2497,8 @@ mod tests {
     /// hour nearer noon, less at midday, and gone once night has fallen.
     #[test]
     fn the_clouds_wear_the_sunset_through_the_twilight() {
-        use crate::sky::{NIGHTFALL_H, SUN_RISE_H, SUN_SET_H};
+        use crate::sky::NIGHTFALL_H;
+        let (rise, set) = crate::sky::sun::test_hours();
         let sky = |h| Sky::at_with(crate::localclock::at_hours(h), Weather::Clear);
         let weights = |h| {
             let (light, _) = Clouds::keyed(&sky(h));
@@ -2510,8 +2512,8 @@ mod tests {
             let (clouds, _) = Clouds::plan(&sky(h), 0.0, &RUN, test_density(1));
             clouds.lighting.dir.1
         };
-        let noon = f32::midpoint(SUN_RISE_H, SUN_SET_H);
-        for (horizon, to_noon) in [(SUN_RISE_H, 1.0), (SUN_SET_H, -1.0)] {
+        let noon = f32::midpoint(rise, set);
+        for (horizon, to_noon) in [(rise, 1.0), (set, -1.0)] {
             let (sunset, night) = weights(horizon);
             assert!(
                 sunset > 0 && sunset == night,

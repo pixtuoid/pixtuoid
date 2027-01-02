@@ -558,7 +558,7 @@ fn hitch(path: &Path) -> Result<()> {
         .unwrap_or(600);
     let only = pixtuoid_core::platform::text_env("HITCH_ONLY");
     let noon = pixtuoid_scene::localclock::at_hour(12);
-    let dusk = pixtuoid_scene::localclock::at_hour_min(19, 55);
+    let dusk = pixtuoid_scene::sky::nightfall_on(noon) - Duration::from_secs(5 * 60);
     let sweeps = [
         HitchRun {
             name: "noon clear",
@@ -856,8 +856,7 @@ fn hitch(path: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("dusk") {
-        let start = pixtuoid_scene::sky::nightfall_on(SystemTime::now())
-            .context("no nightfall in today's local time")?;
+        let start = pixtuoid_scene::sky::nightfall_on(SystemTime::now());
         let secs = start.duration_since(SystemTime::UNIX_EPOCH)?.as_secs();
         let _ = writeln!(std::io::stdout(), "{secs}");
         return Ok(());

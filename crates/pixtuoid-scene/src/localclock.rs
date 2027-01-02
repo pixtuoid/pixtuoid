@@ -31,6 +31,11 @@ fn zone_at(instant: Timestamp) -> TimeZone {
         .map_or_else(system_zone, |offset_at| TimeZone::fixed(offset_at(instant)))
 }
 
+/// The viewer's offset from UTC at `instant`.
+pub(crate) fn offset_at(instant: Timestamp) -> Offset {
+    zone_at(instant).to_offset(instant)
+}
+
 #[cfg(not(test))]
 #[expect(
     clippy::disallowed_methods,
@@ -90,12 +95,6 @@ fn local(day: u32, h: u32, m: u32) -> SystemTime {
         .expect("a helper's time in the weeks after day 0 is valid and unambiguous in every zone")
 }
 
-/// Local `time` on `at`'s own local date, not day 0: a run on
-/// today's sky. `None` where [`local_instant`] gives none.
-pub(crate) fn on_date_of(at: SystemTime, time: jiff::civil::Time) -> Option<SystemTime> {
-    local_instant(local_time(at).date().to_datetime(time))
-}
-
 /// Local `h:00` on day 0.
 pub fn at_hour(h: u32) -> SystemTime {
     local(0, h, 0)
@@ -129,6 +128,7 @@ pub fn try_on_day(day: u32, h: u32) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sky::sun::SolarTime;
 
     /// The whole point of the module: the same call names the same LOCAL hour
     /// the office then reads, which a raw epoch offset does not.
@@ -208,7 +208,10 @@ mod tests {
                 crate::holiday::Occasion::default(),
                 "{h}:{m:02}"
             );
-            assert!(crate::holiday::fireworks_at(t).is_none(), "{h}:{m:02}");
+            assert!(
+                crate::holiday::fireworks_at(t, SolarTime::at(t)).is_none(),
+                "{h}:{m:02}"
+            );
             assert!(!crate::holiday::finale_at(t), "{h}:{m:02}");
         }
     }

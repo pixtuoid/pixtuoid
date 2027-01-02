@@ -37,7 +37,7 @@ use pixtuoid_scene::localclock;
 use pixtuoid_scene::look::{Look, RenderInputs};
 use pixtuoid_scene::neon_sign::BoardModel;
 use pixtuoid_scene::render_scale::RenderScale;
-use pixtuoid_scene::sky::{Weather, WeatherPolicy, hour_is_day};
+use pixtuoid_scene::sky::{Weather, WeatherPolicy, is_day};
 use pixtuoid_scene::sprite::RgbBuffer;
 
 // Inside a weather slot (`sky::WEATHER_CYCLE_MS`, crate-private) with room to
@@ -252,7 +252,7 @@ fn render_cutaway_frame(c: &mut Criterion) {
     let scale = RenderScale::from(pack.max_density_variant());
     // The case names are claims about the sky model; hold it to them.
     assert!(
-        hour_is_day(NOON as f32) && !hour_is_day(NIGHT as f32),
+        is_day(localclock::at_hour(NOON)) && !is_day(localclock::at_hour(NIGHT)),
         "NOON must be day and NIGHT night"
     );
     // Every agent must seat, else the case measures a smaller office than its name claims.

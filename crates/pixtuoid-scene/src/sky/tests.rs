@@ -1,6 +1,7 @@
 use super::*;
 
-use crate::localclock::{at_hour_min, on_day};
+use crate::localclock::{at_hour_min, at_hours, on_day};
+use crate::sky::sun::test_hours;
 use std::time::Duration;
 
 /// The level [`strike_phase_at`] lights the sky with at `beat`, 0 with no strike.
@@ -26,17 +27,18 @@ fn the_clock_picks_every_weather_within_a_week() {
 
 #[test]
 fn body_is_sun_by_day_moon_by_night_never_both() {
+    let (rise, set) = test_hours();
     for slot in 0..48u32 {
         let (h, m) = (slot / 2, (slot % 2) * 30);
         let s = at_hour_min(h, m);
         let e = *Sky::clock(s).body();
         match e.kind {
             BodyKind::Sun => assert!(
-                hour_is_day(h as f32 + m as f32 / 60.0),
+                (rise..set).contains(&(h as f32 + m as f32 / 60.0)),
                 "sun only during the daylight ramp, got {h}:{m:02}"
             ),
             BodyKind::Moon => assert!(
-                !hour_is_day(h as f32 + m as f32 / 60.0),
+                !(rise..set).contains(&(h as f32 + m as f32 / 60.0)),
                 "moon only when the sun is down, got {h}:{m:02}"
             ),
         }
@@ -45,14 +47,12 @@ fn body_is_sun_by_day_moon_by_night_never_both() {
 
 #[test]
 fn sun_altitude_peaks_near_midday_and_bottoms_at_the_horizon() {
-    let noon = Sky::clock(at_hour_min(12, 30)).body().altitude;
-    let dawn = Sky::clock(at_hour_min(6, 30)).body().altitude;
-    let dusk = Sky::clock(at_hour_min(18, 0)).body().altitude;
+    let (rise, set) = test_hours();
+    let altitude = |h| Sky::clock(at_hours(h)).body().altitude;
+    let (noon, dawn, dusk) = (altitude(12.5), altitude(rise + 1.5), altitude(set - 1.5));
     assert!(noon > 0.8, "midday sun rides high: {noon}");
-    // The two thresholds differ because 06:30 and 18:00 sit unequally far from
-    // [`SUN_RISE_H`] and [`SUN_SET_H`].
     assert!(
-        dawn < 0.4 && dusk < 0.5,
+        dawn < 0.4 && dusk < 0.4,
         "dawn/dusk sit low: {dawn} / {dusk}"
     );
 }
@@ -61,7 +61,7 @@ fn sun_altitude_peaks_near_midday_and_bottoms_at_the_horizon() {
 fn azimuth_advances_from_dawn_to_dusk() {
     let a = Sky::clock(at_hour_min(7, 0)).body().azimuth;
     let b = Sky::clock(at_hour_min(12, 0)).body().azimuth;
-    let c = Sky::clock(at_hour_min(18, 0)).body().azimuth;
+    let c = Sky::clock(at_hour_min(17, 0)).body().azimuth;
     assert!(
         a < b && b < c,
         "azimuth grows through the day: {a} < {b} < {c}"
@@ -412,7 +412,7 @@ fn interior_brightness_is_altitude_coupled() {
     let noon = Sky::at_with(at_hour_min(12, 0), Weather::Storm)
         .light()
         .exterior;
-    let dusk = Sky::at_with(at_hour_min(18, 0), Weather::Storm)
+    let dusk = Sky::at_with(at_hour_min(17, 0), Weather::Storm)
         .light()
         .exterior;
     assert!(
@@ -434,8 +434,8 @@ fn solar_noon_outshines_the_brightest_night() {
         .expect("the range has days");
     // The night's brightest ten-minute mark, since the moon's apex moves with
     // its age.
-    let night = (0..9 * 6u64)
-        .map(|m| on_day(full_moon_day, 20) + std::time::Duration::from_secs(m * 10 * 60));
+    let night = (0..12 * 6u64)
+        .map(|m| on_day(full_moon_day, 18) + std::time::Duration::from_secs(m * 10 * 60));
 
     let storm_noon = Sky::at_with(at_hour_min(12, 0), Weather::Storm)
         .light()
@@ -567,23 +567,23 @@ fn the_moon_waxes_to_full_and_wanes_after() {
     }
 }
 
-/// A full moon is up from dusk to dawn, a first quarter sets before midnight,
-/// and a new moon is down all night.
+/// A full moon is up from dusk to dawn, a first quarter sets at midnight, and a
+/// new moon is down all night.
 #[test]
 fn the_moon_keeps_its_phases_hours() {
-    let up = |h: f32, age: f32| moon_arc(h, age).is_some();
+    let up = |h: f32, age: f32| moon_arc(SolarTime::at(at_hours(h)), age).is_some();
     let full = SYNODIC_DAYS / 2.0;
     for h in [20.5, 23.0, 2.0, 4.5] {
         assert!(up(h, full), "a full moon is up at {h}");
     }
     let first_quarter = SYNODIC_DAYS / 4.0;
     assert!(
-        up(22.5, first_quarter),
+        up(23.5, first_quarter),
         "a first quarter is still up late evening"
     );
     assert!(
-        !up(23.5, first_quarter),
-        "a first quarter has set by midnight"
+        !up(0.5, first_quarter),
+        "a first quarter has set soon after midnight"
     );
     for h in [20.5, 23.0, 2.0, 4.5] {
         assert!(!up(h, 0.0), "a new moon is down at {h}");
@@ -593,11 +593,13 @@ fn the_moon_keeps_its_phases_hours() {
 /// Night comes in over [`NIGHTFALL_H`] after dusk and goes over it before dawn.
 #[test]
 fn nightfall_ramps_across_dusk_and_dawn() {
-    assert_eq!(nightfall(12.0), 0.0);
-    assert_eq!(nightfall(SUN_SET_H), 0.0);
-    assert!((0.0..1.0).contains(&nightfall(SUN_SET_H + NIGHTFALL_H / 2.0)));
-    assert_eq!(nightfall(0.0), 1.0);
-    assert!((0.0..1.0).contains(&nightfall(SUN_RISE_H - NIGHTFALL_H / 2.0)));
+    let (rise, set) = test_hours();
+    let at = |h| nightfall(SolarTime::at(at_hours(h)));
+    assert_eq!(at(12.0), 0.0);
+    assert_eq!(at(set), 0.0);
+    assert!((0.0..1.0).contains(&at(set + NIGHTFALL_H / 2.0)));
+    assert_eq!(at(0.0), 1.0);
+    assert!((0.0..1.0).contains(&at(rise - NIGHTFALL_H / 2.0)));
 }
 
 /// The moon's light and the sky's other night terms ride one `nightfall`: a
@@ -606,14 +608,14 @@ fn nightfall_ramps_across_dusk_and_dawn() {
 fn the_moons_light_rides_the_skys_nightfall() {
     let ramp_lit = |m: u64| {
         let s = Sky::at_with(
-            on_day(1, 20) + std::time::Duration::from_secs(m * 60),
+            on_day(1, 18) + std::time::Duration::from_secs(m * 60),
             Weather::Clear,
         );
         s.body().altitude > 0.0 && s.nightfall() < 1.0
     };
     assert!((0..45).any(ramp_lit), "the moon is up while night comes in");
-    for m in 0..9 * 60u64 {
-        let t = on_day(1, 20) + std::time::Duration::from_secs(m * 60);
+    for m in 0..12 * 60u64 {
+        let t = on_day(1, 18) + std::time::Duration::from_secs(m * 60);
         let s = Sky::at_with(t, Weather::Clear);
         let e = s.body();
         assert_eq!(
@@ -989,14 +991,14 @@ fn the_musics_night_family_starts_at_the_nightfalls_midpoint() {
     const MINUTE_H: f32 = 1.0 / 60.0;
     let dusk = pixtuoid_lofi::Controls::DUSK;
     let office = crate::tally::StateCounts::default();
-    let at =
-        |h: f32| crate::audio::music_controls(&office, nightfall(h.rem_euclid(24.0)), 0.0).daylight;
-    for mid in [
-        SUN_SET_H + NIGHTFALL_H / 2.0,
-        SUN_RISE_H - NIGHTFALL_H / 2.0,
-    ] {
+    let (rise, set) = test_hours();
+    let at = |h: f32| {
+        let nightfall = nightfall(SolarTime::at(at_hours(h)));
+        crate::audio::music_controls(&office, nightfall, 0.0).daylight
+    };
+    for mid in [set + NIGHTFALL_H / 2.0, rise - NIGHTFALL_H / 2.0] {
         let (before, after) = (at(mid - MINUTE_H), at(mid + MINUTE_H));
-        let (day_side, night_side) = if mid > SUN_SET_H {
+        let (day_side, night_side) = if mid > set {
             (before, after)
         } else {
             (after, before)
@@ -1060,10 +1062,10 @@ fn the_transition_found_changes_the_weather() {
 #[test]
 fn nightfall_begins_when_nightfall_on_says() {
     let morning = crate::localclock::at_hour(9);
-    let start = nightfall_on(morning).expect("a local evening");
+    let start = nightfall_on(morning);
     let minute = Duration::from_secs(60);
-    assert_eq!(nightfall(local_hour_frac(start - minute)), 0.0);
-    assert!(nightfall(local_hour_frac(start + minute)) > 0.0);
+    assert_eq!(nightfall(SolarTime::at(start - minute)), 0.0);
+    assert!(nightfall(SolarTime::at(start + minute)) > 0.0);
 }
 
 /// New Year's Eve's bursts through [`Sky::at`], the one pin on the

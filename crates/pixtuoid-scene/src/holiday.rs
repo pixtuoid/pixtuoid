@@ -25,14 +25,21 @@ fn festive_day(local: DateTime) -> Date {
 /// The hues New Year's fireworks burst in.
 const NEW_YEAR_HUES: [Hue; 5] = [Hue::Gold, Hue::Red, Hue::Green, Hue::Blue, Hue::Violet];
 
-/// The hues of the fireworks lit at `now`: after dusk on the night a holiday
-/// lights them, its
-/// night running past midnight; `None` on any other night or by day.
-pub(crate) fn fireworks_at(now: std::time::SystemTime) -> Option<&'static [Hue]> {
+/// When a holiday's night of fireworks opens, or at sunset where that is later.
+const FIREWORKS_FROM: Time = jiff::civil::time(20, 0, 0, 0);
+
+/// The hues of the fireworks lit at `now`, its `sun` down: from
+/// [`FIREWORKS_FROM`] on the night a holiday lights them, its night running past
+/// midnight; `None` on any other night or by day.
+pub(crate) fn fireworks_at(
+    now: std::time::SystemTime,
+    sun: crate::sky::sun::SolarTime,
+) -> Option<&'static [Hue]> {
     let local = crate::localclock::local_time(now);
     let day = festive_day(local);
     let hues = Holiday::on(day)?.fireworks(day)?;
-    (local.date() != day || local.time() >= crate::sky::DUSK).then_some(hues)
+    let opened = local.date() != day || local.time() >= FIREWORKS_FROM;
+    (opened && !sun.is_day()).then_some(hues)
 }
 
 /// How long before a fireworks night's midnight its finale opens, and how
@@ -308,21 +315,25 @@ mod tests {
         )));
     }
 
-    /// New Year's fireworks burst from local dusk on Dec 31 until the night
-    /// ends past midnight, and on no other night.
+    /// New Year's fireworks burst from [`FIREWORKS_FROM`] on Dec 31, or from
+    /// sunset where that is later, until the night ends past midnight, and on no
+    /// other night.
     #[test]
-    fn new_years_fireworks_light_the_eve_from_dusk_until_the_night_ends() {
-        let lit = |now| fireworks_at(now).is_some();
-        let (before_dusk, dusk) = either_side(crate::sky::DUSK);
+    fn new_years_fireworks_light_the_eve_until_the_night_ends() {
+        use crate::sky::sun::SolarTime;
+        let lit = |now| fireworks_at(now, SolarTime::at(now)).is_some();
+        let (too_early, opening) = either_side(FIREWORKS_FROM);
         let (last, ended) = either_side(Time::MIN + NIGHT_RUNS_PAST_MIDNIGHT);
-        assert!(!lit(local_at(2026, 12, 31, before_dusk)));
-        assert!(lit(local_at(2026, 12, 31, dusk)));
+        assert!(!lit(local_at(2026, 12, 31, too_early)));
+        let eve = local_at(2026, 12, 31, opening);
+        let noon = SolarTime::at(local_at(2026, 12, 31, jiff::civil::time(12, 0, 0, 0)));
+        assert_eq!(fireworks_at(eve, noon), None, "the sun is still up");
         assert!(lit(local_at(2027, 1, 1, last)));
         assert!(!lit(local_at(2027, 1, 1, ended)));
-        assert!(!lit(local_at(2026, 12, 30, dusk)));
+        assert!(!lit(local_at(2026, 12, 30, opening)));
         assert!(!lit(local_at(2026, 12, 31, ended)));
         assert_eq!(
-            fireworks_at(local_at(2026, 12, 31, dusk)),
+            fireworks_at(eve, SolarTime::at(eve)),
             Some(NEW_YEAR_HUES.as_slice())
         );
     }

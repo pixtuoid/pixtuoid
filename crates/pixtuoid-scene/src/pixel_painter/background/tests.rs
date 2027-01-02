@@ -633,7 +633,7 @@ fn the_spill_leans_away_from_the_disc() {
             .collect();
         (!xs.is_empty()).then(|| xs.iter().sum::<f32>() / xs.len() as f32)
     };
-    for hour in [6, 19] {
+    for hour in [7, 17] {
         let at = crate::localclock::at_hour(hour);
         let moment = crate::atmosphere::Moment::resolve(
             Sky::at_with(at, Weather::Clear),

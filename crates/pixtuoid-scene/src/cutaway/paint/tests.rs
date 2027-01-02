@@ -3718,7 +3718,7 @@ fn one_set_of_lights_one_set_of_pixels() {
     let mut repeats = 0;
     for s in [1, pack.max_density_variant().get()] {
         let scale = RenderScale::new(s).expect("nonzero");
-        for hour in [18, 20, 23] {
+        for hour in [16, 18, 23] {
             for frame in frames.iter().step_by(4) {
                 let list = list_at(
                     frame,
@@ -4430,7 +4430,7 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
         let outside = |(x, y): (u16, u16)| {
             x < inner.x || y < inner.y || x >= inner.right() || y >= inner.bottom()
         };
-        for hour in [0, 8, 17] {
+        for hour in [0, 9, 15] {
             let office = Office {
                 layout: &layout,
                 pack: &pack,

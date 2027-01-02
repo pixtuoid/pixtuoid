@@ -488,11 +488,11 @@ mod tests {
     /// where cloud hides it, and not at all in the dead of night.
     #[test]
     fn the_twilight_colours_show_most_at_sunrise_and_sunset() {
-        use crate::sky::{SUN_RISE_H, SUN_SET_H};
+        let (rise, set) = crate::sky::sun::test_hours();
         let under = |w, h| twilight_share(&Sky::at_with(crate::localclock::at_hours(h), w));
         let share = |h| under(Weather::Clear, h);
         assert!(share(0.0) < 0.01, "twilight colours at midnight");
-        for (horizon, high) in [(SUN_RISE_H, SUN_RISE_H + 2.5), (SUN_SET_H, SUN_SET_H - 2.5)] {
+        for (horizon, high) in [(rise, rise + 2.5), (set, set - 2.5)] {
             let (at_horizon, at_high) = (share(horizon), share(high));
             assert!(
                 at_horizon > at_high,

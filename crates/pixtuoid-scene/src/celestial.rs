@@ -437,7 +437,7 @@ mod tests {
     use super::*;
     use crate::atmosphere::Moment;
     use crate::display::pen::test_density;
-    use crate::sky::{SUN_RISE_H, SUN_SET_H};
+    use crate::sky::sun::test_hours;
 
     /// `colour` indexes its bands by the dithered stop count, which the horizon
     /// (the deepest share) must not carry past the last band at any phase.
@@ -511,9 +511,9 @@ mod tests {
     #[test]
     fn a_suns_disc_fades_monotonically_toward_the_horizon() {
         use crate::sky::Weather;
-        let (rise, set) = (SUN_RISE_H as u32, SUN_SET_H as u32);
+        let (rise, set) = test_hours();
         let vis = |h, m: u64| {
-            let t = crate::localclock::on_day(0, h) + std::time::Duration::from_secs(m * 60);
+            let t = crate::localclock::at_hours(h) + std::time::Duration::from_secs(m * 60);
             let s = crate::sky::Sky::at_with(t, Weather::Clear);
             Disc::of(&s, 0..96, 40).map_or(0.0, |d| d.vis)
         };
@@ -526,7 +526,7 @@ mod tests {
         );
         let morning: Vec<f32> = (0..=180).map(|m| vis(rise, m)).collect();
         assert!(morning.is_sorted(), "{morning:?}");
-        let evening: Vec<f32> = (0..=180).map(|m| vis(set - 3, m)).collect();
+        let evening: Vec<f32> = (0..=180).map(|m| vis(set - 3.0, m)).collect();
         assert!(evening.iter().rev().is_sorted(), "{evening:?}");
     }
 
@@ -548,7 +548,7 @@ mod tests {
             .find(|&d| sky(d, 23).moon_phase() > 0.95)
             .expect("a full moon in the helpers' days 1 to 31");
         let dusk = crate::sky::Sky::at_with(
-            crate::localclock::on_day(full, 20) + std::time::Duration::from_secs(20 * 60),
+            crate::localclock::on_day(full, 18) + std::time::Duration::from_secs(20 * 60),
             Weather::Clear,
         );
         let (dusk, late) = (
@@ -621,7 +621,8 @@ mod tests {
             let now = crate::localclock::at_hours(hour);
             disc_cells(&view_over(&wall, now, weather), &wall)
         };
-        let (low, apex) = (SUN_RISE_H + 2.0, f32::midpoint(SUN_RISE_H, SUN_SET_H));
+        let (rise, set) = test_hours();
+        let (low, apex) = (rise + 2.0, f32::midpoint(rise, set));
         assert!(shown(low, Weather::Clear) > 0, "a low sun");
         assert_eq!(shown(apex, Weather::Clear), 0, "a sun at its apex");
         for weather in [Weather::Overcast, Weather::Rain, Weather::Storm] {
@@ -641,7 +642,8 @@ mod tests {
             let view = view_over(&wall, crate::localclock::at_hours(hour), Weather::Clear);
             view.disc.expect("the sun shows").cx
         };
-        let (morning, evening) = (cx(SUN_RISE_H + 2.0), cx(SUN_SET_H - 2.0));
+        let (rise, set) = test_hours();
+        let (morning, evening) = (cx(rise + 2.0), cx(set - 2.0));
         let mullion = f32::from(window.center_x());
         assert!(
             morning < mullion && mullion < evening,
@@ -865,7 +867,7 @@ mod tests {
 
     #[test]
     fn the_window_sky_paints_only_its_resolved_tones() {
-        for hour in [6, 12, 19, 22] {
+        for hour in [7, 12, 17, 22] {
             let v = view(hour);
             let palette: Vec<Rgb> = [v.sky, v.star, v.lit, v.dark]
                 .into_iter()
