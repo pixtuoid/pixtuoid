@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 246
   },
-  "aimock": "1.62.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/subagent.json",
   "dropped": {
     "at": {
@@ -17,6 +17,8 @@
         "reasoning"
       ],
       "/type": [
+        "event_msg",
+        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -24,12 +26,12 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2027-01-02T03-10-49-01a2d460-e45c-7333-8161-2ae3f801c6ae.jsonl": [
+    "rollout-2026-12-28T08-27-55-01a2bd7a-db78-73e1-a3d4-bbbbf73fff24.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens",
       "9:/payload/info/last_token_usage/cached_input_tokens"
     ],
-    "rollout-2027-01-02T03-10-52-01a2d460-f074-7be1-937c-d55ff86461da.jsonl": [
+    "rollout-2026-12-28T08-27-58-01a2bd7a-e7da-7381-8428-1edc1133315b.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
     ]

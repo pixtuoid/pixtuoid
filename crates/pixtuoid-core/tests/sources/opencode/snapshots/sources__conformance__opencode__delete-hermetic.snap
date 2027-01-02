@@ -3,50 +3,49 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d2ba5a41effeN20XqDATvSpNAY
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     turn:
       Seq: 2
 - Identity:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d2ba5a41effeN20XqDATvSpNAY
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 14636923410062982556
-    tool_use_id: call__usOD2zLtT4yfy8Q
+    agent_id: 17353114852776371868
+    tool_use_id: call_FWV7ReNHBOSf5Q9A
     detail:
       Generic:
         tool: read
         target: ~
         kind: Read
-    copy_id: msg_2d45a5bff001eUVbDYrTTv5Qmg/call__usOD2zLtT4yfy8Q
 - Identity:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d2ba5a41effeN20XqDATvSpNAY
-    cwd: /private/tmp/pixtuoid-capture/proj
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
+    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 14636923410062982556
-    tool_use_id: call__usOD2zLtT4yfy8Q
+    agent_id: 17353114852776371868
+    tool_use_id: call_FWV7ReNHBOSf5Q9A
 - Identity:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     source: opencode
-    session_id: ses_d2ba5a41effeN20XqDATvSpNAY
+    session_id: ses_d38876f8fffeOWp8Tr45h7xodM
     cwd: ~
 - TurnEnd:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     turn:
       Seq: 2
 - SessionEnd:
-    agent_id: 14636923410062982556
+    agent_id: 17353114852776371868
     as_child: false

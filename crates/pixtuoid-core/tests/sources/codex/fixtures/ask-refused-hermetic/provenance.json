@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 121
   },
-  "aimock": "1.62.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/ask-refused.json",
   "dropped": {
     "at": {
@@ -18,6 +18,8 @@
         "reasoning"
       ],
       "/type": [
+        "event_msg",
+        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -25,7 +27,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2027-01-02T03-13-33-01a2d463-637e-7382-b645-eb32481cd968.jsonl": [
+    "rollout-2026-12-28T08-30-39-01a2bd7d-5e6e-7ac3-be30-edd032e6f1e3.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
     ]

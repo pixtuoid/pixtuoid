@@ -493,7 +493,6 @@ fn a_lap_names_every_merge_key_apart() {
         tool_use_id: id(),
         tool_name: None,
         turn: Some(turn_id()),
-        parent_tool_use_id: Some("p".into()),
     };
     for mut event in [
         AgentEvent::tool_use_start(agent_id, Some(id()), None),
@@ -525,13 +524,12 @@ fn a_lap_names_every_merge_key_apart() {
             "{event:?}"
         );
     }
-    for mut nested in [request(), pending()] {
-        lap.name(&mut nested);
-        assert_eq!(
-            nested.merge_keys_mut().parent.cloned(),
-            Some("p#3".to_owned())
-        );
-    }
+    let mut nested = request();
+    lap.name(&mut nested);
+    assert_eq!(
+        nested.merge_keys_mut().parent.cloned(),
+        Some("p#3".to_owned())
+    );
     for (mut event, want) in [
         (
             AgentEvent::TurnStart {

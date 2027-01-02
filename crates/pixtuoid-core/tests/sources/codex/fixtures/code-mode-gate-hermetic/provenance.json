@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 94
   },
-  "aimock": "1.62.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/code-mode-gate.json",
   "dropped": {
     "at": {
@@ -18,6 +18,8 @@
         "reasoning"
       ],
       "/type": [
+        "event_msg",
+        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -25,7 +27,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2027-01-02T03-14-17-01a2d464-0f9d-7271-878d-9489121a8e8a.jsonl": [
+    "rollout-2026-12-28T08-31-23-01a2bd7e-085f-70e2-aa3c-3936a86255db.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }

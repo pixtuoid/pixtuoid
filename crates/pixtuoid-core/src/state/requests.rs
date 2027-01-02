@@ -318,10 +318,7 @@ mod tests {
     impl Agent {
         /// `call`'s pre-use, in `turn`.
         fn pre_use_in(&mut self, (call, tool_name, on): PreUse, turn: Option<&TurnKey>) {
-            let fact = Fact::PreUse {
-                tool_name,
-                parent: None,
-            };
+            let fact = Fact::PreUse { tool_name };
             self.calls
                 .observe(id(), call, fact, on, turn.map(CallTurns::of));
             self.reqs.join(id(), call, &self.calls);

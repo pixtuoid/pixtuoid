@@ -1069,9 +1069,9 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             Transport::Hook,
         );
         // A turn-bracketing session whose transcript is live work and whose probe
-        // answers in its turn, so the turn and caught-up maps fill too. Its call and reading carry the one copy
-        // every session re-reads, as forks do: an id outlives its last reader
-        // by `COPY_RETENTION`, longer than this stream.
+        // answers in its turn, so the turn and caught-up maps fill too. Its call
+        // and reading carry the one copy every session re-reads, as forks do: an
+        // id outlives its last reader by `COPY_RETENTION`, longer than this stream.
         let c = AgentId::from_parts("codex", &format!("c{i}"));
         let copy = || Some(crate::source::CopyId::new("fork-copy"));
         let turn = crate::state::TurnKey::Id(format!("t{i}").into());
@@ -1753,7 +1753,6 @@ fn every_interleaving_of_a_calls_two_streams_ends_alike() {
             tool_use_id: call.into(),
             tool_name: Some("Bash".into()),
             turn: None,
-            parent_tool_use_id: None,
         },
         start(),
         end(),

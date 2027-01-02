@@ -8,7 +8,7 @@
     "blanked": 303
   },
   "seed": "tests/sources/codex/hermetic/subagent-stop-hook",
-  "aimock": "1.62.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/subagent-stop-hook.json",
   "dropped": {
     "at": {
@@ -18,6 +18,8 @@
         "reasoning"
       ],
       "/type": [
+        "event_msg",
+        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -25,12 +27,12 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2027-01-02T03-15-05-01a2d464-cd31-73c3-b7b9-07402d8e014a.jsonl": [
+    "rollout-2026-12-28T08-32-44-01a2bd7f-44e1-7e93-8925-c1a7b8f1346c.jsonl": [
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens",
       "9:/payload/info/last_token_usage/cached_input_tokens"
     ],
-    "rollout-2027-01-02T03-15-09-01a2d464-db1a-7d32-8cbf-c3d93e906f59.jsonl": [
+    "rollout-2026-12-28T08-32-47-01a2bd7f-50ec-7bc2-b6ae-fc95fbb43b74.jsonl": [
       "11:/payload/info/last_token_usage/cached_input_tokens",
       "12:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",

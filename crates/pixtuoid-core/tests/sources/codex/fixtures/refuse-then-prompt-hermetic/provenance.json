@@ -7,7 +7,7 @@
     "method": "decoder-allowlist",
     "blanked": 164
   },
-  "aimock": "1.62.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/refuse-then-prompt.json",
   "dropped": {
     "at": {
@@ -17,6 +17,8 @@
         "reasoning"
       ],
       "/type": [
+        "event_msg",
+        "response_item",
         "session_meta",
         "token_usage_record",
         "world_state"
@@ -24,7 +26,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2027-01-02T03-12-41-01a2d462-989b-7863-9d89-2b9ac15b8f78.jsonl": [
+    "rollout-2026-12-28T08-29-49-01a2bd7c-99ee-7dc0-8fa8-8ca8415c39b5.jsonl": [
       "14:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
